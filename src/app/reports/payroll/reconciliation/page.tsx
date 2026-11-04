@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { usePersistedState } from '@/hooks/usePersistedState';
@@ -85,6 +85,7 @@ export default function SalaryReconciliationPage() {
               <SearchableSelect value={month} options={MONTH_OPTIONS} onChange={(v) => setMonth(Number(v))} placeholder="Month" />
             </div>
             <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control w-24" aria-label="Year" />
+            <PreviewButton source={`/api/reports/payroll/reconciliation-movement?year=${year}&month=${month}&format=csv`} title={`Salary Reconciliation — ${month}/${year}`} fileName={`salary-reconciliation-${year}-${month}.csv`} />
             <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/reconciliation-movement?year=${year}&month=${month}&format=csv`)}>
               Export CSV
             </Button>

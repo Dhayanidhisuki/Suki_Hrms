@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, Spinner,
+  Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, Spinner,
   type BadgeTone, type Column,
 } from '@/components/ui';
 import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
@@ -172,8 +172,8 @@ export default function GoalCoverageReportPage() {
   const tableFilters = useTableFilters(rows, filterDefs);
   const shownRows = tableFilters.filtered;
 
-  const exportExcel = () => {
-    if (shownRows.length === 0) return;
+  // One workbook for both Export Excel and its Preview.
+  const buildWorkbook = () => {
     const sheet = shownRows.map((r) => ({
       [EMP_ID_LABEL]: r.employeeCode,
       'Employee Name': r.employeeName,
@@ -194,8 +194,17 @@ export default function GoalCoverageReportPage() {
     const ws = XLSX.utils.json_to_sheet(sheet);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Goal Coverage');
-    XLSX.writeFile(wb, `goal-coverage-${cycle?.code ?? cycleId}.xlsx`);
+    return wb;
   };
+  const excelName = `goal-coverage-${cycle?.code ?? cycleId}.xlsx`;
+  const exportExcel = () => {
+    if (shownRows.length === 0) return;
+    XLSX.writeFile(buildWorkbook(), excelName);
+  };
+  const excelBlob = async () =>
+    new Blob([XLSX.write(buildWorkbook(), { bookType: 'xlsx', type: 'array' }) as ArrayBuffer], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
 
   const byStatusChartData = useMemo(
     () => Object.entries(summary.byStatus).map(([name, value]) => ({ name: titleCase(name), value })),
@@ -266,7 +275,12 @@ export default function GoalCoverageReportPage() {
         eyebrow="Performance Reports"
         title="Goal Assignment Coverage"
         description="Who has goals for a cycle, who has accepted, and who has nothing yet. Counted against the employees eligible for that cycle."
-        actions={<Button variant="primary" onClick={exportExcel} disabled={shownRows.length === 0}>Export Excel</Button>}
+        actions={
+          <>
+            <PreviewButton size="md" disabled={shownRows.length === 0} source={excelBlob} title="Goal Coverage" fileName={excelName} onDownload={exportExcel} />
+            <Button variant="primary" onClick={exportExcel} disabled={shownRows.length === 0}>Export Excel</Button>
+          </>
+        }
       />
 
       {error && <Alert tone="danger" onDismiss={() => setError(null)}>{error}</Alert>}

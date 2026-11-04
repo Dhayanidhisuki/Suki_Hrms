@@ -6,6 +6,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { nextAutoCode } from '@/lib/recruitment/auto-code';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { costCentreSchema } from '@/lib/validations/employee-master';
@@ -60,7 +61,11 @@ export async function POST(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 
-  const parsed = costCentreSchema.safeParse(await request.json().catch(() => null));
+  const body = await request.json().catch(() => null);
+  // A typed code is kept (the duplicate check below still applies); a blank one
+  // gets the next in this company's sequence (CC001, CC002…).
+  if (body && !String(body.code ?? '').trim()) body.code = await nextAutoCode('costCentre', 'code', 'CC', { companyId: scope.companyId });
+  const parsed = costCentreSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }

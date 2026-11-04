@@ -7,10 +7,10 @@
  */
 
 import { useState, useEffect, useMemo } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, PreviewButton, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
-import { exportXlsx } from '@/lib/exportXlsx';
+import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -113,6 +113,8 @@ export default function IdpPage() {
     },
   ];
 
+  const exportRows = () => rows.map((r) => ({ Employee: r.employeeId, Title: r.title, Goal: r.goal ?? '', Mentor: r.mentorEmployeeId ?? '', Target: r.targetDate?.slice(0, 10) ?? '', Status: r.status, Approved: r.approvedByUserId ? 'Yes' : 'No' }));
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -121,17 +123,22 @@ export default function IdpPage() {
         description="Career-development goals tied to competency gaps, target levels and mentors."
         actions={
           <>
+            <PreviewButton
+              source={async () => xlsxBlob(exportRows(), 'IDP')} disabled={!rows.length}
+              title="Individual Development Plans"
+              fileName="idp.xlsx"
+            />
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => exportCsv('idp.csv', rows.map((r) => ({ Employee: r.employeeId, Title: r.title, Goal: r.goal ?? '', Mentor: r.mentorEmployeeId ?? '', Target: r.targetDate?.slice(0, 10) ?? '', Status: r.status, Approved: r.approvedByUserId ? 'Yes' : 'No' })))}
+              onClick={() => exportCsv('idp.csv', exportRows())}
             >
               Export CSV
             </Button>
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => exportXlsx('idp.xlsx', rows.map((r) => ({ Employee: r.employeeId, Title: r.title, Goal: r.goal ?? '', Mentor: r.mentorEmployeeId ?? '', Target: r.targetDate?.slice(0, 10) ?? '', Status: r.status, Approved: r.approvedByUserId ? 'Yes' : 'No' })), 'IDP')}
+              onClick={() => exportXlsx('idp.xlsx', exportRows(), 'IDP')}
             >
               Export Excel
             </Button>

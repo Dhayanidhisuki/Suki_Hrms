@@ -10,7 +10,7 @@
 
 import { useState, useRef, useMemo } from 'react';
 import Link from 'next/link';
-import { PageHeader, Alert, StatusBadge, SectionCard, StatusFilterTabs, Button, Stepper, KPICard, KPIGrid, EmptyState, ConfirmDialog, useToast } from '@/components/ui';
+import { PageHeader, Alert, StatusBadge, SectionCard, StatusFilterTabs, Button, Stepper, KPICard, KPIGrid, EmptyState, ConfirmDialog, PreviewButton, useToast } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
@@ -34,6 +34,10 @@ const getResultStatus = (r: UploadResult) => r.status;
 
 const UploadIcon = () => <Icon name="upload" size={28} strokeWidth={1.75} />;
 const FileIcon = () => <Icon name="document" size={18} strokeWidth={2} />;
+
+/** The sample CSV — shared by Download and the in-app Preview. */
+const templateBlob = () =>
+  new Blob(['employeeCode,date,shiftCode\nRC027,2026-07-20,GENERAL\nRC028,2026-07-20,MORNING\n'], { type: 'text/csv' });
 
 const formatBytes = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
@@ -83,9 +87,7 @@ export default function BulkShiftUploadPage() {
   };
 
   const downloadTemplate = () => {
-    const csv = 'employeeCode,date,shiftCode\nRC027,2026-07-20,GENERAL\nRC028,2026-07-20,MORNING\n';
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(templateBlob());
     const a = document.createElement('a');
     a.href = url;
     a.download = 'bulk-shift-template.csv';
@@ -178,7 +180,10 @@ export default function BulkShiftUploadPage() {
               </tbody>
             </table>
           </div>
-          <Button size="sm" className="mt-3 w-full" onClick={downloadTemplate} leftIcon={<FileIcon />}>Download CSV template</Button>
+          <div className="mt-3 flex gap-2">
+            <PreviewButton source={async () => templateBlob()} title="Bulk shift upload template" fileName="bulk-shift-template.csv" />
+            <Button size="sm" className="flex-1" onClick={downloadTemplate} leftIcon={<FileIcon />}>Download CSV template</Button>
+          </div>
         </SectionCard>
 
         {/* Step 2: upload */}

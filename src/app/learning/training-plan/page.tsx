@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { Alert, Button, ConfirmDialog, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusPillTabs, statusTone } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, FormModal, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, StatusPillTabs, statusTone } from '@/components/ui';
 import type { ButtonVariant, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { empId } from '@/lib/employeeId';
@@ -382,6 +382,12 @@ export default function TrainingPlanPage() {
                   <StatusBadge tone={statusTone(p.status)} className="ml-2">{p.status}</StatusBadge>
                 </span>
                 <span className="flex flex-wrap items-center gap-1.5">
+                  <PreviewButton
+                    size="xs"
+                    source={`/api/training-plans/${p.id}/export-excel`}
+                    title={`Training calendar — ${p.title ?? `Plan #${p.id}`}`}
+                    fileName={`training-calendar-${p.year}.xlsx`}
+                  />
                   <a
                     href={`/api/training-plans/${p.id}/export-excel`}
                     className="inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-semibold text-white transition hover:opacity-90"

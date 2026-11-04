@@ -47,18 +47,20 @@ export function downloadFile(content: string | ArrayBuffer, filename: string, mi
   URL.revokeObjectURL(url);
 }
 
-export function exportToExcel(options: Omit<ExportOptions, 'format'>) {
-  const { data, columns, filename, title } = options;
-
+function excelWorkbook(options: Omit<ExportOptions, 'format'>) {
+  const { data, title } = options;
   const ws = XLSX.utils.json_to_sheet(data);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, title || 'Sheet1');
-
-  XLSX.writeFile(wb, `${filename}.xlsx`);
+  return wb;
 }
 
-export function exportToPDF(options: Omit<ExportOptions, 'format'>) {
-  const { data, columns, filename, title } = options;
+export function exportToExcel(options: Omit<ExportOptions, 'format'>) {
+  XLSX.writeFile(excelWorkbook(options), `${options.filename}.xlsx`);
+}
+
+function pdfDocument(options: Omit<ExportOptions, 'format'>) {
+  const { data, columns, title } = options;
 
   const doc = new jsPDF({ orientation: 'l', unit: 'mm', format: 'a4' });
   const keys = columns || Object.keys(data[0] || {});
@@ -87,7 +89,11 @@ export function exportToPDF(options: Omit<ExportOptions, 'format'>) {
     styles: { cellPadding: 3, fontSize: 10 },
   });
 
-  doc.save(`${filename}.pdf`);
+  return doc;
+}
+
+export function exportToPDF(options: Omit<ExportOptions, 'format'>) {
+  pdfDocument(options).save(`${options.filename}.pdf`);
 }
 
 export function handleExport(options: ExportOptions) {
@@ -102,5 +108,26 @@ export function handleExport(options: ExportOptions) {
     case 'pdf':
       exportToPDF(options);
       break;
+  }
+}
+
+/**
+ * The same file handleExport would save, as a Blob plus its file name — for the
+ * Preview button (src/components/ui/FilePreview.tsx), which shows it before
+ * anything is downloaded. Pass `() => exportBlob(opts).then((f) => f.blob)` as its source.
+ */
+export async function exportBlob(options: ExportOptions): Promise<{ blob: Blob; filename: string }> {
+  switch (options.format) {
+    case 'csv':
+      return { blob: new Blob([generateCSV(options)], { type: 'text/csv;charset=utf-8' }), filename: `${options.filename}.csv` };
+    case 'excel': {
+      const bytes = XLSX.write(excelWorkbook(options), { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
+      return {
+        blob: new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+        filename: `${options.filename}.xlsx`,
+      };
+    }
+    case 'pdf':
+      return { blob: pdfDocument(options).output('blob'), filename: `${options.filename}.pdf` };
   }
 }

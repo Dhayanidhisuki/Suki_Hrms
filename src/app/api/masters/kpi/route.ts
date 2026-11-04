@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 import { buildPagination, parsePageRequest } from '@/lib/pagination';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
@@ -54,11 +54,12 @@ export async function POST(request: NextRequest) {
     const scope = getCompanyId(request);
     if ('error' in scope) return scope.error;
 
-    // Code is server-generated (KPI001, KPI002…) — whatever the client sent is ignored.
-    const taken = await prisma.kpi.findMany({ where: { companyId: scope.companyId }, select: { code: true } });
-    const code = nextSequentialCode(taken.map((r) => r.code), 'KPI');
+    // A code the admin typed is kept (unless taken); a blank one is the next KPI001, KPI002….
     const incoming = await request.json().catch(() => null);
-    const parsed = kpiSchema.safeParse(incoming ? { ...incoming, code } : incoming);
+    const taken = await prisma.kpi.findMany({ where: { companyId: scope.companyId }, select: { code: true } });
+    const resolved = typedOrNextCode(incoming?.code, taken.map((r) => r.code), 'KPI');
+    if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+    const parsed = kpiSchema.safeParse(incoming ? { ...incoming, code: resolved.code } : incoming);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
     }

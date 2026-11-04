@@ -2,6 +2,7 @@
 
 import SlabPage from '@/components/SlabPage';
 import type { Column, FieldDef } from '@/components/ui';
+import { codeField } from '@/components/ui/codeField';
 
 const baseFields: FieldDef[] = [
   { name: 'name', label: 'Template Name', type: 'text', required: true, placeholder: 'e.g. HDFC RTGS Format' },
@@ -20,9 +21,9 @@ const baseFields: FieldDef[] = [
   { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
 ];
 
-// Code is assigned by the server on save (BFT001, BFT002…) — not asked for on Add, shown read-only on Edit.
+// Code is optional on Add (blank → the server assigns BFT001, BFT002…), shown read-only on Edit.
 const fields = (isEditing: boolean): FieldDef[] => [
-  ...(isEditing ? [{ name: 'code', label: 'Code', type: 'text', disabled: true, helpText: 'Generated automatically' } as FieldDef] : []),
+  isEditing ? { name: 'code', label: 'Code', type: 'text', disabled: true, helpText: 'Generated automatically' } : codeField(),
   ...baseFields,
 ];
 

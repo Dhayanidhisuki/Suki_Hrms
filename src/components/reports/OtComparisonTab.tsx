@@ -11,7 +11,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, DataTable, KPICard, KPIGrid, SectionCard, Spinner, Tabs, useToast, type Column, type KPITrend } from '@/components/ui';
+import { Button, DataTable, KPICard, KPIGrid, PreviewButton, SectionCard, Spinner, Tabs, useToast, type Column, type KPITrend } from '@/components/ui';
 import { ReportChartCard, ReportGroupedBarChart } from '@/components/ui/ReportCharts';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -239,6 +239,7 @@ export default function OtComparisonTab({ year, month }: { year: number; month: 
               active={view}
               onChange={setView}
             />
+            <PreviewButton source={`/api/reports/attendance/ot-comparison?year=${year}&month=${month}&format=csv`} title={`OT Comparison — ${month}/${year}`} fileName={`ot-comparison-${year}-${month}.csv`} />
             <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/reports/attendance/ot-comparison?year=${year}&month=${month}&format=csv`)}>
               Export CSV
             </Button>

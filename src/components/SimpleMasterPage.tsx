@@ -8,7 +8,7 @@
 
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { Boxes, CircleCheck, Eye, EyeOff } from 'lucide-react';
-import { DataTable, FormModal, ConfirmDialog, useToast, StatusPillTabs, Button, type Column, type FieldDef, type FieldValue, KPICard, KPIGrid, type KPITone } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, useToast, StatusPillTabs, Button, PreviewButton, type Column, type FieldDef, type FieldValue, KPICard, KPIGrid, type KPITone } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useColumnFilters, type FilterColumn } from '@/components/MasterFilterColumns';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -16,7 +16,8 @@ import Icon, { type IconName } from '@/components/layout/NavIcons';
 import { useMastersPermissions } from '@/hooks/useMastersPermissions';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import type { MasterGroup } from '@/lib/rbac-masters';
-import { handleExport } from '@/lib/export-utils';
+import { handleExport, exportBlob, type ExportOptions } from '@/lib/export-utils';
+import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 
 /** One KPI card, computed client-side from the loaded rows — see `kpis`. */
 export interface MasterKpi {
@@ -93,8 +94,9 @@ interface SimpleMasterPageProps {
   /** Extra initial form values when editing a row (for the extraFields). */
   extraInitialValues?: (row: SimpleMaster) => Record<string, string | number | boolean | undefined>;
   /**
-   * Code is a system id, not something an admin types — the API generates
-   * it. Hides the Code field on Add; shows it disabled (for reference) on Edit.
+   * The code is fixed once assigned: shown disabled (for reference) on Edit.
+   * On Add every master works the same with or without this flag — the admin
+   * may type a code or leave it blank for the API to generate one.
    */
   autoCode?: boolean;
   /**
@@ -173,7 +175,7 @@ export default function SimpleMasterPage({
   kpis,
   codeLabel = 'Code',
   nameLabel = 'Name',
-  codePlaceholder = 'e.g. MGR',
+  codePlaceholder,
   namePlaceholder = 'e.g. Manager',
   detailFields = [],
   transformPayload,
@@ -212,7 +214,8 @@ export default function SimpleMasterPage({
   // tab never refetches while the full list is already in memory.
   const serverStatus = fitsOnOnePage === false ? tabs.value : '';
 
-  const codeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', required: true, placeholder: codePlaceholder };
+  const codeAddField = codeField({ label: codeLabel, helpText: codePlaceholder ? `${codePlaceholder}. ${AUTO_CODE_HELP}` : AUTO_CODE_HELP });
+  const codeEditField: FieldDef = { name: 'code', label: codeLabel, type: 'text', required: true, placeholder: codePlaceholder ?? 'e.g. MGR' };
   const autoCodeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', disabled: true, helpText: 'Generated automatically' };
   const nameField: FieldDef = { name: 'name', label: nameLabel, type: 'text', required: true, placeholder: namePlaceholder };
 
@@ -349,20 +352,23 @@ export default function SimpleMasterPage({
   const kpiCards = kpis?.(records) ?? [];
   const kpiColumns = kpiCards.length >= 4 ? 4 : kpiCards.length === 3 ? 3 : 2;
 
-  const handleExportClick = () => {
+  // Shared by Export and Preview, so the preview is exactly the file Export saves.
+  const exportOptions = (): ExportOptions => {
     const cols = exportColumns ?? [
       { label: codeLabel, value: (row: SimpleMaster) => row.code },
       { label: nameLabel, value: (row: SimpleMaster) => row.name },
       { label: 'Description', value: (row: SimpleMaster) => row.description ?? '' },
       { label: 'Status', value: (row: SimpleMaster) => (row.isActive ? 'Active' : 'Inactive') },
     ];
-    handleExport({
+    return {
       filename: title.toLowerCase().replace(/\s+/g, '-'),
       data: visibleRows.map((row) => Object.fromEntries(cols.map((c) => [c.label, c.value(row)]))),
       format: 'csv',
       title,
-    });
+    };
   };
+  const handleExportClick = () => handleExport(exportOptions());
+  const exportFileName = `${title.toLowerCase().replace(/\s+/g, '-')}.csv`;
 
   const columns: Column<SimpleMaster>[] = [
     { key: 'code', label: codeLabel, sortable: true, className: 'font-medium' },
@@ -407,6 +413,13 @@ export default function SimpleMasterPage({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <PreviewButton
+            source={() => exportBlob(exportOptions()).then((f) => f.blob)}
+            title={`${title} — export`}
+            fileName={exportFileName}
+            size="md"
+            disabled={visibleRows.length === 0}
+          />
           <Button variant="secondary" size="md" leftIcon={<Icon name="download" />} onClick={handleExportClick} disabled={visibleRows.length === 0}>
             Export
           </Button>
@@ -522,8 +535,8 @@ export default function SimpleMasterPage({
         title={editingId ? `Edit ${title.replace(/s$/, '')}` : `Add ${title.replace(/s$/, '')}`}
         fields={
           autoCode
-            ? [...(editingId ? [autoCodeField] : []), nameField, ...detailFields, descriptionField, ...extraFields, activeField]
-            : [...extraFields, codeField, nameField, ...detailFields, descriptionField, activeField]
+            ? [editingId ? autoCodeField : codeAddField, nameField, ...detailFields, descriptionField, ...extraFields, activeField]
+            : [...extraFields, editingId ? codeEditField : codeAddField, nameField, ...detailFields, descriptionField, activeField]
         }
         initialValues={initialValues}
         isOpen={modalOpen}

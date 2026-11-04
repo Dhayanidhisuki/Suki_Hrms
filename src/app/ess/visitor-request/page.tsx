@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, SectionCard, Spinner, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import TimeSelect from '@/components/ui/TimeSelect';
@@ -215,10 +215,18 @@ export default function VisitorPassRequestPage() {
       key: 'hasPhoto',
       label: 'Photo',
       render: (pass) => pass.hasPhoto ? (
-        // eslint-disable-next-line @next/next/no-img-element -- gate photo, served per-host
-        <a href={`/api/workforce/visitor-pass-request/${pass.id}/photo`} target="_blank" rel="noopener noreferrer">
-          <img src={`/api/workforce/visitor-pass-request/${pass.id}/photo`} alt={pass.visitorName} className="h-10 w-10 rounded-lg object-cover" />
-        </a>
+        <span className="inline-flex items-center gap-1">
+          <a href={`/api/workforce/visitor-pass-request/${pass.id}/photo`} target="_blank" rel="noopener noreferrer">
+            {/* eslint-disable-next-line @next/next/no-img-element -- gate photo, served per-host */}
+            <img src={`/api/workforce/visitor-pass-request/${pass.id}/photo`} alt={pass.visitorName} className="h-10 w-10 rounded-lg object-cover" />
+          </a>
+          <PreviewButton
+            variant="icon"
+            source={`/api/workforce/visitor-pass-request/${pass.id}/photo`}
+            title={`Visitor photo — ${pass.visitorName}`}
+            fileName={`visitor-${pass.gatePassNo}.jpg`}
+          />
+        </span>
       ) : <span style={{ color: 'var(--text-muted)' }}>—</span>,
     },
     { key: 'createdAt', label: 'Requested', render: (pass) => new Date(pass.createdAt).toLocaleDateString('en-IN') },

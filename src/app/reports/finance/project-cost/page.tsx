@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, StatusPillTabs, useToast, type Column, type StatusPillItem } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusPillTabs, useToast, type Column, type StatusPillItem } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -128,6 +128,13 @@ export default function ProjectCostReportPage() {
           <SearchableSelect options={runOptions} value={runId ?? undefined} onChange={(v) => setRunId(v === '' ? null : Number(v))} placeholder="Select payroll run" />
         </div>
         <StatusPillTabs items={VIEW_TABS} value={view} onChange={(v) => setView(v)} />
+        <PreviewButton
+          size="md"
+          disabled={!runId}
+          source={`/api/reports/finance/project-cost?runId=${runId}&view=${view}&format=csv`}
+          title={`Project Cost${run ? ` — ${MONTHS[run.month - 1]} ${run.year}` : ''}`}
+          fileName={`project-cost-${view}-${runId}.csv`}
+        />
         <Button
           variant="secondary"
           disabled={!runId}

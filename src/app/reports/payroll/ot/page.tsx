@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
-  Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard,
+  Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard,
   Spinner, StatusBadge, useToast, type Column,
 } from '@/components/ui';
 import { ReportChartCard } from '@/components/ui/ReportCharts';
@@ -273,11 +273,12 @@ export default function OtReportPage() {
     </div>
   );
 
-  const handleExport = (detail: boolean) => {
+  const exportUrl = (detail: boolean) => {
     const params = new URLSearchParams({ year: String(year), month: String(month), format: 'csv' });
     if (detail) params.set('detail', '1');
-    downloadUrl(`/api/reports/payroll/ot?${params.toString()}`);
+    return `/api/reports/payroll/ot?${params.toString()}`;
   };
+  const handleExport = (detail: boolean) => downloadUrl(exportUrl(detail));
 
   const topOtAmountChartData = useMemo(
     () =>
@@ -312,9 +313,11 @@ export default function OtReportPage() {
               onChange={(e) => setYear(Number(e.target.value))}
               className="form-control w-24"
             />
+            <PreviewButton label="Preview Summary" source={exportUrl(false)} title={`OT Summary — ${month}/${year}`} fileName={`payroll-ot-summary-${year}-${month}.csv`} />
             <Button variant="primary" size="sm" onClick={() => handleExport(false)}>
               Export Summary CSV
             </Button>
+            <PreviewButton label="Preview Detail" source={exportUrl(true)} title={`OT Detail — ${month}/${year}`} fileName={`payroll-ot-detail-${year}-${month}.csv`} />
             <Button variant="secondary" size="sm" onClick={() => handleExport(true)}>
               Export Detail CSV
             </Button>

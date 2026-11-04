@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 import { z } from 'zod';
 
 const schema = z.object({
@@ -49,7 +49,9 @@ export async function POST(request: NextRequest) {
   const existingCodes = await prisma.gateLocation.findMany({
     where: { companyId: scope.companyId }, select: { code: true },
   });
-  const code = nextSequentialCode(existingCodes.map((c) => c.code), 'GATE');
+  const resolved = typedOrNextCode(parsed.data.code, existingCodes.map((c) => c.code), 'GATE');
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const { code } = resolved;
 
   const record = await prisma.gateLocation.create({
     data: {

@@ -5,6 +5,7 @@
  * (companyId, code, versionNo=1) and refresh their text on re-run.
  *
  *   node scripts/seed-platform-notification-events.mjs
+ *   node scripts/seed-platform-notification-events.mjs DOCUMENT_RESUBMISSION_REQUESTED   (only the named events)
  */
 
 import { readFileSync } from 'node:fs';
@@ -167,6 +168,15 @@ const EVENTS = [
       'Reason: {{Document.RejectionReason|default:Not stated}}\n\nPlease upload a corrected copy: {{Link.RequestDetail}}' + SIGN,
   },
   {
+    code: 'DOCUMENT_RESUBMISSION_REQUESTED', name: 'Document re-upload requested', moduleCode: 'PLAT', category: 'TRANSACTIONAL', defaultPriority: 'NORMAL',
+    defaultRecipients: 'SUBJECT_EMPLOYEE', pushEnabled: false,
+    contextSchemaJson: { Document: {}, optional: ['Document.ResubmissionRemark', 'Approver.Name', 'Employee.FullName'] },
+    subject: 'Please re-upload: {{Document.TypeName}}',
+    body:
+      'Dear {{Recipient.FirstName|default:Colleague}},\n\n{{Approver.Name|default:HR}} has reviewed your {{Document.TypeName}} and needs a fresh copy.\n' +
+      'Remark: {{Document.ResubmissionRemark|default:Not stated}}\n\nPlease upload it again: {{Link.RequestDetail}}' + SIGN,
+  },
+  {
     code: 'DOCUMENT_EXPIRY_ALERT', name: 'Document expiring', moduleCode: 'PLAT', category: 'REMINDER', defaultPriority: 'NORMAL',
     defaultRecipients: 'SUBJECT_EMPLOYEE,SUBJECT_MANAGER_L1,ROLE:hr-admin', pushEnabled: false, digestEligible: true,
     contextSchemaJson: { Document: {}, optional: ['Employee.FullName', 'Employee.Code'] },
@@ -182,12 +192,17 @@ function toHtml(text) {
   return '<p>' + esc(text).split('\n\n').map((p) => p.replace(/\n/g, '<br>')).join('</p><p>') + '</p>';
 }
 
+// Event codes on the command line limit the run to those events, so adding one
+// new event does not refresh the text of templates an admin may have edited.
+const ONLY = process.argv.slice(2);
+const SELECTED = ONLY.length ? EVENTS.filter((e) => ONLY.includes(e.code)) : EVENTS;
+
 try {
   const companies = await prisma.company.findMany({ where: { deletedAt: null }, select: { id: true, code: true } });
   let events = 0;
   let templates = 0;
   for (const company of companies) {
-    for (const e of EVENTS) {
+    for (const e of SELECTED) {
       const eventData = {
         name: e.name,
         moduleCode: e.moduleCode,
@@ -234,7 +249,7 @@ try {
         templates++;
       }
     }
-    console.log(`${company.code}: ${EVENTS.length} events, ${EVENTS.length * 2} templates`);
+    console.log(`${company.code}: ${SELECTED.length} events, ${SELECTED.length * 2} templates`);
   }
   console.log(`Done: ${events} event upserts, ${templates} template upserts across ${companies.length} companies.`);
 } finally {

@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard, useToast, type Column,
+  Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, useToast, type Column,
 } from '@/components/ui';
 import { ReportChartCard } from '@/components/ui/ReportCharts';
 import { ReportRankedList } from '@/components/ui/ReportRanked';
@@ -192,12 +192,13 @@ export default function PerformanceIncentiveReportPage() {
     });
   };
 
-  const downloadPdf = () => {
+  const pdfUrl = () => {
     const qs = new URLSearchParams({ year: String(year), month: String(month), format: 'pdf' });
     if (view === 'employee' && employeeId !== '') qs.set('employeeId', String(employeeId));
     else if (visibleSelectedCount > 0) qs.set('employeeIds', exportRows.map((r) => r.employeeId).join(','));
-    downloadUrl(`/api/reports/payroll/performance-incentive?${qs.toString()}`);
+    return `/api/reports/payroll/performance-incentive?${qs.toString()}`;
   };
+  const downloadPdf = () => downloadUrl(pdfUrl());
 
   const downloadExcel = () => {
     const data = exportRows.map((r) => {
@@ -258,6 +259,12 @@ export default function PerformanceIncentiveReportPage() {
             {visibleSelectedCount > 0 && (
               <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{visibleSelectedCount} selected</span>
             )}
+            <PreviewButton
+              disabled={exportRows.length === 0}
+              source={pdfUrl()}
+              title={`Performance Incentive — ${month}/${year}`}
+              fileName={`performance-incentive-${year}-${String(month).padStart(2, '0')}.pdf`}
+            />
             <Button variant="primary" size="sm" onClick={downloadExcel} disabled={exportRows.length === 0}>
               Download Excel
             </Button>

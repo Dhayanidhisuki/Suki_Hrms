@@ -25,7 +25,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
-import { DataTable, FormModal, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, Button, SearchableSelect, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, KPICard, KPIGrid, PageHeader, PreviewButton, SectionCard, StatusBadge, StatusFilterTabs, Button, SearchableSelect, useToast, type Column, type FieldDef } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -143,15 +143,20 @@ function parseCsv(raw: string): Record<string, string>[] {
 
 const TEMPLATE_HEADERS = ['EMP_ID', 'NAME', 'DATE', 'IN_TIME', 'OUT_TIME'];
 
-/** Downloads the blank bulk-upload template, one example row included for guidance. */
-function downloadTemplate() {
+const TEMPLATE_FILENAME = 'biometric_attendance_template.csv';
+
+/** The blank bulk-upload template, one example row included for guidance — downloaded or previewed. */
+function templateBlob(): Blob {
   const example = ['100265', 'Employee Name (for your reference only)', todayIso(), '09:05', '18:30'];
   const csv = [TEMPLATE_HEADERS.join(','), example.join(',')].join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
+  return new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+}
+
+function downloadTemplate() {
+  const url = URL.createObjectURL(templateBlob());
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'biometric_attendance_template.csv';
+  a.download = TEMPLATE_FILENAME;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -806,15 +811,18 @@ export default function BiometricAttendancePage() {
                 <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Get the latest template file</div>
               </div>
             </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={downloadTemplate}
-              leftIcon={<Icon name="download" size={14} />}
-              className="mt-4 w-full"
-            >
-              Download Template
-            </Button>
+            <div className="mt-4 flex gap-2">
+              <PreviewButton size="sm" source={async () => templateBlob()} title="Biometric attendance template" fileName={TEMPLATE_FILENAME} />
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={downloadTemplate}
+                leftIcon={<Icon name="download" size={14} />}
+                className="flex-1"
+              >
+                Download Template
+              </Button>
+            </div>
           </div>
 
           {/* Step 2 */}

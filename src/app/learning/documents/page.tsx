@@ -8,10 +8,10 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { Alert, Button, DataTable, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard } from '@/components/ui';
+import { Alert, Button, DataTable, ConfirmDialog, FilePreviewModal, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
-import { exportXlsx } from '@/lib/exportXlsx';
+import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
@@ -44,6 +44,7 @@ export default function DocumentsPage() {
   const [search, setSearch] = usePersistedState('search', '');
   const [refresh, setRefresh] = useState(0);
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<Doc | null>(null);
   const [uploading, setUploading] = useState(false);
   const f = useTableFilters(rows, DOC_FILTERS, { showReset: false });
   const fileRef = useRef<HTMLInputElement>(null);
@@ -121,12 +122,19 @@ export default function DocumentsPage() {
     {
       key: 'actions', label: 'File',
       render: (r) => (
-        <a href={`/api/training-documents/${r.id}?download=1`} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
-          Download
-        </a>
+        <span className="inline-flex items-center gap-3">
+          <button type="button" onClick={() => setPreviewDoc(r)} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+            Preview
+          </button>
+          <a href={`/api/training-documents/${r.id}?download=1`} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+            Download
+          </a>
+        </span>
       ),
     },
   ];
+
+  const exportRows = () => rows.map((r) => ({ Title: r.title, Type: r.docType, Schedule: r.trainingScheduleId ?? '', Program: r.trainingProgramId ?? '', Uploaded: r.createdAt?.slice(0, 10) }));
 
   return (
     <div className="space-y-6">
@@ -136,17 +144,22 @@ export default function DocumentsPage() {
         description="Upload and browse the training document library — materials, attendance sheets, certificates and policies."
         actions={
           <>
+            <PreviewButton
+              source={async () => xlsxBlob(exportRows(), 'Documents')} disabled={!rows.length}
+              title="Training Documents"
+              fileName="training-documents.xlsx"
+            />
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => exportCsv('training-documents.csv', rows.map((r) => ({ Title: r.title, Type: r.docType, Schedule: r.trainingScheduleId ?? '', Program: r.trainingProgramId ?? '', Uploaded: r.createdAt?.slice(0, 10) })))}
+              onClick={() => exportCsv('training-documents.csv', exportRows())}
             >
               Export CSV
             </Button>
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => exportXlsx('training-documents.xlsx', rows.map((r) => ({ Title: r.title, Type: r.docType, Schedule: r.trainingScheduleId ?? '', Program: r.trainingProgramId ?? '', Uploaded: r.createdAt?.slice(0, 10) })), 'Documents')}
+              onClick={() => exportXlsx('training-documents.xlsx', exportRows(), 'Documents')}
             >
               Export Excel
             </Button>
@@ -233,6 +246,16 @@ export default function DocumentsPage() {
         onConfirm={() => { if (deleteId) void handleDelete(deleteId); setDeleteId(null); }}
         onClose={() => setDeleteId(null)}
       />
+
+      {previewDoc && (
+        <FilePreviewModal
+          open
+          onClose={() => setPreviewDoc(null)}
+          title={previewDoc.title}
+          source={`/api/training-documents/${previewDoc.id}?download=1`}
+          fileName={previewDoc.title}
+        />
+      )}
     </div>
   );
 }

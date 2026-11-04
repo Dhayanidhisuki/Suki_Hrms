@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { useToast } from '@/components/ui';
+import { PreviewButton, useToast } from '@/components/ui';
 import { empId } from '@/lib/employeeId';
 
 interface SalaryComponent {
@@ -259,6 +259,14 @@ export default function PayrollDetailDialog({ runId, lineId, onClose }: PayrollD
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {/* The payslip PDF exists once the payroll is processed; before that the preview says so. */}
+            <PreviewButton
+              variant="chip"
+              label="Preview payslip"
+              source={`/api/reports/payroll/payslip?year=${line.payrollRun.year}&month=${line.payrollRun.month}&employeeId=${line.employeeId}&format=pdf`}
+              title={`Payslip — ${line.employee.firstName} ${line.employee.lastName} · ${monthName} ${line.payrollRun.year}`}
+              fileName={`payslip-${line.employeeId}-${line.payrollRun.year}-${String(line.payrollRun.month).padStart(2, '0')}.pdf`}
+            />
             <a
               href={`/payroll/outputs/payslip?runId=${runId}&lineId=${lineId}`}
               target="_blank"

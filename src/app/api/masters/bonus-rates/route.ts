@@ -11,6 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { typedOrNextCode } from '@/lib/master-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { bonusRateSchema } from '@/lib/validations/master';
@@ -47,7 +48,13 @@ export async function POST(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 
-  const parsed = bonusRateSchema.safeParse(await request.json().catch(() => null));
+  // A typed code is kept unless this company already has it; blank gets the
+  // next BONUS-<n> (the format this page has always generated).
+  const incoming = await request.json().catch(() => null);
+  const taken = await prisma.bonusRate.findMany({ where: { companyId: scope.companyId }, select: { code: true } });
+  const resolved = typedOrNextCode(incoming?.code, taken.map((r) => r.code), 'BONUS-', 1);
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const parsed = bonusRateSchema.safeParse(incoming ? { ...incoming, code: resolved.code } : incoming);
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }

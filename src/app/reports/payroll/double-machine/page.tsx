@@ -11,7 +11,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
-  Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
+  Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner,
   StatusBadge, statusTone, useToast, type BadgeTone, type Column,
 } from '@/components/ui';
 import { ReportChartCard } from '@/components/ui/ReportCharts';
@@ -278,11 +278,12 @@ export default function DoubleMachineReportPage() {
     </>
   );
 
-  const handleExport = (detail: boolean) => {
+  const exportUrl = (detail: boolean) => {
     const params = new URLSearchParams({ year: String(year), month: String(month), format: 'csv' });
     if (detail) params.set('detail', '1');
-    downloadUrl(`/api/reports/payroll/double-machine?${params.toString()}`);
+    return `/api/reports/payroll/double-machine?${params.toString()}`;
   };
+  const handleExport = (detail: boolean) => downloadUrl(exportUrl(detail));
 
   const sourceComputedDiff = data ? Math.abs(data.totals.totalApprovedIncentive - data.totals.computedDmIncentive) : 0;
   const topIncentiveChartData = useMemo(
@@ -318,9 +319,11 @@ export default function DoubleMachineReportPage() {
               onChange={(e) => setYear(Number(e.target.value))}
               className="form-control w-24"
             />
+            <PreviewButton label="Preview Summary" source={exportUrl(false)} title={`Double Machine Summary — ${month}/${year}`} fileName={`double-machine-summary-${year}-${month}.csv`} />
             <Button variant="primary" size="sm" onClick={() => handleExport(false)}>
               Export Summary CSV
             </Button>
+            <PreviewButton label="Preview Detail" source={exportUrl(true)} title={`Double Machine Detail — ${month}/${year}`} fileName={`double-machine-detail-${year}-${month}.csv`} />
             <Button variant="secondary" size="sm" onClick={() => handleExport(true)}>
               Export Detail CSV
             </Button>

@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, EmptyState, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, EmptyState, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
 import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
 import { ReportRankedList } from '@/components/ui/ReportRanked';
 import Icon from '@/components/layout/NavIcons';
@@ -111,6 +111,7 @@ export default function ExceptionReportPage() {
             <div className="w-24">
               <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control" aria-label="Year" />
             </div>
+            <PreviewButton source={`/api/reports/exceptions?year=${year}&month=${month}&format=csv`} title={`Exception Report — ${month}/${year}`} fileName={`exceptions-${year}-${month}.csv`} />
             <Button variant="primary" size="sm" onClick={handleExport} leftIcon={<Icon name="export" size={14} />}>
               Export CSV
             </Button>

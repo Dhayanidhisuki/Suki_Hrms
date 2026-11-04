@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Alert, Button, DataTable, PageHeader, SearchSelect, SectionCard, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, FilePreviewModal, PageHeader, SearchSelect, SectionCard, type Column } from '@/components/ui';
 import type { LetterType } from '@/lib/letters/generate-letter';
 import { downloadFile } from '@/lib/downloadUrl';
 import { empId } from '@/lib/employeeId';
@@ -114,6 +114,7 @@ function LetterIssuePageInner({
   const [extra, setExtra] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [previewRow, setPreviewRow] = useState<LetterRow | null>(null);
   // The company's own template for this letter (Admin > Document Templates), when it has fields.
   const [template, setTemplate] = useState<{ fields: EditorField[]; hasCompanyLogo: boolean; fileName: string } | null>(null);
   const edits = useRef<TemplateEdits>({ values: {}, logoDataUrl: null });
@@ -304,19 +305,29 @@ function LetterIssuePageInner({
       label: '',
       render: (r) =>
         r.platformDocumentId ? (
-          <button
-            type="button"
-            className="text-sm font-semibold hover:underline"
-            style={{ color: 'var(--primary)' }}
-            onClick={() => {
-              setError(null);
-              downloadFile(`/api/platform/document/${r.platformDocumentId}/download`).catch((err) =>
-                setError(err instanceof Error ? err.message : 'Download failed'),
-              );
-            }}
-          >
-            Download
-          </button>
+          <span className="inline-flex items-center gap-3">
+            <button
+              type="button"
+              className="text-sm font-semibold hover:underline"
+              style={{ color: 'var(--primary)' }}
+              onClick={() => setPreviewRow(r)}
+            >
+              Preview
+            </button>
+            <button
+              type="button"
+              className="text-sm font-semibold hover:underline"
+              style={{ color: 'var(--primary)' }}
+              onClick={() => {
+                setError(null);
+                downloadFile(`/api/platform/document/${r.platformDocumentId}/download`).catch((err) =>
+                  setError(err instanceof Error ? err.message : 'Download failed'),
+                );
+              }}
+            >
+              Download
+            </button>
+          </span>
         ) : null,
     },
   ], []);
@@ -402,6 +413,16 @@ function LetterIssuePageInner({
         {rows.length > 1 && <div className="mb-4 flex flex-wrap items-center gap-2">{f.controls}</div>}
         <DataTable columns={columns} data={f.filtered} emptyMessage="No letters issued yet." />
       </SectionCard>
+
+      {previewRow?.platformDocumentId && (
+        <FilePreviewModal
+          open
+          onClose={() => setPreviewRow(null)}
+          title={`${title} — ${previewRow.referenceNo}`}
+          source={`/api/platform/document/${previewRow.platformDocumentId}/download`}
+          fileName={`${previewRow.referenceNo}.pdf`}
+        />
+      )}
     </div>
   );
 }

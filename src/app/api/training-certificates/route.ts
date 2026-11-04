@@ -2,14 +2,14 @@
  * Training certificates (BRD §33, §10).
  *
  * GET  ?employeeId=  → list certificates (optionally per employee)
- * POST               → issue a certificate; auto-generates CERT### number
- *                      when not supplied, using the existing master-code pattern.
+ * POST               → issue a certificate; keeps a typed number (409 if taken)
+ *                      or auto-generates CERT#### when blank (master-code pattern).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { trainingCertificateSchema } from '@/lib/validations/learning';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 import { learningAuth, auditLearning, notifyLearning } from '@/lib/learning/shared';
 
 export async function GET(request: NextRequest) {
@@ -48,20 +48,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
-  // Auto-generate CERT### when not supplied — same pattern as CMP###/TPR###.
-  let certificateNumber = parsed.data.certificateNumber;
-  if (!certificateNumber) {
-    const existing = await prisma.trainingCertificate.findMany({
-      where: { companyId },
-      select: { certificateNumber: true },
-    });
-    certificateNumber = nextSequentialCode(existing.map((r) => r.certificateNumber), 'CERT', 4);
-  } else {
-    const dup = await prisma.trainingCertificate.findFirst({
-      where: { companyId, certificateNumber },
-    });
-    if (dup) return NextResponse.json({ error: 'Certificate number already exists' }, { status: 409 });
-  }
+  // A typed number is kept unless taken; a blank one gets the next CERT####
+  // — same pattern as CMP###/TPR###. Deleted rows count too.
+  const existing = await prisma.trainingCertificate.findMany({
+    where: { companyId },
+    select: { certificateNumber: true },
+  });
+  const resolved = typedOrNextCode(parsed.data.certificateNumber, existing.map((r) => r.certificateNumber), 'CERT', 4);
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const certificateNumber = resolved.code;
 
   const record = await prisma.trainingCertificate.create({
     data: {

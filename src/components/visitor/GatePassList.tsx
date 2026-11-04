@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { useToast, StatusFilterTabs } from '@/components/ui';
+import { useToast, PreviewButton, StatusFilterTabs } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import FormModal from '@/components/ui/FormModal';
 import DataTable, { type Column, type Pagination } from '@/components/ui/DataTable';
@@ -353,15 +353,20 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
     fetchPasses();
   };
 
-  const exportCSV = () => {
+  // Built once per click and shared by Export CSV and its Preview, so the preview is the saved file.
+  const csvBlob = () => {
     const headers = ['gatePassNo', 'passType', 'status', 'visitorName', 'mobileNo', 'visitorTypeValue', 'partyName', 'purposeValue', 'visitDate', 'validFrom', 'validTo', 'checkInTime', 'checkOutTime'];
     const rows = passes.map((p) => headers.map((h) => `"${String((p as unknown as Record<string, unknown>)[h] ?? '').replace(/"/g, "'")}"`).join(','));
     const csv = [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
+    return new Blob([csv], { type: 'text/csv' });
+  };
+  const csvName = `${title.replace(/\s+/g, '_')}.csv`;
+
+  const exportCSV = () => {
+    const url = URL.createObjectURL(csvBlob());
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${title.replace(/\s+/g, '_')}.csv`;
+    a.download = csvName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -425,9 +430,12 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
         <div className="flex items-center gap-2">
           {headerAction}
           {showExport && (
-            <button onClick={exportCSV} className="rounded-lg border px-3 py-2 text-sm font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
-              Export CSV
-            </button>
+            <>
+              <PreviewButton size="md" source={async () => csvBlob()} title={`${title} — export`} fileName={csvName} />
+              <button onClick={exportCSV} className="rounded-lg border px-3 py-2 text-sm font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
+                Export CSV
+              </button>
+            </>
           )}
           {allowWalkIn && !readOnly && (
             <button onClick={handleWalkIn} className="inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
@@ -495,6 +503,13 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
           <span className="inline-flex items-center gap-1">
             {['APPROVED', 'CHECKED_IN', 'CHECKED_OUT', 'COMPLETED'].includes(row.status) && (
               <>
+                <PreviewButton
+                  variant="icon"
+                  label="Preview Visitor Pass"
+                  source={`/api/visitor/gate-passes/${row.id}/visitor-pass.pdf`}
+                  title={`Visitor Pass — ${row.gatePassNo}`}
+                  fileName={`visitor-pass-${row.gatePassNo}.pdf`}
+                />
                 <a
                   href={`/api/visitor/gate-passes/${row.id}/visitor-pass.pdf`}
                   target="_blank"
@@ -505,6 +520,13 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
                 >
                   <Icon.File />
                 </a>
+                <PreviewButton
+                  variant="icon"
+                  label="Preview Gate Pass"
+                  source={`/api/visitor/gate-passes/${row.id}/gate-pass.pdf`}
+                  title={`Gate Pass — ${row.gatePassNo}`}
+                  fileName={`gate-pass-${row.gatePassNo}.pdf`}
+                />
                 <a
                   href={`/api/visitor/gate-passes/${row.id}/gate-pass.pdf`}
                   target="_blank"

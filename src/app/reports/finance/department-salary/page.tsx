@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 
 interface Run { id: number; year: number; month: number; status: string }
@@ -88,9 +88,12 @@ export default function DepartmentSalaryBandsPage() {
               />
             </div>
             {runId && (
-              <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/salary-bands?runId=${runId}&format=csv`)}>
-                Export CSV
-              </Button>
+              <>
+                <PreviewButton source={`/api/reports/payroll/salary-bands?runId=${runId}&format=csv`} title="Department-wise Salary Details" fileName={`salary-bands-${runId}.csv`} />
+                <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/salary-bands?runId=${runId}&format=csv`)}>
+                  Export CSV
+                </Button>
+              </>
             )}
           </>
         }

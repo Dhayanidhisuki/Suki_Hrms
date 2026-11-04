@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, StatusFilterTabs, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -150,6 +150,11 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
           </div>
           {run && (
             <>
+              <PreviewButton
+                source={`/api/reports/statutory/${type}?runId=${run.id}&format=csv`}
+                title={`${title} Register — ${MONTHS[run.month - 1]} ${run.year}`}
+                fileName={`${type}-register-${run.year}-${run.month}.csv`}
+              />
               <Button
                 variant="secondary"
                 size="sm"
@@ -157,6 +162,14 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
               >
                 Download CSV
               </Button>
+              {type === 'pf' && (
+                <PreviewButton
+                  label="Preview ECR"
+                  source={`/api/reports/statutory/${type}?runId=${run.id}&format=ecr`}
+                  title={`PF ECR File — ${MONTHS[run.month - 1]} ${run.year}`}
+                  fileName={`ECR_${run.year}_${run.month}.txt`}
+                />
+              )}
               {type === 'pf' && (
                 <Button
                   variant="primary"
@@ -167,6 +180,14 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
                 </Button>
               )}
               {type === 'esi' && (
+                <PreviewButton
+                  label="Preview MC"
+                  source={`/api/reports/statutory/${type}?runId=${run.id}&format=mc`}
+                  title={`ESI MC File — ${MONTHS[run.month - 1]} ${run.year}`}
+                  fileName={`ESI_MC_${run.year}_${run.month}.csv`}
+                />
+              )}
+              {type === 'esi' && (
                 <Button
                   variant="primary"
                   size="sm"
@@ -174,6 +195,14 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
                 >
                   Download MC File
                 </Button>
+              )}
+              {type === 'lwf' && (
+                <PreviewButton
+                  label="Preview LWF Filing"
+                  source={`/api/reports/statutory/${type}?runId=${run.id}&format=lwf`}
+                  title={`LWF Filing — ${MONTHS[run.month - 1]} ${run.year}`}
+                  fileName={`lwf-filing-${run.year}-${run.month}.csv`}
+                />
               )}
               {type === 'lwf' && (
                 <Button

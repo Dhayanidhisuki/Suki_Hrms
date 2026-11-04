@@ -15,6 +15,7 @@
 
 import SlabPage from '@/components/SlabPage';
 import type { Column, FieldDef } from '@/components/ui';
+import { codeField } from '@/components/ui/codeField';
 
 interface DeductionRateRow {
   id: number;
@@ -29,23 +30,16 @@ interface DeductionRateRow {
   [key: string]: unknown;
 }
 
-// Code is auto-generated from Name (slugified, e.g. "Canteen Deduction" →
-// "CANTEEN_DEDUCTION") on Add, and matched against a SalaryComponent's own
-// code for display purposes — so it stays stable on Edit even if Name
-// changes for an unrelated reason, rather than silently breaking that link.
-function generateDeductionRateCode(values: Record<string, string | number | boolean | undefined>): string {
-  return String(values.name ?? '')
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-}
-
+// Code is optional on Add: a typed one is kept; blank lets the server derive
+// it from Name (slugified, e.g. "Canteen Deduction" → "CANTEEN_DEDUCTION").
+// It is matched against a SalaryComponent's own code for display purposes —
+// so it stays stable on Edit even if Name changes for an unrelated reason,
+// rather than silently breaking that link.
 function buildFields(isEditing: boolean): FieldDef[] {
   return [
   isEditing
     ? { name: 'code', label: 'Code', type: 'text', required: true }
-    : { name: 'code', label: 'Code', type: 'text', required: true, hidden: true, compute: generateDeductionRateCode },
+    : codeField({ helpText: 'Type a code, or leave blank and the system derives it from Name (e.g. "Canteen Deduction" → CANTEEN_DEDUCTION).' }),
   { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Canteen Deduction' },
   // Deduction Rates are always a flat currency amount now — no Percent
   // option in the UI (deductionType stays in the schema/DB, just always

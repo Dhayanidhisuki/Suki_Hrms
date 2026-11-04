@@ -11,7 +11,7 @@ import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Search, ShieldCheck, TriangleAlert, Users } from 'lucide-react';
-import { FormModal, KPICard, OverlayModal, useToast, type FieldDef, PageHeader, Button, SearchableSelect, Checkbox, EmptyState, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
+import { FormModal, KPICard, OverlayModal, useToast, type FieldDef, PageHeader, Button, PreviewButton, SearchableSelect, Checkbox, EmptyState, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { dayStatus, type DayStatusBucket } from '@/lib/attendanceDayStatus';
@@ -684,6 +684,7 @@ export default function MonthlyAttendancePage() {
                 <ChevronRight size={16} />
               </button>
             </div>
+            <PreviewButton size="md" source={`/api/biometric/export?year=${year}&month=${month}`} title={`Monthly Attendance — ${month}/${year}`} fileName={`attendance-${year}-${month}.csv`} />
             <Button onClick={() => downloadUrl(`/api/biometric/export?year=${year}&month=${month}`)}>Export CSV</Button>
             {monthStatus === 'OPEN' && (
               <Button variant="primary" disabled={busy || loading || !data.length || isFutureMonth} title={isFutureMonth ? 'A month can only be finalised once it has started' : undefined} onClick={() => setFinaliseOpen(true)}>

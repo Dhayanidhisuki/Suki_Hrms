@@ -9,8 +9,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Button, EmptyState, PageHeader, Spinner, useConfirm, useToast } from '@/components/ui';
-import { ArrowLeft, Check, FileText, Info, MessageSquarePlus, Paperclip, Pencil, Plus, Search, Send, Trash2, Users, X } from 'lucide-react';
+import { Button, EmptyState, FilePreviewModal, PageHeader, Spinner, useConfirm, useToast } from '@/components/ui';
+import { ArrowLeft, Check, Eye, FileText, Info, MessageSquarePlus, Paperclip, Pencil, Plus, Search, Send, Trash2, Users, X } from 'lucide-react';
 import { GroupInfoModal, NewDirectModal, NewGroupModal } from './ChatModals';
 import {
   ACCEPT_ATTACHMENT, MAX_ATTACHMENT, api, avatarColor, dayLabel, fmtBytes, fmtListTime, fmtTime, initials, jsonInit,
@@ -218,6 +218,7 @@ function Conversation({ groupId, summary, onBack, backClass, onInfo, onActivity,
   const [file, setFile] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
   const [editing, setEditing] = useState<{ id: number; body: string } | null>(null);
+  const [previewAttachment, setPreviewAttachment] = useState<ChatMessageRow['attachment']>(null);
   // The chat was deleted, or this login was removed from it (e.g. an old
   // notification link) — show that plainly instead of an error toast.
   const [gone, setGone] = useState(false);
@@ -425,6 +426,15 @@ function Conversation({ groupId, summary, onBack, backClass, onInfo, onActivity,
                               </a>
                             )
                           )}
+                          {m.attachment && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewAttachment(m.attachment)}
+                              className="mb-1 inline-flex items-center gap-1 text-[11px] font-semibold underline-offset-2 hover:underline"
+                            >
+                              <Eye className="h-3 w-3" /> Preview
+                            </button>
+                          )}
                           {m.body && <div className="whitespace-pre-wrap break-words">{m.body}</div>}
                         </>
                       )}
@@ -476,6 +486,15 @@ function Conversation({ groupId, summary, onBack, backClass, onInfo, onActivity,
           </>
         )}
       </footer>
+      {previewAttachment && (
+        <FilePreviewModal
+          open
+          onClose={() => setPreviewAttachment(null)}
+          title={previewAttachment.name ?? 'Attachment'}
+          source={previewAttachment.url}
+          fileName={previewAttachment.name ?? undefined}
+        />
+      )}
     </>
   );
 }

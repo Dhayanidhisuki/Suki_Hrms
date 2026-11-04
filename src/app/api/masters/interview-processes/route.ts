@@ -76,13 +76,13 @@ export async function POST(request: NextRequest) {
 
   const { levels, ...processData } = parsed.data;
 
-  // The Process ID is generated (PRC001, PRC002 …) — never typed. A code passed in by another
-  // caller is still honoured, but must be unique among live processes.
+  // A Process ID the admin typed is kept, but must be unique among live processes; a blank one
+  // is generated (PRC001, PRC002 …).
   if (!processData.processCode) {
     processData.processCode = await nextAutoCode('interviewProcess', 'processCode', AUTO_CODE_PREFIX.interviewProcess);
   } else {
     const taken = await prisma.interviewProcess.findFirst({ where: { processCode: processData.processCode, deletedAt: null }, select: { id: true } });
-    if (taken) return NextResponse.json({ error: `Process ID "${processData.processCode}" already exists.` }, { status: 409 });
+    if (taken) return NextResponse.json({ error: `Code "${processData.processCode}" is already in use` }, { status: 409 });
   }
 
   const total = levels.reduce((s, l) => s + l.weightage, 0);

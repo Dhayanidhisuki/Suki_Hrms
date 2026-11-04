@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { loanTypeSchema } from '@/lib/validations/master';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -36,11 +36,12 @@ export async function POST(request: NextRequest) {
   const parsed = loanTypeSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
-  // Code is always server-generated — ignore whatever (if anything) the
-  // client sent. Scans all rows, deleted included, since code stays unique
-  // even after a soft delete.
+  // A typed code is kept; a blank one is generated. Scans all rows, deleted
+  // included, since code stays unique even after a soft delete.
   const existingCodes = await prisma.loanType.findMany({ select: { code: true } });
-  const code = nextSequentialCode(existingCodes.map((c) => c.code), 'LN');
+  const resolved = typedOrNextCode(parsed.data.code, existingCodes.map((c) => c.code), 'LN');
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const { code } = resolved;
 
   const record = await prisma.loanType.create({ data: { ...parsed.data, code } });
   return NextResponse.json(record, { status: 201 });

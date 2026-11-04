@@ -8,7 +8,7 @@
 import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { PageHeader, SectionCard, SearchableSelect, Button, Alert, useToast } from '@/components/ui';
+import { PageHeader, SectionCard, SearchableSelect, Button, Alert, PreviewButton, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -138,7 +138,14 @@ function BankFileContent() {
           </div>
         </div>
 
-        <div className="mt-4 flex justify-end">
+        <div className="mt-4 flex justify-end gap-2">
+          <PreviewButton
+            size="md"
+            disabled={!selectedRun || !selectedTemplate}
+            source={`/api/payroll/runs/${selectedRun}/bank-file?templateId=${selectedTemplate}`}
+            title="Bank File"
+            fileName={`bank-file-${selectedRun}.txt`}
+          />
           <Button
             variant="primary"
             leftIcon={<Icon name="download" size={16} />}

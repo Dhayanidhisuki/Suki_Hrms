@@ -82,18 +82,31 @@ function triggerDownload(filename: string, blob: Blob): void {
   URL.revokeObjectURL(url);
 }
 
-/** Post the spec to the server and download the styled workbook it returns. */
-export async function downloadXlsx(filename: string, spec: SheetSpec): Promise<void> {
+/**
+ * Post the spec to the server and return the styled workbook it builds — the
+ * file downloadXlsx saves, as a Blob for the in-app Preview (FilePreview.tsx).
+ */
+export async function xlsxBlob(filename: string, spec: SheetSpec): Promise<Blob> {
   const res = await fetch('/api/reports/payroll/export-xlsx', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...spec, filename }),
   });
   if (!res.ok) throw new Error('Could not build the Excel file');
-  triggerDownload(filename, await res.blob());
+  return res.blob();
+}
+
+/** Post the spec to the server and download the styled workbook it returns. */
+export async function downloadXlsx(filename: string, spec: SheetSpec): Promise<void> {
+  triggerDownload(filename, await xlsxBlob(filename, spec));
+}
+
+/** The file downloadCsv saves, as a Blob for the in-app Preview. */
+export function csvBlob(csv: string): Blob {
+  // BOM so Excel reads UTF-8 correctly rather than mojibake.
+  return new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
 }
 
 export function downloadCsv(filename: string, csv: string): void {
-  // BOM so Excel reads UTF-8 correctly rather than mojibake.
-  triggerDownload(filename, new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' }));
+  triggerDownload(filename, csvBlob(csv));
 }

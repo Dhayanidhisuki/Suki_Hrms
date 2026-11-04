@@ -21,12 +21,13 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { downloadXlsx, buildCsv, downloadCsv, type Cell } from '@/lib/payroll/incentiveExport';
+import { downloadXlsx, buildCsv, csvBlob, downloadCsv, type Cell } from '@/lib/payroll/incentiveExport';
 import {
   Alert,
   Button,
   DataTable,
   PageHeader,
+  PreviewButton,
   SearchableSelect,
   SectionCard,
   Spinner,
@@ -294,16 +295,23 @@ export default function SalaryRegisterPage() {
     }
   }
 
-  function onExportCsv() {
+  // The CSV text both Export CSV and its Preview use.
+  function csvText() {
     const spec = exportSpec();
-    if (!spec) return;
-    const csv = buildCsv({
+    if (!spec) return null;
+    return buildCsv({
       titleRows: spec.titleRows,
       header: REGISTER_COLUMNS.map((c) => c.label),
       rows: spec.rows,
       totalRow: spec.totalRow,
     });
-    downloadCsv(`salary_register_${year}_${String(month).padStart(2, '0')}.csv`, csv);
+  }
+  const csvName = `salary_register_${year}_${String(month).padStart(2, '0')}.csv`;
+
+  function onExportCsv() {
+    const csv = csvText();
+    if (csv === null) return;
+    downloadCsv(csvName, csv);
   }
 
   const tableColumns = useMemo<Column<RegisterRow>[]>(() => VISIBLE_COLUMNS.map((c) => ({
@@ -335,6 +343,13 @@ export default function SalaryRegisterPage() {
             >
               Component detail view
             </Link>
+            <PreviewButton
+              disabled={!data?.rows.length}
+              source={data?.rows.length ? async () => csvBlob(csvText() ?? '') : null}
+              title={`Salary Register — ${month}/${year}`}
+              fileName={csvName}
+              onDownload={onExportCsv}
+            />
             <Button variant="secondary" size="sm" onClick={onExportCsv} disabled={!data?.rows.length}>Export CSV</Button>
             <Button variant="primary" size="sm" onClick={() => void onExportXlsx()} disabled={!data?.rows.length || exporting}>Export Excel</Button>
           </div>

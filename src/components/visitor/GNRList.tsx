@@ -3,7 +3,7 @@
 import { Pencil, Trash2 } from 'lucide-react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useToast, RowAction, StatusFilterTabs } from '@/components/ui';
+import { useToast, PreviewButton, RowAction, StatusFilterTabs } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import DataTable, { type Column, type Pagination } from '@/components/ui/DataTable';
 import { formatGnrStatus, gnrStatusTone } from '@/lib/gnr-helpers';
@@ -239,18 +239,23 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
     fetchGnrs();
   };
 
-  const exportCSV = () => {
+  // Shared by Export CSV and its Preview, so the preview is the saved file.
+  const csvBlob = () => {
     const headers = ['gnrNo', 'dcNo', 'dcDate', 'movementType', 'status', 'counterpartyName', 'vehicleNumber', 'lineItems'];
     const rows = gnrs.map((g) => headers.map((h) => {
       const v = h === 'lineItems' ? (g.lineItems?.length ?? 0) : (g as unknown as Record<string, unknown>)[h];
       return `"${String(v ?? '').replace(/"/g, "'")}"`;
     }).join(','));
     const csv = [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
+    return new Blob([csv], { type: 'text/csv' });
+  };
+  const csvName = `${title.replace(/\s+/g, '_')}.csv`;
+
+  const exportCSV = () => {
+    const url = URL.createObjectURL(csvBlob());
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${title.replace(/\s+/g, '_')}.csv`;
+    a.download = csvName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -286,9 +291,12 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
         <div className="flex items-center gap-2">
           {headerAction}
           {showExport && (
-            <button onClick={exportCSV} className="rounded-lg border px-3 py-2 text-sm font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
-              Export CSV
-            </button>
+            <>
+              <PreviewButton size="md" source={async () => csvBlob()} title={`${title} — export`} fileName={csvName} />
+              <button onClick={exportCSV} className="rounded-lg border px-3 py-2 text-sm font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
+                Export CSV
+              </button>
+            </>
           )}
           {showAdd && !readOnly && (
             <button onClick={handleAdd} className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--primary)' }}>
@@ -347,6 +355,9 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
                   onChange={(e) => void uploadDc(row.id, e)}
                 />
               </label>
+            )}
+            {row.dcDocumentUrl && (
+              <PreviewButton variant="icon" label="Preview DC document" source={row.dcDocumentUrl} title={`DC document — ${row.gnrNo}`} fileName={`dc-${row.gnrNo}`} />
             )}
             {row.dcDocumentUrl && (
               <a href={row.dcDocumentUrl} target="_blank" rel="noopener noreferrer" title="View DC document" className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--primary)' }}>DC Doc</a>

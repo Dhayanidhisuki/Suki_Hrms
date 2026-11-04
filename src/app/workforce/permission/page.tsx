@@ -13,8 +13,8 @@
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Users, Clock, CircleAlert, Timer } from 'lucide-react';
-import { DataTable, StatusBadge, PageHeader, SectionCard, KPICard, KPIGrid, Button, SearchableSelect, ConfirmDialog, useToast, type Column } from '@/components/ui';
-import { handleExport } from '@/lib/export-utils';
+import { DataTable, StatusBadge, PageHeader, SectionCard, KPICard, KPIGrid, Button, SearchableSelect, ConfirmDialog, PreviewButton, useToast, type Column } from '@/components/ui';
+import { handleExport, exportBlob, type ExportOptions } from '@/lib/export-utils';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
@@ -159,6 +159,18 @@ export default function PermissionPolicyPage() {
 
   const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' };
 
+  // Shared by the export buttons and Preview, so the preview is exactly the saved file.
+  const exportOptions = (fmt: 'csv' | 'excel' | 'pdf'): ExportOptions => ({
+    filename: `permission-usage_${year}-${String(month).padStart(2, '0')}`,
+    data: dropdowns.filtered.map((r) => ({
+      [EMP_ID_LABEL]: r.employeeCode, Employee: r.employeeName, Department: r.department ?? '',
+      Approved: r.approvedHours, Awaiting: r.pendingHours, Used: r.usedHours,
+      Remaining: r.remainingHours, 'Over Allowance': r.excessHours,
+    })),
+    format: fmt,
+    title: `Permission Usage — ${MONTHS[month - 1].label} ${year}`,
+  });
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -208,24 +220,21 @@ export default function PermissionPolicyPage() {
           />
         </div>
         <div className="flex items-center gap-2">
+          <PreviewButton
+            source={() => exportBlob(exportOptions('pdf')).then((x) => x.blob)}
+            title={`Permission Usage — ${MONTHS[month - 1].label} ${year}`}
+            fileName={`permission-usage_${year}-${String(month).padStart(2, '0')}.pdf`}
+            variant="primary"
+            size="sm"
+            disabled={dropdowns.filtered.length === 0}
+          />
           {(['csv', 'excel', 'pdf'] as const).map((fmt) => (
             <Button
               key={fmt}
               size="sm"
               variant="primary"
               disabled={dropdowns.filtered.length === 0}
-              onClick={() =>
-                handleExport({
-                  filename: `permission-usage_${year}-${String(month).padStart(2, '0')}`,
-                  data: dropdowns.filtered.map((r) => ({
-                    [EMP_ID_LABEL]: r.employeeCode, Employee: r.employeeName, Department: r.department ?? '',
-                    Approved: r.approvedHours, Awaiting: r.pendingHours, Used: r.usedHours,
-                    Remaining: r.remainingHours, 'Over Allowance': r.excessHours,
-                  })),
-                  format: fmt,
-                  title: `Permission Usage — ${MONTHS[month - 1].label} ${year}`,
-                })
-              }
+              onClick={() => handleExport(exportOptions(fmt))}
             >
               {fmt.toUpperCase()}
             </Button>

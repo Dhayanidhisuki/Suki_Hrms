@@ -19,13 +19,14 @@
 'use client';
 
 import { Fragment, useState, useEffect, useCallback, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
-import { downloadXlsx, buildCsv, downloadCsv, type Cell } from '@/lib/payroll/incentiveExport';
+import { downloadXlsx, buildCsv, csvBlob, downloadCsv, type Cell } from '@/lib/payroll/incentiveExport';
 import {
   Alert,
   Button,
   DataTable,
   OverlayModal,
   PageHeader,
+  PreviewButton,
   SearchableSelect,
   SectionCard,
   Spinner,
@@ -520,6 +521,8 @@ export default function OtOtherIncentiveReportPage() {
       buildCsv(spec)
     );
   };
+  // The same CSV as Download CSV, for the in-app Preview.
+  const previewCsv = async () => csvBlob(buildCsv(buildExportSpec()));
 
   const yearOptions = Array.from({ length: 6 }, (_, i) => now.getFullYear() - 4 + i);
 
@@ -613,6 +616,13 @@ export default function OtOtherIncentiveReportPage() {
         description="One month’s OT and incentive figures, the per-department summary, or the trailing 12-month trend — exports mirror the manual workbook."
         actions={
           <>
+            <PreviewButton
+              disabled={exportDisabled}
+              source={previewCsv}
+              title={`OT & Other Incentive Register — ${month}/${year}`}
+              fileName={`overtime-salary-${year}-${String(month).padStart(2, '0')}.csv`}
+              onDownload={downloadCsvFile}
+            />
             <Button
               size="sm"
               variant="secondary"

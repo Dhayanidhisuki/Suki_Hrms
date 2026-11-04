@@ -21,6 +21,7 @@ import {
   SearchableSelect,
   SectionCard,
   useToast,
+  PreviewButton,
   type Column,
   type FieldDef,
 } from '@/components/ui';
@@ -180,7 +181,7 @@ export default function ConfirmationPendingPage() {
       setPage(1);
     };
 
-  const handleExport = () => {
+  const exportCsvBlob = () => {
     const header = ['S.No', EMP_ID_LABEL, REFERENCE_ID_LABEL, 'Employee Name', 'Department', 'Designation', 'Type', 'Date of Joining', 'Probation End Date', 'Days Overdue'];
     const esc = (v: unknown) => {
       const s = v == null ? '' : String(v);
@@ -191,10 +192,15 @@ export default function ConfirmationPendingPage() {
       r.employeeType?.name ?? '', formatDateNumeric(r.joinDate, ''), formatDateNumeric(r.probationEndDate, ''), daysOverdue(r.probationEndDate),
     ]);
     const csv = [header, ...rows].map((row) => row.map(esc).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    return new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  };
+  const exportFileName = `pending-confirmations-${new Date().toISOString().slice(0, 10)}.csv`;
+
+  const handleExport = () => {
+    const url = URL.createObjectURL(exportCsvBlob());
     const a = document.createElement('a');
     a.href = url;
-    a.download = `pending-confirmations-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = exportFileName;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -316,6 +322,12 @@ export default function ConfirmationPendingPage() {
                 setRangeTo(t);
                 setPage(1);
               }}
+            />
+            <PreviewButton
+              size="md"
+              source={filtered.length === 0 ? null : async () => exportCsvBlob()}
+              title="Pending confirmations"
+              fileName={exportFileName}
             />
             <Button variant="primary" onClick={handleExport} disabled={filtered.length === 0} leftIcon={<Icon name="download" size={16} />}>
               Export

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { benefitRateSchema } from '@/lib/validations/master';
 import type { z } from 'zod';
@@ -66,10 +66,11 @@ export async function POST(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
   const body = await request.json();
-  // Code is server-generated (BEN001, BEN002…) — whatever the client sent is ignored.
+  // A typed code is kept unless this company already has it; blank gets the next BEN001, BEN002…
   const taken = await prisma.benefitRateByEmployeeType.findMany({ where: { companyId: Number(body?.companyId) || 0 }, select: { code: true } });
-  const code = nextSequentialCode(taken.map((r) => r.code), 'BEN');
-  const parsed = benefitRateSchema.safeParse({ ...body, code });
+  const resolved = typedOrNextCode(body?.code, taken.map((r) => r.code), 'BEN');
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const parsed = benefitRateSchema.safeParse({ ...body, code: resolved.code });
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
   const existing = await prisma.benefitRateByEmployeeType.findFirst({

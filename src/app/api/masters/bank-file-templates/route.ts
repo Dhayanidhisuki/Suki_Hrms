@@ -5,7 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { bankFileTemplateSchema } from '@/lib/validations/master';
@@ -41,11 +41,12 @@ export async function POST(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 
-  // Code is server-generated (BFT001, BFT002…) — whatever the client sent is ignored.
+  // A typed code is kept unless this company already has it; blank gets the next BFT001, BFT002…
   const taken = await prisma.bankFileTemplate.findMany({ where: { companyId: scope.companyId }, select: { code: true } });
-  const code = nextSequentialCode(taken.map((r) => r.code), 'BFT');
   const incoming = await request.json().catch(() => null);
-  const parsed = bankFileTemplateSchema.safeParse(incoming ? { ...incoming, code } : incoming);
+  const resolved = typedOrNextCode(incoming?.code, taken.map((r) => r.code), 'BFT');
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const parsed = bankFileTemplateSchema.safeParse(incoming ? { ...incoming, code: resolved.code } : incoming);
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }

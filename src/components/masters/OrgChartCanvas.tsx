@@ -16,8 +16,8 @@
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Download, Maximize2, Minus, Plus } from 'lucide-react';
-import { useToast } from '@/components/ui';
+import { ChevronDown, ChevronRight, Download, Eye, Maximize2, Minus, Plus } from 'lucide-react';
+import { FilePreviewModal, useToast } from '@/components/ui';
 import { empId } from '@/lib/employeeId';
 
 export interface OrgNode {
@@ -86,6 +86,8 @@ export default function OrgChartCanvas({
 }) {
   const [zoom, setZoom] = useState(1);
   const [downloading, setDownloading] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const pngName = `org-chart-${new Date().toISOString().slice(0, 10)}.png`;
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const toast = useToast();
@@ -169,10 +171,9 @@ export default function OrgChartCanvas({
    * `scale: 2` (a html2canvas option, unrelated to the chart's own zoom)
    * is what actually controls the exported image's resolution.
    */
-  const handleDownload = useCallback(async () => {
+  const renderPng = useCallback(async (): Promise<Blob> => {
     const node = contentRef.current;
-    if (!node || count === 0) return;
-    setDownloading(true);
+    if (!node) throw new Error('Nothing to export');
     const prevTransform = node.style.transform;
     try {
       node.style.transform = 'none';
@@ -185,19 +186,31 @@ export default function OrgChartCanvas({
         height,
         useCORS: true,
       });
-      const url = canvas.toDataURL('image/png');
+      return await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Failed to export chart'))), 'image/png'),
+      );
+    } finally {
+      node.style.transform = prevTransform;
+    }
+  }, [width, height]);
+
+  const handleDownload = useCallback(async () => {
+    if (!contentRef.current || count === 0) return;
+    setDownloading(true);
+    try {
+      const url = URL.createObjectURL(await renderPng());
       const link = document.createElement('a');
       link.href = url;
-      link.download = `org-chart-${new Date().toISOString().slice(0, 10)}.png`;
+      link.download = pngName;
       link.click();
+      URL.revokeObjectURL(url);
       toast.success('Org chart downloaded');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to export chart');
     } finally {
-      node.style.transform = prevTransform;
       setDownloading(false);
     }
-  }, [count, width, height, toast]);
+  }, [count, renderPng, pngName, toast]);
 
   /** Flattened for rendering; connectors are drawn from each parent. */
   const all = useMemo(() => {
@@ -262,6 +275,17 @@ export default function OrgChartCanvas({
               <span>Fit</span>
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => setPreviewing(true)}
+            disabled={downloading || count === 0}
+            className="flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 hover:opacity-70 disabled:cursor-not-allowed disabled:opacity-40"
+            style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+            aria-label="Preview chart as PNG"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            <span>Preview</span>
+          </button>
           <button
             type="button"
             onClick={handleDownload}
@@ -411,6 +435,9 @@ export default function OrgChartCanvas({
           </div>
         )}
       </div>
+      {previewing && (
+        <FilePreviewModal open onClose={() => setPreviewing(false)} title="Org chart" source={renderPng} fileName={pngName} />
+      )}
     </div>
   );
 }

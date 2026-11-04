@@ -9,7 +9,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, DataTable, PageHeader, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, PageHeader, PreviewButton, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
 import { ReportDonutCard, BREAKDOWN_GOOD, BREAKDOWN_MUTED } from '@/components/ui/ReportBreakdown';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
@@ -34,6 +34,14 @@ interface PayslipSummaryRow {
 }
 
 const MAX_RANGE_MONTHS = 12;
+
+// One employee's FORM-25B payslip PDF for a 'YYYY-MM' period — the Download and the Preview use the same URL.
+const payslipUrl = (employeeId: number, period: string) => {
+  const [py, pm] = period.split('-');
+  const qs = new URLSearchParams({ year: py, month: String(Number(pm)), employeeId: String(employeeId), format: 'pdf' });
+  return `/api/reports/payroll/payslip?${qs.toString()}`;
+};
+const downloadPdf = (employeeId: number, period: string) => downloadUrl(payslipUrl(employeeId, period));
 
 export default function PayslipReportPage() {
   // Same Date control as the Dashboard (quick picks + From / To). The payslip
@@ -88,12 +96,6 @@ export default function PayslipReportPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
-
-  const downloadPdf = (employeeId: number, period: string) => {
-    const [py, pm] = period.split('-');
-    const qs = new URLSearchParams({ year: py, month: String(Number(pm)), employeeId: String(employeeId), format: 'pdf' });
-    downloadUrl(`/api/reports/payroll/payslip?${qs.toString()}`);
-  };
 
   const searchedRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -179,15 +181,27 @@ export default function PayslipReportPage() {
       label: '',
       icon: false,
       render: (r) => (
-        <Button
-          variant="secondary"
-          size="xs"
-          onClick={() => downloadPdf(r.employeeId, r.period)}
-          disabled={!r.hasPayslip}
-          title={r.hasPayslip ? 'Download payslip PDF' : 'No processed payroll for this month'}
-          aria-label={r.hasPayslip ? 'Download payslip PDF' : 'No processed payroll for this month'}
-          leftIcon={<Icon name="download" size={13} />}
-        />
+        <div className="flex items-center justify-end gap-1">
+          <PreviewButton
+            variant="secondary"
+            size="xs"
+            iconOnly
+            label={r.hasPayslip ? 'Preview payslip PDF' : 'No processed payroll for this month'}
+            source={payslipUrl(r.employeeId, r.period)}
+            disabled={!r.hasPayslip}
+            title={`Payslip — ${r.employeeName} · ${formatMonthKey(r.period)}`}
+            fileName={`payslip-${r.employeeCode}-${r.period}.pdf`}
+          />
+          <Button
+            variant="secondary"
+            size="xs"
+            onClick={() => downloadPdf(r.employeeId, r.period)}
+            disabled={!r.hasPayslip}
+            title={r.hasPayslip ? 'Download payslip PDF' : 'No processed payroll for this month'}
+            aria-label={r.hasPayslip ? 'Download payslip PDF' : 'No processed payroll for this month'}
+            leftIcon={<Icon name="download" size={13} />}
+          />
+        </div>
       ),
     },
   ], []);

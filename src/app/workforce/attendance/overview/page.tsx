@@ -18,7 +18,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Building2, Download, User } from 'lucide-react';
-import { SearchableSelect, useToast, StatusBadge, SummaryList, MiniBarChart, Tabs, Button, EmptyState, attendanceStatusTone, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
+import { SearchableSelect, useToast, StatusBadge, SummaryList, MiniBarChart, Tabs, Button, PreviewButton, EmptyState, attendanceStatusTone, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
@@ -695,6 +695,12 @@ function OverviewInner() {
               {data.monthStatus === 'FROZEN' ? '🔒 Frozen' : data.monthStatus}
             </StatusBadge>
           )}
+          <PreviewButton
+            className="h-10"
+            source={`/api/biometric/export?year=${year}&month=${month}${employeeId ? `&employeeId=${employeeId}` : ''}`}
+            title={`Attendance Report — ${month}/${year}`}
+            fileName={`attendance-${year}-${month}.csv`}
+          />
           <Button
             variant="primary"
             size="sm"

@@ -5,6 +5,7 @@ import { ReactNode, useState } from "react";
 import { ArrowRight, Download, FileSpreadsheet, FileText, type LucideIcon } from "lucide-react";
 import PageHeader from "./PageHeader";
 import Button from "./Button";
+import { PreviewButton } from "./FilePreview";
 import StatusBadge, { statusTone } from "./StatusBadge";
 import { ModuleKpiRow, type ModuleKpiItem } from "./ModuleKpiRow";
 import { TableSkeleton } from "./LoadingSkeleton";
@@ -273,6 +274,14 @@ export function ReportHub({
                 </p>
               </div>
               <div className="inline-flex overflow-hidden rounded-xl border border-[var(--border-main)] bg-[var(--bg-card)] shadow-xs">
+                <PreviewButton
+                  variant="ghost"
+                  className="rounded-none border-r border-[var(--border-main)]"
+                  disabled={!!busy}
+                  source={exportUrl("pdf")}
+                  title={previewTitle ?? title}
+                  fileName="report.pdf"
+                />
                 <Button
                   type="button"
                   size="sm"
@@ -338,7 +347,7 @@ export function ReportHub({
                         </th>
                       ))}
                       {previewRowDownload && (
-                        <th className="w-16 px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        <th className="w-24 px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                           {previewRowDownload.label ?? "PDF"}
                         </th>
                       )}
@@ -374,15 +383,28 @@ export function ReportHub({
                           })}
                           {previewRowDownload && (
                             <td className="px-3 py-2.5 text-right">
-                              <button
-                                type="button"
-                                title={canDownload ? "Download PDF" : "No document available"}
-                                disabled={!canDownload || rowBusyKey === key}
-                                onClick={() => void downloadRow(row, key)}
-                                className="inline-flex rounded-lg p-1.5 text-[var(--primary)] hover:bg-[var(--primary-light)] disabled:pointer-events-none disabled:opacity-40"
-                              >
-                                <Download className="h-3.5 w-3.5" />
-                              </button>
+                              <span className="inline-flex items-center justify-end gap-1">
+                                <PreviewButton
+                                  variant="icon"
+                                  source={canDownload ? previewRowDownload.getUrl(row) : null}
+                                  disabled={!canDownload}
+                                  label={canDownload ? "Preview PDF" : "No document available"}
+                                  title={previewRowDownload.getFilename?.(row) ?? title}
+                                  fileName={
+                                    previewRowDownload.getFilename?.(row) ??
+                                    `report_${key.replace(/[^\w-]+/g, "_")}.pdf`
+                                  }
+                                />
+                                <button
+                                  type="button"
+                                  title={canDownload ? "Download PDF" : "No document available"}
+                                  disabled={!canDownload || rowBusyKey === key}
+                                  onClick={() => void downloadRow(row, key)}
+                                  className="inline-flex rounded-lg p-1.5 text-[var(--primary)] hover:bg-[var(--primary-light)] disabled:pointer-events-none disabled:opacity-40"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                </button>
+                              </span>
                             </td>
                           )}
                         </tr>

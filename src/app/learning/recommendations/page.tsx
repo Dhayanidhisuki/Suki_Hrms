@@ -7,10 +7,10 @@
  */
 
 import { useState, useEffect, useMemo } from 'react';
-import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
+import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, StatusBadge } from '@/components/ui';
 import type { BadgeTone, Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
-import { exportXlsx } from '@/lib/exportXlsx';
+import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
 import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -96,6 +96,8 @@ export default function RecommendationsPage() {
 
   const unmatched = rows.filter((r) => r.programs.length === 0).length;
 
+  const exportRows = () => rows.map((r) => ({ [EMP_ID_LABEL]: empId(r), Employee: r.employeeName, Type: r.itemType, Item: r.itemName, Current: r.currentLevel, Required: r.requiredLevel, Gap: r.gap, Programs: r.programs.map((p) => p.name).join('; ') }));
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -105,13 +107,19 @@ export default function RecommendationsPage() {
         actions={
           <>
             <input value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} placeholder="Employee ID" type="number" className="form-control w-32" />
+            <PreviewButton
+              source={async () => xlsxBlob(exportRows(), 'Recommendations')} disabled={!rows.length}
+              title="Training Recommendations"
+              fileName="training-recommendations.xlsx"
+              size="md"
+            />
             <Button
-              onClick={() => exportCsv('training-recommendations.csv', rows.map((r) => ({ [EMP_ID_LABEL]: empId(r), Employee: r.employeeName, Type: r.itemType, Item: r.itemName, Current: r.currentLevel, Required: r.requiredLevel, Gap: r.gap, Programs: r.programs.map((p) => p.name).join('; ') })))}
+              onClick={() => exportCsv('training-recommendations.csv', exportRows())}
             >
               Export CSV
             </Button>
             <Button
-              onClick={() => exportXlsx('training-recommendations.xlsx', rows.map((r) => ({ [EMP_ID_LABEL]: empId(r), Employee: r.employeeName, Type: r.itemType, Item: r.itemName, Current: r.currentLevel, Required: r.requiredLevel, Gap: r.gap, Programs: r.programs.map((p) => p.name).join('; ') })), 'Recommendations')}
+              onClick={() => exportXlsx('training-recommendations.xlsx', exportRows(), 'Recommendations')}
             >
               Export Excel
             </Button>

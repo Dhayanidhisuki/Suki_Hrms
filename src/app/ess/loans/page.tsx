@@ -7,11 +7,11 @@
 'use client';
 
 import { useState, useEffect, useCallback, Fragment } from 'react';
-import { Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone } from '@/components/ui';
+import { Button, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import Icon from '@/components/layout/NavIcons';
-import { handleExport } from '@/lib/export-utils';
+import { handleExport, exportBlob, type ExportOptions } from '@/lib/export-utils';
 import ApplyLoanOnBehalfModal, { fetchOnBehalfOptions, type OnBehalfOptions } from '@/components/loans/ApplyLoanOnBehalfModal';
 
 /** A loan this login raised for someone else (GET /api/payroll/loans/on-behalf?view=raised). */
@@ -142,7 +142,8 @@ export default function EssLoansPage() {
     void fetchAll();
   }, [fetchAll]);
 
-  function exportLoansData(format: 'csv' | 'excel' | 'pdf') {
+  // Shared by the export buttons and Preview, so the preview is exactly the saved file.
+  function loansExportOptions(format: 'csv' | 'excel' | 'pdf'): ExportOptions {
     const exportData = loans.map(l => ({
       'Code': l.code,
       'Type': l.loanType.name,
@@ -155,12 +156,15 @@ export default function EssLoansPage() {
       'Created': new Date(l.createdAt).toLocaleDateString('en-IN', { timeZone: 'UTC' }),
     }));
 
-    handleExport({
+    return {
       filename: 'loans-applications',
       data: exportData,
       format,
       title: 'Loan Applications',
-    });
+    };
+  }
+  function exportLoansData(format: 'csv' | 'excel' | 'pdf') {
+    handleExport(loansExportOptions(format));
   }
 
   async function applyForLoan(e: React.FormEvent) {
@@ -209,6 +213,14 @@ export default function EssLoansPage() {
                 Apply for team member
               </Button>
             ) : null}
+            <PreviewButton
+              source={() => exportBlob(loansExportOptions('pdf')).then((x) => x.blob)}
+              title="Loan Applications — export"
+              fileName="loans-applications.pdf"
+              variant="primary"
+              size="sm"
+              disabled={loans.length === 0}
+            />
             <Button
               variant="primary"
               size="sm"

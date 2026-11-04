@@ -11,7 +11,7 @@
 import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Button, Checkbox, Field, DataTable, FormModal, ConfirmDialog, StatusBadge, Tabs, useToast, SearchableSelect, OverlayModal, type BadgeTone, type FieldDef, type Column } from '@/components/ui';
+import { Button, Checkbox, Field, DataTable, FormModal, ConfirmDialog, StatusBadge, Tabs, useToast, SearchableSelect, OverlayModal, PreviewButton, type BadgeTone, type FieldDef, type Column } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import RepeatableListTab from '@/components/employees/RepeatableListTab';
@@ -514,9 +514,16 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
       action={
         <div className="flex items-center gap-2">
           {hasCurrentRevision && (
-            <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/employees/${employeeId}/ctc?format=csv`)} leftIcon={<Icon name="export" size={14} />}>
-              CTC Break-Up
-            </Button>
+            <>
+              <PreviewButton
+                source={`/api/employees/${employeeId}/ctc?format=csv`}
+                title="CTC Break-Up"
+                fileName={`ctc-${employeeId}.csv`}
+              />
+              <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/employees/${employeeId}/ctc?format=csv`)} leftIcon={<Icon name="export" size={14} />}>
+                CTC Break-Up
+              </Button>
+            </>
           )}
           <Button variant="primary" size="sm" onClick={handleRefresh} disabled={refreshing}>
             {refreshing ? 'Refreshing…' : 'Refresh'}
@@ -2571,6 +2578,13 @@ export default function EmployeeProfilePage() {
                 <Button variant="secondary" size="sm" onClick={() => setChangeStateOpen(true)}>
                   Change State
                 </Button>
+              )}
+              {header.confirmationDate && (
+                <PreviewButton
+                  source={`/api/employees/${employeeId}/confirmation/letter`}
+                  title="Confirmation Letter"
+                  fileName={`confirmation-letter-${employeeId}.pdf`}
+                />
               )}
               {header.confirmationDate && (
                 <a href={`/api/employees/${employeeId}/confirmation/letter`}>

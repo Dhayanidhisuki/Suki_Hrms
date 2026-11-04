@@ -3,14 +3,19 @@
 import { useState, useEffect } from 'react';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
+import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 // §9: Training Method master — delivery/mode classification.
 interface Method { id: number; code: string | null; name: string; delivery: string | null; mode: string | null; description: string | null; isActive: boolean; }
 
+// Edit keeps the plain, editable code field; Add uses the shared one (blank =
+// next MTD### in sequence).
+const editCodeField: FieldDef = { name: 'code', label: 'Method Code', type: 'text', placeholder: 'e.g. CLS, E-LRN' };
+const addCodeField: FieldDef = codeField({ label: 'Method Code', helpText: `e.g. CLS, E-LRN. ${AUTO_CODE_HELP}` });
+
 const fields: FieldDef[] = [
-  { name: 'code', label: 'Method Code', type: 'text', placeholder: 'e.g. CLS, E-LRN' },
   { name: 'name', label: 'Method Name', type: 'text', required: true },
   { name: 'delivery', label: 'Delivery', type: 'select', options: ['INTERNAL', 'EXTERNAL'].map((v) => ({ label: v, value: v })) },
   { name: 'mode', label: 'Mode', type: 'select', options: ['ONLINE', 'OFFLINE', 'BLENDED'].map((v) => ({ label: v, value: v })) },
@@ -112,7 +117,7 @@ export default function MethodsPage() {
 
       <FormModal
         title={editingId ? 'Edit Method' : 'Add Method'}
-        fields={fields}
+        fields={[editingId ? editCodeField : addCodeField, ...fields]}
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}

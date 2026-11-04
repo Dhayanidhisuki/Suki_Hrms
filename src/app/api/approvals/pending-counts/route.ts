@@ -24,6 +24,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { hasPermission } from '@/lib/rbac';
 import { getActor } from '@/lib/recruitment/interview-rules';
 import { listPendingApprovals } from '@/lib/recruitment/pending-approvals';
+import { pendingVerificationCount } from '@/lib/platform/document/verificationQueue';
 
 type CountFn = () => Promise<number>;
 
@@ -191,6 +192,12 @@ export async function GET(request: NextRequest) {
       href: '/approvals/learning/nominations',
       permission: null,
       count: () => prisma.trainingNomination.count({ where: { companyId, status: 'PENDING' } }),
+    },
+    {
+      // Employee-uploaded documents awaiting verification — the same bucket the page's Pending tab lists.
+      href: '/approvals/documents/verification',
+      permission: 'platform.document.verify',
+      count: () => pendingVerificationCount(companyId),
     },
   ];
 

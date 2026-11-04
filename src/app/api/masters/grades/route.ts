@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { gradeSchema } from '@/lib/validations/master';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 
 const designationSelect = { designation: { select: { id: true, name: true } } };
 
@@ -43,10 +43,12 @@ export async function POST(request: NextRequest) {
   const designation = await prisma.designation.findFirst({ where: { id: parsed.data.designationId, deletedAt: null }, select: { id: true } });
   if (!designation) return NextResponse.json({ error: 'Designation not found' }, { status: 400 });
 
-  // Code is always server-generated (GRD001…) — scan deleted rows too since
+  // A typed code is kept, a blank one generated (GRD001…) — scan deleted rows too since
   // Grade.code is globally unique even after a soft delete.
   const existingCodes = await prisma.grade.findMany({ select: { code: true } });
-  const code = nextSequentialCode(existingCodes.map((c) => c.code), 'GRD');
+  const resolved = typedOrNextCode(parsed.data.code, existingCodes.map((c) => c.code), 'GRD');
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const { code } = resolved;
 
   const record = await prisma.grade.create({ data: { ...parsed.data, code }, include: designationSelect });
   return NextResponse.json(record, { status: 201 });

@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, Fragment } from 'react';
-import { Button, DataTable, KPICard, KPIGrid, PageHeader, SectionCard, SearchableSelect, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SectionCard, SearchableSelect, useToast, type Column } from '@/components/ui';
 import { ReportChartCard } from '@/components/ui/ReportCharts';
 import { ReportTreemap } from '@/components/ui/ReportRanked';
 import { ReportLollipopChart, ReportPieChart } from '@/components/ui/ReportVariety';
@@ -196,9 +196,12 @@ export default function HeadcountReportPage() {
         title="Headcount Report"
         description="Employee count by department, employee type, designation, and gender — plus the FY MIS movement grid."
         actions={
-          <Button variant="primary" size="sm" onClick={handleExport} leftIcon={<Icon name="export" size={14} />}>
-            Export CSV
-          </Button>
+          <>
+            <PreviewButton source="/api/reports/headcount?format=csv" title="Headcount Report" fileName="headcount.csv" />
+            <Button variant="primary" size="sm" onClick={handleExport} leftIcon={<Icon name="export" size={14} />}>
+              Export CSV
+            </Button>
+          </>
         }
       />
       {loading ? <div className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div> : data ? (
@@ -239,6 +242,7 @@ export default function HeadcountReportPage() {
                 onChange={(v) => setFy(Number(v))}
               />
             </div>
+            <PreviewButton source={`/api/reports/headcount?fy=${fy}&format=csv`} title={`MIS Headcount — FY ${fy}-${String(fy + 1).slice(-2)}`} fileName={`headcount-mis-${fy}.csv`} />
             <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/reports/headcount?fy=${fy}&format=csv`)} leftIcon={<Icon name="export" size={14} />}>
               CSV
             </Button>

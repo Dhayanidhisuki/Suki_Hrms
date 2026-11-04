@@ -22,6 +22,7 @@ import {
   StatusBadge,
   StatusPillTabs,
   useToast,
+  PreviewButton,
   type BadgeTone,
   type Column,
   type StatusPillItem,
@@ -341,6 +342,7 @@ function EmployeeListPageInner() {
         description={`${pagination.total} employee${pagination.total !== 1 ? 's' : ''}`}
         actions={
           <>
+            <PreviewButton size="md" source={exportHref} title="Employee Master export" fileName={`employee-master-${new Date().toISOString().slice(0, 10)}.xlsx`} />
             <Button variant="secondary" onClick={handleExport} loading={exporting} leftIcon={<Icon name="export" size={16} />}>
               {exporting ? 'Exporting…' : 'Export Excel'}
             </Button>

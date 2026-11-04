@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard, StatusBadge, Spinner,
+  Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, Spinner,
   type BadgeTone, type Column,
 } from '@/components/ui';
 import { FNF_STATUS_TONE } from '@/lib/fnf/workflow';
@@ -131,8 +131,8 @@ export default function FullAndFinalRegisterPage() {
     [tableFilters.activeCount, totals, shownRows],
   );
 
-  const exportExcel = () => {
-    if (shownRows.length === 0) return;
+  // One workbook for both Export Excel and its Preview.
+  const buildWorkbook = () => {
     const sheet = shownRows.map((r) => ({
       'Settlement ID': r.settlementId,
       [EMP_ID_LABEL]: r.employeeCode,
@@ -165,9 +165,17 @@ export default function FullAndFinalRegisterPage() {
     const ws = XLSX.utils.json_to_sheet(sheet);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'F&F Register');
-    const tag = [from, to].filter(Boolean).join('_to_') || 'all';
-    XLSX.writeFile(wb, `fnf-register-${tag}.xlsx`);
+    return wb;
   };
+  const excelName = `fnf-register-${[from, to].filter(Boolean).join('_to_') || 'all'}.xlsx`;
+  const exportExcel = () => {
+    if (shownRows.length === 0) return;
+    XLSX.writeFile(buildWorkbook(), excelName);
+  };
+  const excelBlob = async () =>
+    new Blob([XLSX.write(buildWorkbook(), { bookType: 'xlsx', type: 'array' }) as ArrayBuffer], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
 
   const compositionChartData = useMemo(
     () => [
@@ -217,7 +225,12 @@ export default function FullAndFinalRegisterPage() {
         eyebrow="Payroll Reports"
         title="F&F Settlement Register"
         description="Settlements by last working day, with the component breakdown behind each net. Figures are as stored — never recalculated."
-        actions={<Button variant="primary" onClick={exportExcel} disabled={rows.length === 0}>Export Excel</Button>}
+        actions={
+          <>
+            <PreviewButton size="md" disabled={rows.length === 0} source={excelBlob} title="F&F Settlement Register" fileName={excelName} onDownload={exportExcel} />
+            <Button variant="primary" onClick={exportExcel} disabled={rows.length === 0}>Export Excel</Button>
+          </>
+        }
       />
 
       {error && <Alert tone="danger" onDismiss={() => setError(null)}>{error}</Alert>}

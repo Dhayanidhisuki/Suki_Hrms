@@ -95,12 +95,22 @@ function scan(root: HTMLElement, hidden: HiddenMap): TableInfo[] {
 const CONTROL = 'select, input, textarea, [role="combobox"], [aria-haspopup]';
 
 /**
- * The page's filter row: the closest container before the first table whose
- * children include two or more form controls (e.g. the dropdowns above a table).
+ * The page's filter row: the closest container before a table whose children
+ * include two or more form controls (e.g. the dropdowns above a table). Every
+ * table is tried in page order, not just the first — on Employee Summary the
+ * first table is a breakdown card with no filter row, and the register below
+ * it (which has one) was being missed until that card was hidden.
  */
 function findFilterRow(root: HTMLElement, host: HTMLElement): HTMLElement | null {
-  const table = Array.from(root.querySelectorAll('table')).find((t) => headerCells(t));
-  if (!table) return null;
+  for (const table of Array.from(root.querySelectorAll('table'))) {
+    if (table.parentElement?.closest('table') || !headerCells(table)) continue;
+    const row = filterRowBefore(root, host, table);
+    if (row) return row;
+  }
+  return null;
+}
+
+function filterRowBefore(root: HTMLElement, host: HTMLElement, table: HTMLTableElement): HTMLElement | null {
   let best: HTMLElement | null = null;
   for (const el of Array.from(root.querySelectorAll<HTMLElement>('div'))) {
     if (el === host || host.contains(el) || el.contains(table)) continue;
@@ -168,14 +178,15 @@ function Picker({ pathname, children }: { pathname: string; children: ReactNode 
   const [placed, setPlaced] = useState(false);
 
   const refresh = useCallback(() => {
-    if (!rootRef.current) return;
-    const infos = scan(rootRef.current, hiddenRef.current);
+    if (!rootRef.current || !host) return;
+    const row = findFilterRow(rootRef.current, host);
+    if (row && host.parentElement !== row) row.appendChild(host);
+    setPlaced(Boolean(row));
+    // Columns is offered only inside a page's own filter row. A report without
+    // one (e.g. Employee Summary) gets no picker — and no hiding, since there
+    // would be no way to bring a hidden column back.
+    const infos = scan(rootRef.current, row ? hiddenRef.current : {});
     setTables((prev) => (JSON.stringify(prev) === JSON.stringify(infos) ? prev : infos));
-    if (host) {
-      const row = findFilterRow(rootRef.current, host);
-      if (row && host.parentElement !== row) row.appendChild(host);
-      setPlaced(Boolean(row));
-    }
   }, [host]);
 
   // Re-apply whenever the page re-renders its tables (new data, expand/collapse, filters).
@@ -236,18 +247,16 @@ function Picker({ pathname, children }: { pathname: string; children: ReactNode 
 
   const hiddenCount = tables.reduce((n, t) => n + (hidden[t.key]?.filter((c) => t.columns.includes(c)).length || 0), 0);
 
-  // In the filter row when one exists, otherwise a right-aligned strip above the page.
-  const slot = (inner: ReactNode) =>
-    placed && host ? (
-      createPortal(<div ref={panelRef} className="relative">{inner}</div>, host)
-    ) : (
-      <div className="relative z-30 flex justify-end print:hidden" ref={panelRef}>{inner}</div>
-    );
+  // Only inside the page's filter row. The old fallback — a strip above the
+  // page — made the screen shake: its own open panel (a flex box holding the
+  // button and the checkboxes) looked like a filter row, so the button kept
+  // jumping between the two.
+  const slot = (inner: ReactNode) => (host ? createPortal(<div ref={panelRef} className="relative">{inner}</div>, host) : null);
 
   return (
     <div ref={rootRef}>
       <style>{`[${HIDE_ATTR}]{display:none !important}`}</style>
-      {tables.length > 0 && slot(
+      {placed && tables.length > 0 && slot(
         <>
           <Button
             variant="secondary"

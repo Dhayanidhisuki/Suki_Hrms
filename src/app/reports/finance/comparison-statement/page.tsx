@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { usePersistedState } from '@/hooks/usePersistedState';
@@ -89,6 +89,7 @@ export default function ComparisonStatementPage() {
                 onChange={(v) => setFy(Number(v))}
               />
             </div>
+            <PreviewButton source={`/api/reports/payroll/comparison-statement?financialYear=${fy}&format=csv`} title={`Comparison Statement — FY ${fy}–${(fy + 1) % 100}`} fileName={`comparison-statement-${fy}.csv`} />
             <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/comparison-statement?financialYear=${fy}&format=csv`)}>
               Export CSV
             </Button>

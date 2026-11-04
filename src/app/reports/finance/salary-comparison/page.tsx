@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -113,6 +113,7 @@ export default function SalaryComparisonPage() {
               <SearchableSelect value={month} options={MONTH_OPTIONS} onChange={(v) => setMonth(Number(v))} placeholder="Month" />
             </div>
             <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control w-24" aria-label="Year" />
+            <PreviewButton source={`/api/reports/payroll/salary-comparison?year=${year}&month=${month}&format=csv`} title={`Salary Comparison — ${month}/${year}`} fileName={`salary-comparison-${year}-${month}.csv`} />
             <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/salary-comparison?year=${year}&month=${month}&format=csv`)}>
               Export CSV
             </Button>

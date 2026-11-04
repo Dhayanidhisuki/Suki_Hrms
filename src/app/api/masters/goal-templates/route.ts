@@ -73,7 +73,11 @@ export async function POST(request: NextRequest) {
     const scope = getCompanyId(request);
     if ('error' in scope) return scope.error;
 
-    const parsed = goalTemplateSchema.safeParse(await request.json().catch(() => null));
+    const body = await request.json().catch(() => null);
+    // A blank code means "assign the next one" — drop it so the schema's
+    // min(1) does not reject it.
+    if (body && typeof body.code === 'string' && !body.code.trim()) delete body.code;
+    const parsed = goalTemplateSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
     }
@@ -88,12 +92,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Weightage validation failed', details: weight.errors }, { status: 400 });
     }
 
+    // A typed code is kept unless this company already has it; a blank one
+    // gets the next GT-#### in sequence.
     const code = parsed.data.code ?? (await allocateTemplateCode(scope.companyId));
     const duplicate = await prisma.goalTemplate.findFirst({
       where: { companyId: scope.companyId, code },
       select: { id: true },
     });
-    if (duplicate) return NextResponse.json({ error: 'A template with this code already exists' }, { status: 409 });
+    if (duplicate) return NextResponse.json({ error: `Code "${code}" is already in use` }, { status: 409 });
 
     const createdByUserId = Number(request.headers.get('x-user-id')) || null;
     const { kras, code: _ignored, ...header } = parsed.data;

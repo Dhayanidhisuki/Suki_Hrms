@@ -2,10 +2,11 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, StatusPillTabs, KPICard, KPIGrid } from '@/components/ui';
-import { CalendarClock, CircleCheck, Clock3, Download } from 'lucide-react';
+import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, StatusPillTabs, KPICard, KPIGrid, FilePreviewModal } from '@/components/ui';
+import { CalendarClock, CircleCheck, Clock3, Download, Eye } from 'lucide-react';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { codeField } from '@/components/ui/codeField';
 
 interface ShiftMaster {
   id: number; code: string; name: string; startTime: string; endTime: string;
@@ -81,12 +82,14 @@ export default function ShiftMastersPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const fields: FieldDef[] = useMemo(() => {
     if (editingId) {
       return [{ name: 'code', label: 'Shift Code', type: 'text', disabled: true, helpText: 'Generated automatically' } as FieldDef, ...baseFields];
     }
-    return baseFields;
+    // Add: a typed code is kept, a blank one is assigned by the server (SHF001…).
+    return [codeField({ label: 'Shift Code' }), ...baseFields];
   }, [editingId]);
 
   const fetchData = useCallback(async () => {
@@ -108,7 +111,7 @@ export default function ShiftMastersPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const handleAdd = () => { setEditingId(null); setInitialValues({ isActive: true, graceMinutes: 0, breakMinutes: 0, punchToleranceMinutes: 180 }); setModalOpen(true); };
+  const handleAdd = () => { setEditingId(null); setInitialValues({ code: '', isActive: true, graceMinutes: 0, breakMinutes: 0, punchToleranceMinutes: 180 }); setModalOpen(true); };
   const handleEdit = (row: ShiftMaster) => {
     setEditingId(row.id);
     setInitialValues({
@@ -152,11 +155,8 @@ export default function ShiftMastersPage() {
     toast.success('Shift deleted successfully.');
   };
 
-  const handleExportCsv = useCallback(() => {
-    if (records.length === 0) {
-      toast.warning('Nothing to export for the current filters');
-      return;
-    }
+  // The CSV file itself — shared by Export CSV and Preview, so the preview is exactly the saved file.
+  const buildCsvBlob = useCallback(() => {
     const headers = [
       'Shift Code', 'Name', 'Start', 'End', 'Grace (min)', 'Buffer (min)', 'Break (min)',
       'Night Allowed', 'Snacks Allowed', 'Meals Allowed', 'Status',
@@ -168,7 +168,15 @@ export default function ShiftMastersPage() {
       cell(r.nightAllowed ? 'Yes' : 'No'), cell(r.snacksAllowed ? 'Yes' : 'No'), cell(r.mealsAllowed ? 'Yes' : 'No'),
       cell(r.isActive ? 'Active' : 'Inactive'),
     ].join(','));
-    const blob = new Blob(['\ufeff' + [headers.map(cell).join(','), ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    return new Blob(['\ufeff' + [headers.map(cell).join(','), ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  }, [records]);
+
+  const handleExportCsv = useCallback(() => {
+    if (records.length === 0) {
+      toast.warning('Nothing to export for the current filters');
+      return;
+    }
+    const blob = buildCsvBlob();
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -176,7 +184,7 @@ export default function ShiftMastersPage() {
     link.click();
     URL.revokeObjectURL(url);
     toast.success(`Exported ${records.length} row${records.length === 1 ? '' : 's'}`);
-  }, [records, toast]);
+  }, [records, toast, buildCsvBlob]);
 
   const columns: Column<ShiftMaster>[] = [
     {
@@ -271,6 +279,20 @@ export default function ShiftMastersPage() {
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <button onClick={() => setPreviewOpen(true)} disabled={records.length === 0} className="flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium shadow-sm transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
+            style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}>
+            <Eye className="h-4 w-4" />
+            <span>Preview</span>
+          </button>
+          {previewOpen && (
+            <FilePreviewModal
+              open
+              onClose={() => setPreviewOpen(false)}
+              title="Shift Masters — export"
+              source={() => Promise.resolve(buildCsvBlob())}
+              fileName={`shift-masters-${new Date().toISOString().slice(0, 10)}.csv`}
+            />
+          )}
           <button onClick={handleExportCsv} className="flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium shadow-sm transition hover:opacity-80"
             style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}>
             <Download className="h-4 w-4" />

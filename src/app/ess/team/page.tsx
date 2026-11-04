@@ -11,7 +11,8 @@
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { handleExport } from '@/lib/export-utils';
+import { handleExport, exportBlob, type ExportOptions } from '@/lib/export-utils';
+import { FilePreviewModal } from '@/components/ui';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import LeaveTypeKpiCard, { leaveCardColor } from '@/components/ess/LeaveTypeKpiCard';
@@ -64,6 +65,7 @@ export default function MyTeamPage() {
   const [year, setYear] = useState(new Date().getUTCFullYear());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const f = useTableFilters(members, TEAM_FILTER_DEFS);
 
   useEffect(() => {
@@ -126,14 +128,17 @@ export default function MyTeamPage() {
       return row;
     });
 
+  // Shared by the export buttons and Preview, so the preview is exactly the saved file.
+  const exportOptions = (format: 'excel' | 'pdf'): ExportOptions => ({
+    filename: `my-team-leave-balance-${year}`,
+    title: `My Team — Leave Balance ${year}`,
+    data: exportRows(),
+    format,
+  });
+
   const doExport = (format: 'excel' | 'pdf') => {
     if (f.filtered.length === 0) return;
-    handleExport({
-      filename: `my-team-leave-balance-${year}`,
-      title: `My Team — Leave Balance ${year}`,
-      data: exportRows(),
-      format,
-    });
+    handleExport(exportOptions(format));
   };
 
   const fg = { color: 'var(--text-primary)' };
@@ -159,6 +164,15 @@ export default function MyTeamPage() {
           </select>
           <button
             type="button"
+            onClick={() => setPreviewOpen(true)}
+            disabled={f.filtered.length === 0}
+            className="rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50"
+            style={{ borderColor: 'var(--border-main)', ...fg }}
+          >
+            Preview
+          </button>
+          <button
+            type="button"
             onClick={() => doExport('excel')}
             disabled={f.filtered.length === 0}
             className="rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50"
@@ -177,6 +191,15 @@ export default function MyTeamPage() {
           </button>
         </div>
       </div>
+      {previewOpen && (
+        <FilePreviewModal
+          open
+          onClose={() => setPreviewOpen(false)}
+          title={`My Team — Leave Balance ${year}`}
+          source={() => exportBlob(exportOptions('pdf')).then((x) => x.blob)}
+          fileName={`my-team-leave-balance-${year}.pdf`}
+        />
+      )}
 
       {teamTotalsByType.length > 0 && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

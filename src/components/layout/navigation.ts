@@ -763,6 +763,11 @@ export const navigation: NavModule[] = [
         label: "Learning",
         items: [{ label: "Nomination Approval", short: "Nominations", href: "/approvals/learning/nominations", ready: true }],
       },
+      {
+        label: "Documents",
+        // Documents employees upload from ESS; verifying here and in the Documents module is the same action.
+        items: [{ label: "Document Verification", short: "Verification", href: "/approvals/documents/verification", ready: true }],
+      },
     ],
   },
 

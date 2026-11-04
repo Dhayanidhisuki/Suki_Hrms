@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import SlabPage from '@/components/SlabPage';
 import type { Column, FieldDef, FieldOption } from '@/components/ui';
+import { codeField } from '@/components/ui/codeField';
 
 interface SalaryComponentRef {
   id: number;
@@ -31,21 +32,13 @@ interface PfRateRecord {
   [key: string]: unknown;
 }
 
-// Code is auto-generated (PF-<n>), not typed — mirrors Salary Components'
-// auto-code convention.
-function generatePfRateCode(existing: PfRateRecord[]): string {
-  const nums = existing
-    .map((r) => /^PF-(\d+)$/.exec(r.code))
-    .filter((m): m is RegExpExecArray => m !== null)
-    .map((m) => Number(m[1]));
-  return `PF-${(nums.length ? Math.max(...nums) : 0) + 1}`;
-}
-
-function buildFields(isEditing: boolean, existing: PfRateRecord[], componentOptions: FieldOption[]): FieldDef[] {
+// Code is optional on Add — blank lets the server assign the next PF-<n>
+// (the same auto-code convention as ESI Rates). Editable on Edit.
+function buildFields(isEditing: boolean, componentOptions: FieldOption[]): FieldDef[] {
   return [
     isEditing
       ? { name: 'code', label: 'Code', type: 'text', required: true }
-      : { name: 'code', label: 'Code', type: 'text', required: true, hidden: true, compute: () => generatePfRateCode(existing) },
+      : codeField(),
     { name: 'employeeContributionRate', label: 'Employee Rate %', type: 'number', required: true, step: '0.01', min: 0, max: 100, span: 'half' },
     { name: 'employerContributionRate', label: 'Employer Rate %', type: 'number', required: true, step: '0.01', min: 0, max: 100, span: 'half' },
     { name: 'pensionContributionRate', label: 'Pension Rate %', type: 'number', step: '0.01', min: 0, max: 100, helpText: 'EPS share, e.g. 8.33' },
@@ -130,7 +123,7 @@ export default function PfRatesPage() {
         message: 'Are you sure you want to permanently delete this PF rate? This cannot be undone — to retire a rate version without deleting it, set its Effective To date instead.',
         confirmLabel: 'Delete',
       }}
-      fields={(isEditing, records) => buildFields(isEditing, records, componentOptions)}
+      fields={(isEditing) => buildFields(isEditing, componentOptions)}
       columns={columns}
     />
   );

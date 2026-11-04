@@ -17,6 +17,7 @@ import {
   type Column, type FieldDef,
 } from '@/components/ui';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import { codeField } from '@/components/ui/codeField';
 
 interface Kra {
   id: number;
@@ -99,7 +100,8 @@ export default function KraMasterPage() {
   }, []);
 
   const fields: FieldDef[] = useMemo(() => [
-    // Code is assigned by the server on save (KRA001…) — the form shows it read-only on Edit only.
+    // Read-only on Edit. On Add it is swapped for the optional codeField — a typed code is
+    // kept, a blank one is assigned by the server on save (KRA001…).
     { name: 'code', label: 'KRA Code', type: 'text', disabled: true, helpText: 'Generated automatically' },
     { name: 'name', label: 'KRA Name', type: 'text', required: true, placeholder: 'e.g. Revenue Achievement' },
     { name: 'description', label: 'Description', type: 'textarea', required: true },
@@ -125,7 +127,7 @@ export default function KraMasterPage() {
 
   const handleAdd = () => {
     setEditingId(null);
-    setInitialValues({ status: 'ACTIVE', effectiveFrom: new Date().toISOString().slice(0, 10) });
+    setInitialValues({ code: '', status: 'ACTIVE', effectiveFrom: new Date().toISOString().slice(0, 10) });
     setModalOpen(true);
   };
 
@@ -277,7 +279,7 @@ export default function KraMasterPage() {
       </SectionCard>
       <FormModal
         title={editingId ? 'Edit KRA' : 'Add KRA'}
-        fields={editingId ? fields : fields.filter((f) => f.name !== 'code')}
+        fields={editingId ? fields : fields.map((f) => (f.name === 'code' ? codeField({ label: 'KRA Code' }) : f))}
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}

@@ -38,6 +38,7 @@ import {
   KPICard,
   KPIGrid,
   PageHeader,
+  PreviewButton,
   SectionCard,
   StatusBadge,
   type BadgeTone,
@@ -71,6 +72,23 @@ interface RuntimeRow {
 }
 
 const TEMPLATE_FILENAME = 'employee-bulk-upload-template.xlsx';
+const ERROR_FILENAME = 'employee-bulk-upload-errors.xlsx';
+
+/** A SheetJS workbook as an .xlsx Blob — what XLSX.writeFile would save. */
+function xlsxBlob(wb: XLSX.WorkBook): Blob {
+  return new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+}
+
+function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 const PHASES: Phase[] = ['basic', 'jobProfile', 'kyc'];
 const PHASE_LABEL: Record<Phase, string> = { basic: 'Basic', jobProfile: 'Job Profile', kyc: 'KYC' };
 
@@ -167,28 +185,25 @@ export default function BulkUploadEmployeesPage() {
     []
   );
 
+  /** The template workbook as a Blob — shared by Download and the in-app Preview. */
+  const templateBlob = async (): Promise<Blob> => {
+    const { masters } = await loadMasters();
+    // The styled template is built server-side (exceljs can't run in the
+    // browser); if that fails, fall back to the plain one built here —
+    // same sheets and columns, just unstyled.
+    const res = await fetch('/api/employees/bulk-upload/template', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ referenceColumns: templateReferenceColumns(masters) }),
+    }).catch(() => null);
+    if (!res?.ok) return xlsxBlob(buildTemplateWorkbook(masters));
+    return res.blob();
+  };
+
   const downloadTemplate = async () => {
     setDownloading(true);
     try {
-      const { masters } = await loadMasters();
-      // The styled template is built server-side (exceljs can't run in the
-      // browser); if that fails, fall back to the plain one built here —
-      // same sheets and columns, just unstyled.
-      const res = await fetch('/api/employees/bulk-upload/template', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ referenceColumns: templateReferenceColumns(masters) }),
-      }).catch(() => null);
-      if (!res?.ok) {
-        XLSX.writeFile(buildTemplateWorkbook(masters), TEMPLATE_FILENAME);
-        return;
-      }
-      const url = URL.createObjectURL(await res.blob());
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = TEMPLATE_FILENAME;
-      a.click();
-      URL.revokeObjectURL(url);
+      saveBlob(await templateBlob(), TEMPLATE_FILENAME);
     } finally {
       setDownloading(false);
     }
@@ -232,12 +247,16 @@ export default function BulkUploadEmployeesPage() {
     return map;
   }, [allEmployees]);
 
-  const downloadErrorFile = () => {
-    if (!mastersCache) return;
+  const errorWorkbook = () => {
+    if (!mastersCache) return null;
     const failing = rows.filter((r) => r.state !== 'imported').map((r) => r.data);
-    if (failing.length === 0) return;
-    const wb = buildErrorWorkbook(failing, mastersCache);
-    XLSX.writeFile(wb, 'employee-bulk-upload-errors.xlsx');
+    if (failing.length === 0) return null;
+    return buildErrorWorkbook(failing, mastersCache);
+  };
+
+  const downloadErrorFile = () => {
+    const wb = errorWorkbook();
+    if (wb) XLSX.writeFile(wb, ERROR_FILENAME);
   };
 
   /** Writes every optional/repeatable sheet for one employee; each item is independent — one failing row never blocks another. */
@@ -418,7 +437,7 @@ export default function BulkUploadEmployeesPage() {
         : r.data.warnings;
 
   /** Result CSV from the finished run: one line per employee, which sheets failed, and why. */
-  const downloadResultCsv = () => {
+  const resultCsvBlob = () => {
     const header = ['Device ID (Biometric)', 'Name', 'New?', 'Result', 'Failed sheets', 'Details'];
     const esc = (v: unknown) => {
       const s = v == null ? '' : String(v);
@@ -433,13 +452,11 @@ export default function BulkUploadEmployeesPage() {
       rowDetails(r).join('; '),
     ]);
     const csv = [header, ...lines].map((l) => l.map(esc).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `employee-bulk-upload-result-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    return new Blob([csv], { type: 'text/csv;charset=utf-8' });
   };
+  const resultCsvName = `employee-bulk-upload-result-${new Date().toISOString().slice(0, 10)}.csv`;
+
+  const downloadResultCsv = () => saveBlob(resultCsvBlob(), resultCsvName);
 
   type TableRow = RuntimeRow & { id: number };
   const tableRows: TableRow[] = rows.map((r, id) => ({ ...r, id }));
@@ -567,9 +584,12 @@ export default function BulkUploadEmployeesPage() {
       </SectionCard>
 
       <SectionCard title="Step 1 — Download template">
-        <Button variant="primary" onClick={downloadTemplate} loading={downloading} leftIcon={<Icon name="download" size={16} />}>
-          {downloading ? 'Preparing…' : 'Download Excel Template'}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <PreviewButton size="md" source={templateBlob} title="Employee bulk upload template" fileName={TEMPLATE_FILENAME} />
+          <Button variant="primary" onClick={downloadTemplate} loading={downloading} leftIcon={<Icon name="download" size={16} />}>
+            {downloading ? 'Preparing…' : 'Download Excel Template'}
+          </Button>
+        </div>
       </SectionCard>
 
       <SectionCard title="Step 2 — Upload filled template">
@@ -626,13 +646,27 @@ export default function BulkUploadEmployeesPage() {
                     Importing {progress.done} of {progress.total}…
                   </span>
                 )}
+                <PreviewButton
+                  size="md"
+                  disabled={blockedCount + failedCount + partialCount === 0}
+                  source={async () => {
+                    const wb = errorWorkbook();
+                    if (!wb) throw new Error('No failing rows to show.');
+                    return xlsxBlob(wb);
+                  }}
+                  title="Employee bulk upload — error file"
+                  fileName={ERROR_FILENAME}
+                />
                 <Button variant="secondary" onClick={downloadErrorFile} disabled={blockedCount + failedCount + partialCount === 0} leftIcon={<Icon name="download" size={16} />}>
                   Download Error File
                 </Button>
                 {finishedCount > 0 && !importing && (
-                  <Button variant="secondary" onClick={downloadResultCsv} leftIcon={<Icon name="download" size={16} />}>
-                    Download Result (CSV)
-                  </Button>
+                  <>
+                    <PreviewButton size="md" source={async () => resultCsvBlob()} title="Employee bulk upload — result" fileName={resultCsvName} />
+                    <Button variant="secondary" onClick={downloadResultCsv} leftIcon={<Icon name="download" size={16} />}>
+                      Download Result (CSV)
+                    </Button>
+                  </>
                 )}
                 <Button variant="primary" onClick={() => setConfirmImport(true)} disabled={importDisabled} loading={importing}>
                   {importing

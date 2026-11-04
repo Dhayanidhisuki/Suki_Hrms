@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
-import { exportCsv } from '@/lib/downloadUrl';
+import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { csvTableBlob, exportCsv } from '@/lib/downloadUrl';
 import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface MonthRow {
@@ -67,6 +67,9 @@ export default function AttritionReportPage() {
     },
   ], []);
 
+  const exportHeaders = ['Month', 'Headcount (Start)', 'Joined', 'Exited', 'Headcount (End)', 'Attrition %'];
+  const exportRows = () => months.map((m) => [m.label, m.headStart, m.joined, m.exited, m.headEnd, m.attritionPct]);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -76,9 +79,12 @@ export default function AttritionReportPage() {
       />
 
       <SectionCard title="Financial Year" actions={
-          <Button variant="primary" size="sm" onClick={() => exportCsv(`attrition_fy${fy}`, ['Month', 'Headcount (Start)', 'Joined', 'Exited', 'Headcount (End)', 'Attrition %'], months.map((m) => [m.label, m.headStart, m.joined, m.exited, m.headEnd, m.attritionPct]))}>
-            Export CSV
-          </Button>
+          <>
+            <PreviewButton source={async () => csvTableBlob(exportHeaders, exportRows())} disabled={!months.length} title={`Attrition — FY ${fy}–${(fy + 1) % 100}`} fileName={`attrition_fy${fy}.csv`} />
+            <Button variant="primary" size="sm" onClick={() => exportCsv(`attrition_fy${fy}`, exportHeaders, exportRows())}>
+              Export CSV
+            </Button>
+          </>
         }>
         <div className="w-48">
           <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Financial Year</div>

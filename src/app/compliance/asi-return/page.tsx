@@ -7,9 +7,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
-import { exportCsv } from '@/lib/downloadUrl';
+import { csvTableBlob, exportCsv } from '@/lib/downloadUrl';
 import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface AsiMonth {
@@ -67,6 +67,9 @@ export default function AsiReturnPage() {
     { key: 'traineesOnRoll', label: 'Trainees', numeric: true, numericValue: (m) => m.traineesOnRoll },
   ], []);
 
+  const exportHeaders = ['Month', 'Working Days', 'Male (1st)', 'Female (1st)', 'Male (Last)', 'Female (Last)', 'Mandays', 'Absent Days', 'Trainees'];
+  const exportRows = () => months.map((m) => [m.label, m.workingDays, m.maleFirstDay, m.femaleFirstDay, m.maleLastDay, m.femaleLastDay, m.mandays, m.absentDays, m.traineesOnRoll]);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -82,19 +85,23 @@ export default function AsiReturnPage() {
       <SectionCard
         title="Financial Year"
         actions={
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={loading || months.length === 0}
-            onClick={() => exportCsv(
-              `asi-return-fy-${fy}-${(fy + 1) % 100}`,
-              ['Month', 'Working Days', 'Male (1st)', 'Female (1st)', 'Male (Last)', 'Female (Last)', 'Mandays', 'Absent Days', 'Trainees'],
-              months.map((m) => [m.label, m.workingDays, m.maleFirstDay, m.femaleFirstDay, m.maleLastDay, m.femaleLastDay, m.mandays, m.absentDays, m.traineesOnRoll]),
-            )}
-            leftIcon={<Icon name="export" size={14} />}
-          >
-            Export CSV
-          </Button>
+          <>
+            <PreviewButton
+              source={async () => csvTableBlob(exportHeaders, exportRows())}
+              disabled={loading || months.length === 0}
+              title={`ASI Return — FY ${fy}–${(fy + 1) % 100}`}
+              fileName={`asi-return-fy-${fy}-${(fy + 1) % 100}.csv`}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={loading || months.length === 0}
+              onClick={() => exportCsv(`asi-return-fy-${fy}-${(fy + 1) % 100}`, exportHeaders, exportRows())}
+              leftIcon={<Icon name="export" size={14} />}
+            >
+              Export CSV
+            </Button>
+          </>
         }
       >
         <div className="w-48">

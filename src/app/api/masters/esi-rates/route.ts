@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { typedOrNextCode } from '@/lib/master-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { esiRateSchema, validateSlabOverlap } from '@/lib/validations/master';
 
@@ -31,7 +32,12 @@ export async function POST(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
   const body = await request.json();
-  const parsed = esiRateSchema.safeParse(body);
+  // A typed code is kept unless already taken; blank gets the next ESI-<n>
+  // (the format this page has always generated).
+  const taken = await prisma.esiRate.findMany({ select: { code: true } });
+  const resolved = typedOrNextCode(body?.code, taken.map((r) => r.code), 'ESI-', 1);
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const parsed = esiRateSchema.safeParse({ ...body, code: resolved.code });
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
   const existing = await prisma.esiRate.findMany({ where: { code: parsed.data.code } });

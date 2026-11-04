@@ -34,10 +34,10 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { Button, DataTable, KPICard, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, toneColors, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Button, DataTable, KPICard, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, toneColors, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
-import { handleExport } from '@/lib/export-utils';
+import { handleExport, exportBlob, type ExportOptions } from '@/lib/export-utils';
 import { fetchCurrentUser } from '@/lib/currentUser';
 import { ChevronLeft, ChevronRight, CheckCircle2, AlarmClockOff, Palmtree, Frown, CalendarDays, Table2 } from 'lucide-react';
 
@@ -257,7 +257,8 @@ function ManagerAttendanceView() {
 
   const otOf = (d: DayRow) => (d.otApprovalStatus === 'approved' ? (d.otMinutesApproved ?? 0) : d.otMinutesCalculated);
 
-  function exportAttendanceData(format: 'csv' | 'excel' | 'pdf') {
+  // Shared by the export buttons and Preview, so the preview is exactly the saved file.
+  function attendanceExportOptions(format: 'csv' | 'excel' | 'pdf'): ExportOptions {
     const exportData = days.map((d) => ({
       Date: new Date(d.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }),
       Status: d.status,
@@ -269,12 +270,15 @@ function ManagerAttendanceView() {
       'Early Out (min)': d.earlyOutMinutes > 0 ? d.earlyOutMinutes : '—',
       OT: hm(otOf(d)),
     }));
-    handleExport({
+    return {
       filename: `attendance_${year}-${String(month).padStart(2, '0')}`,
       data: exportData,
       format,
       title: `Attendance Report - ${MONTH_NAMES[month - 1]} ${year}`,
-    });
+    };
+  }
+  function exportAttendanceData(format: 'csv' | 'excel' | 'pdf') {
+    handleExport(attendanceExportOptions(format));
   }
 
   const initials = (profile?.name ?? '?').split(' ').filter(Boolean).slice(0, 2).map((s) => s[0]).join('').toUpperCase();
@@ -394,6 +398,14 @@ function ManagerAttendanceView() {
           }
           actions={
             <>
+              <PreviewButton
+                source={() => exportBlob(attendanceExportOptions('pdf')).then((x) => x.blob)}
+                title={`My Attendance — ${MONTH_NAMES[month - 1]} ${year}`}
+                fileName={`attendance_${year}-${String(month).padStart(2, '0')}.pdf`}
+                variant="primary"
+                size="sm"
+                disabled={days.length === 0}
+              />
               {(['csv', 'excel', 'pdf'] as const).map((f) => (
                 <Button
                   key={f}
@@ -804,7 +816,8 @@ function EmployeeAttendanceView() {
     void fetchData();
   }, [fetchData]);
 
-  function exportAttendanceData(format: 'csv' | 'excel' | 'pdf') {
+  // Shared by the export buttons and Preview, so the preview is exactly the saved file.
+  function attendanceExportOptions(format: 'csv' | 'excel' | 'pdf'): ExportOptions {
     if (period === 'monthly') {
       const exportData = days.map((d) => ({
         Date: new Date(d.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }),
@@ -819,12 +832,12 @@ function EmployeeAttendanceView() {
         LOM: lomDisplay(d) ?? '—',
         Permission: permissionDisplay(d.date.slice(0, 10), permissions) ?? '—',
       }));
-      handleExport({
+      return {
         filename: `attendance_${year}-${String(month).padStart(2, '0')}`,
         data: exportData,
         format,
         title: `Attendance Report - ${MONTH_NAMES[month - 1]} ${year}`,
-      });
+      };
     } else {
       const exportData = yearMonths.map((ym) => ({
         Month: MONTH_NAMES[ym.month - 1],
@@ -835,13 +848,16 @@ function EmployeeAttendanceView() {
         'Late (total)': ym.summary ? hm(ym.summary.lateMinutesTotal) : '—',
         'OT (total)': ym.summary ? hm(ym.summary.otMinutesTotal) : '—',
       }));
-      handleExport({
+      return {
         filename: `attendance_${year}`,
         data: exportData,
         format,
         title: `Attendance Report - ${year}`,
-      });
+      };
     }
+  }
+  function exportAttendanceData(format: 'csv' | 'excel' | 'pdf') {
+    handleExport(attendanceExportOptions(format));
   }
 
   function shiftMonth(delta: number) {
@@ -1041,6 +1057,13 @@ function EmployeeAttendanceView() {
                 </button>
               </div>
             )}
+            <PreviewButton
+              source={() => exportBlob(attendanceExportOptions('pdf')).then((x) => x.blob)}
+              title={period === 'monthly' ? `My Attendance — ${MONTH_NAMES[month - 1]} ${year}` : `My Attendance — ${year}`}
+              fileName={period === 'monthly' ? `attendance_${year}-${String(month).padStart(2, '0')}.pdf` : `attendance_${year}.pdf`}
+              size="sm"
+              disabled={period === 'monthly' ? days.length === 0 : yearMonths.length === 0}
+            />
             {(['csv', 'excel', 'pdf'] as const).map((fmt) => (
               <Button
                 key={fmt}

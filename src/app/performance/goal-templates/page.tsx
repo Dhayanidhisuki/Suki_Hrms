@@ -18,6 +18,7 @@ import {
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import WeightageBuilder, { type BuilderKra, type MasterKpi, type MasterKra } from '@/components/performance/WeightageBuilder';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import { AUTO_CODE_PLACEHOLDER, AUTO_CODE_HELP } from '@/components/ui/codeField';
 
 interface TemplateKpi {
   id: number;
@@ -92,6 +93,8 @@ export default function GoalTemplatesPage() {
   const [mode, setMode] = useState<Mode>('list');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [header, setHeader] = useState<Header>(BLANK);
+  // Add only: a typed code, or blank for the next GT-#### (not editable after).
+  const [newCode, setNewCode] = useState('');
   const [lines, setLines] = useState<BuilderKra[]>([]);
   const [saving, setSaving] = useState(false);
   const [deactivateId, setDeactivateId] = useState<number | null>(null);
@@ -155,6 +158,7 @@ export default function GoalTemplatesPage() {
   const startNew = () => {
     setEditingId(null);
     setHeader(BLANK);
+    setNewCode('');
     setLines([]);
     setMode('create');
     setError(null);
@@ -187,6 +191,7 @@ export default function GoalTemplatesPage() {
     setError(null);
     try {
       const payload = {
+        ...(editingId ? {} : { code: newCode.trim() || undefined }),
         name: header.name,
         description: header.description || null,
         departmentId: header.departmentId || null,
@@ -257,7 +262,7 @@ export default function GoalTemplatesPage() {
       <PageHeader
         eyebrow="Performance"
         title="Goal Templates"
-        description="Reusable KRA + KPI bundles. Codes are assigned automatically (GT-0001). Clone a template to revise one that is already assigned."
+        description="Reusable KRA + KPI bundles. Type a code or leave it blank for the next in sequence (GT-0001). Clone a template to revise one that is already assigned."
         actions={
           building
             ? <Button variant="ghost" onClick={() => setMode('list')}>Back to list</Button>
@@ -276,6 +281,14 @@ export default function GoalTemplatesPage() {
       {building ? (
         <SectionCard title={mode === 'create' ? 'New template' : mode === 'view' ? `View ${header.name}` : `Edit ${header.name}`}>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {mode === 'create' && (
+              <div className="sm:col-span-2 lg:col-span-3">
+                <label className="mb-1 block text-xs" style={{ color: 'var(--text-muted)' }}>Template Code</label>
+                <input className="form-control" value={newCode} maxLength={30} placeholder={AUTO_CODE_PLACEHOLDER}
+                  onChange={(e) => setNewCode(e.target.value)} />
+                <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>{`e.g. GT-0001. ${AUTO_CODE_HELP}`}</p>
+              </div>
+            )}
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs" style={{ color: 'var(--text-muted)' }}>Name *</label>
               <input className="form-control" value={header.name} disabled={readOnly}
@@ -326,12 +339,6 @@ export default function GoalTemplatesPage() {
                 onChange={(e) => setHeader({ ...header, description: e.target.value })} />
             </div>
           </div>
-          {mode === 'create' && (
-            <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-              Template code is generated on save (GT-0001, GT-0002, …).
-            </p>
-          )}
-
           <div className="mt-4">
             <WeightageBuilder mode="template" masterKras={kras} masterKpis={kpis} value={lines} onChange={setLines} readOnly={readOnly} />
           </div>

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { trainingProgramSchema } from '@/lib/validations/learning';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 import { auditLearning } from '@/lib/learning/shared';
 
 export async function GET(request: NextRequest) {
@@ -67,13 +67,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
-  // Auto-generate TPR### code (same pattern as CMP### for competencies) —
-  // any client-supplied code is ignored.
+  // A typed code is kept unless taken; a blank one gets the next TPR### (same
+  // pattern as CMP### for competencies). Deleted rows count too.
   const existing = await prisma.trainingProgram.findMany({
     where: { companyId },
     select: { code: true },
   });
-  const code = nextSequentialCode(existing.map((r) => r.code).filter((c): c is string => c != null), 'TPR', 3);
+  const resolved = typedOrNextCode(parsed.data.code, existing.map((r) => r.code).filter((c): c is string => c != null), 'TPR', 3);
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const { code } = resolved;
 
   const record = await prisma.trainingProgram.create({
     data: { ...parsed.data, code, companyId },

@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Button, Checkbox, DataTable, FormModal, PageHeader, SearchableSelect, SectionCard,
+  Button, Checkbox, DataTable, FormModal, PageHeader, PreviewButton, SearchableSelect, SectionCard,
   Spinner, StatusBadge, useToast, type Column,
 } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
@@ -164,10 +164,17 @@ export default function NoDueFormPage() {
           actions={
             checks.length > 0 && (
               // The No Due / Clearance certificate — the company template when uploaded (Admin > Document Templates).
-              <Button size="sm" variant="secondary" onClick={() => downloadUrl(`/api/employees/${empId}/exit/no-due-pdf`)}>
-                <Download className="mr-1 inline h-3.5 w-3.5" />
-                Download No Due (PDF)
-              </Button>
+              <div className="flex items-center gap-2">
+                <PreviewButton
+                  source={`/api/employees/${empId}/exit/no-due-pdf`}
+                  title="No Due certificate"
+                  fileName={`no-due-${empId}.pdf`}
+                />
+                <Button size="sm" variant="secondary" onClick={() => downloadUrl(`/api/employees/${empId}/exit/no-due-pdf`)}>
+                  <Download className="mr-1 inline h-3.5 w-3.5" />
+                  Download No Due (PDF)
+                </Button>
+              </div>
             )
           }
         >

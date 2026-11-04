@@ -304,6 +304,25 @@ function ownerFromMap(
   return map.get(doc.ownerEntityId) ?? null;
 }
 
+/** Views for the given ids, in the order given — for queues that pick their own rows (Approvals › Document Verification). */
+export async function viewsForIds(companyId: number, ids: number[]): Promise<PlatformDocumentView[]> {
+  if (ids.length === 0) return [];
+  const rows = await prisma.platformDocument.findMany({ where: { companyId, id: { in: ids }, deletedAt: null } });
+  const types = await prisma.platformDocumentType.findMany({
+    where: { companyId, id: { in: [...new Set(rows.map((r) => r.documentTypeId))] } },
+  });
+  const typeById = new Map(types.map((t) => [t.id, t]));
+  const owners = await resolveOwnerEmployees(companyId, rows);
+  const rowById = new Map(rows.map((r) => [r.id, r]));
+  const out: PlatformDocumentView[] = [];
+  for (const id of ids) {
+    const r = rowById.get(id);
+    const type = r ? typeById.get(r.documentTypeId) : undefined;
+    if (r && type) out.push(toView(r, type, null, ownerFromMap(r, owners)));
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- upload
 
 export async function uploadDocument(input: UploadDocumentInput): Promise<PlatformDocumentView> {

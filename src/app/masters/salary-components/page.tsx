@@ -14,6 +14,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { DataTable, FormModal, ConfirmDialog, type Column, type FieldDef, KPICard, KPIGrid, useToast, InlineSelect, type InlineSelectOption } from '@/components/ui';
 import { useModuleStats } from '@/hooks/useModuleStats';
+import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 
 interface SalaryComponentRow {
   id: number;
@@ -80,11 +81,13 @@ function makeGenerateComponentCode(existing: SalaryComponentRow[]) {
   };
 }
 
-function buildFields(isEditing: boolean, existing: SalaryComponentRow[]): FieldDef[] {
+// Code is optional on Add — blank is filled by makeGenerateComponentCode on
+// submit (a reserved code for a known Name, else the type's next PREFIX-<n>).
+function buildFields(isEditing: boolean): FieldDef[] {
   return [
   isEditing
     ? { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. SPL_ALLOW_2' }
-    : { name: 'code', label: 'Code', type: 'text', required: true, hidden: true, compute: makeGenerateComponentCode(existing) },
+    : codeField({ helpText: `e.g. SPL_ALLOW_2. ${AUTO_CODE_HELP}` }),
   { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Special Allowance' },
   {
     name: 'type',
@@ -235,7 +238,11 @@ export default function SalaryComponentsPage() {
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
     const url = editingId ? `/api/masters/salary-components/${editingId}` : '/api/masters/salary-components';
     const method = editingId ? 'PUT' : 'POST';
-    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) });
+    // Add with a blank code: generate it here — the API requires one.
+    const payload = !editingId && !String(values.code ?? '').trim()
+      ? { ...values, code: makeGenerateComponentCode(allRowsIncludingDeleted)(values) }
+      : values;
+    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
       throw new Error(err?.error ?? 'Save failed');
@@ -493,7 +500,7 @@ export default function SalaryComponentsPage() {
 
       <FormModal
         title={editingId ? 'Edit Salary Component' : 'Add Salary Component'}
-        fields={buildFields(editingId !== null, allRowsIncludingDeleted)}
+        fields={buildFields(editingId !== null)}
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}

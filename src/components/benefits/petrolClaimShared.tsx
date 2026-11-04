@@ -7,7 +7,7 @@
  */
 
 import { Paperclip } from 'lucide-react';
-import { StatusBadge, type BadgeTone } from '@/components/ui';
+import { PreviewButton, StatusBadge, type BadgeTone } from '@/components/ui';
 import Checkbox from '@/components/ui/Checkbox';
 
 export interface PetrolClaimDay {
@@ -79,17 +79,20 @@ export function ClaimStatusBadge({ status, title }: { status: string; title?: st
 export function AttachmentLink({ attachment }: { attachment: PetrolClaim['attachment'] }) {
   if (!attachment) return <span className="text-xs" style={{ color: 'var(--text-muted)' }}>No bill attached</span>;
   return (
-    <a
-      href={attachment.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex max-w-[14rem] items-center gap-1 text-xs font-medium hover:underline"
-      style={{ color: 'var(--primary)' }}
-      title={attachment.name ?? 'Attachment'}
-    >
-      <Paperclip className="h-3.5 w-3.5 shrink-0" />
-      <span className="truncate">{attachment.name ?? 'Attachment'}</span>
-    </a>
+    <span className="inline-flex items-center gap-1">
+      <PreviewButton variant="icon" source={attachment.url} title={attachment.name ?? 'Petrol bill'} fileName={attachment.name ?? undefined} />
+      <a
+        href={attachment.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex max-w-[14rem] items-center gap-1 text-xs font-medium hover:underline"
+        style={{ color: 'var(--primary)' }}
+        title={attachment.name ?? 'Attachment'}
+      >
+        <Paperclip className="h-3.5 w-3.5 shrink-0" />
+        <span className="truncate">{attachment.name ?? 'Attachment'}</span>
+      </a>
+    </span>
   );
 }
 

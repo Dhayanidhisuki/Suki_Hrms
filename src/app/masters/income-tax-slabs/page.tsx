@@ -2,9 +2,13 @@
 
 import SlabPage from '@/components/SlabPage';
 import type { Column, FieldDef } from '@/components/ui';
+import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 
-const fields: FieldDef[] = [
-  { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. NEW-3-6' },
+// Code is optional on Add (blank → the server assigns ITS001, ITS002…), required and editable on Edit.
+const fields = (isEditing: boolean): FieldDef[] => [
+  isEditing
+    ? { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. NEW-3-6' }
+    : codeField({ helpText: `e.g. NEW-3-6. ${AUTO_CODE_HELP}` }),
   {
     name: 'regime',
     label: 'Regime',

@@ -53,14 +53,7 @@ export async function downloadFile(url: string, fallbackName = 'download'): Prom
  * quotes are RFC-4180 quoted.
  */
 export function exportCsv(filename: string, headers: string[], rows: Array<Array<string | number | null | undefined>>) {
-  const esc = (v: string | number | null | undefined) => {
-    if (v === null || v === undefined) return '';
-    const s = String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
+  const url = URL.createObjectURL(csvTableBlob(headers, rows));
   const link = document.createElement('a');
   link.href = url;
   link.download = filename.endsWith('.csv') ? filename : `${filename}.csv`;
@@ -68,4 +61,15 @@ export function exportCsv(filename: string, headers: string[], rows: Array<Array
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+/** The CSV exportCsv saves, as a Blob — for the Preview button (src/components/ui/FilePreview.tsx). */
+export function csvTableBlob(headers: string[], rows: Array<Array<string | number | null | undefined>>): Blob {
+  const esc = (v: string | number | null | undefined) => {
+    if (v === null || v === undefined) return '';
+    const s = String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+  return new Blob([csv], { type: 'text/csv;charset=utf-8' });
 }

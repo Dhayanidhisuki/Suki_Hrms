@@ -13,6 +13,7 @@ import { pdocTypeCreateSchema } from '@/lib/validations/platform-document';
 import { audit } from '@/lib/platform/audit/service';
 import { resolveDocumentActor } from '@/lib/platform/document/actor';
 import { joiningCodes } from '@/lib/platform/document/joiningSync';
+import { resolveCode } from '@/lib/recruitment/auto-code';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'platform.document.view');
@@ -51,7 +52,13 @@ export async function POST(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 
-  const parsed = pdocTypeCreateSchema.safeParse(await request.json().catch(() => null));
+  // A typed code is kept unless this company already has it; a blank one gets
+  // the next DT### (a series apart from the Joining Documents' DOC…).
+  const body = await request.json().catch(() => null);
+  const resolved = await resolveCode('platformDocumentType', 'code', 'DT', body?.code, { companyId: scope.companyId });
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+
+  const parsed = pdocTypeCreateSchema.safeParse(body && { ...body, code: resolved.code });
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }

@@ -10,7 +10,7 @@
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
-import { downloadXlsx, buildCsv, downloadCsv, type Cell } from '@/lib/payroll/incentiveExport';
+import { downloadXlsx, xlsxBlob, buildCsv, downloadCsv, type Cell } from '@/lib/payroll/incentiveExport';
 import {
   Alert,
   Button,
@@ -18,6 +18,7 @@ import {
   ConfirmDialog,
   OverlayModal,
   PageHeader,
+  PreviewButton,
   SearchableSelect,
   SectionCard,
   StatusBadge,
@@ -564,10 +565,12 @@ export default function DoubleMachineIncentivePage() {
     };
   };
 
+  const exportFileBase = `double-machine-incentive-${year}-${String(month).padStart(2, '0')}`;
+
   const exportExcel = async () => {
     try {
       await downloadXlsx(
-        `double-machine-incentive-${year}-${String(month).padStart(2, '0')}.xlsx`,
+        `${exportFileBase}.xlsx`,
         { ...buildExportSpec(), name: 'Other Incentives', freezeColumns: 3 }
       );
     } catch {
@@ -578,7 +581,7 @@ export default function DoubleMachineIncentivePage() {
   /** Same spec as the spreadsheet, so the two downloads cannot disagree. */
   const exportCsv = () => {
     downloadCsv(
-      `double-machine-incentive-${year}-${String(month).padStart(2, '0')}.csv`,
+      `${exportFileBase}.csv`,
       buildCsv(buildExportSpec())
     );
   };
@@ -671,6 +674,14 @@ export default function DoubleMachineIncentivePage() {
             <a href="/approvals/payroll/other-incentives" className="inline-flex items-center text-xs font-semibold" style={{ color: 'var(--primary)' }}>
               Go to Other Incentive Approval →
             </a>
+            {/* Preview shows the Excel export — the same styled workbook Export Excel saves. */}
+            <PreviewButton
+              source={() => xlsxBlob(exportFileBase + '.xlsx', { ...buildExportSpec(), name: 'Other Incentives', freezeColumns: 3 })}
+              title={`Double Machine & Other Incentives — ${monthName(month)} ${year}`}
+              fileName={exportFileBase + '.xlsx'}
+              size="sm"
+              disabled={records.length === 0}
+            />
             <Button size="sm" variant="secondary" onClick={exportCsv} disabled={records.length === 0} leftIcon={<Icon name="download" size={14} />}>
               Export CSV
             </Button>

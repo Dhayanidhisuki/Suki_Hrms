@@ -48,15 +48,20 @@ export function OverlayModal({
     if (!open) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    // A nested dialog listens in the capture phase and stops the key there, so
+    // Escape closes only the top dialog, not the one it was opened from too.
+    const nested = layer === "nested";
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape") return;
+      if (nested) e.stopImmediatePropagation();
+      onClose();
     };
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, nested);
     return () => {
       document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, nested);
     };
-  }, [open, onClose]);
+  }, [open, onClose, layer]);
 
   if (!open || typeof document === "undefined") return null;
 
