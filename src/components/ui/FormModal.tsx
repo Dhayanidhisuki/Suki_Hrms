@@ -16,7 +16,7 @@ import Icon from '@/components/layout/NavIcons';
 const effectiveSpan = (f: FieldDef, layout: 'single-column' | 'two-column'): 'half' | 'full' => {
   if (f.span) return f.span;
   if (layout === 'single-column') return 'full';
-  return f.type === 'textarea' || f.type === 'repeater' ? 'full' : 'half';
+  return f.type === 'textarea' || f.type === 'repeater' || f.type === 'multiselect' ? 'full' : 'half';
 };
 
 interface FormModalProps {

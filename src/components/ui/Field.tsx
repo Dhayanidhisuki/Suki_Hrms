@@ -3,8 +3,9 @@
 import Checkbox from './Checkbox';
 import SearchableSelect from './SearchableSelect';
 import DateInput from './DateInput';
+import MultiSelect from './MultiSelect';
 
-export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'time' | 'select' | 'checkbox' | 'textarea' | 'file' | 'repeater' | 'color' | 'stepper';
+export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'time' | 'select' | 'multiselect' | 'checkbox' | 'textarea' | 'file' | 'repeater' | 'color' | 'stepper';
 
 export interface FieldOption {
   label: string;
@@ -70,8 +71,9 @@ export interface FieldDef {
 /** One row of a repeater field — column name to that column's value. */
 export type RepeaterRow = Record<string, string | number | boolean>;
 
-/** Everything a form field's value can be, including a repeater's row array. */
-export type FieldValue = string | number | boolean | RepeaterRow[];
+/** Everything a form field's value can be, including a repeater's row array
+ * and a multiselect's array of selected option values (as strings). */
+export type FieldValue = string | number | boolean | RepeaterRow[] | string[];
 
 interface FieldProps {
   def: FieldDef;
@@ -190,6 +192,14 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
           disabled={def.disabled}
           error={Boolean(error)}
           typeToSearch={def.typeToSearch}
+        />
+      ) : def.type === 'multiselect' ? (
+        <MultiSelect
+          values={(value as string[] | undefined) ?? []}
+          options={(def.options ?? []).map((o) => ({ value: String(o.value), label: o.label }))}
+          onChange={(v) => (onChange as unknown as (v: string[]) => void)(v)}
+          disabled={def.disabled}
+          placeholder={def.placeholder}
         />
       ) : def.type === 'repeater' ? (
         <RepeaterField

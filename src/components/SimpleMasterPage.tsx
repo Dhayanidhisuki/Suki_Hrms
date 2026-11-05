@@ -91,12 +91,20 @@ interface SimpleMasterPageProps {
   /** Extra table columns shown after Name. */
   extraColumns?: Column<SimpleMaster>[];
   /** Extra initial form values when editing a row (for the extraFields). */
-  extraInitialValues?: (row: SimpleMaster) => Record<string, string | number | boolean | undefined>;
+  extraInitialValues?: (row: SimpleMaster) => Record<string, FieldValue | undefined>;
   /**
    * Code is a system id, not something an admin types — the API generates
    * it. Hides the Code field on Add; shows it disabled (for reference) on Edit.
    */
   autoCode?: boolean;
+  /**
+   * Only meaningful with `autoCode: false` (ignored otherwise, since an
+   * autoCode field is never typed into at all). Default true — the normal
+   * code field is required, same as always. False lets the admin leave it
+   * blank (the API then auto-generates one) while still being free to type
+   * their own, on both Add and Edit.
+   */
+  codeRequired?: boolean;
   /**
    * Computes KPI cards from the currently loaded rows — client-side, no
    * extra fetch. Omit (or return an empty array) for no KPI row at all,
@@ -183,6 +191,7 @@ export default function SimpleMasterPage({
   exportColumns,
   filterColumns,
   quickToggleActive = false,
+  codeRequired = true,
 }: SimpleMasterPageProps) {
   const [records, setRecords] = useState<SimpleMaster[]>([]);
   const [loading, setLoading] = useState(true);
@@ -212,7 +221,7 @@ export default function SimpleMasterPage({
   // tab never refetches while the full list is already in memory.
   const serverStatus = fitsOnOnePage === false ? tabs.value : '';
 
-  const codeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', required: true, placeholder: codePlaceholder };
+  const codeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', required: codeRequired, placeholder: codePlaceholder };
   const autoCodeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', disabled: true, helpText: 'Generated automatically' };
   const nameField: FieldDef = { name: 'name', label: nameLabel, type: 'text', required: true, placeholder: namePlaceholder };
 

@@ -19,6 +19,7 @@ import { registerWorkflowHandler } from '../registry';
 import type { WorkflowRequestView } from '../types';
 import { jobChangeSchema, type JobChangeReason } from '@/lib/validations/employee-master';
 import { changeJob, JobChangeError, type JobChangeFields } from '@/lib/employee/resolveJob';
+import { gradeMatchesDesignation } from '@/lib/masters/gradeDesignation';
 
 /** The fields a request of each lifecycle type is allowed to touch. */
 const TYPE_FIELDS: Record<string, readonly string[]> = {
@@ -57,10 +58,8 @@ async function validateRefs(payload: Record<string, unknown>, companyId: number)
     if (!unit) errors.push('Unit not found');
   }
   if (payload.gradeId && payload.designationId) {
-    const grade = await prisma.grade.findFirst({ where: { id: Number(payload.gradeId), deletedAt: null }, select: { designationId: true } });
-    if (grade?.designationId && grade.designationId !== Number(payload.designationId)) {
-      errors.push('Grade does not belong to the selected designation');
-    }
+    const ok = await gradeMatchesDesignation(Number(payload.gradeId), Number(payload.designationId));
+    if (!ok) errors.push('Grade does not belong to the selected designation');
   }
   if (payload.levelId && payload.gradeId) {
     const level = await prisma.level.findFirst({ where: { id: Number(payload.levelId), deletedAt: null }, select: { gradeId: true } });

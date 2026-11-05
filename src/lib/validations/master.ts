@@ -75,11 +75,16 @@ export const employeeTypeSchema = simpleMasterSchema.extend({ code: z.string().m
 export const categorySchema = simpleMasterSchema.extend({ code: z.string().max(20).optional() });
 // Sub Category — independent simple master (migration 20261017120000). Code is server-generated (SUB001…).
 export const subCategorySchema = simpleMasterSchema.extend({ code: z.string().max(20).optional() });
-// Grade is defined under a Designation (migration 000022).
+// Grade is defined under a Designation (migration 000022), or, as a band,
+// under several at once via GradeDesignationMapping (migration
+// 20261105100000) — designationIds carries that list; designationId stays
+// for a legacy single-designation grade and is ignored once designationIds
+// is sent (even empty).
 // Code is server-generated (GRD001…) like employee-types/categories.
 export const gradeSchema = simpleMasterSchema.extend({
   code: z.string().max(20).optional(),
-  designationId: z.coerce.number().int().positive(),
+  designationId: z.coerce.number().int().positive().optional().nullable(),
+  designationIds: z.array(z.coerce.number().int().positive()).optional(),
 });
 // Level is defined under a Grade (migration 000023).
 // Code is server-generated (LVL001…).

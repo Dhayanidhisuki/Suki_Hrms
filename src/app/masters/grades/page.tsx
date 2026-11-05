@@ -6,11 +6,20 @@ import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import type { FieldOption } from '@/components/ui';
 import { Award } from 'lucide-react';
 
+type GradeDesignationMapping = { designation: { id: number; name: string } };
+
+function mappedDesignations(row: SimpleMaster): { id: number; name: string }[] {
+  const mappings = row.designationMappings as GradeDesignationMapping[] | undefined;
+  if (mappings && mappings.length > 0) return mappings.map((m) => m.designation);
+  const single = row.designation as { id: number; name: string } | null | undefined;
+  return single ? [single] : [];
+}
+
 function gradeKpis(rows: SimpleMaster[]): MasterKpi[] {
   const total = rows.length;
   const active = rows.filter((r) => r.isActive).length;
-  const mappedRoles = new Set(rows.filter((r) => r.designationId != null).map((r) => r.designationId)).size;
-  const unmapped = rows.filter((r) => r.designationId == null).length;
+  const mappedRoles = new Set(rows.flatMap((r) => mappedDesignations(r).map((d) => d.id))).size;
+  const unmapped = rows.filter((r) => mappedDesignations(r).length === 0).length;
   return [
     { label: 'Total Grades', value: total, tone: 'default', icon: 'award' },
     { label: 'Active Bands', value: active, tone: 'success', icon: 'check' },
@@ -48,23 +57,31 @@ export default function GradesPage() {
         icon={<Award />}
         apiPath="/api/masters/grades"
         mastersGroup="org"
-        autoCode
+        codeRequired={false}
+        codePlaceholder="e.g. G7 — leave blank to auto-generate"
         nameLabel="Grade Name"
         kpis={gradeKpis}
         filterColumns={FILTER_COLUMNS}
-        extraFields={[{ name: 'designationId', label: 'Designation', type: 'select', required: true, options: designationOptions }]}
+        extraFields={[{ name: 'designationIds', label: 'Designations', type: 'multiselect', required: true, options: designationOptions }]}
         extraColumns={[
           {
             key: 'designation',
-            label: 'Designation',
-            render: (row) => (row.designation as { name: string } | null | undefined)?.name ?? '—',
+            label: 'Designations',
+            render: (row) => {
+              const names = mappedDesignations(row).map((d) => d.name);
+              return names.length > 0 ? names.join(' · ') : '—';
+            },
           },
         ]}
-        extraInitialValues={(row) => ({ designationId: (row.designationId as number | null | undefined) ?? undefined })}
+        extraInitialValues={(row) => ({ designationIds: mappedDesignations(row).map((d) => String(d.id)) })}
+        transformPayload={(values) => ({
+          ...values,
+          designationIds: ((values.designationIds as unknown as string[] | undefined) ?? []).map(Number),
+        })}
         exportColumns={[
           { label: 'Code', value: (row) => row.code },
           { label: 'Grade Name', value: (row) => row.name },
-          { label: 'Designation', value: (row) => (row.designation as { name: string } | null | undefined)?.name ?? '' },
+          { label: 'Designations', value: (row) => mappedDesignations(row).map((d) => d.name).join(' · ') },
           { label: 'Status', value: (row) => (row.isActive ? 'Active' : 'Inactive') },
         ]}
       />
