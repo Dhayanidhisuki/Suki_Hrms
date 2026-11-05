@@ -79,12 +79,12 @@ export const subCategorySchema = simpleMasterSchema.extend({ code: z.string().ma
 // under several at once via GradeDesignationMapping (migration
 // 20261105100000) — designationIds carries that list; designationId stays
 // for a legacy single-designation grade and is ignored once designationIds
-// is sent (even empty).
+// is sent, which must then name at least one designation.
 // Code is server-generated (GRD001…) like employee-types/categories.
 export const gradeSchema = simpleMasterSchema.extend({
   code: z.string().max(20).optional(),
   designationId: z.coerce.number().int().positive().optional().nullable(),
-  designationIds: z.array(z.coerce.number().int().positive()).optional(),
+  designationIds: z.array(z.coerce.number().int().positive()).min(1, 'Select at least one designation').optional(),
 });
 // Level is defined under a Grade (migration 000023).
 // Code is server-generated (LVL001…).

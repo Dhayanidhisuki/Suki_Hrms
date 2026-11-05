@@ -222,7 +222,7 @@ export default function FormModal({
       const isRequired = f.required || Boolean(f.requiredIf?.(narrow(values)));
       if (isRequired) {
         const v = values[f.name];
-        if (v === undefined || v === '' || v === null) {
+        if (v === undefined || v === '' || v === null || (f.type === 'multiselect' && Array.isArray(v) && v.length === 0)) {
           newErrors[f.name] = `${f.label} is required`;
         }
       }
