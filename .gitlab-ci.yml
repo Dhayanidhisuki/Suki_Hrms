@@ -47,6 +47,7 @@
 #   kun-hrms       Kun HRMS    kunhrms.sukierp.com   kun-hrms      .../kun-app:latest
 #   hrmsdemo       HRMS demo   hrmsdemo.sukierp.com  hrmsdemo      .../hrmsdemo-app:latest
 #   acehrms        ACE HRMS    acehrms.sukierp.com   acehrms       .../acehrms-app:latest
+#   neo-heights-hrms Neo Heights neohrms.sukierp.com neo-heights-hrms .../neo-heights-hrms-app:latest (ace branch, added 2026-11-06)
 #
 # Each host deploy agent watches only its own registry path, so which tag this
 # pipeline moves IS the choice of what gets deployed. Pick it on Run pipeline:
@@ -91,7 +92,7 @@ variables:
       built, published or deployed). 0 = normal build pipeline.
   DEPLOY_TARGET:
     value: "none"
-    options: ["none", "suki-hrms", "kun-hrms", "hrmsdemo", "acehrms", "both", "all"]
+    options: ["none", "suki-hrms", "kun-hrms", "hrmsdemo", "acehrms", "neo-heights-hrms", "both", "all"]
     description: >-
       Which deployment this pipeline updates. none = build and scan only,
       deploy nothing. suki-hrms = hrms.sukierp.com. kun-hrms =
@@ -156,8 +157,8 @@ build:
       # tag is always pushed; it deploys nothing on its own.
       TAGS="$IMAGE_BASE/app:$CI_COMMIT_SHORT_SHA"
       case "${DEPLOY_TARGET:-none}" in
-        none|suki-hrms|kun-hrms|hrmsdemo|acehrms|both|all) ;;
-        *) echo "FAIL: DEPLOY_TARGET='$DEPLOY_TARGET' -- use none, suki-hrms, kun-hrms, hrmsdemo, acehrms, both or all"; exit 1 ;;
+        none|suki-hrms|kun-hrms|hrmsdemo|acehrms|neo-heights-hrms|both|all) ;;
+        *) echo "FAIL: DEPLOY_TARGET='$DEPLOY_TARGET' -- use none, suki-hrms, kun-hrms, hrmsdemo, acehrms, neo-heights-hrms, both or all"; exit 1 ;;
       esac
       if [ "${DEPLOY_TARGET:-none}" != "none" ]; then
         if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
@@ -170,11 +171,11 @@ build:
         BRANCH="${CI_COMMIT_BRANCH:-$CI_COMMIT_REF_NAME}"
         case "$BRANCH:$DEPLOY_TARGET" in
           "$CI_DEFAULT_BRANCH":suki-hrms|"$CI_DEFAULT_BRANCH":kun-hrms|"$CI_DEFAULT_BRANCH":hrmsdemo|"$CI_DEFAULT_BRANCH":both|"$CI_DEFAULT_BRANCH":all) ;;
-          ace:acehrms) ;;
+          ace:acehrms|ace:neo-heights-hrms) ;;
           *)
             echo "FAIL: branch '$BRANCH' may not deploy DEPLOY_TARGET=$DEPLOY_TARGET."
             echo "      $CI_DEFAULT_BRANCH: suki-hrms, kun-hrms, hrmsdemo, both or all."
-            echo "      ace: acehrms only. Any other branch: none."
+            echo "      ace: acehrms or neo-heights-hrms only. Any other branch: none."
             exit 1 ;;
         esac
         echo "deploying branch: $BRANCH @ $CI_COMMIT_SHORT_SHA"
@@ -182,6 +183,7 @@ build:
         case "$DEPLOY_TARGET" in kun-hrms|both|all)  TAGS="$TAGS,$IMAGE_BASE/kun-app:latest" ;; esac
         case "$DEPLOY_TARGET" in hrmsdemo|all)       TAGS="$TAGS,$IMAGE_BASE/hrmsdemo-app:latest" ;; esac
         case "$DEPLOY_TARGET" in acehrms)            TAGS="$TAGS,$IMAGE_BASE/acehrms-app:latest" ;; esac
+        case "$DEPLOY_TARGET" in neo-heights-hrms)   TAGS="$TAGS,$IMAGE_BASE/neo-heights-hrms-app:latest" ;; esac
         echo "DEPLOY_TARGET=$DEPLOY_TARGET -- publishing: $TAGS"
       else
         echo "DEPLOY_TARGET=none -- publishing the SHA tag only; nothing will deploy"
@@ -421,6 +423,17 @@ gitleaks:
     - if: $OPS_ONLY == "1"
       when: never
     - if: $CI_COMMIT_BRANCH == "ace" && $CI_PIPELINE_SOURCE =~ /^(web|api|trigger|schedule)$/ && $DEPLOY_TARGET == "acehrms"
+
+"neo-heights-hrms:deploy:verify":
+  <<: *deploy_verify
+  variables:
+    STACK: neo-heights-hrms
+    DEPLOY_WAIT_SECONDS: "900"
+    HEALTH_EXPECT: "200"
+  rules:
+    - if: $OPS_ONLY == "1"
+      when: never
+    - if: $CI_COMMIT_BRANCH == "ace" && $CI_PIPELINE_SOURCE =~ /^(web|api|trigger|schedule)$/ && $DEPLOY_TARGET == "neo-heights-hrms"
 
 # ---------------------------------------------------------------------------
 # OPS -- database, seed and rollback jobs, in the pipeline where developers
