@@ -53,7 +53,7 @@ export default function NotificationDropdown() {
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<Tab>('all');
+  const [tab, setTab] = useState<Tab>('unread');
   const [filter, setFilter] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<InAppNotification[]>([]);
   const [allRows, setAllRows] = useState<InAppNotification[] | null>(null);
@@ -240,6 +240,17 @@ export default function NotificationDropdown() {
     const keys = new Set([...notifications, ...(allRows ?? [])].map((n) => categoryOf(n.eventCode).key));
     return [...NOTIFICATION_CATEGORIES, OTHER_CATEGORY].filter((c) => keys.has(c.key));
   }, [notifications, allRows]);
+  // Unread per type, from everything loaded (unread list + the unread rows of the All list).
+  const unreadByCategory = useMemo(() => {
+    const seen = new Map<number, InAppNotification>();
+    for (const n of [...notifications, ...(allRows ?? [])]) if (!n.isRead) seen.set(n.id, n);
+    const counts: Record<string, number> = {};
+    for (const n of seen.values()) {
+      const key = categoryOf(n.eventCode).key;
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    return counts;
+  }, [notifications, allRows]);
   const listLoading = tab === 'unread' ? loading : allLoading && allRows === null;
 
   const renderRow = (n: InAppNotification) => {
@@ -352,8 +363,8 @@ export default function NotificationDropdown() {
             <div className="grid grid-cols-2 rounded-xl p-1" style={{ backgroundColor: 'var(--bg-subtle)' }} role="tablist">
               {(
                 [
-                  { key: 'all', label: 'All' },
                   { key: 'unread', label: 'Unread' },
+                  { key: 'all', label: 'All' },
                 ] as const
               ).map((t) => (
                 <button
@@ -379,7 +390,7 @@ export default function NotificationDropdown() {
           {/* Type chips — only the types present in what is loaded */}
           {presentCategories.length > 1 && (
             <div className="scroll-thin flex gap-1.5 overflow-x-auto px-4 pb-1 pt-3">
-              {[{ key: null as string | null, label: 'All types', color: 'var(--primary)' }, ...presentCategories.map((c) => ({ key: c.key as string | null, label: c.label, color: c.color }))].map((c) => {
+              {[{ key: null as string | null, label: 'All types', color: 'var(--primary)', unread: total }, ...presentCategories.map((c) => ({ key: c.key as string | null, label: c.label, color: c.color, unread: unreadByCategory[c.key] ?? 0 }))].map((c) => {
                 const active = filter === c.key;
                 return (
                   <button
@@ -394,6 +405,7 @@ export default function NotificationDropdown() {
                     }
                   >
                     {c.label}
+                    {c.unread > 0 && <span className="ml-1 font-bold" style={{ color: 'var(--color-danger)' }}>{c.unread > 99 ? '99+' : c.unread}</span>}
                   </button>
                 );
               })}

@@ -27,12 +27,15 @@ const { PrismaClient } = await import("@prisma/client");
 const prisma = new PrismaClient();
 
 const WRITE = process.argv.includes("--write");
-const YEAR = 2026, MONTH = 10;
-const FROM = new Date(Date.UTC(YEAR, MONTH - 1, 5));
-// Through month end (31 Oct): finalising a month fills any row-less day as LOP,
-// so the run needs the full month to avoid docking every employee 2 days.
-const TO = new Date(Date.UTC(YEAR, MONTH - 1, 31));
-const PENDING_FROM_DAY = 24; // OT/LOM on/after this day stay pending; older ones are settled
+// Optional --month=N (default 10). Existing (employee, date) rows are never touched,
+// so any month with partial data is safe to run; August also needs the 1st onward.
+const YEAR = 2026;
+const MONTH = Number((process.argv.find((a) => a.startsWith("--month=")) ?? "--month=10").split("=")[1]);
+const FROM = new Date(Date.UTC(YEAR, MONTH - 1, MONTH === 10 ? 5 : 1));
+// Through month end: finalising a month fills any row-less day as LOP,
+// so the run needs the full month to avoid docking every employee.
+const TO = new Date(Date.UTC(YEAR, MONTH, 0));
+const PENDING_FROM_DAY = MONTH === 10 ? 24 : 99; // OT/LOM on/after this day stay pending; older ones are settled
 const iso = (d) => d.toISOString().slice(0, 10);
 
 function mulberry32(seed) {

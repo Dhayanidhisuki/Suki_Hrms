@@ -91,6 +91,7 @@ export default function NotificationsPage() {
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<Filter>('all');
   const [category, setCategory] = useState('all');
+  const [catUnread, setCatUnread] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -121,6 +122,22 @@ export default function NotificationsPage() {
     },
     [toast],
   );
+
+  // Unread per category for the rail — one count-only request each, refreshed whenever the unread total moves.
+  useEffect(() => {
+    let live = true;
+    Promise.all(
+      NOTIFICATION_CATEGORIES.map((c) =>
+        fetch(`/api/platform/notification/inbox?unread=1&event=${c.prefixes.join(',')}&page=1&limit=1`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((j) => [c.key, j?.total ?? 0] as const)
+          .catch(() => [c.key, 0] as const),
+      ),
+    ).then((pairs) => live && setCatUnread(Object.fromEntries(pairs)));
+    return () => {
+      live = false;
+    };
+  }, [unreadCount]);
 
   const refresh = useCallback(() => fetchPage(filter, category, page), [fetchPage, filter, category, page]);
 
@@ -216,9 +233,9 @@ export default function NotificationsPage() {
           <div>
             <p className="px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Category</p>
             <div className="space-y-0.5">
-              <RailItem active={category === 'all'} onClick={() => pick(filter, 'all')} icon={Inbox} label="Every module" />
+              <RailItem active={category === 'all'} onClick={() => pick(filter, 'all')} icon={Inbox} label="Every module" count={unreadCount} />
               {NOTIFICATION_CATEGORIES.map((c) => (
-                <RailItem key={c.key} active={category === c.key} onClick={() => pick(filter, c.key)} icon={c.icon} color={c.color} label={c.label} />
+                <RailItem key={c.key} active={category === c.key} onClick={() => pick(filter, c.key)} icon={c.icon} color={c.color} label={c.label} count={catUnread[c.key]} />
               ))}
             </div>
           </div>
