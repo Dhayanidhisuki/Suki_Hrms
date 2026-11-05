@@ -3,54 +3,50 @@
 import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import RecruitmentTabs from '@/components/recruitment/RecruitmentTabs';
-import { OFFER_JOINING_TABS, RECRUITMENT_PATHS, findRecruitmentTab } from '@/components/recruitment/tabDefs';
+import { JOINING_FORMS, OFFER_JOINING_TABS, OFFER_JOINING_TAB_ALIASES, RECRUITMENT_PATHS, findRecruitmentTab } from '@/components/recruitment/tabDefs';
+import DocVerificationTab from '@/components/recruitment/DocVerificationTab';
 import FinalSelectionTab from '@/components/recruitment/FinalSelectionTab';
 import OfferLetterTab from '@/components/recruitment/OfferLetterTab';
 import AppointmentTab from '@/components/recruitment/AppointmentTab';
 import JoiningTab from '@/components/recruitment/JoiningTab';
-import StatutoryForm from '@/components/recruitment/StatutoryForm';
-import OtherDocumentsTab from '@/components/recruitment/OtherDocumentsTab';
+import JoiningFormsPanel from '@/components/recruitment/JoiningFormsPanel';
 
 /**
- * Recruitment > Offer & Joining — final selection, offer letter, appointment
- * order, and joining workflow as tabs (BRD §16.4). Tab from ?tab= and ?sub=.
+ * Recruitment > Selection & Joining — everything after the interviews, in order:
+ * documents, final selection, offer letter, joining letter, joining.
+ * Tab from ?tab= and ?sub=.
  */
 function OfferJoiningPageContent() {
   const searchParams = useSearchParams();
   const tab = searchParams.get('tab') ?? '';
   const sub = searchParams.get('sub') ?? '';
-  const activeTab = findRecruitmentTab(OFFER_JOINING_TABS, tab).key;
-  const activeSub = sub ? String(sub) : undefined;
+  const activeTab = findRecruitmentTab(OFFER_JOINING_TABS, OFFER_JOINING_TAB_ALIASES[tab] ?? tab).key;
 
-  // Sub-tab content for the "joining" tab — keyed by sub-tab key.
-  const joiningSubMap: Record<string, React.ReactNode> = {
-    checklist: <JoiningTab />,
-    'joining-approval': <JoiningTab />,
-    'push-to-employee': <JoiningTab />,
-    application: <StatutoryForm formType="joining-form" />,
-    'joining-report': <StatutoryForm formType="joining-report" />,
-    gratuity: <StatutoryForm formType="gratuity" />,
-    pf: <StatutoryForm formType="pf" />,
-    esi: <StatutoryForm formType="esi" />,
-    insurance: <StatutoryForm formType="insurance" />,
-    'other-documents': <OtherDocumentsTab />,
-  };
+  // Old links use one ?sub= per form; those forms now live together under Joining Forms.
+  const oldForm = JOINING_FORMS.find((f) => f.key === sub)?.key;
+  const activeSub = oldForm || sub === 'forms' ? 'forms' : 'progress';
 
   const contentMap: Record<string, React.ReactNode> = {
+    documents: <DocVerificationTab />,
     selection: <FinalSelectionTab />,
     offer: <OfferLetterTab />,
-    appointment: <AppointmentTab />,
+    'joining-letter': <AppointmentTab />,
     joining: <JoiningTab />,
+  };
+
+  const joiningSubMap: Record<string, React.ReactNode> = {
+    progress: <JoiningTab />,
+    forms: <JoiningFormsPanel initialForm={oldForm ?? searchParams.get('form') ?? undefined} />,
   };
 
   return (
     <RecruitmentTabs
-      title="Offer & Joining"
-      subtitle="Final selection, offer letters, appointment orders and joining workflow."
+      title="Selection & Joining"
+      subtitle="Documents, final selection, offer letter, joining letter and joining, in that order."
       basePath={RECRUITMENT_PATHS.offerJoining}
       tabs={OFFER_JOINING_TABS}
       initialTab={activeTab}
-      initialSub={activeSub}
+      initialSub={activeTab === 'joining' ? activeSub : undefined}
       contentMap={contentMap}
       subContentMap={joiningSubMap}
     />

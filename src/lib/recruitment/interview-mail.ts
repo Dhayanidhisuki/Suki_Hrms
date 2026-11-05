@@ -31,7 +31,7 @@ const scheduleVars = (s: LoadedSchedule) => ({
   InterviewDate: fmtDate(s.scheduledDate),
   InterviewTime: `${s.startTime}${s.endTime ? ` – ${s.endTime}` : ''}`,
   InterviewerName: `${s.interviewer.firstName} ${s.interviewer.lastName}`.trim(),
-  MeetingLink: s.locationOrLink ?? '',
+  MeetingLink: s.locationOrLink ?? (s.mode === 'Phone' ? 'By phone' : ''),
 });
 
 const NOTICE: Record<InterviewerNotice, { code: string; title: (who: string) => string }> = {

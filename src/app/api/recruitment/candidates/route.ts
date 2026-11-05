@@ -3,8 +3,10 @@
  * BRD §5.3, §5.2.
  *
  * GET  /api/recruitment/candidates?page=&limit=&search=&departmentId=&designationId=&statusId=&statusCodes=&jobPostingId=&sourceChannelId=
- *      `statusCodes` is a comma-separated list of RecruitmentStatus.statusCode
- *      (the pipeline grid's stage pills span several statuses); ignored when absent.
+ *      `statusCodes` is a comma-separated list of RecruitmentStatus.statusCode; ignored when absent.
+ *      With `flow=1` each row also carries its stage and next action (lib/recruitment/flow.ts), the
+ *      response adds `stageCounts`, and `stage=` filters by that worked-out stage. The stage comes
+ *      from each candidate's records, so this mode has to read every match before paging.
  * POST /api/recruitment/candidates  — create (auto applicationNo, duplicate check on mobile/email/aadhaar)
  */
 
@@ -12,8 +14,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { EVT, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
-import { candidateCreateSchema } from '@/lib/validations/recruitment';
+import { candidateCreateSchema, firstIssue } from '@/lib/validations/recruitment';
 import { allocateApplicationNo } from '@/lib/recruitment/candidate-sequence';
+import { loadFlowsForActor } from '@/lib/recruitment/flow-facts';
 
 const candidateInclude = {
   department: { select: { id: true, name: true, code: true } },
@@ -70,6 +73,40 @@ export async function GET(request: NextRequest) {
   if (statusCodes.length) where.currentStatus = { statusCode: { in: statusCodes } };
   if (jobPostingId) where.jobPostingId = parseInt(jobPostingId);
   if (sourceChannelId) where.sourceChannelId = parseInt(sourceChannelId);
+  const experienceType = searchParams.get('experienceType');
+  if (experienceType) where.experienceType = experienceType;
+
+  if (searchParams.get('flow') === '1') {
+    const stage = searchParams.get('stage');
+    const all = await prisma.candidate.findMany({ where, orderBy: { createdAt: 'desc' }, include: candidateInclude });
+    const flows = await loadFlowsForActor(request, all);
+
+    const stageCounts: Record<string, number> = {};
+    for (const f of flows.values()) stageCounts[f.stage] = (stageCounts[f.stage] ?? 0) + 1;
+
+    const matching = stage ? all.filter((c) => flows.get(c.id)?.stage === stage) : all;
+    const rows = matching.slice((page - 1) * limit, page * limit);
+
+    const nextFollowUps = await prisma.candidateFollowUp.findMany({
+      where: { candidateId: { in: rows.map((r) => r.id) }, status: 'Open' },
+      orderBy: { dueDate: 'asc' },
+      select: { candidateId: true, dueDate: true, type: true },
+    });
+    const followUpOf = new Map<number, (typeof nextFollowUps)[number]>();
+    for (const u of nextFollowUps) if (!followUpOf.has(u.candidateId)) followUpOf.set(u.candidateId, u);
+
+    return NextResponse.json({
+      data: rows.map((c) => ({
+        ...c,
+        fullName: `${c.firstName} ${c.lastName}`,
+        flow: flows.get(c.id) ?? null,
+        nextFollowUp: followUpOf.get(c.id) ?? null,
+      })),
+      pagination: { page, limit, total: matching.length, totalPages: Math.ceil(matching.length / limit) },
+      stageCounts,
+      total: all.length,
+    });
+  }
 
   const [data, total] = await Promise.all([
     prisma.candidate.findMany({
@@ -97,10 +134,12 @@ export async function POST(request: NextRequest) {
   const body = await request.json();
   const parsed = candidateCreateSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
+    return NextResponse.json({ error: firstIssue(parsed.error), details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const { acknowledgeDuplicate, ...data } = parsed.data;
+  const { acknowledgeDuplicate, ...rest } = parsed.data;
+  // A fresher has no previous job to record.
+  const data = rest.experienceType === 'Fresher' ? { ...rest, experienceYears: null, previousCompany: null } : rest;
 
   // Duplicate check — soft warning on mobile, email, aadhaar (BRD §5.3)
   const duplicates = await prisma.candidate.findMany({
@@ -133,6 +172,7 @@ export async function POST(request: NextRequest) {
   }
 
   const applicationNo = await allocateApplicationNo();
+  const userId = Number(request.headers.get('x-user-id')) || null;
 
   const record = await prisma.candidate.create({
     data: {
@@ -141,6 +181,7 @@ export async function POST(request: NextRequest) {
       currentStatusId: newStatus.id,
       dateOfBirth: data.dateOfBirth ?? null,
       aadhaar: data.aadhaar ?? null,
+      createdById: userId,
     },
     include: candidateInclude,
   });
@@ -152,6 +193,7 @@ export async function POST(request: NextRequest) {
       action: 'Candidate registered',
       toStatus: 'NEW',
       remarks: `Application ${applicationNo} created`,
+      performedById: userId,
     },
   });
 

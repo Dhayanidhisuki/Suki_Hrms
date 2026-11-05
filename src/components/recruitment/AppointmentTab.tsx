@@ -1,5 +1,6 @@
 /**
- * Appointment Order tab — generate and track appointment orders (BRD §6.1).
+ * Joining Letter tab — the appointment order, issued after the offer is accepted and
+ * the documents due before it are verified (BRD §6.1). A required step before joining.
  */
 
 'use client';
@@ -8,9 +9,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { DataTable, SearchableSelect, StatusBadge, StatusFilterTabs, useConfirm, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
-import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
+import { useCandidateIdParam } from './useCandidateOptions';
+import CandidateChooser from './CandidateChooser';
 import LetterPdfActions from './LetterPdfActions';
 import ActionChip from './ActionChip';
+import { useRecruitmentAccess } from './useRecruitmentAccess';
 
 interface OfferOption { id: number; offerNo: string; status?: string; candidate: { id?: number; firstName: string; lastName: string } }
 
@@ -41,6 +44,7 @@ const APPT_FILTERS: FilterDef<ApptRow>[] = [
 export default function AppointmentTab() {
   const toast = useToast();
   const { confirm } = useConfirm();
+  const { can } = useRecruitmentAccess();
   const [records, setRecords] = useState<ApptRow[]>([]);
   const tabs = useStatusTabs(records, getApptStatus, { statuses: APPT_STATUSES, tones: APPT_TONES });
   const f = useTableFilters(tabs.filtered, APPT_FILTERS);
@@ -48,9 +52,9 @@ export default function AppointmentTab() {
   // Hand-off from the pipeline grid: ?candidateId= opens the form with the
   // candidate (and their accepted offer, when there is one) preselected.
   const preselect = useCandidateIdParam();
-  const { options: candidateOptions } = useCandidateOptions(preselect);
   const [offers, setOffers] = useState<OfferOption[]>([]);
-  const [formOpen, setFormOpen] = useState(Boolean(preselect));
+  const [formOpen, setFormOpen] = useState(false);
+  useEffect(() => { if (preselect) setFormOpen(true); }, [preselect]);
   const [form, setForm] = useState({ candidateId: preselect, offerLetterId: '' });
   const [submitting, setSubmitting] = useState(false);
   const [pdfBusy, setPdfBusy] = useState<number | null>(null);
@@ -103,9 +107,9 @@ export default function AppointmentTab() {
       setFormOpen(false);
       setForm({ candidateId: '', offerLetterId: '' });
       if (json.pdfError) {
-        toast.error(`Appointment ${json.apptNo} created, but the PDF failed: ${json.pdfError}. Use “Generate PDF” on the row to retry.`);
+        toast.error(`Joining letter ${json.apptNo} created, but the PDF failed: ${json.pdfError}. Use “Generate PDF” on the row to retry.`);
       } else {
-        toast.success(`Appointment ${json.apptNo} created — PDF filed against the candidate.`);
+        toast.success(`Joining letter ${json.apptNo} created — PDF filed against the candidate.`);
       }
       fetchRecords();
     } catch (e) {
@@ -144,8 +148,8 @@ export default function AppointmentTab() {
       if (!res.ok) {
         if (json.canSkipEmail) {
           const proceed = await confirm({
-            title: 'Appointment email not sent',
-            message: `${json.error ?? 'The email could not be sent.'} Record the order as sent anyway (for example if you handed it over yourself)?`,
+            title: 'Joining letter email not sent',
+            message: `${json.error ?? 'The email could not be sent.'} Record the letter as sent anyway (for example if you handed it over yourself)?`,
             confirmLabel: 'Record as sent',
           });
           if (proceed) await updateStatus(id, status, true);
@@ -165,15 +169,15 @@ export default function AppointmentTab() {
 
   const handleDelete = async (row: ApptRow) => {
     if (row.status !== 'Draft' && row.status !== 'Generated') {
-      toast.info(`Cannot delete ${row.status} appointment orders`);
+      toast.info(`Cannot delete a ${row.status} joining letter`);
       return;
     }
-    if (!(await confirm({ title: 'Delete appointment order?', message: `${row.apptNo} will be removed.`, confirmLabel: 'Delete', tone: 'danger' }))) return;
+    if (!(await confirm({ title: 'Delete this joining letter?', message: `${row.apptNo} will be removed.`, confirmLabel: 'Delete', tone: 'danger' }))) return;
     try {
       const res = await fetch(`/api/recruitment/appointment-orders/${row.id}`, { method: 'DELETE' });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? 'Failed to delete');
-      toast.success('Appointment order deleted');
+      toast.success('Joining letter deleted');
       await fetchRecords();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to delete');
@@ -181,21 +185,40 @@ export default function AppointmentTab() {
   };
 
   const columns: Column<ApptRow>[] = [
-    { key: 'apptNo', label: 'Appt No', className: 'font-medium' },
+    { key: 'apptNo', label: 'Letter No', className: 'font-medium' },
     { key: 'candidate', label: 'Candidate', render: (row) => `${row.candidate?.firstName} ${row.candidate?.lastName}` },
-    { key: 'offerLetter', label: 'Offer', render: (row) => row.offerLetter?.offerNo ?? '—' },
     {
       key: 'status', label: 'Status',
       render: (row) => <StatusBadge tone={APPT_TONES[row.status as keyof typeof APPT_TONES] ?? (row.status === 'Generated' ? 'info' : 'neutral')} dot>{row.status}</StatusBadge>,
     },
+    {
+      key: 'nextStep', label: 'Next Step',
+      render: (row) => (
+        <div className="flex items-center gap-1 whitespace-nowrap">
+          {can.work && (row.status === 'Draft' || row.status === 'Generated') && (
+            <ActionChip tone="warning" disabled={statusBusy === row.id} onClick={() => void updateStatus(row.id, 'Sent')}>
+              {statusBusy === row.id ? 'Sending…' : 'Send'}
+            </ActionChip>
+          )}
+          {can.work && row.status === 'Sent' && (
+            <>
+              <ActionChip tone="success" disabled={statusBusy === row.id} onClick={() => void updateStatus(row.id, 'Accepted')}>Accept</ActionChip>
+              <ActionChip tone="danger" disabled={statusBusy === row.id} onClick={() => void updateStatus(row.id, 'Declined')}>Decline</ActionChip>
+            </>
+          )}
+          {!(can.work && ['Draft', 'Generated', 'Sent'].includes(row.status)) && <span style={{ color: 'var(--text-muted)' }}>—</span>}
+        </div>
+      ),
+    },
+    { key: 'offerLetter', label: 'Offer', render: (row) => row.offerLetter?.offerNo ?? '—' },
     { key: 'createdAt', label: 'Created', render: (row) => new Date(row.createdAt).toLocaleDateString() },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Appointment Orders</h2>
-        <button onClick={() => setFormOpen(true)} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)' }}>+ Generate Appointment</button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Issued after the offer is accepted and the documents due before the joining letter are verified.</p>
+        {can.work && <button onClick={() => setFormOpen(true)} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)' }}>+ Issue Joining Letter</button>}
       </div>
 
       <StatusFilterTabs tabs={tabs} className="mb-0" />
@@ -205,27 +228,16 @@ export default function AppointmentTab() {
         columns={columns}
         data={f.filtered}
         loading={loading}
-        emptyMessage={tabs.value ? `No ${tabs.value} appointment orders.` : undefined}
+        emptyMessage={tabs.value ? `No ${tabs.value} joining letters.` : 'No joining letters yet.'}
         onDelete={handleDelete}
         renderRowActions={(row) => (
           <div className="flex items-center gap-1">
             <LetterPdfActions
               pdfUrl={row.generatedPdfUrl}
-              title={`Appointment Order ${row.apptNo}`}
+              title={`Joining Letter ${row.apptNo}`}
               onGenerate={() => generatePdf(row.id)}
               generating={pdfBusy === row.id}
             />
-            {(row.status === 'Draft' || row.status === 'Generated') && (
-              <ActionChip tone="warning" disabled={statusBusy === row.id || !row.generatedPdfUrl} onClick={() => void updateStatus(row.id, 'Sent')}>
-                {statusBusy === row.id ? 'Sending…' : 'Send'}
-              </ActionChip>
-            )}
-            {row.status === 'Sent' && (
-              <>
-                <ActionChip tone="success" disabled={statusBusy === row.id} onClick={() => void updateStatus(row.id, 'Accepted')}>Accept</ActionChip>
-                <ActionChip tone="danger" disabled={statusBusy === row.id} onClick={() => void updateStatus(row.id, 'Declined')}>Decline</ActionChip>
-              </>
-            )}
           </div>
         )}
       />
@@ -234,18 +246,20 @@ export default function AppointmentTab() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={() => setFormOpen(false)}>
           <div className="w-full max-w-md rounded-xl shadow-2xl" style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border-main)' }}>
-              <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Generate Appointment Order</h2>
+              <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Issue Joining Letter</h2>
               <button onClick={() => setFormOpen(false)} className="text-lg" style={{ color: 'var(--text-muted)' }}>×</button>
             </div>
             <div className="space-y-4 p-5">
               <div>
                 <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Candidate *</label>
-                <SearchableSelect value={form.candidateId} options={candidateOptions} onChange={(v) => setForm({ ...form, candidateId: String(v) })} placeholder="Search candidate..." />
+                <CandidateChooser value={form.candidateId} onChange={(id) => setForm({ candidateId: id, offerLetterId: '' })} />
               </div>
-              <div>
-                <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Linked Offer Letter</label>
-                <SearchableSelect value={form.offerLetterId} options={offerOptions} onChange={(v) => setForm({ ...form, offerLetterId: String(v) })} placeholder="Select offer (optional)" />
-              </div>
+              {form.candidateId && (
+                <div>
+                  <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Linked Offer Letter</label>
+                  <SearchableSelect value={form.offerLetterId} options={offerOptions} onChange={(v) => setForm({ ...form, offerLetterId: String(v) })} placeholder="Select offer (optional)" />
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2 px-5 py-4 border-t" style={{ borderColor: 'var(--border-main)' }}>
               <button onClick={() => setFormOpen(false)} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>Cancel</button>

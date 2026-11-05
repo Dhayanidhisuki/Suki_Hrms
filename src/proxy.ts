@@ -35,6 +35,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { verifyTokenJose } from '@/lib/jwt';
 import { disabledModuleKeys, moduleKeyForPath } from '@/lib/moduleCatalog';
 import { permissionModulesForRole } from '@/lib/rbac';
+import { roleCanEditRecruitment } from '@/lib/recruitment/access';
 import { flowsForPath, hiddenPathsFor } from '@/lib/approvalFlowAccess';
 
 /**
@@ -71,6 +72,8 @@ const HR_ONLY_API_RULES: Array<[string, string[]]> = [
  */
 const INTERVIEWER_LIST = /^\/api\/recruitment\/interview-schedules\/?$/; // GET only — creating a schedule stays HR-only
 const INTERVIEWER_SCORECARD = /^\/api\/recruitment\/interview-schedules\/\d+\/evaluate\/?$/; // GET form, POST submit
+/** Recruitment writes a view-only role may still make: a scorecard or approval that names it personally. */
+const RECRUITMENT_PERSONAL_WRITE = /^\/api\/recruitment\/(interview-schedules\/\d+\/evaluate|approvals\/\d+\/decide)\/?$/;
 
 function startsWithSegment(pathname: string, prefix: string) {
   const p = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
@@ -271,6 +274,14 @@ export async function proxy(request: NextRequest) {
           return NextResponse.json({ error: 'Forbidden — insufficient permissions' }, { status: 403 });
         }
         return NextResponse.redirect(new URL('/', request.url));
+      }
+      // Holding the module is enough to read Recruitment; changing it needs edit rights.
+      if (
+        isApiRoute && !interviewerOnly && request.method !== 'GET' &&
+        startsWithSegment(pathname, '/api/recruitment') && !RECRUITMENT_PERSONAL_WRITE.test(pathname) &&
+        !(payload.roleId !== undefined && (await roleCanEditRecruitment(Number(payload.roleId))))
+      ) {
+        return NextResponse.json({ error: 'Your role can view Recruitment but not change it.' }, { status: 403 });
       }
     }
   }

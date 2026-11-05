@@ -21,6 +21,7 @@ import { offerLetterCreateSchema } from '@/lib/validations/recruitment';
 import { allocateOfferNo } from '@/lib/recruitment/offer-sequence';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 import { renderOfferLetterPdf } from '@/lib/recruitment/letter-pdf';
+import { employeeTypeProblem } from '@/lib/recruitment/employee-types';
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, email: true, mobile: true, department: { select: { name: true } }, designation: { select: { name: true } } } },
@@ -31,7 +32,7 @@ const include = {
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const candidateId = searchParams.get('candidateId');
-  const where: Record<string, unknown> = {};
+  const where: Record<string, unknown> = { candidate: { deletedAt: null } };
   if (candidateId) where.candidateId = parseInt(candidateId);
   const records = await prisma.offerLetter.findMany({
     where,
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest) {
   });
   if (!latest) {
     return NextResponse.json(
-      { error: 'No final selection on file — propose the selection (Offer & Joining → Final Selection) and get it approved before generating the offer.' },
+      { error: 'No final selection on file — propose the selection (Selection & Joining → Final Selection) and get it approved before generating the offer.' },
       { status: 409 },
     );
   }
@@ -76,6 +77,12 @@ export async function POST(request: NextRequest) {
       { error: `Offer ${latest.offerNo} is already ${latest.status}. Track it on the Offer Letter tab.` },
       { status: 409 },
     );
+  }
+
+  // The proposal's own type stays valid even if it predates the master list.
+  if (parsed.data.employmentType !== latest.employmentType) {
+    const typeProblem = await employeeTypeProblem(parsed.data.employmentType);
+    if (typeProblem) return NextResponse.json({ error: typeProblem }, { status: 400 });
   }
 
   // Pending Offer (approved), Generated (re-generate), Rejected / Expired
@@ -98,6 +105,7 @@ export async function POST(request: NextRequest) {
       locationId: parsed.data.locationId ?? latest.locationId,
       probationMonths: parsed.data.probationMonths,
       remarks: parsed.data.remarks ?? latest.remarks,
+      validUntil: null, // a new letter gets a new validity period when it is rendered
       sentAt: null,
       acceptedAt: null,
       expiredAt: null,

@@ -18,6 +18,8 @@ import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 import { EVT, sendRecruitmentEmail, userEmail } from '@/lib/recruitment/mailer';
 import { notifyRequisitionAwaiting, notifyRequisitionDecided } from '@/lib/recruitment/approval-notify';
 import { applyOutcome, computePassTarget, notifyOutcome, resultForRecommendation, type FinalResult } from '@/lib/recruitment/evaluation-outcome';
+import { recruitmentRole } from '@/lib/recruitment/access';
+import { CAN } from '@/lib/recruitment/access-rules';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -31,6 +33,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const step = await prisma.recruitmentApproval.findUnique({ where: { id: approvalId } });
   if (!step) return NextResponse.json({ error: 'Approval step not found' }, { status: 404 });
+
+  // A view-only role decides only a step that names them personally, not one open to the general pool.
+  const named = step.approverType === 'Employee' && step.approverId !== null && step.approverId === actor.employeeId;
+  if (!named && !CAN[await recruitmentRole(request)].work) {
+    return NextResponse.json({ error: 'Your role can view Recruitment but not approve this step.' }, { status: 403 });
+  }
 
   // Who asked? (they may not approve their own request)
   let requesterUserId: number | null = null;

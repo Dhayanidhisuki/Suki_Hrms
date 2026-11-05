@@ -3,20 +3,17 @@ import { PageHeader, Button } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import DashboardClient from '@/components/recruitment/DashboardClient';
 
-/**
- * Recruitment > Dashboard — BRD §5.1, §10.5.
- * Real pipeline counts + velocity metrics from the candidate data.
- */
+/** Recruitment > Dashboard — where everyone stands, and how hiring is going. */
 export default function RecruitmentDashboardPage() {
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Recruitment"
         title="Recruitment Dashboard"
-        description="Pipeline visibility and hiring velocity metrics (BRD §5.1, §10.5)."
+        description="Where every candidate stands, and what needs doing next."
         actions={
           <Link href="/recruitment/job-postings">
-            <Button variant="primary" leftIcon={<Icon name="employee" />}>Post Job</Button>
+            <Button variant="primary" leftIcon={<Icon name="employee" />}>Add Job Opening</Button>
           </Link>
         }
       />

@@ -1,7 +1,7 @@
 /**
- * Recruitment Dashboard — real data from /api/recruitment/dashboard-stats,
- * /api/recruitment/job-postings and /api/recruitment/candidates.
- * BRD §5.1, §10.5.
+ * Recruitment Dashboard — where everyone stands right now. Stage counts and each
+ * candidate's next action come from the same flow logic as the Overview
+ * (lib/recruitment/flow.ts), so the two screens can never disagree.
  */
 
 'use client';
@@ -9,24 +9,13 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { KPICard, KPIGrid, SectionCard, DataTable, type Column } from '@/components/ui';
-import Icon from '@/components/layout/NavIcons';
+import { CalendarClock, Users } from 'lucide-react';
+import { KPICard, KPIGrid, SectionCard, DataTable, StatusBadge, statusTone, type Column } from '@/components/ui';
+import { FLOW_STEPS, flowStage, type CandidateFlow } from '@/lib/recruitment/flow';
+import NextActionCell from './NextActionCell';
 
-interface DashboardData {
-  pipeline: {
-    totalApplicants: number;
-    newApplicants: number;
-    callPending: number;
-    interviewScheduled: number;
-    evaluationPending: number;
-    docVerification: number;
-    selected: number;
-    offerReleased: number;
-    joined: number;
-    rejected: number;
-    openPostings: number;
-  };
-  byStatus: Array<{ statusCode: string; statusName: string; stageCategory: string; color: string | null; count: number }>;
+interface StatsData {
+  pipeline: { openPostings: number };
   velocity: { timeToHireDays: number; offerAcceptanceRate: number; pipelineAging: number; slaBreachCount: number };
 }
 
@@ -45,15 +34,9 @@ interface CandidateRow {
   email: string;
   createdAt: string;
   jobPosting?: { title: string } | null;
-  currentStatus?: { statusName: string; color: string | null } | null;
+  designation?: { name: string } | null;
+  flow: CandidateFlow | null;
 }
-
-const JOB_STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  Open: { bg: 'var(--color-success-bg)', fg: 'var(--color-success-text)' },
-  Pending: { bg: 'var(--color-warning-bg)', fg: 'var(--color-warning-text)' },
-  Rejected: { bg: 'var(--color-danger-bg)', fg: 'var(--color-danger-text)' },
-  Closed: { bg: 'var(--bg-subtle)', fg: 'var(--text-muted)' },
-};
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/);
@@ -62,74 +45,45 @@ function initials(name: string) {
 
 export default function DashboardClient() {
   const router = useRouter();
-  const [data, setData] = useState<DashboardData | null>(null);
+  const [stats, setStats] = useState<StatsData | null>(null);
   const [postings, setPostings] = useState<JobPostingRow[]>([]);
   const [candidates, setCandidates] = useState<CandidateRow[]>([]);
-  // Real totals from pagination — the lists themselves are capped at 6.
-  const [postingsTotal, setPostingsTotal] = useState(0);
+  const [stageCounts, setStageCounts] = useState<Record<string, number>>({});
   const [candidatesTotal, setCandidatesTotal] = useState(0);
+  const [postingsTotal, setPostingsTotal] = useState(0);
+  const [followUps, setFollowUps] = useState({ overdue: 0, today: 0 });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Promise.all([
+    void Promise.all([
       fetch('/api/recruitment/dashboard-stats').then((r) => r.json()),
       fetch('/api/recruitment/job-postings?status=Open&limit=6').then((r) => r.json()),
-      fetch('/api/recruitment/candidates?limit=6').then((r) => r.json()),
+      fetch('/api/recruitment/candidates?flow=1&limit=6').then((r) => r.json()),
+      fetch('/api/recruitment/follow-ups?bucket=today&limit=1').then((r) => r.json()),
     ])
-      .then(([stats, jobs, cands]) => {
-        setData(stats);
+      .then(([s, jobs, cands, fu]) => {
+        setStats(s);
         setPostings(jobs?.data ?? []);
-        setCandidates(cands?.data ?? []);
         setPostingsTotal(jobs?.pagination?.total ?? (jobs?.data ?? []).length);
-        setCandidatesTotal(cands?.pagination?.total ?? (cands?.data ?? []).length);
+        setCandidates(cands?.data ?? []);
+        setStageCounts(cands?.stageCounts ?? {});
+        setCandidatesTotal(cands?.total ?? 0);
+        setFollowUps({ overdue: fu?.counts?.overdue ?? 0, today: fu?.counts?.today ?? 0 });
       })
       .finally(() => setLoading(false));
   }, []);
 
   if (loading) return <div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading dashboard...</div>;
-  if (!data) return null;
+  if (!stats) return null;
 
-  const p = data.pipeline;
-  const screening = data.byStatus.filter((s) => s.stageCategory === 'Screening' && s.statusCode !== 'REJECTED' && s.statusCode !== 'ON_HOLD' && s.statusCode !== 'WITHDRAWN' && s.statusCode !== 'CANCELLED').reduce((sum, s) => sum + s.count, 0);
-
-  const PIPELINE_CARDS = [
-    { label: 'Applied', value: p.totalApplicants, icon: 'employee' as const, tone: 'info' as const },
-    { label: 'Screening', value: screening, icon: 'filter' as const, tone: 'default' as const },
-    { label: 'Interview', value: p.interviewScheduled, icon: 'calendar' as const, tone: 'default' as const },
-    { label: 'Offer', value: p.offerReleased, icon: 'award' as const, tone: 'default' as const },
-    { label: 'Hired', value: p.joined, icon: 'check' as const, tone: 'success' as const },
-  ];
-
-  const METRIC_CARDS = [
-    { label: 'Time-to-Hire (Avg)', value: `${data.velocity.timeToHireDays}d`, subtitle: 'Application → Joined' },
-    { label: 'Offer Acceptance Rate', value: `${data.velocity.offerAcceptanceRate}%`, subtitle: 'Accepted / offers sent' },
-    { label: 'Open Postings', value: p.openPostings, subtitle: 'Active job postings' },
-    { label: 'SLA Breach Count', value: data.velocity.slaBreachCount, subtitle: 'Stages past deadline' },
-  ];
-
-  const categories = ['Screening', 'Interview', 'Verification', 'Selection', 'Offer', 'Joining'];
-  const byCategory = categories.map((cat) => ({
-    category: cat,
-    items: data.byStatus.filter((s) => s.stageCategory === cat && s.count > 0),
-  }));
+  const active = FLOW_STEPS.filter((s) => s.key !== 'employee').reduce((sum, s) => sum + (stageCounts[s.key] ?? 0), 0);
 
   const postingColumns: Column<JobPostingRow>[] = [
     { key: 'title', label: 'Job Title', className: 'font-medium' },
     { key: 'department', label: 'Department', render: (row) => row.department?.name ?? '—' },
     { key: 'location', label: 'Location', render: (row) => row.location?.city ?? row.location?.name ?? '—' },
     { key: 'applications', label: 'Applications', numeric: true, render: (row) => row._count?.candidates ?? 0 },
-    {
-      key: 'status',
-      label: 'Status',
-      render: (row) => {
-        const tone = JOB_STATUS_TONE[row.status] ?? JOB_STATUS_TONE.Closed;
-        return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-            {row.status}
-          </span>
-        );
-      },
-    },
+    { key: 'status', label: 'Status', render: (row) => <StatusBadge tone={statusTone(row.status)}>{row.status}</StatusBadge> },
   ];
 
   const candidateColumns: Column<CandidateRow>[] = [
@@ -138,10 +92,7 @@ export default function DashboardClient() {
       label: 'Candidate',
       render: (row) => (
         <div className="flex items-center gap-2">
-          <span
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
-            style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
-          >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
             {initials(row.fullName)}
           </span>
           <div className="min-w-0">
@@ -151,127 +102,83 @@ export default function DashboardClient() {
         </div>
       ),
     },
-    { key: 'position', label: 'Position', render: (row) => row.jobPosting?.title ?? '—' },
+    { key: 'position', label: 'Position', render: (row) => row.designation?.name ?? row.jobPosting?.title ?? '—' },
     {
       key: 'stage',
       label: 'Stage',
       render: (row) => {
-        const s = row.currentStatus;
-        if (!s) return '—';
+        if (!row.flow) return '—';
+        const g = flowStage(row.flow.stage);
         return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: (s.color ?? '#6b7280') + '20', color: s.color ?? '#6b7280' }}>
-            {s.statusName}
-          </span>
+          <div className="flex flex-col items-start gap-1">
+            <StatusBadge tone={g.tone} dot>{g.label}</StatusBadge>
+            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{row.flow.statusText}</span>
+          </div>
         );
       },
     },
-    { key: 'createdAt', label: 'Applied Date', render: (row) => new Date(row.createdAt).toLocaleDateString() },
+    { key: 'createdAt', label: 'Applied', render: (row) => new Date(row.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) },
+    { key: 'next', label: 'Next Action', render: (row) => <NextActionCell flow={row.flow} /> },
   ];
 
   return (
     <div className="space-y-6">
       <KPIGrid columns={4}>
-        {PIPELINE_CARDS.map((c) => (
-          <KPICard key={c.label} label={c.label} value={c.value} icon={<Icon name={c.icon} />} tone={c.tone === 'default' ? 'info' : c.tone} />
-        ))}
+        <KPICard label="In Progress" value={active} subtitle="Candidates still moving through" icon={<Users size={18} />} tone="info" />
+        <KPICard label="Employees Created" value={stageCounts.employee ?? 0} subtitle="Including those ready to convert" tone="success" />
+        <KPICard label="Open Job Openings" value={stats.pipeline.openPostings} subtitle="Accepting applicants" tone="info" />
+        <KPICard label="Follow-ups Due" value={followUps.today + followUps.overdue} subtitle={followUps.overdue > 0 ? `${followUps.overdue} overdue` : 'Today'} icon={<CalendarClock size={18} />} tone={followUps.overdue > 0 ? 'danger' : 'warning'} />
       </KPIGrid>
 
-      <SectionCard
-        title="Open Job Positions"
-        count={postingsTotal}
-        actions={
-          <Link href="/recruitment/job-postings" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
-            View all
-          </Link>
-        }
-        flush
-      >
-        <DataTable
-          columns={postingColumns}
-          data={postings}
-          emptyMessage="No open job positions."
-          renderRowActions={() => (
-            <button
-              onClick={() => router.push('/recruitment/job-postings')}
-              className="text-xs font-medium hover:underline"
-              style={{ color: 'var(--primary)' }}
+      <div className="card overflow-x-auto p-3">
+        <div className="flex min-w-max gap-2">
+          {FLOW_STEPS.map((s) => (
+            <Link
+              key={s.key}
+              href="/recruitment/applicants?tab=overview"
+              className="flex min-w-[92px] flex-1 flex-col items-center rounded-lg border px-3 py-2 transition hover:bg-[var(--bg-hover)]"
+              style={{ borderColor: 'var(--border-main)' }}
             >
-              View
-            </button>
-          )}
-        />
-      </SectionCard>
+              <span className="text-lg font-bold" style={{ color: (stageCounts[s.key] ?? 0) > 0 ? 'var(--primary)' : 'var(--text-muted)' }}>{stageCounts[s.key] ?? 0}</span>
+              <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{s.label}</span>
+            </Link>
+          ))}
+        </div>
+      </div>
 
       <SectionCard
         title="Recent Candidates"
         count={candidatesTotal}
-        actions={
-          <Link href="/recruitment/applicants" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
-            View all
-          </Link>
-        }
+        actions={<Link href="/recruitment/applicants" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>View all</Link>}
         flush
       >
         <DataTable
           columns={candidateColumns}
           data={candidates}
+          onRowClick={(row) => router.push(`/recruitment/applicants?tab=candidate-360&candidateId=${row.id}`)}
           emptyMessage="No candidates yet."
-          renderRowActions={(row) => (
-            <div className="flex items-center gap-3">
-              <Link href="/recruitment/interviews?tab=scheduling" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
-                Schedule Interview
-              </Link>
-              <Link
-                href={`/recruitment/applicants?tab=candidate-360&candidateId=${row.id}`}
-                className="text-xs font-medium hover:underline"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                View Profile
-              </Link>
-            </div>
-          )}
         />
       </SectionCard>
 
+      <SectionCard
+        title="Open Job Openings"
+        count={postingsTotal}
+        actions={<Link href="/recruitment/job-postings" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>View all</Link>}
+        flush
+      >
+        <DataTable columns={postingColumns} data={postings} emptyMessage="No open job openings." onRowClick={() => router.push('/recruitment/job-postings')} />
+      </SectionCard>
+
       <div>
-        <h2 className="text-sm font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-          Velocity metrics
-        </h2>
+        <h2 className="text-sm font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>How Hiring Is Going</h2>
         <div className="mt-2">
-          <KPIGrid columns={4}>
-            {METRIC_CARDS.map((c) => (
-              <KPICard key={c.label} label={c.label} value={c.value} subtitle={c.subtitle} />
-            ))}
+          <KPIGrid columns={3}>
+            <KPICard label="Average Time to Hire" value={`${stats.velocity.timeToHireDays}d`} subtitle="Application to joining" />
+            <KPICard label="Offer Acceptance" value={`${stats.velocity.offerAcceptanceRate}%`} subtitle="Accepted out of offers sent" />
+            <KPICard label="Past Deadline" value={stats.velocity.slaBreachCount} subtitle="Stages over their SLA" />
           </KPIGrid>
         </div>
       </div>
-
-      {byCategory.some((c) => c.items.length > 0) && (
-        <div>
-          <h2 className="text-sm font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-            Candidates by stage
-          </h2>
-          <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            {byCategory.map((cat) => (
-              <div key={cat.category} className="card p-3">
-                <h3 className="text-xs font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>{cat.category}</h3>
-                <div className="mt-2 space-y-1">
-                  {cat.items.length === 0 ? (
-                    <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>
-                  ) : (
-                    cat.items.map((s) => (
-                      <div key={s.statusCode} className="flex items-center justify-between text-xs">
-                        <span style={{ color: 'var(--text-primary)' }}>{s.statusName}</span>
-                        <span className="font-semibold" style={{ color: s.color ?? 'var(--primary)' }}>{s.count}</span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

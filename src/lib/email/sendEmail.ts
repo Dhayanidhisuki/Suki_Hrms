@@ -16,6 +16,8 @@ export interface SendEmailInput {
   to: string;
   cc?: string;
   bcc?: string;
+  /** Where replies go, when the sending mailbox does not read them. */
+  replyTo?: string;
   subject: string;
   text: string;
   html?: string;
@@ -43,6 +45,7 @@ export async function sendEmail(input: SendEmailInput): Promise<{ ok: true } | {
       to: input.to,
       ...(input.cc ? { cc: input.cc } : {}),
       ...(input.bcc ? { bcc: input.bcc } : {}),
+      ...(input.replyTo ? { replyTo: input.replyTo } : {}),
       subject: input.subject,
       text: input.text,
       html: input.html,

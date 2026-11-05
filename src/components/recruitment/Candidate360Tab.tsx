@@ -1,23 +1,29 @@
 /**
- * Candidate 360° tab — full profile with all relations (BRD §5.18).
- * Reads ?candidateId= from the URL. Shows header with stage + action buttons,
- * and sub-tabs: Overview, Personal, Call, Interview, Documents, Activity.
+ * Candidate 360° tab — with no ?candidateId= in the URL it lists every candidate;
+ * clicking one opens everything about them. The header shows the stage, the one next action and what this role may
+ * do (Admin alone can delete, reopen or set a stage by hand); the sub-tabs hold
+ * the detail.
  */
 
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
-import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { ArrowRight, PauseCircle, XCircle } from 'lucide-react';
-import { StatusBadge, Stepper, useToast } from '@/components/ui';
-import SearchableSelect from '@/components/ui/SearchableSelect';
-import { STAGE_STEPS, completedStageKeys, isTerminalCode, nextStepFor, stageGroupFor } from './pipelineSteps';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ArrowLeft, CalendarPlus, PauseCircle, Pencil, RotateCcw, Trash2, XCircle } from 'lucide-react';
+import { Alert, Button, StatusBadge, Stepper, statusTone, useConfirm, useToast } from '@/components/ui';
+import CandidatePicker from './CandidatePicker';
 import { useStageActions } from './useStageActions';
 import FileActions from './FileActions';
-import { SYSTEM_STAGES } from '@/lib/recruitment/status-flow';
+import ApplicantFormDialog, { type ApplicantInitial } from './ApplicantFormDialog';
+import { AddFollowUpDialog } from './FollowUpDialog';
+import NextActionCell from './NextActionCell';
+import { useRecruitmentAccess } from './useRecruitmentAccess';
+import { MANUAL_STAGES } from '@/lib/recruitment/status-flow';
+import { FLOW_STEPS, completedFlowStages, flowStage, type CandidateFlow } from '@/lib/recruitment/flow';
 
-interface Candidate360 {
+interface Candidate360 extends ApplicantInitial {
+  flow: CandidateFlow | null;
+  followUps?: { id: number; dueDate: string; dueTime: string | null; type: string; notes: string | null; status: string; outcome: string | null; assignedTo?: { firstName: string; lastName: string } | null }[];
   id: number;
   applicationNo: string;
   firstName: string;
@@ -37,12 +43,12 @@ interface Candidate360 {
   currentStatus?: { id: number; statusCode: string; statusName: string; color: string | null; stageCategory: string };
   jobPosting?: { id: number; title: string };
   sourceChannel?: { id: number; channelName: string };
-  detail?: { address?: string; totalExperience?: string; currentCompany?: string; currentCTC?: string; expectedCTC?: string; noticePeriod?: string; highestQualification?: string; skills?: string; gender?: string; bloodGroup?: string; maritalStatus?: string; nationality?: string; languages?: string; spouseName?: string };
+  detail?: { gender?: string | null; bloodGroup?: string | null; maritalStatus?: string | null; nationality?: string | null; languages?: string | null; spouseName?: string | null };
   documents?: { id: number; documentType?: { documentName: string }; fileName: string; filePath: string; fileUrl?: string | null; storagePath?: string | null; status: string; remarks?: string | null; uploadedAt: string; verifiedAt?: string | null }[];
   otherDocuments?: { id: number; documentName: string; fileName: string | null; filePath: string | null; verificationStatus: string; otherDocType?: { docName: string } }[];
   activityLogs?: { id: number; action: string; fromStatus?: string | null; toStatus?: string | null; remarks?: string | null; createdAt: string }[];
-  callInterviews?: { id: number; callOutcome: string; callDate: string; callTime: string; remarks?: string | null; nextAction?: string | null }[];
-  interviewSchedules?: { id: number; interviewLevel?: { levelName: string }; interviewType?: { typeName: string }; scheduledDate: string; scheduledTime: string; startTime?: string; mode: string; status: string; interviewer?: { firstName: string; lastName: string }; evaluationSummary?: { totalScore: number; maxScore?: number | null; result: string; recommendation?: string | null } }[];
+  callInterviews?: { id: number; callOutcome: string; callDate: string; callTime: string | null; expectedSalary?: number | string | null; noticePeriod?: string | null; availableJoiningDate?: string | null; remarks?: string | null; nextAction?: string | null }[];
+  interviewSchedules?: { id: number; interviewLevel?: { levelName: string }; interviewType?: { typeName: string }; scheduledDate: string; startTime?: string; mode: string; locationOrLink?: string | null; status: string; interviewer?: { firstName: string; lastName: string }; evaluationSummary?: { weightedScore: number | string; result: string; recommendation?: string | null } | null }[];
   bgvRecords?: { id: number; bgvStep?: { stepName: string }; status: string; remarks?: string | null }[];
   checklistItems?: { id: number; checklistMaster?: { itemName: string }; status: string }[];
   offerLetters?: { id: number; offerNo: string; status: string; proposedSalary?: number | null; generatedPdfUrl?: string | null }[];
@@ -52,10 +58,9 @@ interface Candidate360 {
   communications?: { id: number; eventType: string; subject: string; toEmail?: string; status: string; errorMessage?: string | null; attachmentName?: string | null; triggeredBy?: string | null; sentAt: string }[];
 }
 
-interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface StatusOption { id: number; statusCode: string; statusName: string; color: string | null; stageCategory?: string; }
 
-const SUB_TABS = ['Overview', 'Personal', 'Application', 'Call', 'Interview', 'Evaluation', 'Documents', 'Offer', 'Joining', 'Activity'] as const;
+const SUB_TABS = ['Overview', 'Personal', 'Application', 'Calls', 'Follow-ups', 'Interviews', 'Evaluation', 'Documents', 'Offer', 'Joining', 'Activity'] as const;
 type SubTab = (typeof SUB_TABS)[number];
 
 export default function Candidate360Tab() {
@@ -68,11 +73,16 @@ export default function Candidate360Tab() {
 
 function Candidate360Inner() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const toast = useToast();
+  const { confirm, prompt } = useConfirm();
+  const { can } = useRecruitmentAccess();
   const candidateId = searchParams.get('candidateId') ?? '';
 
-  const [candidates, setCandidates] = useState<CandidateOption[]>([]);
-  const [selectedId, setSelectedId] = useState(candidateId);
+  // The URL decides who is open, so the browser's back button returns to the list.
+  const selectedId = candidateId;
+  const openCandidate = (id: number) => router.push(`/recruitment/applicants?tab=candidate-360&candidateId=${id}`);
+  const backToList = () => router.push('/recruitment/applicants?tab=candidate-360');
   const [data, setData] = useState<Candidate360 | null>(null);
   const [loading, setLoading] = useState(false);
   const [subTab, setSubTab] = useState<SubTab>('Overview');
@@ -81,6 +91,16 @@ function Candidate360Inner() {
   const [portalLink, setPortalLink] = useState<string | null>(null);
   const [portalLoading, setPortalLoading] = useState(false);
   const [resendingId, setResendingId] = useState<number | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [addingFollowUp, setAddingFollowUp] = useState(false);
+
+  const reload = useCallback(() => {
+    if (!selectedId) return;
+    fetch(`/api/recruitment/candidates/${selectedId}/360`)
+      .then((r) => r.json())
+      .then((d) => { if (d.id) setData(d); })
+      .catch(() => undefined);
+  }, [selectedId]);
 
   // Re-send a logged email (e.g. after a Failed send once the mail setup is fixed).
   const resendEmail = async (logId: number) => {
@@ -99,16 +119,13 @@ function Candidate360Inner() {
   };
 
   useEffect(() => {
-    fetch('/api/recruitment/candidates?limit=20').then((r) => r.json()).then((j) => setCandidates(j.data ?? []));
     fetch('/api/masters/recruitment-status?limit=100').then((r) => r.json()).then((j) => setStatuses(j.data ?? []));
   }, []);
 
   useEffect(() => {
-    if (candidateId && !selectedId) setSelectedId(candidateId);
-  }, [candidateId]);
-
-  useEffect(() => {
-    if (!selectedId) { setData(null); return; }
+    setData(null);
+    setSubTab('Overview');
+    if (!selectedId) return;
     setLoading(true);
     fetch(`/api/recruitment/candidates/${selectedId}/360`)
       .then((r) => r.json())
@@ -116,11 +133,6 @@ function Candidate360Inner() {
       .catch(() => toast.error('Failed to load'))
       .finally(() => setLoading(false));
   }, [selectedId, toast]);
-
-  const candidateOptions = candidates.map((c) => ({
-    label: `${c.applicationNo} — ${c.firstName} ${c.lastName}`,
-    value: c.id,
-  }));
 
   const updateStatus = async (statusId: number) => {
     if (!selectedId) return;
@@ -132,7 +144,7 @@ function Candidate360Inner() {
         body: JSON.stringify({ statusId }),
       });
       const json = await res.json().catch(() => ({}));
-      if (res.ok) setData((d) => d ? { ...d, currentStatus: json.status } : d);
+      if (res.ok) reload();
       else toast.error(json.error ?? 'Could not change the stage');
     } finally {
       setStatusUpdating(false);
@@ -140,64 +152,90 @@ function Candidate360Inner() {
   };
 
   // Reject / Hold quick actions — same prompt + status POST as the pipeline grid.
-  const { reject, hold } = useStageActions(statuses, (_id, status) => {
-    setData((d) => d ? { ...d, currentStatus: { ...status, color: status.color ?? null, stageCategory: status.stageCategory ?? d.currentStatus?.stageCategory ?? '' } } : d);
-  });
+  const { reject, hold } = useStageActions(statuses, () => reload());
 
-  if (!selectedId) {
+  const resume = async (label: string) => {
+    if (!data) return;
+    const remarks = await prompt({
+      title: `${label} ${data.fullName}?`,
+      message: 'They go back to the stage they were at before being closed.',
+      placeholder: 'Reason (optional)',
+      confirmLabel: label,
+      multiline: true,
+    });
+    if (remarks === null) return;
+    const res = await fetch(`/api/recruitment/candidates/${data.id}/resume`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ remarks }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) { toast.error(json.error ?? 'Could not reopen'); return; }
+    toast.success(`${data.fullName} is back in the pipeline`);
+    reload();
+  };
+
+  const remove = async () => {
+    if (!data) return;
+    const ok = await confirm({
+      title: `Delete ${data.fullName}?`,
+      message: `${data.applicationNo} will be removed from Recruitment, and any open interview, offer or follow-up for them will be closed. This is logged.`,
+      confirmLabel: 'Delete Applicant',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    const res = await fetch(`/api/recruitment/candidates/${data.id}`, { method: 'DELETE' });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) { toast.error(json.error ?? 'Could not delete'); return; }
+    toast.success(json.message ?? 'Applicant deleted');
+    router.push('/recruitment/applicants?tab=overview');
+  };
+
+  const closeFollowUp = async (id: number, status: 'Done' | 'Cancelled') => {
+    const outcome = status === 'Done'
+      ? await prompt({ title: 'Mark this follow-up done?', message: 'Add what happened, if you like.', placeholder: 'What happened? (optional)', confirmLabel: 'Mark Done', multiline: true })
+      : '';
+    if (outcome === null) return;
+    const res = await fetch(`/api/recruitment/follow-ups/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status, outcome: outcome.trim() || null }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) { toast.error(json.error ?? 'Could not update'); return; }
+    reload();
+  };
+
+  if (!selectedId) return <CandidatePicker onOpen={openCandidate} />;
+
+  if (loading) return <div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading 360°...</div>;
+  if (!data) {
     return (
-      <div className="max-w-xl space-y-4">
-        <div>
-          <label className="block text-sm font-medium mb-2" style={{ color: 'var(--text-primary)' }}>Search candidate to view 360°</label>
-          <SearchableSelect
-            value={selectedId}
-            options={candidateOptions}
-            onChange={(v) => setSelectedId(String(v))}
-            placeholder="Search by application no or name..."
-          />
-        </div>
-        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-          Or click a row in the Applicant Pipeline tab to open a candidate{String.fromCharCode(39)}s 360° profile.
-        </p>
-      </div>
+      <Button variant="secondary" leftIcon={<ArrowLeft size={14} />} onClick={backToList}>All Candidates</Button>
     );
   }
 
-  if (loading) return <div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading 360°...</div>;
-  if (!data) return null;
-
   const s = data.currentStatus;
-  const group = stageGroupFor(s?.statusCode, s?.stageCategory);
-  const terminal = isTerminalCode(s?.statusCode);
-  const done = s?.statusCode === 'EMPLOYEE_CREATED';
-  const next = nextStepFor(s?.statusCode, data.id, {
-    hasPendingInterview: (data.interviewSchedules ?? []).some((i) => i.status === 'Pending' || i.status === 'Scheduled'),
-    latestOfferStatus: data.offerLetters?.[0]?.status ?? null,
-  });
+  const flow = data.flow;
+  const stage = flowStage(flow?.stage ?? 'applied');
+  const terminal = Boolean(flow?.closed);
+  const done = Boolean(flow?.done);
+  const onHold = s?.statusCode === 'ON_HOLD';
+  const latestCall = data.callInterviews?.find((c) => c.expectedSalary != null || c.noticePeriod || c.availableJoiningDate);
+  const canReopen = terminal && (onHold ? can.work : can.overrideStage);
 
   return (
     <div className="space-y-4">
-      {/* Candidate selector */}
-      <div className="max-w-md">
-        <SearchableSelect
-          value={selectedId}
-          options={candidateOptions}
-          onChange={(v) => setSelectedId(String(v))}
-          placeholder="Switch candidate..."
-        />
-      </div>
+      <Button variant="secondary" leftIcon={<ArrowLeft size={14} />} onClick={backToList}>All Candidates</Button>
 
       {/* Header card */}
       <div className="card p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>{data.fullName}</h2>
-              {s && (
-                <span className="px-2 py-0.5 text-xs font-medium rounded-full" style={{ backgroundColor: (s.color ?? '#6b7280') + '20', color: s.color ?? '#6b7280' }}>
-                  {s.statusName}
-                </span>
-              )}
+              <StatusBadge tone={stage.tone} dot>{stage.label}</StatusBadge>
+              {data.experienceType && <StatusBadge tone={data.experienceType === 'Fresher' ? 'info' : 'accent'}>{data.experienceType}</StatusBadge>}
             </div>
             <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
               {data.applicationNo} · {data.mobile} · {data.email}
@@ -207,73 +245,54 @@ function Candidate360Inner() {
               {data.jobPosting ? ` · ${data.jobPosting.title}` : ''}
               {data.sourceChannel ? ` · ${data.sourceChannel.channelName}` : ''}
             </p>
+            {flow && <p className="mt-1 text-sm" style={{ color: 'var(--text-primary)' }}>{flow.statusText}</p>}
           </div>
-          {/* Next step + quick actions (BRD §5.18 header action buttons) */}
-          <div className="flex flex-wrap items-center gap-2">
-            {next && (
-              <div className="flex flex-col items-end">
-                <Link
-                  href={next.primary.href}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold text-white transition hover:opacity-90"
-                  style={{ backgroundColor: 'var(--primary)' }}
-                >
-                  {next.primary.label}
-                  <ArrowRight size={14} />
-                </Link>
-                {next.secondary && (
-                  <Link href={next.secondary.href} className="mt-1 text-[11px] hover:underline" style={{ color: 'var(--text-muted)' }}>
-                    or {next.secondary.label.toLowerCase()}
-                  </Link>
-                )}
-              </div>
+          {/* The one next action, then what this role may do */}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <NextActionCell flow={flow} size="md" />
+            {canReopen && (
+              <Button variant="secondary" leftIcon={<RotateCcw size={14} />} onClick={() => void resume(onHold ? 'Resume' : 'Reopen')}>{onHold ? 'Resume' : 'Reopen'}</Button>
             )}
-            {!terminal && !done && (
+            {can.work && !done && <Button variant="secondary" leftIcon={<Pencil size={14} />} onClick={() => setEditing(true)}>Edit</Button>}
+            {can.work && !done && !terminal && <Button variant="secondary" leftIcon={<CalendarPlus size={14} />} onClick={() => setAddingFollowUp(true)}>Follow-up</Button>}
+            {can.work && !terminal && !done && (
               <>
-                <button
-                  type="button"
-                  onClick={() => hold(data)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition hover:bg-[var(--bg-hover)]"
-                  style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
-                >
-                  <PauseCircle size={14} /> Hold
-                </button>
-                <button
-                  type="button"
-                  onClick={() => reject(data)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition hover:bg-[var(--color-danger-bg)]"
-                  style={{ borderColor: 'var(--border-main)', color: 'var(--color-danger)' }}
-                >
-                  <XCircle size={14} /> Reject
-                </button>
+                <Button variant="secondary" leftIcon={<PauseCircle size={14} />} onClick={() => hold(data)}>Hold</Button>
+                <Button variant="secondary" leftIcon={<XCircle size={14} />} onClick={() => reject(data)}>Reject</Button>
               </>
             )}
-            <select
-              className="rounded-lg border px-3 py-2 text-sm"
-              style={inputStyle}
-              value={s?.id ?? ''}
-              onChange={(e) => { if (e.target.value) updateStatus(Number(e.target.value)); }}
-              disabled={statusUpdating}
-              aria-label="Change stage manually"
-              title="Change stage manually"
-            >
-              <option value="">Change stage…</option>
-              {statuses.filter((st) => !SYSTEM_STAGES.includes(st.statusCode)).map((st) => <option key={st.id} value={st.id}>{st.statusName}</option>)}
-            </select>
+            {can.deleteApplicant && !done && <Button variant="danger" leftIcon={<Trash2 size={14} />} onClick={() => void remove()}>Delete</Button>}
+            {can.overrideStage && !done && (
+              <select
+                className="rounded-lg border px-3 py-2 text-sm"
+                style={inputStyle}
+                value=""
+                onChange={(e) => { if (e.target.value) void updateStatus(Number(e.target.value)); }}
+                disabled={statusUpdating}
+                aria-label="Set stage by hand (Admin)"
+                title="Set stage by hand (Admin)"
+              >
+                <option value="">Set stage (Admin)…</option>
+                {statuses.filter((st) => MANUAL_STAGES.includes(st.statusCode)).map((st) => <option key={st.id} value={st.id}>{st.statusName}</option>)}
+              </select>
+            )}
           </div>
         </div>
+
+        {flow?.note && <div className="mt-3"><Alert tone="warning">{flow.note}</Alert></div>}
 
         {/* Pipeline position */}
         <div className="mt-4 border-t pt-4" style={{ borderColor: 'var(--border-main)' }}>
           {terminal ? (
             <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-muted)' }}>
               <StatusBadge tone="neutral" dot>{s?.statusName ?? 'Closed'}</StatusBadge>
-              <span>This candidate is out of the active pipeline. Use “Change stage” to reopen.</span>
+              <span>This candidate is out of the active pipeline.</span>
             </div>
           ) : (
             <Stepper
-              steps={STAGE_STEPS.map((g) => ({ key: g.key, label: g.label, short: g.short }))}
-              activeKey={group.key}
-              completedKeys={done ? STAGE_STEPS.map((g) => g.key) : completedStageKeys(group.key)}
+              steps={FLOW_STEPS.map((g) => ({ key: g.key, label: g.label, short: g.short }))}
+              activeKey={stage.key}
+              completedKeys={done ? FLOW_STEPS.map((g) => g.key) : completedFlowStages(stage.key)}
             />
           )}
         </div>
@@ -304,11 +323,12 @@ function Candidate360Inner() {
             <div className="grid grid-cols-2 gap-3 text-sm">
               <InfoRow label="Application No" value={data.applicationNo} />
               <InfoRow label="Applied Date" value={new Date(data.createdAt).toLocaleDateString()} />
-              <InfoRow label="Status" value={s?.statusName ?? '—'} />
-              <InfoRow label="Stage" value={s?.stageCategory ?? '—'} />
+              <InfoRow label="Stage" value={stage.label} />
+              <InfoRow label="Where They Stand" value={flow?.statusText ?? '—'} />
+              <InfoRow label="Fresher / Experienced" value={data.experienceType ?? 'Not captured'} />
               <InfoRow label="Department" value={data.department?.name ?? '—'} />
               <InfoRow label="Designation" value={data.designation?.name ?? '—'} />
-              <InfoRow label="Job Posting" value={data.jobPosting?.title ?? '—'} />
+              <InfoRow label="Job Opening" value={data.jobPosting?.title ?? '—'} />
               <InfoRow label="Source" value={data.sourceChannel?.channelName ?? '—'} />
             </div>
             <div className="grid grid-cols-4 gap-3 pt-3">
@@ -381,7 +401,7 @@ function Candidate360Inner() {
               <InfoRow label="Mobile" value={data.mobile} />
               <InfoRow label="Email" value={data.email} />
               <InfoRow label="Date of Birth" value={data.dateOfBirth ? new Date(data.dateOfBirth).toLocaleDateString() : '—'} />
-              <InfoRow label="Aadhaar" value={data.aadhaar ?? '—'} />
+              <InfoRow label="Aadhaar" value={data.aadhaar ? data.aadhaar.replace(/\s/g, '').replace(/(\d{4})(?=\d)/g, '$1 ') : '—'} />
             </div>
             {data.detail && (
               <>
@@ -407,33 +427,61 @@ function Candidate360Inner() {
               <InfoRow label="Applied On" value={new Date(data.createdAt).toLocaleDateString()} />
               <InfoRow label="Department" value={data.department?.name ?? '—'} />
               <InfoRow label="Designation" value={data.designation?.name ?? '—'} />
-              <InfoRow label="Job Posting" value={data.jobPosting?.title ?? '—'} />
+              <InfoRow label="Job Opening" value={data.jobPosting?.title ?? '—'} />
               <InfoRow label="Source" value={data.sourceChannel?.channelName ?? '—'} />
-              <InfoRow label="Current Status" value={data.currentStatus?.statusName ?? '—'} />
             </div>
-            {data.detail && (
-              <>
-                <h4 className="text-xs font-semibold uppercase pt-3" style={{ color: 'var(--text-muted)' }}>Profile Summary</h4>
-                <div className="grid grid-cols-2 gap-3 text-sm">
-                  <InfoRow label="Total Experience" value={data.detail.totalExperience ?? '—'} />
-                  <InfoRow label="Current Company" value={data.detail.currentCompany ?? '—'} />
-                  <InfoRow label="Current CTC" value={data.detail.currentCTC ?? '—'} />
-                  <InfoRow label="Expected CTC" value={data.detail.expectedCTC ?? '—'} />
-                  <InfoRow label="Notice Period" value={data.detail.noticePeriod ?? '—'} />
-                  <InfoRow label="Highest Qualification" value={data.detail.highestQualification ?? '—'} />
-                </div>
-                {data.detail.skills && (
-                  <div className="pt-2">
-                    <span className="text-xs font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>Skills</span>
-                    <p className="text-sm mt-1" style={{ color: 'var(--text-primary)' }}>{data.detail.skills}</p>
-                  </div>
-                )}
-              </>
+            <h4 className="text-xs font-semibold uppercase pt-3" style={{ color: 'var(--text-muted)' }}>Experience</h4>
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <InfoRow label="Fresher / Experienced" value={data.experienceType ?? 'Not captured'} />
+              <InfoRow label="Total Experience" value={data.experienceYears != null ? `${Number(data.experienceYears)} years` : '—'} />
+              <InfoRow label="Previous Company" value={data.previousCompany ?? '—'} />
+              <InfoRow label="Expected Salary (from call)" value={latestCall?.expectedSalary != null ? `₹${Number(latestCall.expectedSalary).toLocaleString('en-IN')}` : '—'} />
+              <InfoRow label="Notice Period (from call)" value={latestCall?.noticePeriod ?? '—'} />
+              <InfoRow label="Can Join From (from call)" value={latestCall?.availableJoiningDate ? new Date(latestCall.availableJoiningDate).toLocaleDateString() : '—'} />
+            </div>
+            {data.referenceComments && (
+              <div className="pt-2">
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Reference / Comments</span>
+                <p className="text-sm" style={{ color: 'var(--text-primary)' }}>{data.referenceComments}</p>
+              </div>
             )}
           </div>
         )}
 
-        {subTab === 'Call' && (
+        {subTab === 'Follow-ups' && (
+          <div className="space-y-3">
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Follow-ups ({data.followUps?.length ?? 0})</h3>
+            {(data.followUps?.length ?? 0) === 0 ? (
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No follow-ups. They are optional and never hold up a stage.</p>
+            ) : (
+              <div className="space-y-2">
+                {data.followUps!.map((u) => (
+                  <div key={u.id} className="flex flex-wrap items-start justify-between gap-3 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                        {new Date(u.dueDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })}{u.dueTime ? `, ${u.dueTime}` : ''} · {u.type}
+                      </p>
+                      {u.notes && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{u.notes}</p>}
+                      {u.outcome && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Outcome: {u.outcome}</p>}
+                      <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{u.assignedTo ? `${u.assignedTo.firstName} ${u.assignedTo.lastName}` : 'Anyone in HR'}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge tone={u.status === 'Open' ? 'warning' : u.status === 'Done' ? 'success' : 'neutral'} dot>{u.status}</StatusBadge>
+                      {can.work && u.status === 'Open' && (
+                        <>
+                          <Button size="xs" variant="secondary" onClick={() => void closeFollowUp(u.id, 'Done')}>Done</Button>
+                          <Button size="xs" variant="ghost" onClick={() => void closeFollowUp(u.id, 'Cancelled')}>Cancel</Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {subTab === 'Calls' && (
           <div className="space-y-3">
             <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Call History ({data.callInterviews?.length ?? 0})</h3>
             {(data.callInterviews?.length ?? 0) === 0 ? (
@@ -444,7 +492,7 @@ function Candidate360Inner() {
                   <div key={c.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex justify-between">
                       <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{c.callOutcome}</span>
-                      <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{new Date(c.callDate).toLocaleDateString()} {c.callTime}</span>
+                      <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{new Date(c.callDate).toLocaleDateString()} {c.callTime ?? ''}</span>
                     </div>
                     {c.remarks && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{c.remarks}</p>}
                     {c.nextAction && <p className="text-xs mt-1" style={{ color: 'var(--primary)' }}>Next: {c.nextAction}</p>}
@@ -455,7 +503,7 @@ function Candidate360Inner() {
           </div>
         )}
 
-        {subTab === 'Interview' && (
+        {subTab === 'Interviews' && (
           <div className="space-y-3">
             <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Interview History ({data.interviewSchedules?.length ?? 0})</h3>
             {(data.interviewSchedules?.length ?? 0) === 0 ? (
@@ -468,16 +516,14 @@ function Candidate360Inner() {
                       <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                         {i.interviewLevel?.levelName} · {i.interviewType?.typeName}
                       </span>
-                      <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: i.status === 'Completed' ? '#dcfce7' : i.status === 'Pending' ? '#fef3c7' : '#fee2e2', color: i.status === 'Completed' ? '#166534' : i.status === 'Pending' ? '#92400e' : '#991b1b' }}>
-                        {i.status}
-                      </span>
+                      <StatusBadge tone={statusTone(i.status)}>{i.status}</StatusBadge>
                     </div>
                     <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                      {new Date(i.scheduledDate).toLocaleDateString()} {i.startTime} · {i.interviewer ? `${i.interviewer.firstName} ${i.interviewer.lastName}` : '—'} · {i.mode}
+                      {new Date(i.scheduledDate).toLocaleDateString()} {i.startTime} · {i.interviewer ? `${i.interviewer.firstName} ${i.interviewer.lastName}` : '—'} · {i.mode}{i.locationOrLink ? ` · ${i.locationOrLink}` : ''}
                     </p>
                     {i.evaluationSummary && (
                       <p className="text-xs mt-1" style={{ color: 'var(--primary)' }}>
-                        Score: {i.evaluationSummary.totalScore}/{i.evaluationSummary.maxScore ?? '?'} · {i.evaluationSummary.result} · {i.evaluationSummary.recommendation}
+                        Score: {Number(i.evaluationSummary.weightedScore).toFixed(1)}% · {i.evaluationSummary.result}{i.evaluationSummary.recommendation ? ` · ${i.evaluationSummary.recommendation}` : ''}
                       </p>
                     )}
                   </div>
@@ -524,12 +570,10 @@ function Candidate360Inner() {
                       <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                         {i.interviewLevel?.levelName} · {i.interviewType?.typeName}
                       </span>
-                      <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: i.evaluationSummary!.result === 'Pass' ? '#dcfce7' : i.evaluationSummary!.result === 'Fail' ? '#fee2e2' : '#fef3c7', color: i.evaluationSummary!.result === 'Pass' ? '#166534' : i.evaluationSummary!.result === 'Fail' ? '#991b1b' : '#92400e' }}>
-                        {i.evaluationSummary!.result}
-                      </span>
+                      <StatusBadge tone={i.evaluationSummary!.result === 'Pass' ? 'success' : i.evaluationSummary!.result === 'Fail' ? 'danger' : 'warning'}>{i.evaluationSummary!.result}</StatusBadge>
                     </div>
                     <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                      Score: {i.evaluationSummary!.totalScore}/{i.evaluationSummary!.maxScore ?? '?'}
+                      Score: {Number(i.evaluationSummary!.weightedScore).toFixed(1)}%
                     </p>
                     {i.evaluationSummary!.recommendation && (
                       <p className="text-xs mt-1" style={{ color: 'var(--primary)' }}>Recommendation: {i.evaluationSummary!.recommendation}</p>
@@ -562,9 +606,9 @@ function Candidate360Inner() {
                 ))}
               </div>
             )}
-            <h3 className="text-sm font-semibold pt-3" style={{ color: 'var(--text-primary)' }}>Appointment Orders ({data.appointmentOrders?.length ?? 0})</h3>
+            <h3 className="text-sm font-semibold pt-3" style={{ color: 'var(--text-primary)' }}>Joining Letters ({data.appointmentOrders?.length ?? 0})</h3>
             {(data.appointmentOrders?.length ?? 0) === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No appointment orders issued yet.</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No joining letter issued yet.</p>
             ) : (
               <div className="space-y-2">
                 {data.appointmentOrders!.map((a) => (
@@ -572,7 +616,7 @@ function Candidate360Inner() {
                     <div className="flex justify-between">
                       <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{a.apptNo}</span>
                       <div className="flex items-center gap-3">
-                        <FileActions url={a.generatedPdfUrl} fileName={`${a.apptNo.replaceAll('/', '-')}.pdf`} title={`Appointment Order ${a.apptNo}`} />
+                        <FileActions url={a.generatedPdfUrl} fileName={`${a.apptNo.replaceAll('/', '-')}.pdf`} title={`Joining Letter ${a.apptNo}`} />
                         <StatusBadge tone={a.status === 'Accepted' ? 'success' : a.status === 'Declined' || a.status === 'Expired' ? 'danger' : 'warning'}>{a.status}</StatusBadge>
                       </div>
                     </div>
@@ -590,7 +634,7 @@ function Candidate360Inner() {
               <div className="rounded-lg border p-3 space-y-2" style={{ borderColor: 'var(--border-main)' }}>
                 <div className="flex justify-between">
                   <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Joining #{data.joining.id}</span>
-                  <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: data.joining.joiningStatus === 'Joined' ? '#dcfce7' : '#fef3c7', color: data.joining.joiningStatus === 'Joined' ? '#166534' : '#92400e' }}>{data.joining.joiningStatus}</span>
+                  <StatusBadge tone={data.joining.joiningStatus === 'Joined' ? 'success' : 'warning'}>{data.joining.joiningStatus}</StatusBadge>
                 </div>
                 {data.joining.joiningDate && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Planned: {new Date(data.joining.joiningDate).toLocaleDateString()}</p>}
               </div>
@@ -630,7 +674,7 @@ function Candidate360Inner() {
                 {data.checklistItems!.map((c) => (
                   <div key={c.id} className="flex justify-between text-sm rounded border px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
                     <span style={{ color: 'var(--text-primary)' }}>{c.checklistMaster?.itemName ?? 'Unknown'}</span>
-                    <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: c.status === 'Received' || c.status === 'Verified' ? '#dcfce7' : c.status === 'Not Required' ? '#e5e7eb' : '#fef3c7', color: c.status === 'Received' || c.status === 'Verified' ? '#166534' : c.status === 'Not Required' ? '#6b7280' : '#92400e' }}>{c.status}</span>
+                    <StatusBadge tone={c.status === 'Received' || c.status === 'Verified' ? 'success' : c.status === 'Not Required' ? 'neutral' : 'warning'}>{c.status}</StatusBadge>
                   </div>
                 ))}
               </div>
@@ -644,7 +688,7 @@ function Candidate360Inner() {
                 {data.bgvRecords!.map((b) => (
                   <div key={b.id} className="flex justify-between text-sm rounded border px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
                     <span style={{ color: 'var(--text-primary)' }}>{b.bgvStep?.stepName ?? 'Unknown'}</span>
-                    <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: b.status === 'Completed' ? '#dcfce7' : b.status === 'Failed' ? '#fee2e2' : '#fef3c7', color: b.status === 'Completed' ? '#166534' : b.status === 'Failed' ? '#991b1b' : '#92400e' }}>{b.status}</span>
+                    <StatusBadge tone={b.status === 'Completed' ? 'success' : b.status === 'Failed' ? 'danger' : 'warning'}>{b.status}</StatusBadge>
                   </div>
                 ))}
               </div>
@@ -658,7 +702,7 @@ function Candidate360Inner() {
                 {data.internships!.map((i) => (
                   <div key={i.id} className="flex justify-between text-sm rounded border px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
                     <span style={{ color: 'var(--text-primary)' }}>{i.internId}</span>
-                    <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: i.status === 'Completed' ? '#dcfce7' : i.status === 'Terminated' ? '#fee2e2' : '#fef3c7', color: i.status === 'Completed' ? '#166534' : i.status === 'Terminated' ? '#991b1b' : '#92400e' }}>{i.status}</span>
+                    <StatusBadge tone={i.status === 'Completed' ? 'success' : i.status === 'Terminated' ? 'danger' : 'warning'}>{i.status}</StatusBadge>
                   </div>
                 ))}
               </div>
@@ -704,7 +748,7 @@ function Candidate360Inner() {
                         {m.status === 'Failed' && m.errorMessage && <p className="text-xs mt-1" style={{ color: 'var(--color-danger-text)' }}>{m.errorMessage}</p>}
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
-                        <span className="px-2 py-0.5 text-xs font-medium rounded-full" style={{ backgroundColor: m.status === 'Sent' ? '#dcfce7' : '#fee2e2', color: m.status === 'Sent' ? '#166534' : '#991b1b' }}>{m.status}</span>
+                        <StatusBadge tone={m.status === 'Sent' ? 'success' : 'danger'}>{m.status}</StatusBadge>
                         {m.status === 'Failed' && (
                           <button onClick={() => void resendEmail(m.id)} disabled={resendingId === m.id} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>{resendingId === m.id ? 'Sending…' : 'Resend'}</button>
                         )}
@@ -717,6 +761,23 @@ function Candidate360Inner() {
           </div>
         )}
       </div>
+
+      {editing && (
+        <ApplicantFormDialog
+          open
+          initial={data}
+          onClose={() => setEditing(false)}
+          onSaved={() => { setEditing(false); reload(); }}
+        />
+      )}
+      {addingFollowUp && (
+        <AddFollowUpDialog
+          open
+          candidate={data}
+          onClose={() => setAddingFollowUp(false)}
+          onSaved={() => { setAddingFollowUp(false); setSubTab('Follow-ups'); reload(); }}
+        />
+      )}
     </div>
   );
 }

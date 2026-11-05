@@ -274,7 +274,7 @@ function EvaluationInner() {
             <div className="flex items-center justify-between">
               <div>
                 <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Weighted Score</span>
-                <p className="text-2xl font-bold" style={{ color: liveCalc.result === 'Pass' ? '#16a34a' : '#dc2626' }}>
+                <p className="text-2xl font-bold" style={{ color: liveCalc.result === 'Pass' ? 'var(--color-success)' : 'var(--color-danger)' }}>
                   {liveCalc.weighted.toFixed(1)}%
                 </p>
               </div>
@@ -284,21 +284,21 @@ function EvaluationInner() {
               </div>
               <div className="text-right">
                 <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Result</span>
-                <p className="text-lg font-semibold" style={{ color: liveCalc.result === 'Pass' ? '#16a34a' : '#dc2626' }}>
+                <p className="text-lg font-semibold" style={{ color: liveCalc.result === 'Pass' ? 'var(--color-success)' : 'var(--color-danger)' }}>
                   {liveCalc.result}
                 </p>
               </div>
             </div>
             {liveCalc.belowMin.length > 0 && (
-              <p className="mt-2 text-xs" style={{ color: '#dc2626' }}>
+              <p className="mt-2 text-xs" style={{ color: 'var(--color-danger)' }}>
                 Below the minimum on: {liveCalc.belowMin.join(', ')} — this fails the interview even if the overall score passes.
               </p>
             )}
           </div>
 
           {data.summary && (
-            <div className="card p-4" style={{ backgroundColor: '#f0fdf4' }}>
-              <p className="text-sm font-semibold" style={{ color: '#166534' }}>
+            <div className="card p-4" style={{ backgroundColor: 'var(--color-success-bg)' }}>
+              <p className="text-sm font-semibold" style={{ color: 'var(--color-success)' }}>
                 Evaluated — {data.summary.result} ({Number(data.summary.weightedScore).toFixed(1)}%) · {data.summary.recommendation}. An evaluation is final; schedule a re-interview if another round is needed.
                 {data.summary.overrideStatus === 'Pending' && ' The recommendation overrides the calculated result and is awaiting approval — the candidate has not moved yet.'}
                 {data.summary.overrideStatus === 'Approved' && ' The override was approved.'}
@@ -363,7 +363,7 @@ function EvaluationInner() {
               </div>
               {needsOverride && !readOnly && (
                 <div>
-                  <label className={labelClass} style={{ color: '#b45309' }}>
+                  <label className={labelClass} style={{ color: 'var(--color-warning)' }}>
                     Override remarks * — the calculated result is {liveCalc.result.toUpperCase()}, but you chose “{recommendation}”
                   </label>
                   <textarea className={inputClass} style={inputStyle} rows={2} value={overrideRemarks} onChange={(e) => setOverrideRemarks(e.target.value)} placeholder="Why is the calculated result being overridden?" />

@@ -8,7 +8,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { ConfirmDialog, DataTable, SearchableSelect, StatusBadge, StatusFilterTabs, useConfirm, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
-import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
+import { useCandidateIdParam } from './useCandidateOptions';
+import CandidateChooser from './CandidateChooser';
+import { useEmployeeTypes } from './useEmployeeTypes';
 import LetterPdfActions from './LetterPdfActions';
 import ActionChip from './ActionChip';
 import DateInput from '@/components/ui/DateInput';
@@ -62,12 +64,12 @@ export default function OfferLetterTab() {
   // with the candidate preselected — unless they already have an offer, in
   // which case the list (which shows its status) is what HR came for.
   const preselect = useCandidateIdParam();
-  const { options: candidateOptions } = useCandidateOptions(preselect);
+  const employeeTypes = useEmployeeTypes();
   const [templates, setTemplates] = useState<TemplateOption[]>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({
     candidateId: preselect, offerTemplateId: '', proposedSalary: '', joiningDate: '',
-    employmentType: 'Full-time', probationMonths: '6', remarks: '',
+    employmentType: '', probationMonths: '6', remarks: '',
   });
   const [submitting, setSubmitting] = useState(false);
   const [pdfBusy, setPdfBusy] = useState<number | null>(null);
@@ -103,8 +105,8 @@ export default function OfferLetterTab() {
   const templateOptions = templates.map((t) => ({ label: t.templateName, value: t.id }));
 
   const submit = async () => {
-    if (!form.candidateId || !form.proposedSalary || !form.joiningDate) {
-      toast.error('Candidate, salary, and joining date are required');
+    if (!form.candidateId || !form.proposedSalary || !form.joiningDate || !form.employmentType) {
+      toast.error('Candidate, salary, joining date and employee type are required');
       return;
     }
     setSubmitting(true);
@@ -127,7 +129,7 @@ export default function OfferLetterTab() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Failed to generate');
       setFormOpen(false);
-      setForm({ candidateId: '', offerTemplateId: '', proposedSalary: '', joiningDate: '', employmentType: 'Full-time', probationMonths: '6', remarks: '' });
+      setForm({ candidateId: '', offerTemplateId: '', proposedSalary: '', joiningDate: '', employmentType: '', probationMonths: '6', remarks: '' });
       if (json.pdfError) {
         toast.error(`Offer ${json.offerNo} generated, but the PDF failed: ${json.pdfError}. Use “Generate PDF” on the row to retry.`);
       } else {
@@ -215,13 +217,30 @@ export default function OfferLetterTab() {
   const columns: Column<OfferRow>[] = [
     { key: 'offerNo', label: 'Offer No', className: 'font-medium' },
     { key: 'candidate', label: 'Candidate', render: (row) => `${row.candidate?.firstName} ${row.candidate?.lastName}` },
-    { key: 'proposedSalary', label: 'Salary', render: (row) => row.proposedSalary ? Number(row.proposedSalary).toLocaleString() : '—' },
-    { key: 'employmentType', label: 'Type', render: (row) => row.employmentType ?? '—' },
-    { key: 'joiningDate', label: 'Joining', render: (row) => row.joiningDate ? new Date(row.joiningDate).toLocaleDateString() : '—' },
     {
       key: 'status', label: 'Status',
       render: (row) => <StatusBadge tone={OFFER_BADGE_TONES[row.status] ?? 'neutral'} dot>{row.status}</StatusBadge>,
     },
+    {
+      key: 'nextStep', label: 'Next Step',
+      render: (row) => (
+        <div className="flex items-center gap-1 whitespace-nowrap">
+          {row.status === 'Generated' && (
+            <ActionChip tone="warning" disabled={sendingId === row.id} onClick={() => void sendOffer(row.id)}>{sendingId === row.id ? 'Sending…' : 'Send Email'}</ActionChip>
+          )}
+          {row.status === 'Sent' && (
+            <>
+              <ActionChip tone="success" onClick={() => void updateStatus(row.id, 'Accepted')}>Accept</ActionChip>
+              <ActionChip tone="danger" onClick={() => void updateStatus(row.id, 'Rejected')}>Reject</ActionChip>
+            </>
+          )}
+          {row.status !== 'Generated' && row.status !== 'Sent' && <span style={{ color: 'var(--text-muted)' }}>—</span>}
+        </div>
+      ),
+    },
+    { key: 'proposedSalary', label: 'Salary', render: (row) => row.proposedSalary ? Number(row.proposedSalary).toLocaleString() : '—' },
+    { key: 'employmentType', label: 'Type', render: (row) => row.employmentType ?? '—' },
+    { key: 'joiningDate', label: 'Joining', render: (row) => row.joiningDate ? new Date(row.joiningDate).toLocaleDateString() : '—' },
   ];
 
   return (
@@ -249,15 +268,6 @@ export default function OfferLetterTab() {
               generating={pdfBusy === row.id}
               canGenerate={row.status !== 'Draft' && row.status !== 'Pending Offer'}
             />
-            {row.status === 'Generated' && (
-              <ActionChip tone="warning" disabled={sendingId === row.id} onClick={() => void sendOffer(row.id)}>{sendingId === row.id ? 'Sending…' : 'Send Email'}</ActionChip>
-            )}
-            {row.status === 'Sent' && (
-              <>
-                <ActionChip tone="success" onClick={() => void updateStatus(row.id, 'Accepted')}>Accept</ActionChip>
-                <ActionChip tone="danger" onClick={() => void updateStatus(row.id, 'Rejected')}>Reject</ActionChip>
-              </>
-            )}
           </div>
         )}
       />
@@ -272,8 +282,9 @@ export default function OfferLetterTab() {
             <div className="space-y-4 p-5">
               <div>
                 <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Candidate *</label>
-                <SearchableSelect value={form.candidateId} options={candidateOptions} onChange={(v) => setForm({ ...form, candidateId: String(v) })} placeholder="Search candidate..." />
+                <CandidateChooser value={form.candidateId} onChange={(id) => setForm({ ...form, candidateId: id })} />
               </div>
+              {form.candidateId && <>
               <div>
                 <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Offer Template</label>
                 <SearchableSelect value={form.offerTemplateId} options={templateOptions} onChange={(v) => setForm({ ...form, offerTemplateId: String(v) })} placeholder="Select template (optional)" />
@@ -290,12 +301,8 @@ export default function OfferLetterTab() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Employment Type</label>
-                  <select className={inputClass} style={inputStyle} value={form.employmentType} onChange={(e) => setForm({ ...form, employmentType: e.target.value })}>
-                    <option value="Full-time">Full-time</option>
-                    <option value="Part-time">Part-time</option>
-                    <option value="Contract">Contract</option>
-                  </select>
+                  <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Employee Type *</label>
+                  <SearchableSelect value={form.employmentType} options={employeeTypes} onChange={(v) => setForm({ ...form, employmentType: String(v) })} placeholder="Select employee type" />
                 </div>
                 <div>
                   <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Probation (months)</label>
@@ -306,6 +313,7 @@ export default function OfferLetterTab() {
                 <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Remarks</label>
                 <textarea className={inputClass} style={inputStyle} rows={2} value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} />
               </div>
+              </>}
             </div>
             <div className="flex justify-end gap-2 px-5 py-4 border-t" style={{ borderColor: 'var(--border-main)' }}>
               <button onClick={() => setFormOpen(false)} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>Cancel</button>

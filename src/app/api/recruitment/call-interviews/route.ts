@@ -9,6 +9,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { callInterviewCreateSchema } from '@/lib/validations/recruitment';
 import { EVT, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
+import { triggerRejectionEmail } from '@/lib/recruitment/email-automation';
+import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
+
+/** A call moves the candidate only while they are still being screened. */
+const SCREENING_CODES = ['NEW', 'SCREENING', 'CALL_INTERVIEW'];
+const CLEARED = ['Proceed', 'Connected-Interested'];
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, mobile: true, email: true } },
@@ -21,7 +27,7 @@ export async function GET(request: NextRequest) {
   const limit = parseInt(searchParams.get('limit') ?? '20');
   const candidateId = searchParams.get('candidateId');
 
-  const where: Record<string, unknown> = {};
+  const where: Record<string, unknown> = { candidate: { deletedAt: null } };
   if (candidateId) where.candidateId = parseInt(candidateId);
 
   const [data, total] = await Promise.all([
@@ -45,30 +51,36 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const candidate = await prisma.candidate.findFirst({ where: { id: parsed.data.candidateId, deletedAt: null } });
+  const candidate = await prisma.candidate.findFirst({
+    where: { id: parsed.data.candidateId, deletedAt: null },
+    include: { currentStatus: { select: { statusCode: true } }, designation: { select: { name: true } } },
+  });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
+
+  const outcome = parsed.data.callOutcome;
+  const closes = outcome === 'Rejected' || outcome === 'Connected-Not Interested';
+  if (closes && !parsed.data.remarks?.trim()) {
+    return NextResponse.json({ error: 'Add a reason in the remarks — this outcome closes the candidate.' }, { status: 400 });
+  }
 
   const record = await prisma.callInterview.create({ data: parsed.data, include });
 
-  // Update candidate status to CALL_INTERVIEW if outcome is "Proceed"
-  if (parsed.data.callOutcome === 'Proceed' || parsed.data.callOutcome === 'Connected-Interested') {
-    const callStatus = await prisma.recruitmentStatus.findUnique({ where: { statusCode: 'CALL_INTERVIEW' } });
-    if (callStatus) {
-      const fromStatus = candidate.currentStatusId
-        ? (await prisma.recruitmentStatus.findUnique({ where: { id: candidate.currentStatusId } }))?.statusCode ?? null
-        : null;
-      await prisma.$transaction([
-        prisma.candidate.update({ where: { id: candidate.id }, data: { currentStatusId: callStatus.id } }),
-        prisma.candidateActivityLog.create({
-          data: {
-            candidateId: candidate.id,
-            action: `Call interview — ${parsed.data.callOutcome}`,
-            fromStatus,
-            toStatus: 'CALL_INTERVIEW',
-            remarks: parsed.data.remarks ?? null,
-          },
-        }),
-      ]);
+  // Where the call leaves the candidate. A call logged later in the flow (say at the
+  // offer stage) is kept on record but must not pull them back to screening.
+  const code = candidate.currentStatus?.statusCode ?? 'NEW';
+  if (SCREENING_CODES.includes(code)) {
+    const target = outcome === 'Rejected' ? 'REJECTED' : outcome === 'Connected-Not Interested' ? 'WITHDRAWN' : CLEARED.includes(outcome) ? 'CALL_INTERVIEW' : 'SCREENING';
+    await setCandidateStatus(candidate.id, target, {
+      action: `Screening call — ${outcome}`,
+      remarks: parsed.data.remarks ?? null,
+      performedById: Number(request.headers.get('x-user-id')) || null,
+    });
+    if (target === 'REJECTED' && candidate.email) {
+      try {
+        await triggerRejectionEmail(candidate.id, candidate.email, `${candidate.firstName} ${candidate.lastName}`, candidate.designation?.name ?? null, null);
+      } catch {
+        // Email logging failure should not block logging the call.
+      }
     }
   }
 

@@ -8,13 +8,11 @@
 'use client';
 
 import { Trash2 } from 'lucide-react';
-import { Suspense, useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
-import { useToast, useConfirm, RowAction } from '@/components/ui';
+import { useCallback, useEffect, useState } from 'react';
+import { StatusBadge, useToast, useConfirm, RowAction } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import FileActions from './FileActions';
 
-interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface DocTypeOption { id: number; docCode: string; docName: string; mandatory: boolean; }
 interface OtherDocRow {
   id: number;
@@ -32,20 +30,9 @@ const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-non
 const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 const labelClass = 'block text-sm font-medium mb-1';
 
-export default function OtherDocumentsTab() {
-  return (
-    <Suspense fallback={<div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</div>}>
-      <OtherDocumentsInner />
-    </Suspense>
-  );
-}
-
-function OtherDocumentsInner() {
+export default function OtherDocumentsTab({ candidateId: selectedCandidate }: { candidateId: string }) {
   const { confirm } = useConfirm();
-  const searchParams = useSearchParams();
   const toast = useToast();
-  const [candidates, setCandidates] = useState<CandidateOption[]>([]);
-  const [selectedCandidate, setSelectedCandidate] = useState(searchParams.get('candidateId') ?? '');
   const [docTypes, setDocTypes] = useState<DocTypeOption[]>([]);
   const [documents, setDocuments] = useState<OtherDocRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -56,11 +43,9 @@ function OtherDocumentsInner() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    fetch('/api/recruitment/candidates?limit=50').then((r) => r.json()).then((j) => setCandidates(j.data ?? []));
     fetch('/api/masters/other-joining-doc-types').then((r) => r.json()).then((j) => setDocTypes(j.data ?? []));
   }, []);
 
-  const candidateOptions = candidates.map((c) => ({ label: `${c.applicationNo} — ${c.firstName} ${c.lastName}`, value: c.id }));
   const docTypeOptions = docTypes.map((d) => ({ label: `${d.docName}${d.mandatory ? ' *' : ''}`, value: d.id }));
 
   const fetchDocuments = useCallback(async (candidateId: string) => {
@@ -151,23 +136,10 @@ function OtherDocumentsInner() {
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Candidate</label>
-          <SearchableSelect
-            options={candidateOptions}
-            value={selectedCandidate}
-            onChange={(v) => setSelectedCandidate(String(v))}
-            placeholder="Select candidate..."
-          />
-        </div>
-        <div className="flex items-end">
-          {selectedCandidate && (
-            <button onClick={() => setFormOpen(!formOpen)} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)' }}>
-              {formOpen ? 'Cancel' : '+ Add Document'}
-            </button>
-          )}
-        </div>
+      <div>
+        <button onClick={() => setFormOpen(!formOpen)} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)' }}>
+          {formOpen ? 'Cancel' : '+ Add Document'}
+        </button>
       </div>
 
       {formOpen && (
@@ -207,9 +179,7 @@ function OtherDocumentsInner() {
         </div>
       )}
 
-      {!selectedCandidate ? (
-        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Select a candidate to view and upload other documents.</p>
-      ) : loading ? (
+      {loading ? (
         <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</p>
       ) : documents.length === 0 ? (
         <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No other documents uploaded yet. Click + Add Document to upload.</p>
@@ -220,7 +190,7 @@ function OtherDocumentsInner() {
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{d.otherDocType.docName}</span>
-                  {d.otherDocType.mandatory && <span className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>Mandatory</span>}
+                  {d.otherDocType.mandatory && <StatusBadge tone="danger" size="xs">Mandatory</StatusBadge>}
                 </div>
                 <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{d.documentName}</p>
                 {d.fileName && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>File: {d.fileName}</p>}
@@ -235,13 +205,13 @@ function OtherDocumentsInner() {
                 <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Uploaded: {new Date(d.uploadedAt).toLocaleDateString()}</p>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: d.verificationStatus === 'Verified' ? '#dcfce7' : d.verificationStatus === 'Rejected' ? '#fee2e2' : '#fef3c7', color: d.verificationStatus === 'Verified' ? '#166534' : d.verificationStatus === 'Rejected' ? '#991b1b' : '#92400e' }}>
+                <StatusBadge tone={d.verificationStatus === 'Verified' ? 'success' : d.verificationStatus === 'Rejected' ? 'danger' : 'warning'}>
                   {d.verificationStatus}
-                </span>
+                </StatusBadge>
                 {d.verificationStatus === 'Pending' && (
                   <>
-                    <button onClick={() => updateStatus(d.id, 'Verified')} className="text-xs font-medium hover:underline" style={{ color: '#166534' }}>Verify</button>
-                    <button onClick={() => updateStatus(d.id, 'Rejected')} className="text-xs font-medium hover:underline" style={{ color: '#991b1b' }}>Reject</button>
+                    <button onClick={() => updateStatus(d.id, 'Verified')} className="text-xs font-medium hover:underline" style={{ color: 'var(--color-success)' }}>Verify</button>
+                    <button onClick={() => updateStatus(d.id, 'Rejected')} className="text-xs font-medium hover:underline" style={{ color: 'var(--color-danger)' }}>Reject</button>
                   </>
                 )}
                 <RowAction label="Delete" tone="danger" onClick={() => deleteDoc(d.id)}>
@@ -253,9 +223,9 @@ function OtherDocumentsInner() {
         </div>
       )}
 
-      {docTypes.length === 0 && selectedCandidate && (
-        <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: '#fef3c7' }}>
-          <p className="text-sm" style={{ color: '#92400e' }}>
+      {docTypes.length === 0 && (
+        <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--color-warning-bg)' }}>
+          <p className="text-sm" style={{ color: 'var(--color-warning)' }}>
             No document types configured. An admin must add document types in Masters → Other Joining Doc Types before documents can be uploaded.
           </p>
         </div>

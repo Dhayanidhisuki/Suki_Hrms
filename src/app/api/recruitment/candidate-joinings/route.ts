@@ -10,6 +10,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { candidateJoiningCreateSchema } from '@/lib/validations/recruitment';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
+import { documentGate, gateMessage } from '@/lib/recruitment/document-rules';
+import { refreshJoiningStage } from '@/lib/recruitment/joining-rules';
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, convertedEmployeeId: true, department: { select: { name: true } }, designation: { select: { name: true } } } },
@@ -20,7 +22,7 @@ const include = {
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const candidateId = searchParams.get('candidateId');
-  const where: Record<string, unknown> = {};
+  const where: Record<string, unknown> = { candidate: { deletedAt: null } };
   if (candidateId) where.candidateId = parseInt(candidateId);
   const records = await prisma.candidateJoining.findMany({
     where,
@@ -63,14 +65,21 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // When appointment orders were issued, one of them must be accepted; with none issued, joining may proceed.
+  // The joining letter (appointment order) is a required step: issued and accepted first.
   const appointments = await prisma.appointmentOrder.findMany({
     where: { candidateId: candidate.id, status: { in: ['Draft', 'Generated', 'Sent', 'Accepted'] } },
     select: { apptNo: true, status: true },
   });
-  if (appointments.length > 0 && !appointments.some((a) => a.status === 'Accepted')) {
-    return NextResponse.json({ error: `Appointment order ${appointments[0].apptNo} is ${appointments[0].status} — it must be accepted before joining is initiated.` }, { status: 409 });
+  if (!appointments.some((a) => a.status === 'Accepted')) {
+    return NextResponse.json({
+      error: appointments.length > 0
+        ? `Joining letter ${appointments[0].apptNo} is ${appointments[0].status} — it must be accepted before joining starts.`
+        : 'Issue the joining letter and record its acceptance before joining starts.',
+    }, { status: 409 });
   }
+
+  const docProblem = gateMessage(await documentGate(candidate, offer.employmentType, 'BEFORE_JOINING'));
+  if (docProblem) return NextResponse.json({ error: docProblem }, { status: 409 });
 
   // Get active checklist items from Checklist Master (BRD §7.1)
   const checklistMaster = await prisma.checklistMaster.findMany({
@@ -113,6 +122,9 @@ export async function POST(request: NextRequest) {
 
     return joining;
   });
+
+  // With nothing mandatory on the checklist it goes straight to approval.
+  await refreshJoiningStage(candidate.id);
 
   return NextResponse.json(record, { status: 201 });
 }

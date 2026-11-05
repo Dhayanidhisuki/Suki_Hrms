@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { sendEmail } from '@/lib/email/sendEmail';
 import { isMailConfigured } from '@/lib/email/mailTransport';
-import { MAIL_NOT_CONFIGURED } from '@/lib/recruitment/mailer';
+import { MAIL_NOT_CONFIGURED, brandedEmail } from '@/lib/recruitment/mailer';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -21,12 +21,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!(await isMailConfigured())) {
     error = MAIL_NOT_CONFIGURED;
   } else {
-    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const finished = await brandedEmail(original.eventType, original.body);
     const res = await sendEmail({
       to: original.toEmail,
+      replyTo: finished.replyTo,
       subject: original.subject,
-      text: original.body,
-      html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">${esc(original.body).replace(/\n/g, '<br>')}</div>`,
+      text: finished.text,
+      html: finished.html,
+      attachments: finished.inline,
     });
     if (res.ok) status = 'Sent';
     else error = res.error;

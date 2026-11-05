@@ -1,18 +1,18 @@
 /**
- * Document Verification tab — checklist of the documents that apply to a
- * candidate, upload, verify / reject / ask for re-upload (BRD §4.12, masters §5).
- *
- * The checklist comes from the Document Type master (department / designation
- * filtered); a mandatory type with nothing uploaded shows as Pending. Every
- * rejection carries a reason that is emailed to the candidate.
+ * Documents tab — the documents that apply to a candidate, split by when they are
+ * due (Before Offer Letter, Before Joining Letter), with upload, verify, reject and
+ * re-upload. Which document is due when is set in Masters > Stage-wise Documents.
+ * Every rejection carries a reason that is emailed to the candidate.
  */
 
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Button, DataTable, FormModal, SearchableSelect, useToast, type Column, type FieldDef } from '@/components/ui';
-import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
+import { Alert, Button, DataTable, FormModal, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { useRecruitmentAccess } from './useRecruitmentAccess';
+import CandidateGate from './CandidateGate';
 import FileActions from './FileActions';
+import ActionChip from './ActionChip';
 import DateInput from '@/components/ui/DateInput';
 
 interface ChecklistRow {
@@ -21,6 +21,7 @@ interface ChecklistRow {
   documentCode: string;
   category: string;
   mandatory: boolean;
+  requiredStage: 'BEFORE_OFFER' | 'BEFORE_JOINING' | null;
   expiryRequired: boolean;
   allowedFileTypes: string | null;
   maxFileSizeMb: number;
@@ -44,38 +45,47 @@ interface DocRow {
   verifiedBy: { id: number; firstName: string; lastName: string } | null;
 }
 
-interface Gate { ok: boolean; missing: string[]; notVerified: string[] }
+interface Gate { ok: boolean; missing: string[]; notVerified: string[]; requiredCount: number }
+type StageKey = 'BEFORE_OFFER' | 'BEFORE_JOINING';
 
-const STATUS_STYLE: Record<string, { bg: string; fg: string }> = {
-  Verified: { bg: '#dcfce7', fg: '#166534' },
-  Uploaded: { bg: '#dbeafe', fg: '#1e40af' },
-  'Under Verification': { bg: '#e0e7ff', fg: '#3730a3' },
-  Rejected: { bg: '#fee2e2', fg: '#991b1b' },
-  'Re-upload Required': { bg: '#fef3c7', fg: '#92400e' },
-  Pending: { bg: '#f3f4f6', fg: '#4b5563' },
+const STAGE_LABEL: Record<StageKey, string> = { BEFORE_OFFER: 'Before Offer Letter', BEFORE_JOINING: 'Before Joining Letter' };
+
+const STATUS_TONE: Record<string, BadgeTone> = {
+  Verified: 'success',
+  Uploaded: 'info',
+  'Under Verification': 'accent',
+  Rejected: 'danger',
+  'Re-upload Required': 'warning',
+  Pending: 'neutral',
 };
 
-const pill = (status: string) => {
-  const c = STATUS_STYLE[status] ?? STATUS_STYLE.Pending;
-  return <span className="px-2 py-0.5 text-xs font-medium rounded-full" style={{ backgroundColor: c.bg, color: c.fg }}>{status}</span>;
-};
+const pill = (status: string) => <StatusBadge tone={STATUS_TONE[status] ?? 'neutral'}>{status}</StatusBadge>;
 
 const reasonFields: FieldDef[] = [{ name: 'remarks', label: 'Reason (shown to the candidate)', type: 'textarea', required: true, placeholder: 'e.g. PAN image unclear — please upload a clearer copy' }];
 const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 
 export default function DocVerificationTab() {
+  return (
+    <CandidateGate actionLabel="Open Documents">
+      {(candidateId) => <DocVerificationInner key={candidateId} selectedCandidate={candidateId} />}
+    </CandidateGate>
+  );
+}
+
+function DocVerificationInner({ selectedCandidate }: { selectedCandidate: string }) {
   const toast = useToast();
-  // Preselected when the pipeline grid hands off with ?candidateId=.
-  const preselect = useCandidateIdParam();
-  const { options: candidateOptions } = useCandidateOptions(preselect);
-  const [selectedCandidate, setSelectedCandidate] = useState(preselect);
+  const { can } = useRecruitmentAccess();
   const [docs, setDocs] = useState<DocRow[]>([]);
   const [checklist, setChecklist] = useState<ChecklistRow[]>([]);
-  const [gate, setGate] = useState<Gate | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [gates, setGates] = useState<Record<StageKey, Gate> | null>(null);
+  // Starts true so the tables show Loading rather than "Nothing is due".
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [uploadDocType, setUploadDocType] = useState('');
   const [uploadFile, setUploadFile] = useState<File | null>(null);
+  // A browser file box cannot be cleared through state: a new key gives a fresh, empty one.
+  const [fileInputKey, setFileInputKey] = useState(0);
   const [uploadExpiry, setUploadExpiry] = useState('');
   const [uploadRemarks, setUploadRemarks] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -83,16 +93,24 @@ export default function DocVerificationTab() {
   const [reasonFor, setReasonFor] = useState<{ doc: DocRow; status: 'Rejected' | 'Re-upload Required' } | null>(null);
 
   const fetchDocs = useCallback(async () => {
-    if (!selectedCandidate) { setDocs([]); setChecklist([]); setGate(null); return; }
+    if (!selectedCandidate) { setDocs([]); setChecklist([]); setGates(null); return; }
     setLoading(true);
     try {
       const res = await fetch(`/api/recruitment/candidates/${selectedCandidate}/documents`);
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
+      // A failed load must not read as "Nothing is due at this stage".
+      if (!res.ok) throw new Error(json.error ?? 'Could not load the documents');
       setDocs(json.data ?? []);
       setChecklist(json.checklist ?? []);
-      setGate(json.gate ?? null);
+      setGates(json.gates ?? null);
+      setLoadError(null);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Failed to fetch');
+      const message = e instanceof Error ? e.message : 'Could not load the documents';
+      setDocs([]);
+      setChecklist([]);
+      setGates(null);
+      setLoadError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -102,6 +120,16 @@ export default function DocVerificationTab() {
 
   const picked = checklist.find((c) => String(c.documentTypeId) === uploadDocType);
   const docTypeOptions = checklist.map((d) => ({ label: `${d.documentName}${d.mandatory ? ' *' : ''}`, value: d.documentTypeId }));
+  const dueAt = (stage: StageKey) => checklist.filter((c) => c.requiredStage === stage);
+  const optional = checklist.filter((c) => !c.requiredStage);
+
+  const resetUploadForm = () => {
+    setUploadDocType('');
+    setUploadFile(null);
+    setFileInputKey((k) => k + 1);
+    setUploadExpiry('');
+    setUploadRemarks('');
+  };
 
   const upload = async () => {
     if (!selectedCandidate || !uploadDocType || !uploadFile) {
@@ -123,7 +151,7 @@ export default function DocVerificationTab() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? 'Upload failed');
       toast.success('Document uploaded');
-      setUploadDocType(''); setUploadFile(null); setUploadExpiry(''); setUploadRemarks('');
+      resetUploadForm();
       await fetchDocs();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Upload failed');
@@ -143,10 +171,10 @@ export default function DocVerificationTab() {
     await fetchDocs();
   };
 
-  const requestDocs = async () => {
+  const requestDocs = async (stage: StageKey) => {
     setRequesting(true);
     try {
-      const res = await fetch(`/api/recruitment/candidates/${selectedCandidate}/documents/request`, { method: 'POST' });
+      const res = await fetch(`/api/recruitment/candidates/${selectedCandidate}/documents/request?stage=${stage}`, { method: 'POST' });
       const json = await res.json().catch(() => ({}));
       if (res.status === 502) toast.error(`Email not sent — ${json.email?.error ?? 'mail server problem'}`);
       else if (!res.ok) toast.error(json.error ?? 'Could not send the request');
@@ -184,38 +212,44 @@ export default function DocVerificationTab() {
     },
   ];
 
-  const btn = (label: string, bg: string, fg: string, onClick: () => void) => (
-    <button key={label} onClick={onClick} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: bg, color: fg }}>{label}</button>
-  );
 
   return (
     <div className="space-y-4">
-      <div className="max-w-md">
-        <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Select Candidate</label>
-        <SearchableSelect value={selectedCandidate} options={candidateOptions} onChange={(v) => setSelectedCandidate(String(v))} placeholder="Search candidate..." />
-      </div>
+      {selectedCandidate && loadError && <Alert tone="danger">Could not load this candidate's documents: {loadError}</Alert>}
 
-      {selectedCandidate && (
+      {selectedCandidate && !loadError && (
         <>
-          {gate && (
-            <div className="card flex flex-wrap items-start justify-between gap-3 p-4 text-sm" style={{ color: 'var(--text-primary)' }}>
-              <div>
-                <p className="font-semibold">{gate.ok ? 'All mandatory documents are verified' : 'Mandatory documents incomplete'}</p>
-                {gate.missing.length > 0 && <p className="text-xs" style={{ color: 'var(--color-danger-text)' }}>Not uploaded: {gate.missing.join(', ')}</p>}
-                {gate.notVerified.length > 0 && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Awaiting verification: {gate.notVerified.join(', ')}</p>}
+          {(['BEFORE_OFFER', 'BEFORE_JOINING'] as StageKey[]).map((stage) => {
+            const gate = gates?.[stage];
+            const rows = dueAt(stage);
+            return (
+              <div key={stage} className="card space-y-3 p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                      {STAGE_LABEL[stage]}
+                      {gate && gate.requiredCount > 0 && <StatusBadge tone={gate.ok ? 'success' : 'warning'} dot>{gate.ok ? 'All verified' : 'Incomplete'}</StatusBadge>}
+                    </h3>
+                    {gate && gate.missing.length > 0 && <p className="mt-1 text-xs" style={{ color: 'var(--color-danger)' }}>Not uploaded: {gate.missing.join(', ')}</p>}
+                    {gate && gate.notVerified.length > 0 && <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>Awaiting verification: {gate.notVerified.join(', ')}</p>}
+                  </div>
+                  {can.work && gate && !gate.ok && (
+                    <Button variant="secondary" type="button" onClick={() => void requestDocs(stage)} loading={requesting}>Request by email</Button>
+                  )}
+                </div>
+                <DataTable columns={checklistCols} data={rows.map((c) => ({ ...c, id: c.documentTypeId }))} loading={loading} emptyMessage="Nothing is due at this stage for this candidate." />
               </div>
-              {!gate.ok && (
-                <Button type="button" onClick={() => void requestDocs()} loading={requesting}>Request documents by email</Button>
-              )}
+            );
+          })}
+
+          {optional.length > 0 && (
+            <div className="card space-y-3 p-5">
+              <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Optional Documents</h3>
+              <DataTable columns={checklistCols} data={optional.map((c) => ({ ...c, id: c.documentTypeId }))} loading={loading} />
             </div>
           )}
 
-          <div className="card p-5 space-y-3">
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Document checklist</h3>
-            <DataTable columns={checklistCols} data={checklist.map((c) => ({ ...c, id: c.documentTypeId }))} loading={loading} emptyMessage="No document types apply to this candidate." />
-          </div>
-
-          <div className="card p-5 space-y-3">
+          {can.work && <div className="card p-5 space-y-3">
             <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Upload Document</h3>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
               <div>
@@ -224,7 +258,7 @@ export default function DocVerificationTab() {
               </div>
               <div>
                 <label className="text-xs" style={{ color: 'var(--text-muted)' }}>File *</label>
-                <input type="file" className="w-full text-sm" onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)} />
+                <input key={fileInputKey} type="file" className="w-full text-sm" onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)} />
                 {picked && <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>{(picked.allowedFileTypes ?? 'any type').toUpperCase()} · up to {picked.maxFileSizeMb} MB</p>}
               </div>
               <div>
@@ -241,21 +275,20 @@ export default function DocVerificationTab() {
                 {uploading ? 'Uploading...' : 'Upload'}
               </button>
             </div>
-          </div>
+          </div>}
 
           <DataTable
             columns={columns}
             data={docs}
             loading={loading}
             emptyMessage="No documents uploaded yet."
-            renderRowActions={(row) => (
+            renderRowActions={can.work ? (row) => (
               <div className="flex flex-wrap gap-1">
-                {row.status === 'Uploaded' && btn('Start review', '#e0e7ff', '#3730a3', () => void setStatus(row.id, 'Under Verification').catch((e) => toast.error(e.message)))}
-                {row.status !== 'Verified' && row.storagePath && btn('Verify', '#dcfce7', '#166534', () => void setStatus(row.id, 'Verified').catch((e) => toast.error(e.message)))}
-                {row.status !== 'Rejected' && btn('Reject', '#fee2e2', '#991b1b', () => setReasonFor({ doc: row, status: 'Rejected' }))}
-                {row.status !== 'Re-upload Required' && btn('Re-upload', '#fef3c7', '#92400e', () => setReasonFor({ doc: row, status: 'Re-upload Required' }))}
+                {row.status !== 'Verified' && row.storagePath && <ActionChip tone="success" onClick={() => void setStatus(row.id, 'Verified').catch((e) => toast.error(e.message))}>Verify</ActionChip>}
+                {row.status !== 'Rejected' && <ActionChip tone="danger" onClick={() => setReasonFor({ doc: row, status: 'Rejected' })}>Reject</ActionChip>}
+                {row.status !== 'Re-upload Required' && <ActionChip tone="warning" onClick={() => setReasonFor({ doc: row, status: 'Re-upload Required' })}>Ask Re-upload</ActionChip>}
               </div>
-            )}
+            ) : undefined}
           />
         </>
       )}

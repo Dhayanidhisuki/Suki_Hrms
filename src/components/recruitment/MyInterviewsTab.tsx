@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { DataTable, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { DataTable, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface ScheduleRow {
@@ -73,9 +73,7 @@ export default function MyInterviewsTab({ evaluateHref = defaultEvaluateHref }: 
     {
       key: 'status', label: 'Status',
       render: (row) => {
-        const colors: Record<string, string> = { Completed: '#dcfce7', Scheduled: '#dbeafe', Pending: '#fef3c7', Cancelled: '#fee2e2' };
-        const textColors: Record<string, string> = { Completed: '#166534', Scheduled: '#1e40af', Pending: '#92400e', Cancelled: '#991b1b' };
-        return <span className="px-2 py-0.5 text-xs font-medium rounded-full" style={{ backgroundColor: colors[row.status] ?? '#f3f4f6', color: textColors[row.status] ?? '#6b7280' }}>{row.status}</span>;
+        return <StatusBadge tone={statusTone(row.status)} dot>{row.status}</StatusBadge>;
       },
     },
     {

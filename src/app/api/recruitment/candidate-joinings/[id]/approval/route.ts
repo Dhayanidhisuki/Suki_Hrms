@@ -53,6 +53,17 @@ export async function POST(
     return NextResponse.json({ error: `This joining is already ${joining.approvalStatus.toLowerCase()}.` }, { status: 409 });
   }
 
+  // The mandatory checklist comes first.
+  if (action === 'Approved') {
+    const pending = await prisma.candidateChecklistItem.findMany({
+      where: { candidateId: joining.candidateId, status: 'Not Received', checklistMaster: { mandatory: true } },
+      select: { checklistMaster: { select: { itemName: true } } },
+    });
+    if (pending.length > 0) {
+      return NextResponse.json({ error: `Complete the joining checklist first — still not received: ${pending.map((p) => p.checklistMaster.itemName).join(', ')}.` }, { status: 409 });
+    }
+  }
+
   const actor = await getActor(request);
   const rules = await prisma.joiningApprovalMatrix.findMany({
     where: {
@@ -62,7 +73,7 @@ export async function POST(
     },
     select: { approverId: true },
   });
-  if (rules.length > 0 && !actor.isSuperAdmin && !rules.some((r) => r.approverId === actor.employeeId)) {
+  if (rules.length > 0 && !actor.isSuperAdmin && !actor.isRecruitmentAdmin && !rules.some((r) => r.approverId === actor.employeeId)) {
     return NextResponse.json({ error: 'You are not an approver for this joining (Joining Approval Matrix).' }, { status: 403 });
   }
 

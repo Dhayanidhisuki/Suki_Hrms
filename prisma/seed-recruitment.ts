@@ -80,11 +80,11 @@ async function main() {
   const slaConfigs = [
     { stageCode: 'SCREENING',      stageName: 'Screening',              slaDays: 3, escalationRole: 'HR Manager' },
     { stageCode: 'CALL_INTERVIEW',  stageName: 'Call Interview',          slaDays: 2, escalationRole: 'Recruiter' },
-    { stageCode: 'INTERVIEW_SCHED', stageName: 'Interview Scheduling',    slaDays: 5, escalationRole: 'Interviewer' },
-    { stageCode: 'EVALUATION',      stageName: 'Evaluation',              slaDays: 2, escalationRole: 'Interviewer' },
-    { stageCode: 'DOC_VERIFICATION', stageName: 'Document Verification', slaDays: 3, escalationRole: 'HR' },
-    { stageCode: 'FINAL_SELECTION', stageName: 'Final Selection',        slaDays: 2, escalationRole: 'Management' },
-    { stageCode: 'OFFER_APPROVAL',   stageName: 'Offer Approval',         slaDays: 2, escalationRole: 'Approver' },
+    // stageCode must be a RecruitmentStatus code: the dashboard matches it against the candidate's current status.
+    { stageCode: 'INTERVIEW_SCHEDULED', stageName: 'Interview Scheduling', slaDays: 5, escalationRole: 'Interviewer' },
+    { stageCode: 'DOCUMENT_VERIFICATION', stageName: 'Document Verification', slaDays: 3, escalationRole: 'HR' },
+    { stageCode: 'FINAL_APPROVAL', stageName: 'Final Selection', slaDays: 2, escalationRole: 'Management' },
+    { stageCode: 'OFFER_SENT', stageName: 'Offer Sent', slaDays: 2, escalationRole: 'HR' },
     { stageCode: 'JOINING_APPROVAL', stageName: 'Joining Approval',       slaDays: 2, escalationRole: 'Approver' },
   ];
   for (const s of slaConfigs) {

@@ -14,7 +14,7 @@ import { ReportRankedList, ReportShareBar } from '@/components/ui/ReportRanked';
 import { ReportLollipopChart, ReportPieChart, ReportRadialChart } from '@/components/ui/ReportVariety';
 
 const REPORT_TABS = [
-  { key: 'pipeline', label: 'Applicant Pipeline' },
+  { key: 'pipeline', label: 'Applicants by Stage' },
   { key: 'time-to-hire', label: 'Time-to-Hire' },
   { key: 'sla-breach', label: 'SLA Breach' },
   { key: 'offer-acceptance', label: 'Offer Acceptance' },

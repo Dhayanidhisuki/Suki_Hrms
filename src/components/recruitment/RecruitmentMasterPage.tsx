@@ -34,13 +34,13 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useMastersPermissions } from '@/hooks/useMastersPermissions';
 import { handleExport, exportBlob, type ExportOptions } from '@/lib/export-utils';
 
-export type LookupKey = 'department' | 'designation' | 'designationLevel' | 'grade' | 'site' | 'interviewType' | 'interviewLevel' | 'interviewCriteria' | 'employee' | 'recruitmentStatus';
+export type LookupKey = 'employeeType' | 'department' | 'designation' | 'designationLevel' | 'grade' | 'site' | 'interviewType' | 'interviewLevel' | 'interviewCriteria' | 'employee' | 'recruitmentStatus';
 export type LookupMap = Record<LookupKey, FieldOption[]>;
 
 export type MasterRow = { id: number; isActive: boolean } & Record<string, unknown>;
 
 const EMPTY_LOOKUPS: LookupMap = {
-  department: [], designation: [], designationLevel: [], grade: [], site: [],
+  employeeType: [], department: [], designation: [], designationLevel: [], grade: [], site: [],
   interviewType: [], interviewLevel: [], interviewCriteria: [], employee: [], recruitmentStatus: [],
 };
 
@@ -60,6 +60,8 @@ const rows = (j: unknown): Record<string, unknown>[] => {
 };
 
 const LOADERS: Record<LookupKey, () => Promise<FieldOption[]>> = {
+  // By name: offers and these masters store employment type as text.
+  employeeType: async () => rows(await fetchJson('/api/org-options?table=EmployeeType')).map((r) => ({ value: String(r.name), label: String(r.name) })),
   department: async () => rows(await fetchJson('/api/org-options?table=Department')).map((r) => ({ value: Number(r.id), label: String(r.name) })),
   designation: async () => rows(await fetchJson('/api/org-options?table=Designation')).map((r) => ({ value: Number(r.id), label: String(r.name) })),
   designationLevel: async () => rows(await fetchJson('/api/masters/designation-levels?limit=500')).filter((r) => r.isActive).map((r) => ({ value: Number(r.id), label: String(r.levelName) })),

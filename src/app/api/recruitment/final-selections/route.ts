@@ -16,8 +16,13 @@ import { prisma } from '@/lib/prisma';
 import { finalSelectionSchema } from '@/lib/validations/recruitment';
 import { allocateOfferNo } from '@/lib/recruitment/offer-sequence';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
-import { startChain } from '@/lib/recruitment/approval-chain';
+import { activeStep, canDecide, latestChain, startChain } from '@/lib/recruitment/approval-chain';
+import { getActor } from '@/lib/recruitment/interview-rules';
+import { loadFlowsForActor } from '@/lib/recruitment/flow-facts';
 import { checkSelectionEligibility } from '@/lib/recruitment/selection-rules';
+import { employeeTypeProblem } from '@/lib/recruitment/employee-types';
+import { recruitmentRole } from '@/lib/recruitment/access';
+import { CAN } from '@/lib/recruitment/access-rules';
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, department: { select: { id: true, name: true } }, designation: { select: { id: true, name: true } } } },
@@ -33,11 +38,49 @@ export async function GET(request: NextRequest) {
     if (!candidateId) return NextResponse.json({ error: 'candidateId is required' }, { status: 400 });
     const candidate = await prisma.candidate.findFirst({
       where: { id: parseInt(candidateId), deletedAt: null },
-      include: { currentStatus: { select: { statusCode: true } } },
+      include: { currentStatus: { select: { statusCode: true, statusName: true } } },
     });
     if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
     const check = await checkSelectionEligibility(candidate, searchParams.get('employmentType'));
+    // Where the candidate really stands, the same answer Overview gives, so the page offers the right next step.
+    const flow = (await loadFlowsForActor(request, [candidate])).get(candidate.id) ?? null;
+
+    // The latest proposal or offer: when it is waiting, the form has nothing to offer, so say who can act on it.
+    const latest = await prisma.offerLetter.findFirst({
+      where: { candidateId: candidate.id },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true, offerNo: true, status: true, proposedSalary: true, joiningDate: true, employmentType: true, remarks: true, createdById: true,
+        unit: { select: { name: true } },
+        reportingManager: { select: { firstName: true, lastName: true } },
+        createdBy: { select: { email: true } },
+      },
+    });
+    const offer = latest && {
+      offerNo: latest.offerNo,
+      status: latest.status,
+      proposedSalary: latest.proposedSalary,
+      joiningDate: latest.joiningDate,
+      employmentType: latest.employmentType,
+      unit: latest.unit?.name ?? null,
+      reportingManager: latest.reportingManager ? `${latest.reportingManager.firstName} ${latest.reportingManager.lastName}`.trim() : null,
+      remarks: latest.remarks,
+      raisedBy: latest.createdBy?.email ?? null,
+    };
+    let proposal = null;
+    if (latest?.status === 'Draft') {
+      const step = activeStep(await latestChain('Selection', latest.id));
+      proposal = {
+        ...offer,
+        approvalId: step?.id ?? null,
+        canDecide: step ? canDecide(step, await getActor(request), latest.createdById) : false,
+      };
+    }
+
     return NextResponse.json({
+      flow,
+      offer,
+      proposal,
       ok: check.ok,
       problems: check.problems,
       interviewScore: check.interviewScore,
@@ -45,7 +88,7 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  const where: Record<string, unknown> = { status: 'Draft' };
+  const where: Record<string, unknown> = { status: 'Draft', candidate: { deletedAt: null } };
   if (candidateId) where.candidateId = parseInt(candidateId);
   const records = await prisma.offerLetter.findMany({ where, orderBy: { createdAt: 'desc' }, include });
   return NextResponse.json({ data: records });
@@ -63,6 +106,18 @@ export async function POST(request: NextRequest) {
     include: { department: true, designation: true, currentStatus: { select: { statusCode: true } } },
   });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
+
+  const typeProblem = await employeeTypeProblem(parsed.data.employmentType);
+  if (typeProblem) return NextResponse.json({ error: typeProblem }, { status: 400 });
+
+  if (parsed.data.unitId) {
+    const companyId = Number(request.headers.get('x-company-id')) || undefined;
+    const unit = await prisma.unit.findFirst({
+      where: { id: parsed.data.unitId, isActive: true, deletedAt: null, ...(companyId ? { companyId } : {}) },
+      select: { id: true },
+    });
+    if (!unit) return NextResponse.json({ error: 'Choose an active Unit from the list.' }, { status: 400 });
+  }
 
   // One open proposal per candidate — a second "Propose" while one is still
   // Draft / Pending Offer would leave two live offers.
@@ -85,23 +140,26 @@ export async function POST(request: NextRequest) {
 
   const userId = Number(request.headers.get('x-user-id')) || null;
   const offerNo = await allocateOfferNo();
+  // An Admin's selection needs no approval: it goes straight to Generate Offer.
+  const skipApproval = CAN[await recruitmentRole(request)].skipApprovals;
 
   const { record, chain } = await prisma.$transaction(async (tx) => {
     const created = await tx.offerLetter.create({
       data: {
         candidateId: parsed.data.candidateId,
         offerNo,
-        status: 'Draft', // awaiting approval
+        status: skipApproval ? 'Pending Offer' : 'Draft', // Draft = awaiting approval
         proposedSalary: parsed.data.proposedSalary,
         joiningDate: parsed.data.joiningDate,
         employmentType: parsed.data.employmentType,
         reportingManagerId: parsed.data.reportingManagerId ?? null,
-        locationId: parsed.data.locationId ?? null,
+        unitId: parsed.data.unitId ?? null,
         remarks: parsed.data.remarks ?? null,
         createdById: userId,
       },
       include,
     });
+    if (skipApproval) return { record: created, chain: { round: 0, steps: 0, fallback: false } };
     const steps = await startChain(tx, 'Selection', created.id, {
       departmentId: candidate.departmentId,
       designationId: candidate.designationId,
@@ -112,13 +170,15 @@ export async function POST(request: NextRequest) {
   });
 
   await setCandidateStatus(candidate.id, 'FINAL_APPROVAL', {
-    action: `Final selection proposed — ${parsed.data.employmentType}, ${parsed.data.proposedSalary} (${chain.steps} approval level${chain.steps === 1 ? '' : 's'}${chain.fallback ? ', no matrix rule — general approval' : ''})`,
+    action: skipApproval
+      ? `Final selection by Admin, no approval needed — ${parsed.data.employmentType}, ${parsed.data.proposedSalary}`
+      : `Final selection proposed — ${parsed.data.employmentType}, ${parsed.data.proposedSalary} (${chain.steps} approval level${chain.steps === 1 ? '' : 's'}${chain.fallback ? ', no matrix rule — general approval' : ''})`,
     remarks: parsed.data.remarks ?? null,
     performedById: userId,
   });
 
   return NextResponse.json(
-    { ...record, approval: { steps: chain.steps, usedFallback: chain.fallback } },
+    { ...record, approval: { steps: chain.steps, usedFallback: chain.fallback, skipped: skipApproval } },
     { status: 201 },
   );
 }

@@ -53,5 +53,8 @@ export const SYSTEM_STAGES = [
   'JOINING_PENDING', 'JOINING_APPROVAL', 'JOINING_APPROVED', 'JOINED', 'EMPLOYEE_CREATED',
 ];
 
+/** What an Admin may set by hand on Candidate 360°. Reject and Hold have their own buttons. */
+export const MANUAL_STAGES = ['SCREENING', 'INTERVIEW_SCHEDULED', 'DOCUMENT_VERIFICATION', 'WITHDRAWN', 'CANCELLED'];
+
 /** Stages from which a candidate has progressed to / completed joining. */
 export const POST_JOINING_STAGES = ['JOINING_PENDING', 'JOINING_APPROVAL', 'JOINING_APPROVED', 'JOINED', 'EMPLOYEE_CREATED'];

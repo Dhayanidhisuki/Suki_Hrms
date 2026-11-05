@@ -270,8 +270,7 @@ export const navigation: NavModule[] = [
         // Recruitment masters — BRD v6.4 §11/§12/§13.
         label: "Recruitment",
         items: [
-          { label: "Status & SLA", href: "/masters/recruitment-status", ready: true, tabs: [
-            { label: "Recruitment Status", href: "/masters/recruitment-status" },
+          { label: "SLA & Sourcing", href: "/masters/sla-config", ready: true, tabs: [
             { label: "SLA Config", href: "/masters/sla-config" },
             { label: "Sourcing Channels", short: "Sourcing", href: "/masters/sourcing-channels" },
           ] },
@@ -284,6 +283,7 @@ export const navigation: NavModule[] = [
           { label: "Joining Documents", href: "/masters/document-types", ready: true, tabs: [
             { label: "Document Types", href: "/masters/document-types" },
             { label: "Other Joining Doc Types", short: "Other Joining Docs", href: "/masters/other-joining-doc-types" },
+            { label: "Stage-wise Documents", short: "Stage-wise", href: "/masters/stage-documents" },
             { label: "Checklist Master", short: "Checklist", href: "/masters/checklist-master" },
             { label: "BGV Steps", href: "/masters/bgv-steps" },
           ] },
@@ -330,19 +330,19 @@ export const navigation: NavModule[] = [
       {
         // BRD v6.4 §16.4 — 4 tab-based pages replace the old 11-item flat list.
         // Old routes (/recruitment/offer-letter, /recruitment/joining-form, …)
-        // redirect to the matching tab inside Offer & Joining.
+        // redirect to the matching tab inside Selection & Joining.
         label: "Pipeline",
         items: [
           { label: "Applicants", href: "/recruitment/applicants", ready: true },
           { label: "Interviews", href: "/recruitment/interviews", ready: true },
-          { label: "Offer & Joining", short: "Offer/Joining", href: "/recruitment/offer-joining", ready: true },
+          { label: "Selection & Joining", short: "Joining", href: "/recruitment/offer-joining", ready: true },
           { label: "Reports", href: "/recruitment/reports", ready: true },
         ],
       },
       {
         label: "Hiring",
         items: [
-          { label: "Manpower Requisition", short: "Requisition", href: "/recruitment/requisitions", ready: true },
+          { label: "Hiring Requests", short: "Requests", href: "/recruitment/requisitions", ready: true },
           { label: "Job Openings", href: "/recruitment/job-postings", ready: true },
           { label: "Internship", href: "/recruitment/internship", ready: true },
         ],

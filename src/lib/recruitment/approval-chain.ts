@@ -158,7 +158,7 @@ export class ApprovalError extends Error {
 
 /** Can this user decide the step? (Requesters never approve their own request.) */
 export function canDecide(step: RecruitmentApproval, actor: Actor, requesterUserId: number | null): boolean {
-  if (actor.isSuperAdmin) return true;
+  if (actor.isSuperAdmin || actor.isRecruitmentAdmin) return true;
   if (requesterUserId && actor.userId === requesterUserId) return false;
   if (step.approverType === 'Employee' && step.approverId) return actor.employeeId === step.approverId;
   // Role / Position rules (and the no-rule fallback) have no per-person identifier in the matrix.
@@ -205,6 +205,15 @@ export async function decideStep(
       data: { status: 'Skipped' },
     });
     return { entityType: step.entityType, entityId: step.entityId, state: 'Rejected', step: decided };
+  }
+
+  // An Admin's approval settles every level at once.
+  if (actor.isRecruitmentAdmin) {
+    await db.recruitmentApproval.updateMany({
+      where: { entityType: step.entityType, entityId: step.entityId, round: step.round, status: 'Pending' },
+      data: { status: 'Approved', decidedByUserId: actor.userId, decidedAt: new Date(), remarks: 'Approved by Admin' },
+    });
+    return { entityType: step.entityType, entityId: step.entityId, state: 'Approved', step: decided };
   }
 
   const remaining = (await latestChain(step.entityType as EntityType, step.entityId, db)).filter((s) => s.status === 'Pending');

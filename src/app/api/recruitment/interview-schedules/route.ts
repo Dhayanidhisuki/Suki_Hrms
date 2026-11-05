@@ -12,7 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { interviewScheduleCreateSchema } from '@/lib/validations/recruitment';
-import { assertCanSchedule, getActor, RuleError } from '@/lib/recruitment/interview-rules';
+import { assertCanSchedule, getActor, resolveInterviewPlace, RuleError } from '@/lib/recruitment/interview-rules';
 import { EVT } from '@/lib/recruitment/mailer';
 import { sendInterviewEmails } from '@/lib/recruitment/interview-mail';
 
@@ -21,6 +21,7 @@ const include = {
   interviewLevel: { select: { id: true, levelName: true, levelCode: true } },
   interviewType: { select: { id: true, typeName: true, typeCode: true } },
   interviewer: { select: { id: true, firstName: true, lastName: true } },
+  unit: { select: { id: true, name: true } },
   evaluations: { include: { criteria: { select: { id: true, criteriaName: true } } } },
   evaluationSummary: true,
 } as const;
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
   // its own interviews, whatever filters it sends — see INTERVIEWER_* in proxy.ts.
   const interviewerOnly = request.headers.get('x-interviewer-only') === '1';
 
-  const where: Record<string, unknown> = {};
+  const where: Record<string, unknown> = { candidate: { deletedAt: null } };
   if (candidateId) where.candidateId = parseInt(candidateId);
   if (interviewerOnly || searchParams.get('mine') === '1') {
     // "My Interviews" — only the signed-in employee's own assignments.
@@ -145,11 +146,16 @@ export async function POST(request: NextRequest) {
     })),
   });
 
+  // Only what the chosen Mode uses is kept. `locationOrLink` stays the one line the
+  // emails and the portal print: the link when online, "Unit — spot" when in person.
+  const place = await resolveInterviewPlace(parsed.data, request);
+  if ('error' in place) return NextResponse.json({ error: place.error }, { status: 400 });
+
   const record = await prisma.interviewSchedule.create({
     data: {
       ...parsed.data,
+      ...place,
       endTime: parsed.data.endTime ?? null,
-      locationOrLink: parsed.data.locationOrLink ?? null,
       status: 'Scheduled',
       processSnapshot,
     },

@@ -5,6 +5,7 @@
 
 'use client';
 
+import { useEmployeeTypes } from '@/components/recruitment/useEmployeeTypes';
 import { useCallback, useEffect, useState } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { Button, ConfirmDialog, DataTable, FormModal, PageHeader, StatusPillTabs, useToast, type Column, type FieldDef, type FieldValue, type RepeaterRow } from '@/components/ui';
@@ -57,6 +58,7 @@ const getProcessStatus = (r: ProcessRow) => (r.isActive ? 'active' : 'inactive')
 const NO_SERVER_COUNTS: Record<string, number> = {};
 
 export default function InterviewProcessPage() {
+  const employeeTypes = useEmployeeTypes();
   const toast = useToast();
   const [records, setRecords] = useState<ProcessRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -239,7 +241,7 @@ export default function InterviewProcessPage() {
     { name: 'processName', label: 'Process Name', type: 'text', required: true, placeholder: 'e.g. Senior Developer Hiring Process' },
     { name: 'departmentId', label: 'Department', type: 'select', required: true, options: departments.map((d) => ({ label: `${d.code} — ${d.name}`, value: d.id })) },
     { name: 'designationId', label: 'Designation', type: 'select', required: true, options: designations.map((d) => ({ label: `${d.code} — ${d.name}`, value: d.id })) },
-    { name: 'employmentType', label: 'Employment Type', type: 'text', placeholder: 'e.g. Full-time, Contract' },
+    { name: 'employmentType', label: 'Employee Type', type: 'select', options: employeeTypes },
     { name: 'levelCount', label: 'Number of levels', type: 'number', required: true, min: 1, max: 10, helpText: 'Type how many levels this process has — that many appear below' },
     {
       name: 'levels',

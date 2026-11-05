@@ -40,7 +40,7 @@ const include = {
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const candidateId = searchParams.get('candidateId');
-  const where: Record<string, unknown> = {};
+  const where: Record<string, unknown> = { candidate: { deletedAt: null } };
   if (candidateId) where.candidateId = parseInt(candidateId);
   const records = await prisma.internship.findMany({
     where,

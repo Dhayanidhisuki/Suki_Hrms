@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { loadFlowsForActor } from '@/lib/recruitment/flow-facts';
 
 const fullInclude = {
   department: { select: { id: true, name: true, code: true } },
@@ -35,6 +36,7 @@ const fullInclude = {
       interviewLevel: { select: { id: true, levelName: true } },
       interviewType: { select: { id: true, typeName: true } },
       interviewer: { select: { id: true, firstName: true, lastName: true } },
+      unit: { select: { id: true, name: true } },
       evaluations: {
         include: {
           criteria: { select: { id: true, criteriaName: true } },
@@ -69,6 +71,10 @@ const fullInclude = {
     },
   },
   communications: { orderBy: { sentAt: 'desc' }, take: 20 },
+  followUps: {
+    orderBy: { dueDate: 'asc' },
+    include: { assignedTo: { select: { id: true, firstName: true, lastName: true } } },
+  },
 } as const;
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ candidateId: string }> }) {
@@ -78,5 +84,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     include: fullInclude,
   });
   if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  return NextResponse.json({ ...record, fullName: `${record.firstName} ${record.lastName}` });
+  const flows = await loadFlowsForActor(request, [record]);
+  return NextResponse.json({ ...record, fullName: `${record.firstName} ${record.lastName}`, flow: flows.get(record.id) ?? null });
 }

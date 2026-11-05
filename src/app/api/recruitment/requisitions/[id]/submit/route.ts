@@ -9,6 +9,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { activeStep, latestChain, startChain } from '@/lib/recruitment/approval-chain';
 import { notifyRequisitionAwaiting } from '@/lib/recruitment/approval-notify';
+import { recruitmentRole } from '@/lib/recruitment/access';
+import { CAN } from '@/lib/recruitment/access-rules';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -19,8 +21,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
 
   const userId = Number(request.headers.get('x-user-id')) || null;
-  if (req.raisedByUserId && userId && req.raisedByUserId !== userId && request.headers.get('x-is-superadmin') !== 'true') {
+  const skipApproval = CAN[await recruitmentRole(request)].skipApprovals;
+  if (req.raisedByUserId && userId && req.raisedByUserId !== userId && !skipApproval) {
     return NextResponse.json({ error: 'Only the person who raised this requisition can submit it.' }, { status: 403 });
+  }
+
+  // An Admin's hiring request needs no approval: it is approved as it is submitted.
+  if (skipApproval) {
+    const now = new Date();
+    await prisma.manpowerRequisition.update({
+      where: { id: req.id },
+      data: { status: 'Approved', submittedAt: now, decidedAt: now, rejectionReason: null },
+    });
+    return NextResponse.json({ message: 'Approved', steps: 0, approved: true, awaiting: null, usedFallback: false });
   }
 
   const result = await prisma.$transaction(async (tx) => {

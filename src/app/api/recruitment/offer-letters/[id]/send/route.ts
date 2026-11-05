@@ -14,11 +14,9 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveActor } from '@/lib/platform/workflow/http';
 import { readDocumentBytes } from '@/lib/platform/document/service';
-import { LetterPdfError, renderOfferLetterPdf } from '@/lib/recruitment/letter-pdf';
+import { LetterPdfError, defaultOfferValidUntil, renderOfferLetterPdf } from '@/lib/recruitment/letter-pdf';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 import { EVT, fmtDate, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
-
-const DEFAULT_VALID_DAYS = Number(process.env.RECRUITMENT_OFFER_VALID_DAYS) || 7;
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -30,7 +28,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: `This offer is ${offer.status.toLowerCase()}, so it cannot be sent — generate the offer first.` }, { status: 409 });
   }
 
-  const validUntil = body.validUntil ? new Date(body.validUntil) : new Date(Date.now() + DEFAULT_VALID_DAYS * 86_400_000);
+  // Keep the date printed on the letter, unless it has already passed or a new one was asked for.
+  const stored = offer.validUntil && offer.validUntil.getTime() >= Date.now() - 86_400_000 ? offer.validUntil : null;
+  const validUntil = body.validUntil ? new Date(body.validUntil) : stored ?? defaultOfferValidUntil();
   if (Number.isNaN(validUntil.getTime()) || validUntil.getTime() < Date.now() - 86_400_000) {
     return NextResponse.json({ error: 'The offer validity date must be today or later.' }, { status: 400 });
   }
@@ -38,7 +38,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   let emailNote: string | null = null;
   if (!body.skipEmail) {
     // The letter: render it if it was never generated, then read the filed PDF.
-    let pdfUrl = offer.generatedPdfUrl;
+    // A changed date means the letter must be made again, so that it prints the right one.
+    const dateChanged = offer.validUntil?.getTime() !== validUntil.getTime();
+    if (dateChanged) await prisma.offerLetter.update({ where: { id: offer.id }, data: { validUntil } });
+    let pdfUrl = dateChanged ? null : offer.generatedPdfUrl;
     let attachment: { filename: string; content: Buffer; contentType: string } | undefined;
     try {
       if (!pdfUrl) pdfUrl = (await renderOfferLetterPdf(offer.id, request)).pdfUrl;
@@ -51,9 +54,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       }
     } catch (e) {
       const msg = e instanceof LetterPdfError || e instanceof Error ? e.message : 'Could not prepare the offer letter PDF';
-      return NextResponse.json({ error: `The offer letter PDF could not be attached — ${msg}` }, { status: 502 });
+      return NextResponse.json({ error: `The offer letter PDF could not be attached — ${msg}`, canSkipEmail: true }, { status: 502 });
     }
-    if (!attachment) return NextResponse.json({ error: 'The offer letter PDF could not be found — generate it again.' }, { status: 502 });
+    if (!attachment) return NextResponse.json({ error: 'The offer letter PDF could not be found — generate it again.', canSkipEmail: true }, { status: 502 });
 
     const res = await sendRecruitmentEmail({
       candidateId: offer.candidateId,

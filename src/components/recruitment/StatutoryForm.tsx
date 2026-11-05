@@ -7,28 +7,20 @@
 
 import { useEffect, useState } from 'react';
 import { Checkbox, useToast } from '@/components/ui';
-import SearchableSelect from '@/components/ui/SearchableSelect';
 import DateInput from '@/components/ui/DateInput';
 
-interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface Nominee { nomineeName: string; relationship: string; age?: number | null; proportion?: number | null; }
 
 const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
 const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 const labelClass = 'block text-sm font-medium mb-1';
 
-export default function StatutoryForm({ formType }: { formType: string }) {
+export default function StatutoryForm({ formType, candidateId: selectedCandidate }: { formType: string; candidateId: string }) {
   const toast = useToast();
-  const [candidates, setCandidates] = useState<CandidateOption[]>([]);
-  const [selectedCandidate, setSelectedCandidate] = useState('');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    fetch('/api/recruitment/candidates?limit=50').then((r) => r.json()).then((j) => setCandidates(j.data ?? []));
-  }, []);
 
   useEffect(() => {
     if (!selectedCandidate) { setData(null); return; }
@@ -39,8 +31,6 @@ export default function StatutoryForm({ formType }: { formType: string }) {
       .catch(() => toast.error('Failed to load'))
       .finally(() => setLoading(false));
   }, [selectedCandidate, formType, toast]);
-
-  const candidateOptions = candidates.map((c) => ({ label: `${c.applicationNo} — ${c.firstName} ${c.lastName}`, value: c.id }));
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const save = async (formData: any) => {
@@ -74,11 +64,6 @@ export default function StatutoryForm({ formType }: { formType: string }) {
 
   return (
     <div className="space-y-4">
-      <div className="max-w-md">
-        <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Select Candidate</label>
-        <SearchableSelect value={selectedCandidate} options={candidateOptions} onChange={(v) => setSelectedCandidate(String(v))} placeholder="Search candidate..." />
-      </div>
-
       {loading && <div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</div>}
 
       {selectedCandidate && !loading && (

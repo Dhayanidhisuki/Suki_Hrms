@@ -54,13 +54,13 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   let message: string | undefined;
 
   if (next === 'Sent') {
-    if (!existing.generatedPdfUrl) {
-      return NextResponse.json({ error: 'Generate the appointment order PDF first — the order cannot be sent without its letter.' }, { status: 409 });
+    if (!existing.generatedPdfUrl && !parsed.data.skipEmail) {
+      return NextResponse.json({ error: 'The joining letter has no PDF yet, so it cannot be emailed. Use Generate PDF on the row.', canSkipEmail: true }, { status: 409 });
     }
     if (!parsed.data.skipEmail) {
       let attachment: { filename: string; content: Buffer; contentType: string } | undefined;
       try {
-        const docId = Number(existing.generatedPdfUrl.match(/document\/(\d+)\/download/)?.[1]);
+        const docId = Number(existing.generatedPdfUrl?.match(/document\/(\d+)\/download/)?.[1]);
         const scope = getCompanyId(request);
         if (docId && !('error' in scope)) {
           const actor = await resolveActor(request);
@@ -69,9 +69,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         }
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'Could not read the appointment order PDF';
-        return NextResponse.json({ error: `The appointment order PDF could not be attached — ${msg}` }, { status: 502 });
+        return NextResponse.json({ error: `The appointment order PDF could not be attached — ${msg}`, canSkipEmail: true }, { status: 502 });
       }
-      if (!attachment) return NextResponse.json({ error: 'The appointment order PDF could not be found — generate it again.' }, { status: 502 });
+      if (!attachment) return NextResponse.json({ error: 'The appointment order PDF could not be found — generate it again.', canSkipEmail: true }, { status: 502 });
 
       const res = await sendRecruitmentEmail({
         candidateId: existing.candidateId,

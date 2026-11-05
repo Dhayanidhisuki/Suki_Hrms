@@ -6,7 +6,7 @@
  *    department + designation, effective on the date they applied),
  *  - level gating (a level opens only after every earlier mandatory level passed),
  *  - panel eligibility (Interview Panel master),
- *  - Interview Type rules (Online → link, Physical → location, ...),
+ *  - Mode rules (Online → link, In-person → Unit, Phone → nothing),
  *  - score calculation with per-criterion minimums, mandatory criteria and
  *    PASS / FAIL / HOLD outcomes,
  *  - who is the signed-in employee.
@@ -21,6 +21,8 @@ export interface Actor {
   userId: number | null;
   employeeId: number | null;
   isSuperAdmin: boolean;
+  /** Company Admin or Super Admin: needs no approval in Recruitment (see CAN.skipApprovals). */
+  isRecruitmentAdmin?: boolean;
 }
 
 /** The signed-in user and the employee record linked to that login (Employee.userId). */
@@ -32,7 +34,7 @@ export async function getActor(request: NextRequest): Promise<Actor> {
     const emp = await prisma.employee.findFirst({ where: { userId }, select: { id: true } });
     employeeId = emp?.id ?? null;
   }
-  return { userId, employeeId, isSuperAdmin };
+  return { userId, employeeId, isSuperAdmin, isRecruitmentAdmin: isSuperAdmin || request.headers.get('x-role-code') === 'company-admin' };
 }
 
 /* ---------------------------------------------------------------- process */
@@ -170,6 +172,47 @@ export interface ScheduleInput {
   interviewerId: number;
   mode: string;
   locationOrLink?: string | null;
+  unitId?: number | null;
+  scheduledDate?: Date | null;
+  startTime?: string | null;
+  endTime?: string | null;
+}
+
+/** The three modes the schedule form offers. */
+export const INTERVIEW_MODES = ['Online', 'In-person', 'Phone'] as const;
+export type InterviewMode = (typeof INTERVIEW_MODES)[number];
+
+/** An Interview Type's mode ("Physical" in the master) as the Mode to pre-select. */
+export function defaultModeForType(typeMode: string | null | undefined): InterviewMode {
+  if (typeMode === 'Physical' || typeMode === 'In-person') return 'In-person';
+  if (typeMode === 'Phone') return 'Phone';
+  return 'Online';
+}
+
+/**
+ * What the chosen Mode needs: Online a link, In-person a Unit, Phone nothing.
+ * The Interview Type's own mode only pre-selects the Mode; it does not decide this
+ * (it used to, so an In-person pick on an Online type still demanded a meeting link).
+ * Returns the problem, or null.
+ */
+export function modeProblem(input: { mode: string; locationOrLink?: string | null; unitId?: number | null }): string | null {
+  if (!(INTERVIEW_MODES as readonly string[]).includes(input.mode)) return `Mode must be one of ${INTERVIEW_MODES.join(', ')}.`;
+  if (input.mode === 'Online' && !(input.locationOrLink ?? '').trim()) return 'This is an online interview — enter the meeting link.';
+  if (input.mode === 'In-person' && !input.unitId) return 'This is an in-person interview — choose the Unit.';
+  return null;
+}
+
+/** Date and time checks: not in the past (India time), End after Start. Returns the problem, or null. */
+export function scheduleTimeProblem(input: { scheduledDate?: Date | null; startTime?: string | null; endTime?: string | null }, now = new Date()): string | null {
+  const start = input.startTime ?? '';
+  if (input.endTime && start && input.endTime <= start) return 'End time must be after the start time.';
+  if (!input.scheduledDate) return null;
+  const istNow = new Date(now.getTime() + 330 * 60_000).toISOString();
+  const today = istNow.slice(0, 10);
+  const day = input.scheduledDate.toISOString().slice(0, 10);
+  if (day < today) return 'The interview date cannot be in the past.';
+  if (day === today && start && start < istNow.slice(11, 16)) return 'The start time has already passed today.';
+  return null;
 }
 
 export class RuleError extends Error {
@@ -253,15 +296,29 @@ export async function assertCanSchedule(
     }
   }
 
-  // Interview-type rules
-  const place = (input.locationOrLink ?? '').trim();
-  if ((type.mode === 'Online' || type.meetingLinkRequired) && !place) {
-    throw new RuleError(`${type.typeName} is an online interview — a meeting link is required.`);
-  }
-  if ((type.mode === 'Physical' || type.locationRequired) && !place) {
-    throw new RuleError(`${type.typeName} is a physical interview — a location is required.`);
-  }
+  // Mode and time rules
+  const problem = modeProblem(input) ?? scheduleTimeProblem(input);
+  if (problem) throw new RuleError(problem);
   return proc;
+}
+
+/**
+ * What to store for the interview's place. Only the chosen Mode's fields are kept, and
+ * `locationOrLink` stays the one line emails and the portal print: the link when online,
+ * "Unit — spot" when in person. The Unit must be an active one of the signed-in company.
+ */
+export async function resolveInterviewPlace(
+  input: { mode: string; locationOrLink?: string | null; unitId?: number | null; meetingSpot?: string | null },
+  request: NextRequest,
+): Promise<{ locationOrLink: string | null; unitId: number | null; meetingSpot: string | null } | { error: string }> {
+  if (input.mode === 'Online') return { locationOrLink: input.locationOrLink?.trim() || null, unitId: null, meetingSpot: null };
+  if (input.mode !== 'In-person') return { locationOrLink: null, unitId: null, meetingSpot: null };
+
+  const companyId = Number(request.headers.get('x-company-id')) || undefined;
+  const unit = await prisma.unit.findFirst({ where: { id: input.unitId ?? -1, isActive: true, deletedAt: null, ...(companyId ? { companyId } : {}) }, select: { id: true, name: true } });
+  if (!unit) return { error: 'Choose an active Unit from the list.' };
+  const spot = input.meetingSpot?.trim() || null;
+  return { locationOrLink: spot ? `${unit.name} — ${spot}` : unit.name, unitId: unit.id, meetingSpot: spot };
 }
 
 /* ------------------------------------------------------------ snapshot */

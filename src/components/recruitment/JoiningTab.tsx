@@ -1,14 +1,15 @@
 /**
- * Joining tab — checklist management + joining approval + push to employee (BRD §5.16, §7, §8, §5.17).
+ * Joining tab — one candidate's joining, step by step: start it (after the joining
+ * letter is accepted), tick the checklist, get it approved, convert to employee.
  */
 
 'use client';
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { StatusBadge, statusTone, useConfirm, useToast, type BadgeTone } from '@/components/ui';
-import SearchableSelect from '@/components/ui/SearchableSelect';
-import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
+import CandidateGate from './CandidateGate';
 import ActionChip from './ActionChip';
+import { useRecruitmentAccess } from './useRecruitmentAccess';
 import FileActions from './FileActions';
 import DateInput from '@/components/ui/DateInput';
 
@@ -36,18 +37,17 @@ const labelClass = 'block text-sm font-medium mb-1';
 export default function JoiningTab() {
   return (
     <Suspense fallback={<div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</div>}>
-      <JoiningInner />
+      <CandidateGate actionLabel="Open Joining">
+        {(candidateId) => <JoiningInner key={candidateId} selectedCandidate={candidateId} />}
+      </CandidateGate>
     </Suspense>
   );
 }
 
-function JoiningInner() {
+function JoiningInner({ selectedCandidate }: { selectedCandidate: string }) {
   const toast = useToast();
   const { confirm, prompt } = useConfirm();
-  // Preselected when the pipeline grid hands off with ?candidateId=.
-  const preselect = useCandidateIdParam();
-  const { options: candidateOptions } = useCandidateOptions(preselect);
-  const [selectedCandidate, setSelectedCandidate] = useState(preselect);
+  const { can } = useRecruitmentAccess();
   const [joinings, setJoinings] = useState<JoiningRow[]>([]);
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
   const [files, setFiles] = useState<LetterFile[]>([]);
@@ -188,7 +188,7 @@ function JoiningInner() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Failed');
-      toast.success(`Converted to Employee — ${json.employeeCode}`);
+      toast.success(`Employee created — ${json.employeeCode}`);
       setPushOpen(false);
       setEmployeeCode('');
       void fetchJoinings();
@@ -201,48 +201,48 @@ function JoiningInner() {
 
   return (
     <div className="space-y-4">
-      <div className="max-w-md">
-        <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Select Candidate</label>
-        <SearchableSelect value={selectedCandidate} options={candidateOptions} onChange={(v) => setSelectedCandidate(String(v))} placeholder="Search candidate..." />
-      </div>
-
       {selectedCandidate && (
         <>
           {/* Joining records */}
           <div className="card p-5">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Joining Records</h3>
-              {joinings.length === 0 && (
-                <button onClick={() => setFormOpen(true)} className="rounded-lg px-3 py-1.5 text-xs font-medium text-white" style={{ backgroundColor: 'var(--primary)' }}>+ Initiate Joining</button>
+              <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Joining</h3>
+              {can.work && joinings.length === 0 && (
+                <button onClick={() => setFormOpen(true)} className="rounded-lg px-3 py-1.5 text-xs font-medium text-white" style={{ backgroundColor: 'var(--primary)' }}>Start Joining</button>
               )}
             </div>
             {loading ? (
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</p>
             ) : joinings.length === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No joining initiated yet.</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Not started. Joining starts after the joining letter is accepted.</p>
             ) : (
               <div className="space-y-2">
                 {joinings.map((j) => (
                   <div key={j.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex justify-between items-center">
                       <div>
-                        <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Status: {j.joiningStatus}</span>
-                        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                        <StatusBadge tone={j.candidate.convertedEmployeeId ? 'success' : j.approvalStatus === 'Rejected' ? 'danger' : j.approvalStatus === 'Approved' ? 'success' : 'warning'} dot>
+                          {j.candidate.convertedEmployeeId ? 'Employee created' : j.approvalStatus === 'Approved' ? 'Approved — not yet an employee' : j.joiningStatus}
+                        </StatusBadge>
+                        <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
                           Joining Date: {j.joiningDate ? new Date(j.joiningDate).toLocaleDateString() : 'TBD'}
                           {j.actualJoiningDate ? ` · Actual: ${new Date(j.actualJoiningDate).toLocaleDateString()}` : ''}
                         </p>
                         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Approval: {j.approvalStatus}</p>
                       </div>
                       <div className="flex gap-1">
-                        {j.approvalStatus === 'Pending' && (
+                        {can.skipApprovals && j.approvalStatus === 'Pending' && !j.candidate.convertedEmployeeId && (
+                          <ActionChip tone="accent" onClick={() => setPushOpen(true)}>Convert to Employee</ActionChip>
+                        )}
+                        {can.work && !can.skipApprovals && j.approvalStatus === 'Pending' && (
                           <>
                             <ActionChip tone="success" onClick={() => void approveJoining(j.id, 'Approved')}>Approve</ActionChip>
                             <ActionChip tone="warning" onClick={() => void approveJoining(j.id, 'Hold')}>Hold</ActionChip>
                             <ActionChip tone="danger" onClick={() => void approveJoining(j.id, 'Rejected')}>Reject</ActionChip>
                           </>
                         )}
-                        {j.approvalStatus === 'Approved' && !j.candidate.convertedEmployeeId && (
-                          <ActionChip tone="accent" onClick={() => setPushOpen(true)}>Push to Employee</ActionChip>
+                        {can.work && j.approvalStatus === 'Approved' && !j.candidate.convertedEmployeeId && (
+                          <ActionChip tone="accent" onClick={() => setPushOpen(true)}>Convert to Employee</ActionChip>
                         )}
                       </div>
                     </div>
@@ -283,11 +283,11 @@ function JoiningInner() {
                         <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{item.checklistMaster?.itemName ?? 'Unknown'}</span>
                         <StatusBadge tone={tones[item.status] ?? 'neutral'} className="ml-2">{item.status}</StatusBadge>
                       </div>
-                      <div className="flex gap-1">
+                      {can.work && <div className="flex gap-1">
                         <ActionChip tone="success" onClick={() => void updateChecklistItem(item.id, 'Received')}>Received</ActionChip>
                         <ActionChip tone="warning" onClick={() => void updateChecklistItem(item.id, 'Not Received')}>Not Received</ActionChip>
                         <ActionChip tone="neutral" onClick={() => void updateChecklistItem(item.id, 'Not Required')}>Not Required</ActionChip>
-                      </div>
+                      </div>}
                     </div>
                   );
                 })}
@@ -302,7 +302,7 @@ function JoiningInner() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={() => setFormOpen(false)}>
           <div className="w-full max-w-md rounded-xl shadow-2xl" style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border-main)' }}>
-              <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Initiate Joining</h2>
+              <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Start Joining</h2>
               <button onClick={() => setFormOpen(false)} className="text-lg" style={{ color: 'var(--text-muted)' }}>×</button>
             </div>
             <div className="space-y-4 p-5">
@@ -318,7 +318,7 @@ function JoiningInner() {
             <div className="flex justify-end gap-2 px-5 py-4 border-t" style={{ borderColor: 'var(--border-main)' }}>
               <button onClick={() => setFormOpen(false)} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>Cancel</button>
               <button onClick={createJoining} disabled={submitting} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)', opacity: submitting ? 0.6 : 1 }}>
-                {submitting ? 'Creating...' : 'Initiate'}
+                {submitting ? 'Starting...' : 'Start Joining'}
               </button>
             </div>
           </div>
@@ -330,12 +330,12 @@ function JoiningInner() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={() => setPushOpen(false)}>
           <div className="w-full max-w-md rounded-xl shadow-2xl" style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border-main)' }}>
-              <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Push to Employee Master</h2>
+              <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Convert to Employee</h2>
               <button onClick={() => setPushOpen(false)} className="text-lg" style={{ color: 'var(--text-muted)' }}>×</button>
             </div>
             <div className="space-y-4 p-5">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                This will convert the candidate to an Employee Master record. The employee's reference code is generated automatically in the REF series (REF0001, REF0002 …).
+                This creates the employee record from this candidate. The reference code is given automatically (REF0001, REF0002 …) unless you enter one.
               </p>
               <div>
                 <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Reference ID (leave blank for auto)</label>

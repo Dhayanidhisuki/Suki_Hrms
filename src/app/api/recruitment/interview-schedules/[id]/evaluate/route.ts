@@ -99,8 +99,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // outcome is held until the override is approved (Recruitment Approval Matrix,
   // process "Override"); `result` stays the calculated one until then.
   const finalResult = resultForRecommendation(recommendation);
-  const result = overrides ? score.computed : finalResult;
-  const passTarget = !overrides && finalResult === 'Pass'
+  // An Admin's override takes effect at once; anyone else's waits for approval.
+  const heldForApproval = overrides && !actor.isRecruitmentAdmin;
+  const result = heldForApproval ? score.computed : finalResult;
+  const passTarget = !heldForApproval && finalResult === 'Pass'
     ? await computePassTarget(schedule.candidate, schedule.interviewLevelId, recommendation)
     : 'DOCUMENT_VERIFICATION';
 
@@ -136,7 +138,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         weaknesses: parsed.data.weaknesses ?? null,
         finalRemarks,
         computedResult: hasScorecard ? score.computed : null,
-        overrideStatus: overrides ? 'Pending' : null,
+        overrideStatus: overrides ? (heldForApproval ? 'Pending' : 'Approved') : null,
         overrideRemarks: overrides ? overrideRemarks : null,
         overrideRequestedByUserId: overrides ? actor.userId : null,
       },
@@ -153,7 +155,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       },
     });
 
-    if (overrides) {
+    if (heldForApproval) {
       // Hold the candidate where they are and ask for approval.
       await startChain(tx, 'InterviewOverride', summary.id, {
         departmentId: schedule.candidate.departmentId,
@@ -173,7 +175,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   });
 
   // Rejection automation — outside the transaction, never blocks the submit
-  if (!overrides) await notifyOutcome(schedule.candidateId, finalResult, passTarget);
+  if (!heldForApproval) await notifyOutcome(schedule.candidateId, finalResult, passTarget);
 
   const updated = await prisma.interviewSchedule.findUnique({
     where: { id: scheduleId },

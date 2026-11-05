@@ -12,6 +12,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { useEmployeeTypes } from '@/components/recruitment/useEmployeeTypes';
+import { useRecruitmentAccess } from '@/components/recruitment/useRecruitmentAccess';
 import {
   Button,
   ConfirmDialog,
@@ -78,7 +80,6 @@ const STATUSES = ['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Opened',
 const TONES = { Draft: 'neutral', 'Pending Approval': 'warning', Approved: 'success', Rejected: 'danger', Opened: 'success', Cancelled: 'neutral' } as const;
 const getStatus = (r: Requisition) => r.status;
 
-const EMPLOYMENT_TYPES = ['Permanent', 'Contract', 'Trainee', 'Intern', 'Consultant', 'Probationary'].map((c) => ({ label: c, value: c }));
 const REC_TYPES = [{ label: 'New position', value: 'New' }, { label: 'Replacement', value: 'Replacement' }];
 
 const dateOnly = (v: string | null) => (v ? v.slice(0, 10) : '');
@@ -98,12 +99,14 @@ export default function RequisitionsPage() {
   const [formDept, setFormDept] = useState<string | number | ''>('');
   const desig = useDepartmentDesignations(formDept);
   const [sites, setSites] = useState<FieldOption[]>([]);
+  const employeeTypes = useEmployeeTypes();
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, FieldValue | undefined>>({});
   const [cancelRow, setCancelRow] = useState<Requisition | null>(null);
   const [submitRow, setSubmitRow] = useState<Requisition | null>(null);
+  const { can } = useRecruitmentAccess();
   const [trailRow, setTrailRow] = useState<Requisition | null>(null);
   const [trail, setTrail] = useState<Step[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -147,7 +150,7 @@ export default function RequisitionsPage() {
       : []),
     { name: 'vacancies', label: 'Number of Vacancies', type: 'number', required: true, min: 1, defaultValue: 1 },
     { name: 'recruitmentType', label: 'Recruitment Type', type: 'select', required: true, options: REC_TYPES, defaultValue: 'New' },
-    { name: 'employmentType', label: 'Employment Type', type: 'select', options: EMPLOYMENT_TYPES },
+    { name: 'employmentType', label: 'Employee Type', type: 'select', options: employeeTypes },
     { name: 'locationId', label: 'Plant / Location', type: 'select', options: sites },
     { name: 'requiredByDate', label: 'Required By', type: 'date' },
     { name: 'minExperienceYears', label: 'Min Experience (years)', type: 'number', min: 0 },
@@ -155,7 +158,7 @@ export default function RequisitionsPage() {
     { name: 'minSalary', label: 'Budgeted Salary — Min', type: 'number', min: 0, helpText: 'Used to pick the approval levels from the Approval Matrix' },
     { name: 'maxSalary', label: 'Budgeted Salary — Max', type: 'number', min: 0 },
     { name: 'justification', label: 'Justification', type: 'textarea', span: 'full', helpText: 'Why is this position needed?' },
-  ], [departments, desig.options, desig.narrowed, desig.showAll, sites]);
+  ], [departments, desig.options, desig.narrowed, desig.showAll, sites, employeeTypes]);
 
   const onFieldChange = (name: string, value: string | number | boolean) => {
     if (name === 'departmentId') {
@@ -221,7 +224,9 @@ export default function RequisitionsPage() {
     if (!res.ok) { toast.error(json.error ?? 'Submit failed'); return; }
     const who = json.awaiting?.label ? ` Waiting for ${json.awaiting.label}.` : '';
     toast.success(
-      json.usedFallback
+      json.approved
+        ? `${r.requisitionNo} approved. No approval needed, so the job opening can be created now.`
+        : json.usedFallback
         ? `Submitted. No Approval Matrix rule matched, so it needs one general approval.${who}`
         : `Submitted for approval (${json.steps} level${json.steps === 1 ? '' : 's'}).${who}`,
     );
@@ -296,7 +301,7 @@ export default function RequisitionsPage() {
     <div className="space-y-4">
       <PageHeader
         eyebrow="Recruitment"
-        title="Manpower Requisition"
+        title="Hiring Requests"
         description="Raise a hiring request. It is approved through the Recruitment Approval Matrix, then HR creates the job opening."
         actions={<Button type="button" variant="primary" onClick={openAdd}>+ New Requisition</Button>}
       />
@@ -327,7 +332,7 @@ export default function RequisitionsPage() {
       />
 
       <FormModal
-        title={editingId ? 'Edit Requisition' : 'New Manpower Requisition'}
+        title={editingId ? 'Edit Hiring Request' : 'New Hiring Request'}
         fields={fields}
         initialValues={initialValues}
         onFieldChange={onFieldChange}
@@ -340,8 +345,8 @@ export default function RequisitionsPage() {
       />
 
       <ConfirmDialog
-        title="Submit for approval"
-        message={(
+        title={can.skipApprovals ? 'Approve hiring request' : 'Submit for approval'}
+        message={can.skipApprovals ? `Approve ${submitRow?.requisitionNo ?? ''} now? No approval is needed for Admin.` : (
           <span className="block space-y-2">
             <span className="block">Submit {submitRow?.requisitionNo ?? ''} for approval? You will not be able to edit it while it is pending.</span>
             {preview && (
@@ -370,7 +375,7 @@ export default function RequisitionsPage() {
             )}
           </span>
         )}
-        confirmLabel="Submit"
+        confirmLabel={can.skipApprovals ? 'Approve' : 'Submit'}
         isOpen={submitRow !== null}
         onConfirm={async () => { if (submitRow) await submit(submitRow); setSubmitRow(null); setPreview(null); }}
         onClose={() => { setSubmitRow(null); setPreview(null); }}

@@ -3,7 +3,6 @@
 import RecruitmentMasterPage, { labelOf, type LookupMap, type MasterRow } from '@/components/recruitment/RecruitmentMasterPage';
 import type { Column, FieldDef } from '@/components/ui';
 
-const EMPLOYMENT_TYPES = ['Permanent', 'Contract', 'Trainee', 'Intern', 'Consultant', 'Probationary'].map((c) => ({ label: c, value: c }));
 const day = (v: unknown) => (v ? String(v).slice(0, 10) : '—');
 
 const fields = (lk: LookupMap): FieldDef[] => [
@@ -11,7 +10,7 @@ const fields = (lk: LookupMap): FieldDef[] => [
   { name: 'templateName', label: 'Template Name', type: 'text', required: true, maxLength: 100 },
   { name: 'departmentId', label: 'Department', type: 'select', options: lk.department, helpText: 'Leave blank for all' },
   { name: 'designationId', label: 'Designation', type: 'select', options: lk.designation, helpText: 'Leave blank for all' },
-  { name: 'employmentType', label: 'Employment Type', type: 'select', options: EMPLOYMENT_TYPES },
+  { name: 'employmentType', label: 'Employment Type', type: 'select', options: lk.employeeType },
   { name: 'gradeId', label: 'Grade', type: 'select', options: lk.grade },
   { name: 'locationId', label: 'Location', type: 'select', options: lk.site },
   { name: 'version', label: 'Version', type: 'text', defaultValue: '1.0', maxLength: 20 },
@@ -38,7 +37,7 @@ export default function Page() {
       noun="Offer Template"
       autoCode="templateCode"
       apiPath="/api/masters/offer-templates"
-      lookups={['department', 'designation', 'grade', 'site']}
+      lookups={['employeeType', 'department', 'designation', 'grade', 'site']}
       fields={fields}
       columns={columns}
       dateFields={['effectiveFrom', 'effectiveTo']}

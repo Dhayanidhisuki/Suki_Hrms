@@ -14,6 +14,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { findRecruitmentTab, type RecruitmentTabDef } from './tabDefs';
 import MailStatusBanner from './MailStatusBanner';
+import { PageHeader, StatusBadge } from '@/components/ui';
+import { useRecruitmentAccess } from './useRecruitmentAccess';
 
 function PillStrip<T extends { readonly key: string; readonly label: string }>({
   tabs,
@@ -59,18 +61,8 @@ function TabScaffold({ tab }: { tab: RecruitmentTabDef }) {
         <h2 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
           {tab.label}
         </h2>
-        <p
-          className="mt-1 inline-block rounded-full px-3 py-0.5 text-[11px] font-semibold"
-          style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}
-        >
-          BRD {tab.brd}
-        </p>
         <p className="mt-3 text-sm" style={{ color: 'var(--text-muted)' }}>
           {tab.summary}
-        </p>
-        <p className="mt-4 text-[12px]" style={{ color: 'var(--text-muted)' }}>
-          This tab is reserved in the restructured module — the screen will be built in the
-          corresponding implementation phase.
         </p>
       </div>
     </div>
@@ -99,6 +91,7 @@ export default function RecruitmentTabs({
   subContentMap?: Record<string, ReactNode>;
 }) {
   const router = useRouter();
+  const access = useRecruitmentAccess();
   const [activeKey, setActiveKey] = useState(initialTab);
   const [activeSubKey, setActiveSubKey] = useState(initialSub);
 
@@ -139,14 +132,12 @@ export default function RecruitmentTabs({
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
-          {title}
-        </h1>
-        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-          {subtitle}
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Recruitment"
+        title={title}
+        description={subtitle}
+        actions={access.loaded ? <StatusBadge tone={access.role === 'admin' ? 'accent' : access.role === 'hr' ? 'info' : 'neutral'} title="What you can do here depends on your role">{access.roleLabel}</StatusBadge> : undefined}
+      />
 
       <MailStatusBanner />
 
@@ -156,7 +147,8 @@ export default function RecruitmentTabs({
         <PillStrip tabs={tab.subs} active={(sub ?? tab.subs[0]).key} onSelect={selectSub} />
       )}
 
-      {resolvedContent}
+      {/* Wait for the URL after a tab click, so the new tab never reads the old tab's ?candidateId=. */}
+      {initialTab === activeKey ? resolvedContent : null}
     </div>
   );
 }

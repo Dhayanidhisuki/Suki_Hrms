@@ -8,6 +8,7 @@ import { empId } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import DateInput from '@/components/ui/DateInput';
+import CandidateChooser from '@/components/recruitment/CandidateChooser';
 
 interface InternshipRow {
   id: number;
@@ -24,13 +25,6 @@ interface InternshipRow {
   policy: { id: number; policyName: string } | null;
   status: string;
   createdAt: string;
-}
-
-interface CandidateOption {
-  id: number;
-  applicationNo: string;
-  firstName: string;
-  lastName: string;
 }
 
 interface EmployeeOption {
@@ -268,7 +262,7 @@ export default function InternshipPage() {
 }
 
 function CreateInternshipModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [candidateId, setCandidateId] = useState<string | number | ''>('');
+  const [candidateId, setCandidateId] = useState('');
   const [college, setCollege] = useState('');
   const [regNo, setRegNo] = useState('');
   const [course, setCourse] = useState('');
@@ -281,14 +275,12 @@ function CreateInternshipModal({ onClose, onSaved }: { onClose: () => void; onSa
   const [submitting, setSubmitting] = useState(false);
   const toast = useToast();
 
-  const [candidates, setCandidates] = useState<CandidateOption[]>([]);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [policies, setPolicies] = useState<PolicyOption[]>([]);
 
   useEffect(() => {
     Promise.all([
-      fetch('/api/recruitment/candidates?limit=100').then((r) => r.json()).then((j) => setCandidates(j.data ?? [])),
       fetch('/api/employees?limit=100').then((r) => r.json()).then((j) => setEmployees(j.data ?? [])),
       fetch('/api/org-options?table=Department').then((r) => r.json()).then((j) => setDepartments(j.data ?? [])),
       fetch('/api/masters/internship-policies?limit=50').then((r) => r.json()).then((j) => setPolicies(j.data ?? [])),
@@ -349,12 +341,7 @@ function CreateInternshipModal({ onClose, onSaved }: { onClose: () => void; onSa
           <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
             Candidate <span style={{ color: 'var(--color-danger)' }}>*</span>
           </label>
-          <SearchableSelect
-            value={candidateId}
-            options={candidates.map((c) => ({ label: `${c.applicationNo} — ${c.firstName} ${c.lastName}`, value: c.id }))}
-            onChange={setCandidateId}
-            placeholder="Select candidate"
-          />
+          <CandidateChooser value={candidateId} onChange={setCandidateId} />
         </div>
 
         <div className="grid grid-cols-2 gap-3">

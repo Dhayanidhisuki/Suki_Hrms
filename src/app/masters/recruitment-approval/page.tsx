@@ -10,14 +10,13 @@ const PROCESSES = [
   { label: 'Override — interview result', value: 'Override' },
 ];
 const APPROVER_TYPES = ['Employee', 'Role', 'Position'].map((p) => ({ label: p, value: p }));
-const EMPLOYMENT_TYPES = ['Permanent', 'Contract', 'Trainee', 'Intern', 'Consultant', 'Probationary'].map((c) => ({ label: c, value: c }));
 
 const fields = (lk: LookupMap): FieldDef[] => [
   { name: 'matrixCode', label: 'Matrix Code', type: 'text', required: true, placeholder: 'e.g. AM-SEL-01', maxLength: 20 },
   { name: 'process', label: 'Process', type: 'select', required: true, options: PROCESSES },
   { name: 'departmentId', label: 'Department', type: 'select', options: lk.department, helpText: 'Leave blank for all' },
   { name: 'designationId', label: 'Designation', type: 'select', options: lk.designation, helpText: 'Leave blank for all' },
-  { name: 'employmentType', label: 'Employment Type', type: 'select', options: EMPLOYMENT_TYPES },
+  { name: 'employmentType', label: 'Employment Type', type: 'select', options: lk.employeeType },
   { name: 'minSalary', label: 'Min Salary / CTC', type: 'number', min: 0 },
   { name: 'maxSalary', label: 'Max Salary / CTC', type: 'number', min: 0 },
   { name: 'approvalLevel', label: 'Approval Level', type: 'number', required: true, min: 1, defaultValue: 1 },
@@ -51,7 +50,7 @@ export default function Page() {
       noun="Approval Rule"
       autoCode="matrixCode"
       apiPath="/api/masters/recruitment-approval-matrix"
-      lookups={['department', 'designation', 'employee']}
+      lookups={['employeeType', 'department', 'designation', 'employee']}
       fields={fields}
       columns={columns}
       defaults={{ approvalLevel: 1, sequence: 1, mandatory: true }}

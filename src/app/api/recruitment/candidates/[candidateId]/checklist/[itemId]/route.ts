@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checklistItemUpdateSchema } from '@/lib/validations/recruitment';
+import { refreshJoiningStage } from '@/lib/recruitment/joining-rules';
 
 export async function PATCH(
   request: NextRequest,
@@ -28,6 +29,8 @@ export async function PATCH(
     data: { status: parsed.data.status },
     include: { checklistMaster: { select: { id: true, itemName: true, itemCode: true } } },
   });
+
+  await refreshJoiningStage(parseInt(candidateId));
 
   return NextResponse.json(record);
 }

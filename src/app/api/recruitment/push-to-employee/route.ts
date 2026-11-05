@@ -11,6 +11,8 @@ import { getCompanyId } from '@/lib/companyScope';
 import { pushToEmployeeSchema } from '@/lib/validations/recruitment';
 import { allocateSeriesCode, noteManualCode } from '@/lib/employee/codePolicy';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
+import { recruitmentRole } from '@/lib/recruitment/access';
+import { CAN } from '@/lib/recruitment/access-rules';
 
 export async function POST(request: NextRequest) {
   const body = await request.json();
@@ -48,8 +50,18 @@ export async function POST(request: NextRequest) {
   if (candidate.convertedEmployeeId) {
     return NextResponse.json({ error: 'Candidate already converted to employee' }, { status: 400 });
   }
-  // Conversion is the last step of the joining approval — never before it.
-  if (joining.approvalStatus !== 'Approved') {
+  // Conversion is the last step of the joining approval — never before it. An Admin
+  // needs no approval, but the mandatory checklist still has to be complete.
+  const adminConverts = joining.approvalStatus === 'Pending' && CAN[await recruitmentRole(request)].skipApprovals;
+  if (adminConverts) {
+    const pending = await prisma.candidateChecklistItem.findMany({
+      where: { candidateId: candidate.id, status: 'Not Received', checklistMaster: { mandatory: true } },
+      select: { checklistMaster: { select: { itemName: true } } },
+    });
+    if (pending.length > 0) {
+      return NextResponse.json({ error: `Complete the joining checklist first — still not received: ${pending.map((p) => p.checklistMaster.itemName).join(', ')}.` }, { status: 409 });
+    }
+  } else if (joining.approvalStatus !== 'Approved') {
     return NextResponse.json({ error: `The joining is ${joining.approvalStatus.toLowerCase()} — it must be approved before the candidate is converted to an employee.` }, { status: 409 });
   }
 
@@ -124,6 +136,7 @@ export async function POST(request: NextRequest) {
       data: {
         joiningStatus: 'Joined',
         actualJoiningDate: joinDate,
+        ...(adminConverts ? { approvalStatus: 'Approved', approvedAt: new Date(), approvalRemarks: 'No approval needed for Admin' } : {}),
       },
     });
 
@@ -139,6 +152,7 @@ export async function POST(request: NextRequest) {
           designationId: candidate.designationId,
           employeeTypeId,
           locationId: joining.offerLetter?.locationId ?? null,
+          unitId: joining.offerLetter?.unitId ?? null,
           joinDate,
           effectiveFrom: joinDate,
         },
@@ -148,33 +162,34 @@ export async function POST(request: NextRequest) {
       jobInfoNotes.push('department/designation NOT set — missing on the candidate record, complete in Employee Master');
     }
 
-    // Personal details — from the candidate's own detail form, not guessed.
-    if (candidate.dateOfBirth || candidate.detail) {
-      await tx.personalDetails.create({
-        data: {
-          employeeId: emp.id,
-          dateOfBirth: candidate.dateOfBirth ?? null,
-          gender: candidate.detail?.gender ?? null,
-          bloodGroup: candidate.detail?.bloodGroup ?? null,
-          maritalStatus: candidate.detail?.maritalStatus ?? null,
-          nationality: candidate.detail?.nationality ?? null,
-          religion: candidate.detail?.religion ?? null,
-        },
-      });
-      jobInfoNotes.push('personal details (DOB/gender/etc.) carried over');
-    }
+    // Personal details — from the application and the candidate's own detail form, not guessed.
+    await tx.personalDetails.create({
+      data: {
+        employeeId: emp.id,
+        personalEmail: candidate.email,
+        dateOfBirth: candidate.dateOfBirth ?? null,
+        gender: candidate.detail?.gender ?? null,
+        bloodGroup: candidate.detail?.bloodGroup ?? null,
+        maritalStatus: candidate.detail?.maritalStatus ?? null,
+        nationality: candidate.detail?.nationality ?? null,
+        religion: candidate.detail?.religion ?? null,
+      },
+    });
+    jobInfoNotes.push('personal details (email, DOB, gender, etc.) carried over');
 
-    // Contact details — the candidate's address is free text (NVarChar(Max)),
-    // not structured line1/city/state/pincode, so it's dropped into line1 as
-    // a best effort and truncated to the column limit; HR should re-split it.
+    // Contact details — the mobile always carries over. The candidate's address is free
+    // text (NVarChar(Max)), not structured line1/city/state/pincode, so it's dropped into
+    // line1 as a best effort and truncated to the column limit; HR should re-split it.
+    await tx.employeeContactDetails.create({
+      data: {
+        employeeId: emp.id,
+        permanentMobile: candidate.mobile,
+        presentMobile: candidate.mobile,
+        permanentAddressLine1: candidate.detail?.permanentAddress?.slice(0, 200) ?? null,
+        presentAddressLine1: candidate.detail?.communicationAddress?.slice(0, 200) ?? null,
+      },
+    });
     if (candidate.detail?.permanentAddress || candidate.detail?.communicationAddress) {
-      await tx.employeeContactDetails.create({
-        data: {
-          employeeId: emp.id,
-          permanentAddressLine1: candidate.detail?.permanentAddress?.slice(0, 200) ?? null,
-          presentAddressLine1: candidate.detail?.communicationAddress?.slice(0, 200) ?? null,
-        },
-      });
       jobInfoNotes.push('address copied as free text — re-split into line1/city/state/pincode in Employee Master');
     }
 

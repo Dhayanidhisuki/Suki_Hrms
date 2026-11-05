@@ -13,7 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { deleteStoredFile, saveUploadedFile } from '@/lib/file-storage';
-import { DOC_STATUS, applicableDocTypes, checkUpload, documentGate, refreshVerificationStage } from '@/lib/recruitment/document-rules';
+import { DOC_STATUS, applicableDocTypes, checkUpload, documentGate, refreshVerificationStage, stageOfDoc } from '@/lib/recruitment/document-rules';
 import { getActor } from '@/lib/recruitment/interview-rules';
 
 const include = {
@@ -29,12 +29,19 @@ const EXTENSION_MIME: Record<string, string> = {
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ candidateId: string }> }) {
   const { candidateId } = await params;
   const cid = parseInt(candidateId);
-  const candidate = await prisma.candidate.findFirst({ where: { id: cid, deletedAt: null }, select: { id: true, departmentId: true, designationId: true } });
+  const candidate = await prisma.candidate.findFirst({ where: { id: cid, deletedAt: null }, select: { id: true, departmentId: true, designationId: true, experienceType: true } });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
 
+  // The offer's employment type decides any type-specific documents, once there is an offer.
+  const latestOffer = await prisma.offerLetter.findFirst({ where: { candidateId: cid }, orderBy: { createdAt: 'desc' }, select: { employmentType: true } });
+  const employmentType = latestOffer?.employmentType ?? null;
+
   const docs = await prisma.candidateDocument.findMany({ where: { candidateId: cid }, include, orderBy: { createdAt: 'desc' } });
-  const types = await applicableDocTypes(candidate);
-  const gate = await documentGate(candidate);
+  const types = await applicableDocTypes(candidate, employmentType);
+  const [gate, joiningGate] = await Promise.all([
+    documentGate(candidate, employmentType, 'BEFORE_OFFER'),
+    documentGate(candidate, employmentType, 'BEFORE_JOINING'),
+  ]);
 
   // One row per applicable type; a type with nothing uploaded is "Pending".
   const checklist = types.map((t) => {
@@ -48,6 +55,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       documentCode: t.documentCode,
       category: t.category,
       mandatory: t.mandatory,
+      requiredStage: t.mandatory ? stageOfDoc(t) : null,
       expiryRequired: t.expiryRequired,
       allowedFileTypes: t.allowedFileTypes,
       maxFileSizeMb: t.maxFileSizeMb,
@@ -61,6 +69,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     data: docs,
     checklist,
     gate: { ok: gate.ok, missing: gate.missing, notVerified: gate.notVerified },
+    gates: {
+      BEFORE_OFFER: { ok: gate.ok, missing: gate.missing, notVerified: gate.notVerified, requiredCount: gate.required.length },
+      BEFORE_JOINING: { ok: joiningGate.ok, missing: joiningGate.missing, notVerified: joiningGate.notVerified, requiredCount: joiningGate.required.length },
+    },
   });
 }
 
@@ -68,7 +80,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { candidateId } = await params;
   const cid = parseInt(candidateId);
 
-  const candidate = await prisma.candidate.findFirst({ where: { id: cid, deletedAt: null }, select: { id: true, departmentId: true, designationId: true } });
+  const candidate = await prisma.candidate.findFirst({ where: { id: cid, deletedAt: null }, select: { id: true, departmentId: true, designationId: true, experienceType: true } });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
 
   const form = await request.formData();

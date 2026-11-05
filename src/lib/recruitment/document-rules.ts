@@ -1,8 +1,9 @@
 /**
  * Candidate document rules (BRD §4.12, masters §5):
  *  - which Document Types apply to a candidate (department / designation /
- *    employment type; blank = applies to all),
- *  - the verification gate (every mandatory document present AND verified),
+ *    employment type / Fresher or Experienced; blank = applies to all),
+ *  - the verification gate per stage (every mandatory document due at that
+ *    stage present AND verified): Before Offer Letter and Before Joining Letter,
  *  - upload validation against the Document Type (file type, size, multiple files).
  */
 
@@ -19,6 +20,16 @@ export const DOC_STATUS = {
   REUPLOAD: 'Re-upload Required',
 } as const;
 
+/** When a mandatory document must be verified. A blank `requiredStage` means Before Offer. */
+export type DocStage = 'BEFORE_OFFER' | 'BEFORE_JOINING';
+export const DOC_STAGES: readonly DocStage[] = ['BEFORE_OFFER', 'BEFORE_JOINING'];
+export const DOC_STAGE_LABEL: Record<DocStage, string> = {
+  BEFORE_OFFER: 'Before Offer Letter',
+  BEFORE_JOINING: 'Before Joining Letter',
+};
+export const stageOfDoc = (t: { requiredStage?: string | null }): DocStage =>
+  t.requiredStage === 'BEFORE_JOINING' ? 'BEFORE_JOINING' : 'BEFORE_OFFER';
+
 export const VERIFIER_STATUSES = [DOC_STATUS.UNDER_VERIFICATION, DOC_STATUS.VERIFIED, DOC_STATUS.REJECTED, DOC_STATUS.REUPLOAD] as const;
 
 /** Statuses that mean "a usable file is on record and still counts" (a rejected / re-upload one does not). */
@@ -26,23 +37,28 @@ const LIVE = new Set<string>([DOC_STATUS.UPLOADED, DOC_STATUS.UNDER_VERIFICATION
 
 export interface RequiredDoc { id: number; documentCode: string; documentName: string; mandatory: boolean; expiryRequired: boolean }
 
-/** Active document types that apply to this candidate. */
-export async function applicableDocTypes(
-  candidate: { departmentId: number | null; designationId: number | null },
+export interface DocCandidate { departmentId: number | null; designationId: number | null; experienceType?: string | null }
+
+/** Does this document type apply to this candidate? */
+export function docTypeApplies(
+  t: { departmentId: number | null; designationId: number | null; employmentType: string | null; applicableTo?: string | null },
+  c: DocCandidate,
   employmentType?: string | null,
-) {
-  return prisma.documentType.findMany({
-    where: {
-      isActive: true,
-      deletedAt: null,
-      AND: [
-        { OR: [{ departmentId: null }, ...(candidate.departmentId ? [{ departmentId: candidate.departmentId }] : [])] },
-        { OR: [{ designationId: null }, ...(candidate.designationId ? [{ designationId: candidate.designationId }] : [])] },
-        { OR: [{ employmentType: null }, ...(employmentType ? [{ employmentType }] : [])] },
-      ],
-    },
+): boolean {
+  if (t.departmentId != null && t.departmentId !== c.departmentId) return false;
+  if (t.designationId != null && t.designationId !== c.designationId) return false;
+  if (t.employmentType && t.employmentType !== employmentType) return false;
+  if (t.applicableTo && t.applicableTo !== c.experienceType) return false;
+  return true;
+}
+
+/** Active document types that apply to this candidate. */
+export async function applicableDocTypes(candidate: DocCandidate, employmentType?: string | null) {
+  const types = await prisma.documentType.findMany({
+    where: { isActive: true, deletedAt: null },
     orderBy: [{ mandatory: 'desc' }, { documentName: 'asc' }],
   });
+  return types.filter((t) => docTypeApplies(t, candidate, employmentType));
 }
 
 export interface DocumentGate {
@@ -54,20 +70,23 @@ export interface DocumentGate {
   notVerified: string[];
 }
 
+type GateDocType = Parameters<typeof docTypeApplies>[0] & {
+  id: number; documentCode: string; documentName: string; mandatory: boolean; expiryRequired: boolean; requiredStage?: string | null;
+};
+
 /**
- * Every mandatory document type must have a Verified file. Uploaded-but-unverified,
- * rejected and re-upload-required files do not satisfy it.
+ * Every mandatory document due at this stage must have a Verified file. Uploaded-but-unverified,
+ * rejected and re-upload-required files do not satisfy it. Works on rows already loaded, so the
+ * pipeline can check many candidates without a query per row.
  */
-export async function documentGate(
-  candidate: { id: number; departmentId: number | null; designationId: number | null },
-  employmentType?: string | null,
-): Promise<DocumentGate> {
-  const types = await applicableDocTypes(candidate, employmentType);
-  const docs = await prisma.candidateDocument.findMany({
-    where: { candidateId: candidate.id },
-    select: { documentTypeId: true, status: true },
-  });
-  const required = types.filter((t) => t.mandatory);
+export function gateFromRecords(
+  allTypes: GateDocType[],
+  docs: { documentTypeId: number; status: string }[],
+  candidate: DocCandidate,
+  employmentType: string | null | undefined,
+  stage: DocStage,
+): DocumentGate {
+  const required = allTypes.filter((t) => t.mandatory && stageOfDoc(t) === stage && docTypeApplies(t, candidate, employmentType));
   const missing: string[] = [];
   const notVerified: string[] = [];
   for (const t of required) {
@@ -84,13 +103,25 @@ export async function documentGate(
   };
 }
 
+export async function documentGate(
+  candidate: DocCandidate & { id: number },
+  employmentType?: string | null,
+  stage: DocStage = 'BEFORE_OFFER',
+): Promise<DocumentGate> {
+  const [types, docs] = await Promise.all([
+    prisma.documentType.findMany({ where: { isActive: true, deletedAt: null }, orderBy: [{ mandatory: 'desc' }, { documentName: 'asc' }] }),
+    prisma.candidateDocument.findMany({ where: { candidateId: candidate.id }, select: { documentTypeId: true, status: true } }),
+  ]);
+  return gateFromRecords(types, docs, candidate, employmentType, stage);
+}
+
 /** Human-readable reason a gate is closed, or null when open. */
 export function gateMessage(g: DocumentGate): string | null {
   if (g.ok) return null;
   const parts: string[] = [];
   if (g.missing.length) parts.push(`not uploaded: ${g.missing.join(', ')}`);
   if (g.notVerified.length) parts.push(`not verified: ${g.notVerified.join(', ')}`);
-  return `Mandatory documents are incomplete — ${parts.join('; ')}.`;
+  return `Required documents are incomplete — ${parts.join('; ')}.`;
 }
 
 export interface UploadCheckInput {
@@ -125,25 +156,26 @@ export function checkUpload(i: UploadCheckInput): string | null {
 
 /**
  * Keeps the candidate's stage in step with their documents: once every
- * mandatory document is verified they move DOCUMENT_VERIFICATION →
+ * before-offer document is verified they move DOCUMENT_VERIFICATION →
  * DOCUMENTS_VERIFIED (ready for final selection); if that stops being true
  * (a rejection, a re-upload) they drop back. Does nothing outside those two stages.
  */
 export async function refreshVerificationStage(candidateId: number, actorUserId: number | null = null): Promise<void> {
   const candidate = await prisma.candidate.findUnique({
     where: { id: candidateId },
-    select: { id: true, departmentId: true, designationId: true, currentStatus: { select: { statusCode: true } } },
+    select: { id: true, departmentId: true, designationId: true, experienceType: true, currentStatus: { select: { statusCode: true } } },
   });
   const code = candidate?.currentStatus?.statusCode;
   if (!candidate || (code !== 'DOCUMENT_VERIFICATION' && code !== 'DOCUMENTS_VERIFIED')) return;
 
   const gate = await documentGate(candidate);
+  // Nothing due at this stage (all moved to Before Joining) also counts as complete.
   const anyVerified = (await prisma.candidateDocument.count({ where: { candidateId, status: DOC_STATUS.VERIFIED } })) > 0;
-  const open = gate.ok && anyVerified;
+  const open = gate.ok && (anyVerified || gate.required.length === 0);
 
   if (open && code === 'DOCUMENT_VERIFICATION') {
     await setCandidateStatus(candidateId, 'DOCUMENTS_VERIFIED', {
-      action: 'All mandatory documents verified',
+      action: 'All before-offer documents verified',
       performedById: actorUserId,
     });
   } else if (!open && code === 'DOCUMENTS_VERIFIED') {

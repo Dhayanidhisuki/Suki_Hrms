@@ -2,6 +2,10 @@
  * Candidate status update — POST /api/recruitment/candidates/:id/status
  * Updates currentStatusId and logs an activity entry (BRD §5.2).
  * Auto-triggers rejection email when status → REJECTED (BRD §10.4).
+ *
+ * Who may do what: HR can reject, hold, withdraw or cancel a candidate who is
+ * still active. Picking any other stage by hand, or changing a candidate who is
+ * already closed, is Admin only. To resume or reopen, see ../resume.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -10,6 +14,9 @@ import { candidateStatusUpdateSchema } from '@/lib/validations/recruitment';
 import { triggerRejectionEmail } from '@/lib/recruitment/email-automation';
 import { EVT, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
 import { SYSTEM_STAGES } from '@/lib/recruitment/status-flow';
+import { recruitmentRole } from '@/lib/recruitment/access';
+import { CAN } from '@/lib/recruitment/access-rules';
+import { isClosedStatus } from '@/lib/recruitment/flow';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ candidateId: string }> }) {
   const { candidateId: candidateIdParam } = await params;
@@ -42,6 +49,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     ? (await prisma.recruitmentStatus.findUnique({ where: { id: candidate.currentStatusId } }))?.statusCode ?? null
     : null;
 
+  const role = await recruitmentRole(request);
+  if (!CAN[role].overrideStage) {
+    if (!isClosedStatus(newStatus.statusCode)) {
+      return NextResponse.json({ error: 'Only an Admin can set a stage by hand.' }, { status: 403 });
+    }
+    if (isClosedStatus(fromStatus)) {
+      return NextResponse.json({ error: 'This candidate is already closed. Only an Admin can change that.' }, { status: 403 });
+    }
+  }
+
   await prisma.$transaction([
     prisma.candidate.update({
       where: { id: candidateId },
@@ -54,6 +71,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         fromStatus,
         toStatus: newStatus.statusCode,
         remarks: parsed.data.remarks ?? null,
+        performedById: Number(request.headers.get('x-user-id')) || null,
       },
     }),
   ]);

@@ -91,9 +91,10 @@ export async function buildTransporter(config: MailConfig): Promise<Transporter>
         accessToken: initial.token,
         expires: initial.expiresAt,
         // Called by nodemailer when the token ages out — fetch a fresh one.
-        provisionCallback: (_user: string, _renew: boolean, cb: (err: Error | null, token?: { accessToken: string; expires: number }) => void) => {
+        // nodemailer's callback takes the token and its expiry as separate arguments.
+        provisionCallback: (_user: string, _renew: boolean, cb: (err: Error | null, accessToken?: string, expires?: number) => void) => {
           ms365AccessToken(m)
-            .then((t) => cb(null, { accessToken: t.token, expires: t.expiresAt }))
+            .then((t) => cb(null, t.token, t.expiresAt))
             .catch((err) => cb(err instanceof Error ? err : new Error(String(err))));
         },
       } as never, // provisionCallback isn't in nodemailer's public auth typings

@@ -1,10 +1,10 @@
 /**
  * Final Selection eligibility (BRD §4.13): a candidate can be proposed for
  * selection only when
- *   - their status is Documents Verified,
+ *   - they have reached the documents stage,
  *   - every mandatory level of their Interview Process is passed,
  *   - no interview-result override is still awaiting approval, and
- *   - every mandatory document is verified.
+ *   - every document due before the offer letter is verified.
  */
 
 import { prisma } from '@/lib/prisma';
@@ -20,20 +20,26 @@ export interface SelectionCheck {
   interviewScore: number | null;
 }
 
+/** Why this status can't take a proposal, or null when it can. */
+export function selectionStatusProblem(status: string | null): string | null {
+  if (status === 'DOCUMENTS_VERIFIED' || status === 'DOCUMENT_VERIFICATION') return null;
+  if (status === 'FINAL_APPROVAL') return 'A selection proposal is already awaiting approval.';
+  if (status && /^(OFFER_|APPOINTMENT_|JOINING_|JOINED$|EMPLOYEE_CREATED$)/.test(status)) return 'The final selection for this candidate is already done.';
+  if (status === 'REJECTED' || status === 'WITHDRAWN' || status === 'CANCELLED' || status === 'ON_HOLD') return 'This application is closed or on hold.';
+  return 'The candidate must finish the interviews first.';
+}
+
 export async function checkSelectionEligibility(
-  candidate: { id: number; departmentId: number | null; designationId: number | null; createdAt: Date; currentStatus?: { statusCode: string } | null },
+  candidate: { id: number; departmentId: number | null; designationId: number | null; createdAt: Date; experienceType?: string | null; currentStatus?: { statusCode: string } | null },
   employmentType?: string | null,
 ): Promise<SelectionCheck> {
   const problems: string[] = [];
 
   const status = candidate.currentStatus?.statusCode ?? null;
-  if (status !== 'DOCUMENTS_VERIFIED') {
-    problems.push(
-      status === 'FINAL_APPROVAL'
-        ? 'A selection proposal is already awaiting approval.'
-        : 'The candidate must complete interviews and document verification first (status must be Documents Verified).',
-    );
-  }
+  // Document Verification counts too: the document check below decides, so a candidate
+  // with nothing due before the offer is not stuck waiting for a status that never moves.
+  const statusProblem = selectionStatusProblem(status);
+  if (statusProblem) problems.push(statusProblem);
 
   const pending = await prisma.interviewEvaluationSummary.count({
     where: { overrideStatus: 'Pending', schedule: { candidateId: candidate.id } },

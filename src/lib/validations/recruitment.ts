@@ -259,14 +259,37 @@ export const internshipPolicySchema = z.object({
 
 // ─── Candidate (BRD §5.3) ───────────────────────────────────────────────────
 
+/** The first problem in plain words, for showing to the user. */
+export function firstIssue(error: z.ZodError): string {
+  return error.issues[0]?.message ?? 'Validation failed';
+}
+
+export const EXPERIENCE_TYPES = ['Fresher', 'Experienced'] as const;
+
+const mobileField = z.string().trim().regex(/^\d{10}$/, 'Mobile number must be exactly 10 digits');
+
+/** Twelve digits, kept without spaces; the form shows them grouped 4 4 4. Blank means none given. */
+const aadhaarField = z.preprocess(
+  (v) => (typeof v === 'string' ? v.replace(/\s+/g, '') || null : v),
+  z.string().regex(/^\d{12}$/, 'Aadhaar must be exactly 12 digits').nullable().optional(),
+);
+
+const experienceYearsField = z.preprocess(
+  (v) => (v === '' || v === null || v === undefined ? null : v),
+  z.coerce.number().min(0, 'Experience cannot be negative').max(60, 'Experience looks too long').nullable(),
+).optional();
+
 export const candidateCreateSchema = z.object({
   title: z.string().max(10).optional().nullable(),
-  firstName: z.string().trim().min(1).max(100),
-  lastName: z.string().trim().min(1).max(100),
-  mobile: z.string().trim().min(1).max(20),
-  email: z.string().trim().min(1).max(100).email(),
+  firstName: z.string().trim().min(1, 'First name is required').max(100),
+  lastName: z.string().trim().min(1, 'Last name is required').max(100),
+  mobile: mobileField,
+  email: z.string().trim().min(1, 'Email is required').max(100).email('Enter a valid email'),
   dateOfBirth: z.coerce.date().optional().nullable(),
-  aadhaar: z.string().max(20).optional().nullable(),
+  aadhaar: aadhaarField,
+  experienceType: z.enum(EXPERIENCE_TYPES, { message: 'Choose Fresher or Experienced' }),
+  experienceYears: experienceYearsField,
+  previousCompany: z.string().trim().max(150).optional().nullable(),
   departmentId: optionalNumber(z.coerce.number().int().positive()),
   designationId: optionalNumber(z.coerce.number().int().positive()),
   jobPostingId: optionalNumber(z.coerce.number().int().positive()),
@@ -277,12 +300,15 @@ export const candidateCreateSchema = z.object({
 
 export const candidateUpdateSchema = z.object({
   title: z.string().max(10).optional().nullable(),
-  firstName: z.string().trim().min(1).max(100).optional(),
-  lastName: z.string().trim().min(1).max(100).optional(),
-  mobile: z.string().trim().min(1).max(20).optional(),
-  email: z.string().trim().min(1).max(100).email().optional(),
+  firstName: z.string().trim().min(1, 'First name is required').max(100).optional(),
+  lastName: z.string().trim().min(1, 'Last name is required').max(100).optional(),
+  mobile: mobileField.optional(),
+  email: z.string().trim().min(1).max(100).email('Enter a valid email').optional(),
   dateOfBirth: z.coerce.date().optional().nullable(),
-  aadhaar: z.string().max(20).optional().nullable(),
+  aadhaar: aadhaarField,
+  experienceType: z.enum(EXPERIENCE_TYPES, { message: 'Choose Fresher or Experienced' }).optional(),
+  experienceYears: experienceYearsField,
+  previousCompany: z.string().trim().max(150).optional().nullable(),
   departmentId: optionalNumber(z.coerce.number().int().positive()),
   designationId: optionalNumber(z.coerce.number().int().positive()),
   jobPostingId: optionalNumber(z.coerce.number().int().positive()),
@@ -294,6 +320,41 @@ export const candidateUpdateSchema = z.object({
 export const candidateStatusUpdateSchema = z.object({
   statusId: z.coerce.number().int().positive(),
   remarks: z.string().max(2000).optional().nullable(),
+});
+
+// ─── Follow-ups ─────────────────────────────────────────────────────────────
+
+export const FOLLOW_UP_TYPES = ['Call', 'Email', 'WhatsApp', 'Meeting'] as const;
+
+export const followUpCreateSchema = z.object({
+  candidateId: z.coerce.number().int().positive(),
+  dueDate: z.coerce.date({ message: 'Choose a due date' }),
+  dueTime: z.string().max(10).optional().nullable(),
+  type: z.enum(FOLLOW_UP_TYPES).default('Call'),
+  notes: z.string().trim().max(1000).optional().nullable(),
+  assignedToId: optionalNumber(z.coerce.number().int().positive()),
+});
+
+export const followUpUpdateSchema = z.object({
+  dueDate: z.coerce.date().optional(),
+  dueTime: z.string().max(10).optional().nullable(),
+  type: z.enum(FOLLOW_UP_TYPES).optional(),
+  notes: z.string().trim().max(1000).optional().nullable(),
+  assignedToId: optionalNumber(z.coerce.number().int().positive()),
+  status: z.enum(['Open', 'Done', 'Cancelled']).optional(),
+  outcome: z.string().trim().max(1000).optional().nullable(),
+});
+
+// ─── Stage-wise documents ───────────────────────────────────────────────────
+
+export const stageDocumentsSchema = z.object({
+  items: z.array(z.object({
+    id: z.coerce.number().int().positive(),
+    /** null = not required at any stage. */
+    requiredStage: z.enum(['BEFORE_OFFER', 'BEFORE_JOINING']).nullable(),
+    /** null = everyone. */
+    applicableTo: z.enum(EXPERIENCE_TYPES).nullable(),
+  })).min(1),
 });
 
 // ─── Call Interview (BRD §5.4) ──────────────────────────────────────────────
@@ -324,6 +385,8 @@ export const interviewScheduleCreateSchema = z.object({
   endTime: z.string().max(10).optional().nullable(),
   mode: z.string().min(1).max(20),
   locationOrLink: z.string().max(500).optional().nullable(),
+  unitId: optionalNumber(z.coerce.number().int().positive()),
+  meetingSpot: z.string().trim().max(100).optional().nullable(),
 });
 
 export const interviewScheduleUpdateSchema = z.object({
@@ -332,6 +395,8 @@ export const interviewScheduleUpdateSchema = z.object({
   endTime: z.string().max(10).optional().nullable(),
   mode: z.string().max(20).optional(),
   locationOrLink: z.string().max(500).optional().nullable(),
+  unitId: optionalNumber(z.coerce.number().int().positive()),
+  meetingSpot: z.string().trim().max(100).optional().nullable(),
   status: z.string().max(20).optional(),
 });
 
@@ -370,7 +435,7 @@ export const finalSelectionSchema = z.object({
   joiningDate: z.coerce.date(),
   employmentType: z.string().min(1).max(40),
   reportingManagerId: optionalNumber(z.coerce.number().int().positive()),
-  locationId: optionalNumber(z.coerce.number().int().positive()),
+  unitId: optionalNumber(z.coerce.number().int().positive()),
   remarks: z.string().max(2000).optional().nullable(),
 });
 

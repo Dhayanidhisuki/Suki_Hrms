@@ -7,17 +7,19 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { DOC_STATUS, applicableDocTypes } from '@/lib/recruitment/document-rules';
+import { DOC_STATUS, applicableDocTypes, stageOfDoc } from '@/lib/recruitment/document-rules';
 import { getActor } from '@/lib/recruitment/interview-rules';
 import { EVT, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ candidateId: string }> }) {
   const { candidateId } = await params;
   const cid = parseInt(candidateId);
-  const candidate = await prisma.candidate.findFirst({ where: { id: cid, deletedAt: null }, select: { id: true, departmentId: true, designationId: true } });
+  const candidate = await prisma.candidate.findFirst({ where: { id: cid, deletedAt: null }, select: { id: true, departmentId: true, designationId: true, experienceType: true } });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
 
-  const types = await applicableDocTypes(candidate);
+  // ?stage= asks only for what is due at that stage.
+  const stage = new URL(request.url).searchParams.get('stage');
+  const types = (await applicableDocTypes(candidate)).filter((t) => !stage || stageOfDoc(t) === stage);
   const docs = await prisma.candidateDocument.findMany({ where: { candidateId: cid }, select: { documentTypeId: true, status: true, verifierRemarks: true } });
 
   const wanted: string[] = [];

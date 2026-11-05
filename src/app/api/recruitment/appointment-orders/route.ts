@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { appointmentOrderCreateSchema } from '@/lib/validations/recruitment';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 import { renderAppointmentOrderPdf } from '@/lib/recruitment/letter-pdf';
+import { documentGate, gateMessage } from '@/lib/recruitment/document-rules';
 
 const APPT_SEQ_KEY = 'appointment-order';
 
@@ -48,7 +49,7 @@ function createOrder(candidateId: number, offerLetterId: number, apptNo: string)
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const candidateId = searchParams.get('candidateId');
-  const where: Record<string, unknown> = {};
+  const where: Record<string, unknown> = { candidate: { deletedAt: null } };
   if (candidateId) where.candidateId = parseInt(candidateId);
   const records = await prisma.appointmentOrder.findMany({
     where,
@@ -82,7 +83,7 @@ export async function POST(request: NextRequest) {
   }
   if (!offer || !accepted(offer)) {
     return NextResponse.json(
-      { error: offer ? `Offer ${offer.offerNo} is ${offer.status} — the candidate must accept the offer before an appointment order is issued.` : 'No accepted offer on file — generate, send and get the offer accepted first.' },
+      { error: offer ? `Offer ${offer.offerNo} is ${offer.status} — the candidate must accept the offer before a joining letter is issued.` : 'No accepted offer on file — generate, send and get the offer accepted first.' },
       { status: 409 },
     );
   }
@@ -91,8 +92,13 @@ export async function POST(request: NextRequest) {
     orderBy: { createdAt: 'desc' },
   });
   if (live) {
-    return NextResponse.json({ error: `${candidate.firstName} ${candidate.lastName} already has an appointment order (${live.apptNo}, ${live.status}). Decline or close it before issuing another.` }, { status: 409 });
+    return NextResponse.json({ error: `${candidate.firstName} ${candidate.lastName} already has a joining letter (${live.apptNo}, ${live.status}). Decline or close it before issuing another.` }, { status: 409 });
   }
+
+  // Documents due before the joining letter must be verified first.
+  const gate = await documentGate(candidate, offer.employmentType, 'BEFORE_JOINING');
+  const docProblem = gateMessage(gate);
+  if (docProblem) return NextResponse.json({ error: docProblem }, { status: 409 });
 
   // The number is allocated, then claimed by the unique apptNo — retry if two orders race for it.
   let record: Awaited<ReturnType<typeof createOrder>> | null = null;

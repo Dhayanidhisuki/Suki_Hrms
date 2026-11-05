@@ -9,7 +9,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { eligibleInterviewerIds, levelProgress, resolveProcess } from '@/lib/recruitment/interview-rules';
+import { defaultModeForType, eligibleInterviewerIds, levelProgress, resolveProcess } from '@/lib/recruitment/interview-rules';
 import { empId } from '@/lib/employeeId';
 
 type State = 'available' | 'passed' | 'open' | 'blocked' | 'failed' | 'exhausted';
@@ -85,9 +85,8 @@ export async function GET(request: NextRequest) {
       mandatory: l.mandatory,
       interviewTypeId: l.interviewTypeId,
       typeName: type?.typeName ?? null,
-      typeMode: type?.mode ?? null,
-      meetingLinkRequired: Boolean(type && (type.meetingLinkRequired || type.mode === 'Online')),
-      locationRequired: Boolean(type && (type.locationRequired || type.mode === 'Physical')),
+      /** The Mode to pre-select; the user may change it, and what is required follows their pick. */
+      defaultMode: defaultModeForType(type?.mode),
       state,
       reason,
       interviewers: {
@@ -100,5 +99,6 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     process: proc ? { id: proc.id, processName: proc.processName } : null,
     levels: out,
+    candidate: { mobile: candidate.mobile },
   });
 }
