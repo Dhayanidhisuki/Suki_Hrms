@@ -48,11 +48,16 @@ export async function GET(request: NextRequest) {
     orderBy: { name: 'asc' },
     include: { grossSplitRule: { select: { percentOfGross: true } } },
   });
-  const data = rows.map((r) => ({
-    ...r,
-    percentOfGross: r.type === 'earning' && r.grossTier === 'FIXED' ? (r.grossSplitRule?.percentOfGross ?? null) : null,
-    grossSplitRule: undefined,
-  }));
+  // A 0% rule means no percentage: the amount is typed per employee. Common
+  // Logic saves a blank as 0, so it can't be read as "pay exactly nothing".
+  const data = rows.map((r) => {
+    const percent = r.grossSplitRule?.percentOfGross;
+    return {
+      ...r,
+      percentOfGross: r.type === 'earning' && r.grossTier === 'FIXED' && percent && Number(percent) > 0 ? percent : null,
+      grossSplitRule: undefined,
+    };
+  });
 
   return NextResponse.json({ data });
 }

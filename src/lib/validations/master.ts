@@ -507,8 +507,9 @@ export const salaryComponentSchema = z.object({
   // row the Common Logic > Gross % Split page manages, so an earning
   // component's fixed share of Gross can be set right where the component
   // itself is created — see PUT /api/masters/gross-split-rules and its use
-  // from src/app/masters/salary-components/route.ts. null/omitted leaves any
-  // existing rule untouched; only meaningful for type = 'earning'.
+  // from src/app/masters/salary-components/route.ts. Omitted leaves any
+  // existing rule untouched, null or 0 removes it so the amount is typed per
+  // employee; only meaningful for type = 'earning'.
   percentOfGross: optionalNumber(z.coerce.number().min(0).max(100)),
 });
 

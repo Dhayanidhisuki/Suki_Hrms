@@ -5,8 +5,8 @@
  * (used by 9 other masters pages) since it needs a `type` selector and has
  * no `description` column — same DataTable/FormModal/ConfirmDialog shape,
  * hand-built. System-defined rows (BASIC/PF/ESI/ARREAR_GROSS/ARREAR_PF/
- * ARREAR_ESI/BONUS — the codes Payroll/Arrear/Bonus depend on) show a
- * badge and have no Edit (Delete still allowed).
+ * ARREAR_ESI/BONUS — the codes Payroll/Arrear/Bonus depend on) can be
+ * edited except for Code and Type.
  */
 
 'use client';
@@ -83,10 +83,18 @@ function makeGenerateComponentCode(existing: SalaryComponentRow[]) {
 
 // Code is optional on Add — blank is filled by makeGenerateComponentCode on
 // submit (a reserved code for a known Name, else the type's next PREFIX-<n>).
-function buildFields(isEditing: boolean): FieldDef[] {
+function buildFields(isEditing: boolean, isSystem: boolean): FieldDef[] {
   return [
   isEditing
-    ? { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. SPL_ALLOW_2' }
+    ? {
+        name: 'code',
+        label: 'Code',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. SPL_ALLOW_2',
+        disabled: isSystem,
+        helpText: isSystem ? 'Locked: payroll finds this system component by its code.' : undefined,
+      }
     : codeField({ helpText: `e.g. SPL_ALLOW_2. ${AUTO_CODE_HELP}` }),
   { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Special Allowance' },
   {
@@ -94,6 +102,8 @@ function buildFields(isEditing: boolean): FieldDef[] {
     label: 'Type',
     type: 'select',
     required: true,
+    disabled: isSystem,
+    helpText: isSystem ? 'Locked: payroll relies on this system component\'s type.' : undefined,
     options: [
       { label: 'Earning', value: 'earning' },
       { label: 'Deduction', value: 'deduction' },
@@ -149,8 +159,8 @@ function buildFields(isEditing: boolean): FieldDef[] {
     label: 'Percentage of Gross (%)',
     type: 'number',
     placeholder: 'e.g. 40',
-    showIf: (v) => v.grossTier === 'FIXED',
-    requiredIf: (v) => v.grossTier === 'FIXED',
+    helpText: 'Optional. Leave blank to enter the amount for each employee on their Salary Details.',
+    showIf: (v) => v.type === 'earning' && v.grossTier === 'FIXED',
   },
   { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true, hidden: true },
   ];
@@ -303,6 +313,9 @@ export default function SalaryComponentsPage() {
         includeInPf: row.includeInPf,
         includeInGross: row.includeInGross,
         grossTier: row.grossTier,
+        fnfPayable: row.fnfPayable,
+        fnfProration: row.fnfProration,
+        fnfTaxable: row.fnfTaxable,
         percentOfGross: percent === '' ? null : Number(percent),
       }),
     });
@@ -328,6 +341,9 @@ export default function SalaryComponentsPage() {
         includeInPf: row.includeInPf,
         includeInGross: row.includeInGross,
         grossTier: row.grossTier,
+        fnfPayable: row.fnfPayable,
+        fnfProration: row.fnfProration,
+        fnfTaxable: row.fnfTaxable,
       }),
     });
     if (!res.ok) {
@@ -389,6 +405,7 @@ export default function SalaryComponentsPage() {
       render: (r) =>
         r.type === 'earning' && r.grossTier === 'FIXED' ? (
           <input
+            key={`${r.id}-${r.percentOfGross ?? ''}`}
             type="number"
             min={0}
             max={100}
@@ -397,23 +414,15 @@ export default function SalaryComponentsPage() {
             onBlur={(e) => {
               if (e.target.value !== String(r.percentOfGross ?? '')) setPercentOfGross(r, e.target.value);
             }}
-            placeholder="—"
+            placeholder="Manual"
+            title="Optional. Leave blank to enter the amount for each employee."
+            aria-label={`Percent of gross for ${r.name}`}
             className="w-16 rounded border px-1 py-0.5 text-xs"
             style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
           />
         ) : (
           <span style={{ color: 'var(--text-muted)' }}>—</span>
         ),
-    },
-    {
-      key: 'isSystemDefined',
-      label: '',
-      render: (r) =>
-        r.isSystemDefined ? (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: '#e0e7ff', color: '#3730a3' }}>
-            System
-          </span>
-        ) : null,
     },
     {
       key: 'isActive',
@@ -431,15 +440,7 @@ export default function SalaryComponentsPage() {
       key: 'actions',
       label: 'Actions',
       className: 'text-right',
-      render: (r) =>
-        r.isSystemDefined ? (
-          // System rows stay locked for edits but can be deleted like any other.
-          <div className="flex items-center gap-3 justify-end">
-            <button onClick={() => setDeleteId(r.id)} className="text-xs font-medium hover:underline text-red-500">
-              Delete
-            </button>
-          </div>
-        ) : (
+      render: (r) => (
           <div className="flex items-center gap-3 justify-end">
             <button
               onClick={() => toggleActive(r)}
@@ -500,7 +501,7 @@ export default function SalaryComponentsPage() {
 
       <FormModal
         title={editingId ? 'Edit Salary Component' : 'Add Salary Component'}
-        fields={buildFields(editingId !== null)}
+        fields={buildFields(editingId !== null, records.find((r) => r.id === editingId)?.isSystemDefined ?? false)}
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
