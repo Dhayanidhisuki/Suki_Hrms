@@ -16,7 +16,7 @@ import Icon from '@/components/layout/NavIcons';
 const effectiveSpan = (f: FieldDef, layout: 'single-column' | 'two-column'): 'half' | 'full' => {
   if (f.span) return f.span;
   if (layout === 'single-column') return 'full';
-  return f.type === 'textarea' || f.type === 'repeater' ? 'full' : 'half';
+  return f.type === 'textarea' || f.type === 'repeater' || f.type === 'multiselect' ? 'full' : 'half';
 };
 
 interface FormModalProps {
@@ -222,7 +222,7 @@ export default function FormModal({
       const isRequired = f.required || Boolean(f.requiredIf?.(narrow(values)));
       if (isRequired) {
         const v = values[f.name];
-        if (v === undefined || v === '' || v === null) {
+        if (v === undefined || v === '' || v === null || (f.type === 'multiselect' && Array.isArray(v) && v.length === 0)) {
           newErrors[f.name] = `${f.label} is required`;
         }
       }

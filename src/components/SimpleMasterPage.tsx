@@ -92,7 +92,7 @@ interface SimpleMasterPageProps {
   /** Extra table columns shown after Name. */
   extraColumns?: Column<SimpleMaster>[];
   /** Extra initial form values when editing a row (for the extraFields). */
-  extraInitialValues?: (row: SimpleMaster) => Record<string, string | number | boolean | undefined>;
+  extraInitialValues?: (row: SimpleMaster) => Record<string, FieldValue | undefined>;
   /**
    * The code is fixed once assigned: shown disabled (for reference) on Edit.
    * On Add every master works the same with or without this flag — the admin

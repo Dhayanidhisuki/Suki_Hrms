@@ -4,7 +4,10 @@ import { checkMasterPermission } from '@/lib/rbac-masters';
 import { gradeSchema } from '@/lib/validations/master';
 import { typedOrNextCode } from '@/lib/master-code';
 
-const designationSelect = { designation: { select: { id: true, name: true } } };
+const designationSelect = {
+  designation: { select: { id: true, name: true } },
+  designationMappings: { select: { designation: { select: { id: true, name: true } } } },
+};
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -21,8 +24,12 @@ export async function GET(request: NextRequest) {
   const where = {
     deletedAt: null,
     ...(status === 'active' ? { isActive: true } : status === 'inactive' ? { isActive: false } : {}),
-    ...(designationId ? { designationId: parseInt(designationId) } : {}),
-    ...(search ? { OR: [{ code: { contains: search } }, { name: { contains: search } }] } : {}),
+    AND: [
+      ...(designationId
+        ? [{ OR: [{ designationId: parseInt(designationId) }, { designationMappings: { some: { designationId: parseInt(designationId) } } }] }]
+        : []),
+      ...(search ? [{ OR: [{ code: { contains: search } }, { name: { contains: search } }] }] : []),
+    ],
   };
 
   const [data, total] = await Promise.all([
@@ -40,16 +47,32 @@ export async function POST(request: NextRequest) {
   const parsed = gradeSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
-  const designation = await prisma.designation.findFirst({ where: { id: parsed.data.designationId, deletedAt: null }, select: { id: true } });
-  if (!designation) return NextResponse.json({ error: 'Designation not found' }, { status: 400 });
+  const { designationIds, code: requestedCode, ...data } = parsed.data;
+  // A banded grade (designationIds sent) has no single designationId; a
+  // legacy grade keeps the one it was given.
+  const designationId = designationIds ? null : (data.designationId ?? null);
+
+  const idsToCheck = designationIds ?? (designationId ? [designationId] : []);
+  if (idsToCheck.length > 0) {
+    const found = await prisma.designation.findMany({ where: { id: { in: idsToCheck }, deletedAt: null }, select: { id: true } });
+    if (found.length !== idsToCheck.length) return NextResponse.json({ error: 'Designation not found' }, { status: 400 });
+  }
 
   // A typed code is kept, a blank one generated (GRD001…) — scan deleted rows too since
   // Grade.code is globally unique even after a soft delete.
   const existingCodes = await prisma.grade.findMany({ select: { code: true } });
-  const resolved = typedOrNextCode(parsed.data.code, existingCodes.map((c) => c.code), 'GRD');
+  const resolved = typedOrNextCode(requestedCode, existingCodes.map((c) => c.code), 'GRD');
   if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
   const { code } = resolved;
 
-  const record = await prisma.grade.create({ data: { ...parsed.data, code }, include: designationSelect });
+  const record = await prisma.grade.create({
+    data: {
+      ...data,
+      designationId,
+      code,
+      ...(designationIds ? { designationMappings: { create: designationIds.map((id) => ({ designationId: id })) } } : {}),
+    },
+    include: designationSelect,
+  });
   return NextResponse.json(record, { status: 201 });
 }

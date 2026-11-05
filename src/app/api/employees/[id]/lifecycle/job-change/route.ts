@@ -13,6 +13,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { canSeeEmployee, scopeContextFromHeaders } from '@/lib/employee/scope';
 import { changeJob, JobChangeError, type JobChangeFields } from '@/lib/employee/resolveJob';
 import { jobChangeSchema } from '@/lib/validations/employee-master';
+import { gradeMatchesDesignation } from '@/lib/masters/gradeDesignation';
 
 const ADMIN_ROLE_CODES = new Set(['company-admin', 'hr-admin', 'system-admin']);
 
@@ -49,10 +50,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!unit) return NextResponse.json({ error: 'Unit not found' }, { status: 400 });
   }
   if (body.gradeId && body.designationId) {
-    const grade = await prisma.grade.findFirst({ where: { id: body.gradeId, deletedAt: null }, select: { designationId: true } });
-    if (grade?.designationId && grade.designationId !== body.designationId) {
-      return NextResponse.json({ error: 'Grade does not belong to the selected designation' }, { status: 400 });
-    }
+    const ok = await gradeMatchesDesignation(body.gradeId, body.designationId);
+    if (!ok) return NextResponse.json({ error: 'Grade does not belong to the selected designation' }, { status: 400 });
   }
   if (body.levelId && body.gradeId) {
     const level = await prisma.level.findFirst({ where: { id: body.levelId, deletedAt: null }, select: { gradeId: true } });

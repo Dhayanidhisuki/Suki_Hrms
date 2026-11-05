@@ -30,6 +30,7 @@ import { calculateProbationEndDate } from '@/lib/employee-form-fields';
 import { encryptField, decryptField } from '@/lib/crypto';
 import { audit } from '@/lib/platform/audit/service';
 import { emitPlatformEvent } from '@/lib/platform/events';
+import { gradeMatchesDesignation } from '@/lib/masters/gradeDesignation';
 
 const ADMIN_ROLE_CODES = new Set(['company-admin', 'hr-admin', 'system-admin']);
 
@@ -60,7 +61,7 @@ async function resolveReferences(companyId: number, p: FromCandidatePayload): Pr
 
   const grade = await prisma.grade.findFirst({ where: { code: p.gradeCode, deletedAt: null }, select: { id: true, designationId: true } });
   if (!grade) return { error: fieldError('gradeCode', `Unknown grade code ${p.gradeCode}`) };
-  if (grade.designationId && grade.designationId !== designation.id) {
+  if (!(await gradeMatchesDesignation(grade.id, designation.id))) {
     return { error: fieldError('gradeCode', 'Grade must be a grade of the designation') };
   }
 

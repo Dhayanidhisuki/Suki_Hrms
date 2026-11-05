@@ -153,6 +153,7 @@ model Designation {
   candidates                  Candidate[]                 @relation("CandidateDesig")
   joiningReports              JoiningReport[]             @relation("JoiningReportDesig")
   designationLevelMappings    DesignationLevelMapping[]   @relation("DesigLevelMapping")
+  gradeMappings               GradeDesignationMapping[]
 
   @@map("Designation")
 }
@@ -474,6 +475,11 @@ model Grade {
   designation Designation? @relation(fields: [designationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   levels      Level[]
   jobInfos    JobInfo[]
+  // A grade with one or more rows here is banded — covers several
+  // designations — and is read through this instead of `designationId`
+  // (migration 20261105100000). `designationId` stays for a grade that
+  // still points at exactly one designation.
+  designationMappings GradeDesignationMapping[]
 
   @@index([designationId])
   @@map("Grade")
@@ -7040,6 +7046,23 @@ model DesignationLevel {
   joiningApprovalMatrix JoiningApprovalMatrix[]
 
   @@map("DesignationLevel")
+}
+
+// A Grade covering several Designations (banded grades, migration
+// 20261105100000) — see Grade.designationMappings.
+model GradeDesignationMapping {
+  id            Int      @id @default(autoincrement())
+  gradeId       Int
+  designationId Int
+  createdAt     DateTime @default(now())
+
+  grade       Grade       @relation(fields: [gradeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  designation Designation @relation(fields: [designationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([gradeId, designationId])
+  @@index([gradeId])
+  @@index([designationId])
+  @@map("GradeDesignationMapping")
 }
 
 model DesignationLevelMapping {

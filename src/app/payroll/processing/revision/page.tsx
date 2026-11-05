@@ -144,7 +144,7 @@ function AddRevisionModal({
       .then((json: { data: GrossSplitRuleRow[] }) => {
         const map: Record<number, number> = {};
         for (const r of json.data) {
-          if (r.isActive && r.percentOfGross != null) map[r.salaryComponentId] = Number(r.percentOfGross);
+          if (r.isActive && Number(r.percentOfGross) > 0) map[r.salaryComponentId] = Number(r.percentOfGross);
         }
         setSplitPercents(map);
       })

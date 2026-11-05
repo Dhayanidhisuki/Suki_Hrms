@@ -112,7 +112,7 @@ export async function POST(request: NextRequest) {
   }));
   if (data.components.length === 0) {
     const splitRules = await prisma.grossSplitRule.findMany({
-      where: { companyId: scope.companyId, isActive: true },
+      where: { companyId: scope.companyId, isActive: true, percentOfGross: { gt: 0 } },
       include: { salaryComponent: { select: { id: true, type: true } } },
     });
     componentsToCreate = splitRules.map((rule) => ({

@@ -1,7 +1,7 @@
 /**
  * GET    /api/masters/salary-components/[id]
- * PUT    /api/masters/salary-components/[id] — refused for isSystemDefined
- *        rows (Payroll/Arrear/Bonus depend on their code/type not changing).
+ * PUT    /api/masters/salary-components/[id] — isSystemDefined rows can be
+ *        edited except code and type, which Payroll/Arrear/Bonus depend on.
  * DELETE /api/masters/salary-components/[id] — permanent delete, system rows
  *        included; refused (409, naming where) while anything still uses it.
  *
@@ -16,6 +16,21 @@ import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { salaryComponentSchema, normalizeSalaryComponentFlags } from '@/lib/validations/master';
 
+// undefined leaves the rule alone. Blank or 0 removes it, so the amount is
+// typed per employee instead of being derived from Gross.
+async function saveGrossPercent(companyId: number, salaryComponentId: number, percent: number | null | undefined) {
+  if (percent === undefined) return;
+  if (percent === null || percent === 0) {
+    await prisma.grossSplitRule.deleteMany({ where: { salaryComponentId } });
+    return;
+  }
+  await prisma.grossSplitRule.upsert({
+    where: { salaryComponentId },
+    create: { companyId, salaryComponentId, percentOfGross: percent, isActive: true },
+    update: { percentOfGross: percent },
+  });
+}
+
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
@@ -28,7 +43,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     include: { grossSplitRule: { select: { percentOfGross: true } } },
   });
   if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  return NextResponse.json({ ...record, percentOfGross: record.grossSplitRule?.percentOfGross ?? null, grossSplitRule: undefined });
+  const percent = record.grossSplitRule?.percentOfGross;
+  return NextResponse.json({ ...record, percentOfGross: percent && Number(percent) > 0 ? percent : null, grossSplitRule: undefined });
 }
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -50,22 +66,16 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const parsed = { ...rawParsed, data: normalizeSalaryComponentFlags(rawParsed.data) };
 
   if (existing.isSystemDefined) {
-    // code/name/type/isActive are load-bearing for Payroll/Arrear/Bonus and
-    // stay locked, but includeInGratuity/includeInEsi/includeInPf/
-    // includeInGross/grossTier are eligibility/classification-only flags
-    // with no dependency on those — a system-defined row (e.g. Basic Salary)
-    // must still be flaggable for them.
-    if (
-      parsed.data.code !== existing.code ||
-      parsed.data.name !== existing.name ||
-      parsed.data.type !== existing.type ||
-      parsed.data.isActive !== existing.isActive
-    ) {
-      return NextResponse.json({ error: 'This is a system-defined component — only eligibility flags (Gratuity/ESI/PF/Gross tier) can be changed.' }, { status: 409 });
+    // Payroll/Arrear/Bonus find these rows by exact code and rely on their
+    // type, so those two stay locked. Everything else is the company's to set.
+    if (parsed.data.code !== existing.code || parsed.data.type !== existing.type) {
+      return NextResponse.json({ error: 'This is a system component — its code and type can\'t be changed because payroll depends on them.' }, { status: 409 });
     }
     const record = await prisma.salaryComponent.update({
       where: { id: existing.id },
       data: {
+        name: parsed.data.name,
+        isActive: parsed.data.isActive,
         includeInGratuity: parsed.data.includeInGratuity,
         includeInEsi: parsed.data.includeInEsi,
         includeInPf: parsed.data.includeInPf,
@@ -81,13 +91,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       },
     });
     const appliesPercentSystem = record.type === 'earning' && record.grossTier === 'FIXED';
-    if (appliesPercentSystem && parsed.data.percentOfGross !== null && parsed.data.percentOfGross !== undefined) {
-      await prisma.grossSplitRule.upsert({
-        where: { salaryComponentId: record.id },
-        create: { companyId: scope.companyId, salaryComponentId: record.id, percentOfGross: parsed.data.percentOfGross, isActive: true },
-        update: { percentOfGross: parsed.data.percentOfGross },
-      });
-    }
+    if (appliesPercentSystem) await saveGrossPercent(scope.companyId, record.id, parsed.data.percentOfGross);
     return NextResponse.json({ ...record, percentOfGross: appliesPercentSystem ? (parsed.data.percentOfGross ?? null) : null });
   }
 
@@ -105,13 +109,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const record = await prisma.salaryComponent.update({ where: { id: existing.id }, data: componentData });
 
   const appliesPercent = componentData.type === 'earning' && componentData.grossTier === 'FIXED';
-  if (appliesPercent && percentOfGross !== null && percentOfGross !== undefined) {
-    await prisma.grossSplitRule.upsert({
-      where: { salaryComponentId: record.id },
-      create: { companyId: scope.companyId, salaryComponentId: record.id, percentOfGross, isActive: true },
-      update: { percentOfGross },
-    });
-  }
+  if (appliesPercent) await saveGrossPercent(scope.companyId, record.id, percentOfGross);
 
   return NextResponse.json({ ...record, percentOfGross: appliesPercent ? (percentOfGross ?? null) : null });
 }

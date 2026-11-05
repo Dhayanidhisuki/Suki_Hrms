@@ -75,11 +75,16 @@ export const employeeTypeSchema = simpleMasterSchema.extend({ code: z.string().m
 export const categorySchema = simpleMasterSchema.extend({ code: z.string().max(20).optional() });
 // Sub Category — independent simple master (migration 20261017120000). Code is server-generated (SUB001…).
 export const subCategorySchema = simpleMasterSchema.extend({ code: z.string().max(20).optional() });
-// Grade is defined under a Designation (migration 000022).
+// Grade is defined under a Designation (migration 000022), or, as a band,
+// under several at once via GradeDesignationMapping (migration
+// 20261105100000) — designationIds carries that list; designationId stays
+// for a legacy single-designation grade and is ignored once designationIds
+// is sent, which must then name at least one designation.
 // Code is server-generated (GRD001…) like employee-types/categories.
 export const gradeSchema = simpleMasterSchema.extend({
   code: z.string().max(20).optional(),
-  designationId: z.coerce.number().int().positive(),
+  designationId: z.coerce.number().int().positive().optional().nullable(),
+  designationIds: z.array(z.coerce.number().int().positive()).min(1, 'Select at least one designation').optional(),
 });
 // Level is defined under a Grade (migration 000023).
 // Code is server-generated (LVL001…).
@@ -502,8 +507,9 @@ export const salaryComponentSchema = z.object({
   // row the Common Logic > Gross % Split page manages, so an earning
   // component's fixed share of Gross can be set right where the component
   // itself is created — see PUT /api/masters/gross-split-rules and its use
-  // from src/app/masters/salary-components/route.ts. null/omitted leaves any
-  // existing rule untouched; only meaningful for type = 'earning'.
+  // from src/app/masters/salary-components/route.ts. Omitted leaves any
+  // existing rule untouched, null or 0 removes it so the amount is typed per
+  // employee; only meaningful for type = 'earning'.
   percentOfGross: optionalNumber(z.coerce.number().min(0).max(100)),
 });
 
