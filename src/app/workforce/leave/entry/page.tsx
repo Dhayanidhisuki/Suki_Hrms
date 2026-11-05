@@ -16,7 +16,7 @@
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import * as XLSX from 'xlsx';
-import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, leaveStatusTone, Alert, Button, ConfirmDialog, SearchableSelect, Tabs, Checkbox, OverlayModal, Drawer, KPICard, KPIGrid, Spinner, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, leaveStatusTone, Alert, Button, ConfirmDialog, SearchableSelect, Tabs, Checkbox, OverlayModal, Drawer, KPICard, KPIGrid, PreviewButton, Spinner, useToast, type Column, type FieldDef } from '@/components/ui';
 import { buildLeaveTemplateWorkbook } from '@/lib/leave-bulk-import';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -701,13 +701,21 @@ export default function LeaveEntryPage() {
     { key: 'policy', label: 'Default', numeric: true, render: (r) => r.defaultAnnualDays },
   ];
 
-  const downloadTemplate = () => {
-    const wb = buildLeaveTemplateWorkbook(
+  const leaveTemplateWorkbook = () =>
+    buildLeaveTemplateWorkbook(
       leaveMasters.map((l) => ({ id: l.id, code: l.code, name: l.name })),
       employees.map((e) => ({ id: e.id, employeeCode: e.employeeCode, oldEmployeeCode: e.oldEmployeeCode, firstName: e.firstName, lastName: e.lastName }))
     );
-    XLSX.writeFile(wb, 'leave-bulk-upload-template.xlsx');
+
+  const downloadTemplate = () => {
+    XLSX.writeFile(leaveTemplateWorkbook(), 'leave-bulk-upload-template.xlsx');
   };
+
+  /** The same workbook as a Blob, for the in-app Preview. */
+  const leaveTemplateBlob = async () =>
+    new Blob([XLSX.write(leaveTemplateWorkbook(), { type: 'array', bookType: 'xlsx' })], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
 
   const resetBulk = () => {
     setBulkFile(null);
@@ -835,6 +843,7 @@ export default function LeaveEntryPage() {
         >
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
+              <PreviewButton size="md" source={leaveTemplateBlob} title="Leave bulk upload template" fileName="leave-bulk-upload-template.xlsx" />
               <Button variant="secondary" onClick={downloadTemplate}>Download Template</Button>
               <input
                 ref={fileInputRef}

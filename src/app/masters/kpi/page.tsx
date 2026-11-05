@@ -20,6 +20,7 @@ import {
 } from '@/components/ui';
 import { MEASUREMENT_FREQUENCIES, MEASUREMENT_TYPE_OPTIONS, type MeasurementType } from '@/lib/performance/measurement';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import { codeField } from '@/components/ui/codeField';
 
 interface Kpi {
   id: number;
@@ -106,7 +107,8 @@ function KpiMasterInner() {
   }, []);
 
   const fields: FieldDef[] = useMemo(() => [
-    // Code is assigned by the server on save (KPI001…) — the form shows it read-only on Edit only.
+    // Read-only on Edit. On Add it is swapped for the optional codeField — a typed code is
+    // kept, a blank one is assigned by the server on save (KPI001…).
     { name: 'code', label: 'KPI Code', type: 'text', disabled: true, helpText: 'Generated automatically' },
     { name: 'name', label: 'KPI Name', type: 'text', required: true, placeholder: 'e.g. Quarterly Revenue' },
     { name: 'description', label: 'Description', type: 'textarea', required: true },
@@ -138,6 +140,7 @@ function KpiMasterInner() {
   const handleAdd = () => {
     setEditingId(null);
     setInitialValues({
+      code: '',
       status: 'ACTIVE',
       measurementType: 'HIGHER_IS_BETTER',
       frequency: 'QUARTERLY',
@@ -274,7 +277,7 @@ function KpiMasterInner() {
       </SectionCard>
       <FormModal
         title={editingId ? 'Edit KPI' : 'Add KPI'}
-        fields={editingId ? fields : fields.filter((f) => f.name !== 'code')}
+        fields={editingId ? fields : fields.map((f) => (f.name === 'code' ? codeField({ label: 'KPI Code' }) : f))}
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}

@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
@@ -92,9 +92,12 @@ export default function PtSlabPage() {
               />
             </div>
             {runId && (
-              <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/pt-slab?runId=${runId}&format=csv`)}>
-                Export CSV
-              </Button>
+              <>
+                <PreviewButton source={`/api/reports/payroll/pt-slab?runId=${runId}&format=csv`} title="PT Slab Report" fileName={`pt-slab-${runId}.csv`} />
+                <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/pt-slab?runId=${runId}&format=csv`)}>
+                  Export CSV
+                </Button>
+              </>
             )}
           </>
         }

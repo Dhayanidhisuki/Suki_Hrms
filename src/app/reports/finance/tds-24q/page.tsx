@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -103,6 +103,7 @@ export default function Tds24qPage() {
                 onChange={(v) => setFy(Number(v))}
               />
             </div>
+            <PreviewButton source={`/api/reports/payroll/tds-24q?financialYear=${fy}&format=csv`} title={`TDS 24Q Statement — FY ${fy}–${(fy + 1) % 100}`} fileName={`tds-24q-${fy}.csv`} />
             <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/tds-24q?financialYear=${fy}&format=csv`)}>
               Export CSV
             </Button>

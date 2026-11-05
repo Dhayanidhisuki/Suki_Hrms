@@ -14,10 +14,11 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import {
-  DataTable, FormModal, PageHeader, Alert, StatusBadge, SectionCard, Tabs, Button, Checkbox, EmptyState, KPICard, KPIGrid, useToast,
+  DataTable, FormModal, PageHeader, Alert, StatusBadge, SectionCard, Tabs, Button, Checkbox, EmptyState, KPICard, KPIGrid, PreviewButton, useToast,
   type Column, type FieldDef } from '@/components/ui';
-import { exportToPDF } from '@/lib/export-utils';
+import { exportBlob, exportToPDF } from '@/lib/export-utils';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 import { CalendarDays, Landmark, Building2, CalendarClock } from 'lucide-react';
 
 // ─── Shared types ───────────────────────────────────────────────────────
@@ -200,24 +201,27 @@ function DeclaredHolidaysTab({ onGoToYearlyCalendar }: { onGoToYearlyCalendar: (
     };
   }, [records, mergedRows]);
 
+  // One spec for both the PDF download and its in-app preview.
+  const holidayPdfOptions = () => ({
+    filename: `Declared-Holidays-${year}`,
+    title: `Declared Holidays — ${year}`,
+    columns: ['Date', 'Day', 'Name'],
+    data: mergedRows.map((r) => {
+      const d = new Date(r.date);
+      return {
+        Date: d.toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: '2-digit' }),
+        Day: d.toLocaleDateString('en-IN', { weekday: 'long' }),
+        Name: r.name,
+      };
+    }),
+  });
+
   const handleDownloadPdf = () => {
     if (mergedRows.length === 0) {
       toast.error('Nothing to download — no holidays declared for this filter.');
       return;
     }
-    exportToPDF({
-      filename: `Declared-Holidays-${year}`,
-      title: `Declared Holidays — ${year}`,
-      columns: ['Date', 'Day', 'Name'],
-      data: mergedRows.map((r) => {
-        const d = new Date(r.date);
-        return {
-          Date: d.toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: '2-digit' }),
-          Day: d.toLocaleDateString('en-IN', { weekday: 'long' }),
-          Name: r.name,
-        };
-      }),
-    });
+    exportToPDF(holidayPdfOptions());
   };
 
   const columns: Column<DeclaredHolidayRow>[] = [
@@ -309,6 +313,12 @@ function DeclaredHolidaysTab({ onGoToYearlyCalendar }: { onGoToYearlyCalendar: (
               <option key={y} value={y}>{y}</option>
             ))}
           </select>
+          <PreviewButton
+            disabled={mergedRows.length === 0}
+            source={() => exportBlob({ ...holidayPdfOptions(), format: 'pdf' }).then((f) => f.blob)}
+            title={`Declared Holidays — ${year}`}
+            fileName={`Declared-Holidays-${year}.pdf`}
+          />
           <Button size="sm" onClick={handleDownloadPdf}>Download PDF</Button>
         </div>
       }
@@ -705,7 +715,7 @@ function YearlyLeaveCalendarTab() {
     const res = await fetch('/api/masters/leave-types', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...values, code: String(values.code).toUpperCase(), description: values.description || null }),
+      body: JSON.stringify({ ...values, code: String(values.code ?? '').trim().toUpperCase(), description: values.description || null }),
     });
     if (!res.ok) {
       const err = await res.json();
@@ -727,7 +737,8 @@ function YearlyLeaveCalendarTab() {
   ];
 
   const leaveTypeFields: FieldDef[] = [
-    { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'NH' },
+    // A typed code (NH, CL …) is kept; a blank one is assigned by the server (LV001…).
+    codeField({ helpText: `e.g. NH. ${AUTO_CODE_HELP}` }),
     { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'National Holiday' },
     { name: 'color', label: 'Colour', type: 'color', span: 'full' },
     { name: 'description', label: 'Description', type: 'text', placeholder: 'Optional' },

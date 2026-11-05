@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import { Button, SearchableSelect, SectionCard, useToast } from '@/components/ui';
+import { Button, PreviewButton, SearchableSelect, SectionCard, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
@@ -108,13 +108,16 @@ export default function EmployeeDossier({ employees }: { employees: DossierEmplo
             />
           </div>
           {dossier && (
-            <Button
-              variant="secondary" size="sm"
-              onClick={() => downloadUrl(`/api/reports/employee/dossier?employeeId=${employeeId}&format=xlsx`)}
-              leftIcon={<Icon name="export" size={14} />}
-            >
-              Export Excel
-            </Button>
+            <>
+              <PreviewButton source={`/api/reports/employee/dossier?employeeId=${employeeId}&format=xlsx`} title="Employee Dossier" fileName={`employee-dossier-${employeeId}.xlsx`} />
+              <Button
+                variant="secondary" size="sm"
+                onClick={() => downloadUrl(`/api/reports/employee/dossier?employeeId=${employeeId}&format=xlsx`)}
+                leftIcon={<Icon name="export" size={14} />}
+              >
+                Export Excel
+              </Button>
+            </>
           )}
         </div>
       }

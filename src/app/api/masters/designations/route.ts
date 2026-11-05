@@ -4,7 +4,7 @@ import { checkMasterPermission } from '@/lib/rbac-masters';
 import { designationSchema } from '@/lib/validations/master';
 import { currentHeadcounts } from '@/lib/master-headcount';
 import { getCompanyId } from '@/lib/companyScope';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -52,9 +52,11 @@ export async function POST(request: NextRequest) {
   const parsed = designationSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
-  // Code is server-generated as DS001, DS002... — ignore whatever the client sent.
+  // A typed code is kept; a blank one gets the next in sequence (DS001, DS002...).
   const siblings = await prisma.designation.findMany({ select: { code: true } });
-  const code = nextSequentialCode(siblings.map((s) => s.code), 'DS');
+  const resolved = typedOrNextCode(parsed.data.code, siblings.map((s) => s.code), 'DS');
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const { code } = resolved;
 
   if (parsed.data.reportsToId) {
     const target = await prisma.designation.findFirst({ where: { id: parsed.data.reportsToId, deletedAt: null }, select: { id: true } });

@@ -22,6 +22,7 @@ import {
   GAUGE_TONES,
   OverlayModal,
   PageBreadcrumb,
+  PreviewButton,
   SectionCard,
   StatusBadge,
   StatusFilterTabs,
@@ -31,7 +32,7 @@ import {
   type Column,
   type FieldDef,
 } from '@/components/ui';
-import { handleExport } from '@/lib/export-utils';
+import { handleExport, exportBlob, type ExportOptions } from '@/lib/export-utils';
 import { buildMyLeavePayload, workedDateFromReason } from '@/lib/essLeavePayload';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
@@ -257,7 +258,8 @@ function EssLeavePageInner() {
     }
   }
 
-  function exportLeaveData(format: 'csv' | 'excel' | 'pdf') {
+  // Shared by the export buttons and Preview, so the preview is exactly the saved file.
+  function leaveExportOptions(format: 'csv' | 'excel' | 'pdf'): ExportOptions {
     const exportData = applications.map((a) => ({
       'Leave Type': a.leaveMaster.name,
       'From Date': formatDate(a.fromDate),
@@ -269,12 +271,15 @@ function EssLeavePageInner() {
       'Rejection Reason': a.rejectionReason ?? a.managerRejectionReason ?? '',
     }));
 
-    handleExport({
+    return {
       filename: `leave-applications_${year}`,
       data: exportData,
       format,
       title: `Leave Applications - ${year}`,
-    });
+    };
+  }
+  function exportLeaveData(format: 'csv' | 'excel' | 'pdf') {
+    handleExport(leaveExportOptions(format));
   }
 
   // Leave type narrows the rows first, so the status tab counts follow it.
@@ -488,6 +493,14 @@ function EssLeavePageInner() {
         title="My Requests"
         actions={
           <>
+            <PreviewButton
+              source={() => exportBlob(leaveExportOptions('pdf')).then((x) => x.blob)}
+              title={`Leave Applications — ${year}`}
+              fileName={`leave-applications_${year}.pdf`}
+              variant="ghost"
+              size="sm"
+              disabled={applications.length === 0}
+            />
             <Button variant="ghost" size="sm" onClick={() => exportLeaveData('csv')} disabled={applications.length === 0}>CSV</Button>
             <Button variant="ghost" size="sm" onClick={() => exportLeaveData('excel')} disabled={applications.length === 0}>Excel</Button>
             <Button variant="ghost" size="sm" onClick={() => exportLeaveData('pdf')} disabled={applications.length === 0}>PDF</Button>

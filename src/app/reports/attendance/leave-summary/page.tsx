@@ -9,7 +9,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
+  Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner,
   StatusBadge, leaveStatusTone, useToast, type Column,
 } from '@/components/ui';
 import {
@@ -429,6 +429,7 @@ export default function LeaveReportPage() {
               className="form-control w-24"
               aria-label="To year"
             />
+            <PreviewButton disabled={!hasRows} source={`/api/reports/attendance/leave-summary?year=${year}&month=${month}&format=pdf`} title={`Leave Report — ${month}/${year}`} fileName={`leave-report-${year}-${month}.pdf`} />
             <Button variant="primary" size="sm" onClick={handleExport} disabled={!hasRows}>
               Export CSV
             </Button>

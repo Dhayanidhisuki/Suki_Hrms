@@ -52,7 +52,8 @@ export async function POST(request: NextRequest) {
   const parsed = leaveMasterSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
-  // The code is automatic. The two types the app looks up by code get theirs
+  // A code the admin typed (SL, CL, LOP …) is kept as-is, upper-cased. Left
+  // blank, it is automatic. The two types the app looks up by code get theirs
   // from what they are: an unpaid type is LOP, a manually credited paid type is
   // COMPOFF (Compensatory Off) — unless that code is already in use, in which
   // case it is LT-001, LT-002, ... like every other leave type.
@@ -63,7 +64,7 @@ export async function POST(request: NextRequest) {
   const code = parsed.data.code?.trim().toUpperCase() || (useStandard ? standardCode! : await allocateLeaveMasterCode());
 
   const existing = await prisma.leaveMaster.findUnique({ where: { code } });
-  if (existing && existing.deletedAt === null) return NextResponse.json({ error: 'Code already exists' }, { status: 409 });
+  if (existing && existing.deletedAt === null) return NextResponse.json({ error: `Code "${code}" is already in use` }, { status: 409 });
 
   const nameConflict = await prisma.leaveMaster.findFirst({ where: { name: parsed.data.name, deletedAt: null } });
   if (nameConflict) return NextResponse.json({ error: 'A leave type with this name already exists' }, { status: 409 });

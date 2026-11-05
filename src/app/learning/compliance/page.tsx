@@ -6,10 +6,10 @@
  */
 
 import { useState, useEffect, useMemo } from 'react';
-import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
+import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
-import { exportXlsx } from '@/lib/exportXlsx';
+import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
 import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -102,6 +102,11 @@ export default function CompliancePage() {
     },
   ];
 
+  const exportRows = () => rows.map((r) => ({
+    [EMP_ID_LABEL]: empId(r), Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
+    Training: r.program, Scheduled: r.scheduledDate, Nomination: r.nominationStatus, Compliance: r.compliance,
+  }));
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -110,23 +115,22 @@ export default function CompliancePage() {
         description="Per-employee compliance status for all mandatory training nominations."
         actions={
           <>
+            <PreviewButton
+              source={async () => xlsxBlob(exportRows(), 'Compliance')} disabled={!rows.length}
+              title="Mandatory Training Compliance"
+              fileName="training-compliance.xlsx"
+            />
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => exportCsv('training-compliance.csv', rows.map((r) => ({
-                [EMP_ID_LABEL]: empId(r), Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
-                Training: r.program, Scheduled: r.scheduledDate, Nomination: r.nominationStatus, Compliance: r.compliance,
-              })))}
+              onClick={() => exportCsv('training-compliance.csv', exportRows())}
             >
               Export CSV
             </Button>
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => exportXlsx('training-compliance.xlsx', rows.map((r) => ({
-                [EMP_ID_LABEL]: empId(r), Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
-                Training: r.program, Scheduled: r.scheduledDate, Nomination: r.nominationStatus, Compliance: r.compliance,
-              })), 'Compliance')}
+              onClick={() => exportXlsx('training-compliance.xlsx', exportRows(), 'Compliance')}
             >
               Export Excel
             </Button>

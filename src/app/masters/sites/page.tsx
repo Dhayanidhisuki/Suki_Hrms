@@ -11,6 +11,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldOption, StatusPillTabs } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { codeField } from '@/components/ui/codeField';
 
 interface AuthMe {
   userId: number;
@@ -85,6 +86,9 @@ export default function SitesPage() {
     list.push({ name: 'companyId', label: 'Company', type: 'select', required: true, options: companyOptions, typeToSearch: true });
     if (editingId) {
       list.push({ name: 'code', label: 'Site Code', type: 'text', disabled: true, helpText: 'Generated automatically' });
+    } else {
+      // Add: a typed code is kept, a blank one is assigned by the server (SITE001…).
+      list.push(codeField({ label: 'Site Code' }));
     }
     // A site can belong to any client / location, not only our own Branch /
     // Unit list — so the name is typed freely for Add and Edit alike.
@@ -129,7 +133,7 @@ export default function SitesPage() {
 
   const handleAdd = () => {
     setEditingId(null);
-    const defaults: Record<string, string | number | boolean | undefined> = { isActive: true };
+    const defaults: Record<string, string | number | boolean | undefined> = { code: '', isActive: true };
     if (auth?.companyId) {
       defaults.companyId = auth.companyId;
     }

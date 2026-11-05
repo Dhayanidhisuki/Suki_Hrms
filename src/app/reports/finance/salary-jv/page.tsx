@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 
@@ -158,6 +158,7 @@ export default function SalaryJvPage() {
         <div className="w-72">
           <SearchableSelect options={runOptions} value={runId ?? undefined} onChange={(v) => setRunId(v === '' ? null : Number(v))} placeholder="Select payroll run" />
         </div>
+        <PreviewButton size="md" disabled={!runId} source={`/api/reports/finance/salary-jv?runId=${runId}&format=csv`} title="Salary JV (COPY-TABLE)" fileName={`salary-jv-${runId}.csv`} />
         <Button variant="secondary" disabled={!runId} onClick={() => downloadUrl(`/api/reports/finance/salary-jv?runId=${runId}&format=csv`)}>
           Export CSV
         </Button>

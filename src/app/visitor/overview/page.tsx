@@ -10,7 +10,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, CardSkeleton, Drawer, EmptyState, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, useToast, type BadgeTone } from '@/components/ui';
+import { Button, CardSkeleton, Drawer, EmptyState, KPICard, KPIGrid, PageHeader, PreviewButton, SectionCard, StatusBadge, StatusFilterTabs, useToast, type BadgeTone } from '@/components/ui';
 import { CalendarDays, Clock, DoorOpen, Download, RefreshCw, Search, Send, Ticket, Users, UtensilsCrossed } from 'lucide-react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { ReportAreaChart } from '@/components/ui/ReportCharts';
@@ -173,8 +173,9 @@ export default function VisitorOverviewPage() {
 
   const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   /** Every visitor in view: what was entered on the pass, gate, times and photo link. */
-  const downloadVisitorsCsv = () => {
-    if (!ov || ov.rows.length === 0) return;
+  // Each CSV is built once here and shared by its download and its Preview, so the preview is exactly the saved file.
+  const visitorsCsv = (): { blob: Blob; filename: string } | null => {
+    if (!ov || ov.rows.length === 0) return null;
     const head = ['Pass No', 'Type', 'Status', 'Visitor', 'Mobile', 'Email', 'Address', 'Visitor Type', 'Party', 'Purpose', 'Persons',
       'Host', 'Host Code', 'Gate', 'Visit Date', 'Planned In', 'Planned Out', 'Checked In', 'Checked Out', 'Vehicle', 'Food', 'Walk-in', 'Photo'];
     const photo = (u: string | null) => (u ? `${window.location.origin}${u}` : '');
@@ -188,27 +189,37 @@ export default function VisitorOverviewPage() {
       ].map(csvCell).join(',')),
     ];
     const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    const gateTag = gateId ? `-${(ov.gates.find((g) => String(g.id) === gateId)?.name ?? 'gate').replace(/\W+/g, '_')}` : '';
-    a.download = `visitors-${period}${gateTag}-${data?.date ?? localDateIso()}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    return { blob, filename: visitorsFileName() };
+  };
+  const visitorsFileName = () => {
+    const gateTag = gateId ? `-${(ov?.gates.find((g) => String(g.id) === gateId)?.name ?? 'gate').replace(/\W+/g, '_')}` : '';
+    return `visitors-${period}${gateTag}-${data?.date ?? localDateIso()}.csv`;
   };
 
-  const downloadPartyCsv = () => {
-    if (!data) return;
+  const partyCsv = (): { blob: Blob; filename: string } | null => {
+    if (!data) return null;
     const lines = [
       'Party,Passes,Visitors,Food Coupons',
       ...Object.entries(data.byParty).map(([p, e]) => `"${p}",${e.passes},${e.visitors},${e.foodCoupons}`),
       `"TOTAL",${data.total},${data.visitors},${data.foodCoupons}`,
     ];
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+    return { blob: new Blob([lines.join('\n')], { type: 'text/csv' }), filename: `visitor-${period}-${data.date}.csv` };
+  };
+
+  const saveCsv = (file: { blob: Blob; filename: string } | null) => {
+    if (!file) return;
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `visitor-${period}-${data.date}.csv`;
+    a.href = URL.createObjectURL(file.blob);
+    a.download = file.filename;
     a.click();
     URL.revokeObjectURL(a.href);
+  };
+  const downloadVisitorsCsv = () => saveCsv(visitorsCsv());
+  const downloadPartyCsv = () => saveCsv(partyCsv());
+  const csvSource = (build: () => { blob: Blob } | null) => async () => {
+    const file = build();
+    if (!file) throw new Error('Nothing to preview.');
+    return file.blob;
   };
 
   const sendToFinance = async () => {
@@ -251,6 +262,13 @@ export default function VisitorOverviewPage() {
         description="Every visitor by period and gate — what was entered on the pass, check-in and check-out times, and photos. Download it any time."
         actions={
           <>
+            <PreviewButton
+              source={csvSource(visitorsCsv)}
+              title="Visitors — download"
+              fileName={visitorsFileName()}
+              size="sm"
+              disabled={!ov || ov.rows.length === 0}
+            />
             <Button variant="secondary" size="sm" leftIcon={<Download className="h-3.5 w-3.5" />} onClick={downloadVisitorsCsv} disabled={!ov || ov.rows.length === 0}>
               Download visitors
             </Button>
@@ -542,6 +560,14 @@ export default function VisitorOverviewPage() {
             count={parties.length || undefined}
             actions={
               <div className="flex items-center gap-2">
+                {parties.length > 0 && data && (
+                  <PreviewButton
+                    source={csvSource(partyCsv)}
+                    title="Party breakup — download"
+                    fileName={`visitor-${period}-${data.date}.csv`}
+                    variant="chip"
+                  />
+                )}
                 {parties.length > 0 && (
                   <button type="button" onClick={downloadPartyCsv} className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold"
                     style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>

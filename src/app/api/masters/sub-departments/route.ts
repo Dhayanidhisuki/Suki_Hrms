@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { nextAutoCode } from '@/lib/recruitment/auto-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { subDepartmentSchema } from '@/lib/validations/master';
 import { currentHeadcounts } from '@/lib/master-headcount';
@@ -50,6 +51,11 @@ export async function POST(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
   const body = await request.json();
+  // A typed code is kept (the duplicate check below still applies); a blank one
+  // gets the next in its department's sequence (SUB001, SUB002…).
+  if (body && !String(body.code ?? '').trim() && Number(body.departmentId)) {
+    body.code = await nextAutoCode('subDepartment', 'code', 'SUB', { departmentId: Number(body.departmentId) });
+  }
   const parsed = subDepartmentSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 

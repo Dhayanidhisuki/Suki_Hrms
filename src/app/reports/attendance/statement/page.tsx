@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast, type Column } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -299,6 +299,7 @@ export default function AttendanceStatementReportPage() {
             <div className="w-24">
               <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control" />
             </div>
+            <PreviewButton size="md" source={`/api/reports/attendance/statement?year=${year}&month=${month}&format=csv`} title={`Attendance Statement — ${month}/${year}`} fileName={`attendance-statement-${year}-${month}.csv`} />
             <Button variant="primary" onClick={handleExport}>Export CSV</Button>
           </>
         }

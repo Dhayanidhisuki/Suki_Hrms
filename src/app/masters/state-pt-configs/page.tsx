@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import SlabPage from '@/components/SlabPage';
 import type { Column, FieldDef, FieldOption } from '@/components/ui';
+import { codeField } from '@/components/ui/codeField';
 
 interface StatePtConfigRow {
   id: number;
@@ -44,9 +45,9 @@ export default function StatePtConfigsPage() {
       .catch(() => {});
   }, []);
 
-  // Code is assigned by the server on save (SPT001, SPT002…) — not asked for on Add, shown read-only on Edit.
+  // Code is optional on Add (blank → the server assigns SPT001, SPT002…), shown read-only on Edit.
   const fields = (isEditing: boolean): FieldDef[] => [
-    ...(isEditing ? [{ name: 'code', label: 'Code', type: 'text', disabled: true, helpText: 'Generated automatically' } as FieldDef] : []),
+    isEditing ? { name: 'code', label: 'Code', type: 'text', disabled: true, helpText: 'Generated automatically' } : codeField(),
     { name: 'state', label: 'State', type: 'text', required: true, placeholder: 'e.g. Karnataka' },
     { name: 'slabCode', label: 'PT Slab', type: 'select', required: true, options: slabOptions, helpText: 'Professional Tax slab applied to employees working in this state' },
     { name: 'effectiveFrom', label: 'Effective From', type: 'date', required: true },

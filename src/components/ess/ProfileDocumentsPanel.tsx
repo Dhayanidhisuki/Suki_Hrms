@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Button, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone } from '@/components/ui';
+import { Button, PreviewButton, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone } from '@/components/ui';
 import { downloadFile } from '@/lib/downloadUrl';
 import {
   REQUIRED_STATE_LABEL,
@@ -233,6 +233,11 @@ export default function ProfileDocumentsPanel() {
                 <div className="flex items-center gap-2">
                   <StatusBadge tone={STATUS_TONE[d.verificationStatus] ?? 'neutral'}>{essStatusLabel(d.verificationStatus)}</StatusBadge>
                   {d.rejectionReasonCode && <span className="text-xs" style={{ color: 'var(--color-danger)' }}>({d.rejectionReasonCode})</span>}
+                  <PreviewButton
+                    source={`/api/platform/document/${d.id}/download`}
+                    title={`${d.documentTypeName} — ${d.originalFileName}`}
+                    fileName={d.originalFileName}
+                  />
                   <Button
                     size="sm"
                     variant="secondary"

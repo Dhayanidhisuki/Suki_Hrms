@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, useToast, type Column } from '@/components/ui';
 import {
   ReportBreakdownCard, ReportDonutCard, BREAKDOWN_GOOD, BREAKDOWN_BAD, BREAKDOWN_INFO, BREAKDOWN_MUTED,
   type BreakdownDimension, type BreakdownSegment,
@@ -179,6 +179,7 @@ export default function PayrollSummaryReportPage() {
             <div className="w-24">
               <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control" aria-label="Year" />
             </div>
+            <PreviewButton source={`/api/reports/payroll-summary?year=${year}&month=${month}&format=csv`} title={`Payroll Summary — ${month}/${year}`} fileName={`payroll-summary-${year}-${month}.csv`} />
             <Button variant="primary" size="sm" onClick={handleExport} leftIcon={<Icon name="export" size={14} />}>
               Export CSV
             </Button>

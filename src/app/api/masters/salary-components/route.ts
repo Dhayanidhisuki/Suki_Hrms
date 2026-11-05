@@ -73,7 +73,7 @@ export async function POST(request: NextRequest) {
   });
   // A soft-deleted row still holds its code (unique per company), so it blocks reuse too.
   if (existing) {
-    return NextResponse.json({ error: existing.deletedAt ? 'This code belongs to a deleted record — use a different code' : 'Code already exists' }, { status: 409 });
+    return NextResponse.json({ error: existing.deletedAt ? 'This code belongs to a deleted record — use a different code' : `Code "${parsed.data.code}" is already in use` }, { status: 409 });
   }
 
   const { percentOfGross, ...componentData } = normalizeSalaryComponentFlags(parsed.data);

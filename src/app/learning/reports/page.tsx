@@ -8,10 +8,10 @@
 
 import { useMemo, useState } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard } from '@/components/ui';
+import { Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
-import { exportXlsx } from '@/lib/exportXlsx';
+import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
 import { ReportChartCard, ReportLineChart, ReportBulletChart, ReportDonutChart } from '@/components/ui/ReportCharts';
 import { ReportRankedList, ReportShareBar } from '@/components/ui/ReportRanked';
 import DateInput from '@/components/ui/DateInput';
@@ -132,6 +132,7 @@ export default function TrainingReportsPage() {
   const cols: Column<RowObj>[] = (report?.columns ?? []).map((c) => ({
     key: c, label: c, render: (row) => String(row[c] ?? '—'),
   }));
+  const exportRows = () => tableData.map((row) => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'id')));
 
   return (
     <div className="space-y-4">
@@ -164,13 +165,19 @@ export default function TrainingReportsPage() {
           </Button>
           {report && (
             <>
+              <PreviewButton
+                source={async () => xlsxBlob(exportRows(), String(type))} disabled={!tableData.length}
+                title={REPORTS.find((r) => r.value === type)?.label ?? 'Training Report'}
+                fileName={`${type}.xlsx`}
+                size="md"
+              />
               <Button
-                onClick={() => exportCsv(`${type}.csv`, tableData.map((row) => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'id'))))}
+                onClick={() => exportCsv(`${type}.csv`, exportRows())}
               >
                 Export CSV
               </Button>
               <Button
-                onClick={() => exportXlsx(`${type}.xlsx`, tableData.map((row) => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'id'))), String(type))}
+                onClick={() => exportXlsx(`${type}.xlsx`, exportRows(), String(type))}
               >
                 Export Excel
               </Button>

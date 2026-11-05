@@ -2,6 +2,7 @@
 
 import SlabPage from '@/components/SlabPage';
 import type { Column, FieldDef } from '@/components/ui';
+import { codeField } from '@/components/ui/codeField';
 
 const baseFields: FieldDef[] = [
   { name: 'minSalary', label: 'Min Salary', type: 'number', required: true, step: '0.01', min: 0 },
@@ -12,9 +13,9 @@ const baseFields: FieldDef[] = [
   { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
 ];
 
-// Code is assigned by the server on save (PT001, PT002…) — not asked for on Add, shown read-only on Edit.
+// Code is optional on Add (blank → the server assigns PT001, PT002…), shown read-only on Edit.
 const fields = (isEditing: boolean): FieldDef[] => [
-  ...(isEditing ? [{ name: 'code', label: 'Code', type: 'text', disabled: true, helpText: 'Generated automatically' } as FieldDef] : []),
+  isEditing ? { name: 'code', label: 'Code', type: 'text', disabled: true, helpText: 'Generated automatically' } : codeField(),
   ...baseFields,
 ];
 

@@ -12,8 +12,8 @@
  */
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Download, FileImage, FileText } from 'lucide-react';
-import { useToast } from '@/components/ui';
+import { Download, Eye, FileImage, FileText } from 'lucide-react';
+import { FilePreviewModal, useToast } from '@/components/ui';
 
 const MODERN = /color-mix|color\(|oklch|oklab|lab\(|lch\(/;
 
@@ -108,10 +108,33 @@ function render(html2canvas: typeof import('html2canvas').default, node: HTMLEle
   });
 }
 
+/** The capture as an A4-landscape PDF, split across pages when long. Export and Preview share it. */
+async function buildPdf(canvas: HTMLCanvasElement) {
+  const { jsPDF } = await import('jspdf');
+  const pdf = new jsPDF({ orientation: 'l', unit: 'mm', format: 'a4' });
+  const pw = pdf.internal.pageSize.getWidth();
+  const ph = pdf.internal.pageSize.getHeight();
+  const margin = 8;
+  const w = pw - margin * 2;
+  const pageSlicePx = Math.floor(((ph - margin * 2) / w) * canvas.width);
+  // Slice the tall capture into page-height strips.
+  for (let y = 0, page = 0; y < canvas.height; y += pageSlicePx, page++) {
+    const h = Math.min(pageSlicePx, canvas.height - y);
+    const part = document.createElement('canvas');
+    part.width = canvas.width;
+    part.height = h;
+    part.getContext('2d')?.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+    if (page > 0) pdf.addPage();
+    pdf.addImage(part.toDataURL('image/png'), 'PNG', margin, margin, w, (h / canvas.width) * w);
+  }
+  return pdf;
+}
+
 export function DashboardExport({ targetRef, fileName }: { targetRef: RefObject<HTMLElement | null>; fileName: string }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -137,24 +160,7 @@ export function DashboardExport({ targetRef, fileName }: { targetRef: RefObject<
         a.download = `${fileName}-${stamp}.png`;
         a.click();
       } else {
-        const { jsPDF } = await import('jspdf');
-        const pdf = new jsPDF({ orientation: 'l', unit: 'mm', format: 'a4' });
-        const pw = pdf.internal.pageSize.getWidth();
-        const ph = pdf.internal.pageSize.getHeight();
-        const margin = 8;
-        const w = pw - margin * 2;
-        const pageSlicePx = Math.floor(((ph - margin * 2) / w) * canvas.width);
-        // Slice the tall capture into page-height strips.
-        for (let y = 0, page = 0; y < canvas.height; y += pageSlicePx, page++) {
-          const h = Math.min(pageSlicePx, canvas.height - y);
-          const part = document.createElement('canvas');
-          part.width = canvas.width;
-          part.height = h;
-          part.getContext('2d')?.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
-          if (page > 0) pdf.addPage();
-          pdf.addImage(part.toDataURL('image/png'), 'PNG', margin, margin, w, (h / canvas.width) * w);
-        }
-        pdf.save(`${fileName}-${stamp}.pdf`);
+        (await buildPdf(canvas)).save(`${fileName}-${stamp}.pdf`);
       }
       toast.success(`Dashboard exported as ${kind.toUpperCase()}`);
     } catch (err) {
@@ -184,6 +190,9 @@ export function DashboardExport({ targetRef, fileName }: { targetRef: RefObject<
           className="absolute right-0 z-30 mt-1 w-44 overflow-hidden rounded-xl border shadow-lg"
           style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
         >
+          <button role="menuitem" type="button" onClick={() => { setOpen(false); setPreviewOpen(true); }} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-xs hover:bg-[var(--bg-hover)]" style={{ color: 'var(--text-primary)' }}>
+            <Eye size={14} aria-hidden="true" /> Preview
+          </button>
           <button role="menuitem" type="button" onClick={() => run('png')} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-xs hover:bg-[var(--bg-hover)]" style={{ color: 'var(--text-primary)' }}>
             <FileImage size={14} aria-hidden="true" /> Download as image
           </button>
@@ -191,6 +200,19 @@ export function DashboardExport({ targetRef, fileName }: { targetRef: RefObject<
             <FileText size={14} aria-hidden="true" /> Download as PDF
           </button>
         </div>
+      )}
+      {previewOpen && (
+        <FilePreviewModal
+          open
+          onClose={() => setPreviewOpen(false)}
+          title="Dashboard"
+          fileName={`${fileName}-${stamp}.pdf`}
+          source={async () => {
+            const node = targetRef.current;
+            if (!node) throw new Error('Nothing to preview');
+            return (await buildPdf(await capture(node))).output('blob');
+          }}
+        />
       )}
     </div>
   );

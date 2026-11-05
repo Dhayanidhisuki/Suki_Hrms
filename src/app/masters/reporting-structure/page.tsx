@@ -14,8 +14,8 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { KPIGrid, KPICard, PageHeader, Checkbox, ConfirmDialog, DataTable, useToast, type Column } from '@/components/ui';
-import { Briefcase, CircleCheck, Clock, Users } from 'lucide-react';
+import { KPIGrid, KPICard, PageHeader, Checkbox, ConfirmDialog, DataTable, FilePreviewModal, useToast, type Column } from '@/components/ui';
+import { Briefcase, CircleCheck, Clock, Eye, Users } from 'lucide-react';
 import Icon from '@/components/layout/NavIcons';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import OrgChartCanvas from '@/components/masters/OrgChartCanvas';
@@ -86,6 +86,7 @@ const LARGE_TEAM_THRESHOLD = 15;
 export default function ReportingStructurePage() {
   const toast = useToast();
   const [tree, setTree] = useState<EmployeeNode[]>([]);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [flatList, setFlatList] = useState<FlatEmployee[]>([]);
   const [managerOptions, setManagerOptions] = useState<ManagerOption[]>([]);
   const [stats, setStats] = useState({
@@ -246,11 +247,7 @@ export default function ReportingStructurePage() {
    * contains that department. Quotes are doubled and every field is wrapped,
    * because names and designations legitimately contain commas.
    */
-  const handleExportCsv = useCallback(() => {
-    if (filteredFlatList.length === 0) {
-      toast.warning('Nothing to export for the current filters');
-      return;
-    }
+  const buildCsvBlob = useCallback(() => {
     const headers = [
       EMP_ID_LABEL, 'Employee Name', 'Designation', 'Department',
       'Reporting Manager', 'Second Reporting Manager', 'Direct Reports', 'Is Manager',
@@ -268,9 +265,18 @@ export default function ReportingStructurePage() {
     ].join(','));
 
     // BOM so Excel opens non-ASCII names correctly instead of mojibake.
-    const blob = new Blob(['\ufeff' + [headers.map(cell).join(','), ...rows].join('\r\n')], {
+    return new Blob(['\ufeff' + [headers.map(cell).join(','), ...rows].join('\r\n')], {
       type: 'text/csv;charset=utf-8;',
     });
+  }, [filteredFlatList]);
+
+  // Export saves the file above; Preview (in the header) shows the same blob first.
+  const handleExportCsv = useCallback(() => {
+    if (filteredFlatList.length === 0) {
+      toast.warning('Nothing to export for the current filters');
+      return;
+    }
+    const blob = buildCsvBlob();
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -278,7 +284,7 @@ export default function ReportingStructurePage() {
     link.click();
     URL.revokeObjectURL(url);
     toast.success(`Exported ${filteredFlatList.length} row${filteredFlatList.length === 1 ? '' : 's'}`);
-  }, [filteredFlatList, toast]);
+  }, [filteredFlatList, toast, buildCsvBlob]);
 
   // The chart thinks in "collapsed", the tree in "expanded". Deriving one from
   // the other keeps a single source of truth, so collapsing a branch in one
@@ -736,6 +742,25 @@ export default function ReportingStructurePage() {
               <Icon name="swap" size={16} />
               <span>{showReassign ? 'Close Reassign' : 'Bulk Reassign Reports'}</span>
             </button>
+
+            <button
+              onClick={() => setPreviewOpen(true)}
+              disabled={filteredFlatList.length === 0}
+              className="px-3.5 py-2 text-sm font-medium rounded-lg border shadow-sm transition flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-50"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+            >
+              <Eye size={16} />
+              <span>Preview</span>
+            </button>
+            {previewOpen && (
+              <FilePreviewModal
+                open
+                onClose={() => setPreviewOpen(false)}
+                title="Reporting Structure — export"
+                source={() => Promise.resolve(buildCsvBlob())}
+                fileName={`reporting-structure-${new Date().toISOString().slice(0, 10)}.csv`}
+              />
+            )}
 
             <button
               onClick={handleExportCsv}

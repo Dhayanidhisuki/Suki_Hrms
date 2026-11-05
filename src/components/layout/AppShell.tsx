@@ -12,6 +12,7 @@ import ChatPanel, { CHAT_PANEL_WIDTH } from "@/components/chat/ChatPanel";
 import ChatMessageToaster from "@/components/chat/ChatMessageToaster";
 import FilterMemory from "./FilterMemory";
 import PageBackButton from "./PageBackButton";
+import SideScrollAssist from "./SideScrollAssist";
 
 const COLLAPSE_KEY = "suki_sidebar_collapsed";
 
@@ -135,6 +136,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           when there's nothing unread (or the login has no employee row to
           read-receipt against). */}
       <AnnouncementPopup />
+      {/* "‹ SCROLL ›" on any table wider than its box. */}
+      <SideScrollAssist />
     </div>
   );
 }

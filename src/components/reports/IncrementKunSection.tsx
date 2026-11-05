@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { Button, SearchableSelect, SectionCard, useToast } from '@/components/ui';
+import { Button, PreviewButton, SearchableSelect, SectionCard, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
@@ -106,9 +106,12 @@ export default function IncrementKunSection() {
           </div>
           <Button variant="secondary" size="sm" onClick={() => void load(fromMonth, toMonth)}>Load</Button>
           {data && (
-            <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/reports/business/increment?fromMonth=${fromMonth}&toMonth=${toMonth}&format=csv`)} leftIcon={<Icon name="export" size={14} />}>
-              CSV
-            </Button>
+            <>
+              <PreviewButton source={`/api/reports/business/increment?fromMonth=${fromMonth}&toMonth=${toMonth}&format=csv`} title={`Increment Report — ${fromMonth} to ${toMonth}`} fileName={`increment-${fromMonth}-${toMonth}.csv`} />
+              <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/reports/business/increment?fromMonth=${fromMonth}&toMonth=${toMonth}&format=csv`)} leftIcon={<Icon name="export" size={14} />}>
+                CSV
+              </Button>
+            </>
           )}
         </div>
       }

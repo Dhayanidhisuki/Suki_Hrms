@@ -11,6 +11,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, Alert, Button, StatusPillTabs, useToast, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 
 interface LeaveMaster {
   id: number;
@@ -72,9 +73,11 @@ const ACCRUAL_HELP: Record<LeaveMaster['accrualType'], string> = {
     'Not credited by the annual run — balance only changes when something explicitly grants it (e.g. OT worked on a weekly-off/holiday approved as Comp-Off instead of paid overtime).',
 };
 
-// On create, code is left out entirely — the server auto-allocates
-// LT-001, LT-002, ... . On edit, the existing code is preserved.
-const codeField: FieldDef = { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. SL' };
+// On create, the code is optional — a typed one (SL, CL …) is kept, a blank
+// one is auto-allocated by the server (LOP / COMPOFF / LT-001 …). On edit,
+// the existing code stays required and editable.
+const editCodeField: FieldDef = { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. SL' };
+const addCodeField: FieldDef = codeField({ helpText: `e.g. SL. ${AUTO_CODE_HELP}` });
 
 const fields: FieldDef[] = [
   { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Sick Leave' },
@@ -309,6 +312,7 @@ export default function LeaveMastersPage() {
   const handleAdd = () => {
     setEditingId(null);
     setInitialValues({
+      code: '',
       leaveCategory: 'PAID',
       accrualType: 'FIXED_ANNUAL',
       creditFrequency: 'ANNUAL',
@@ -384,9 +388,9 @@ export default function LeaveMastersPage() {
         ? Number(values.defaultAnnualDays) || 0
         : round2((Number(frequency === 'MONTHLY' ? values.daysPerMonth : values.daysPerQuarter) || 0) * PERIODS_PER_YEAR[frequency]);
     const payload = {
-      // On create, code is left out entirely — the server auto-allocates
-      // LT-001, LT-002, ... . On edit, the existing code is preserved.
-      ...(editingId ? { code: values.code } : {}),
+      // On create, a blank code is left out — the server auto-allocates
+      // LOP / COMPOFF / LT-001 … . On edit, the existing code is preserved.
+      ...(editingId ? { code: values.code } : String(values.code ?? '').trim() ? { code: String(values.code).trim() } : {}),
       name: values.name,
       description: values.description || null,
       defaultAnnualDays: yearlyDays,
@@ -540,7 +544,7 @@ export default function LeaveMastersPage() {
 
       <FormModal
         title={editingId ? 'Edit Leave Master' : 'Add Leave Master'}
-        fields={editingId ? [codeField, ...fields] : fields}
+        fields={editingId ? [editCodeField, ...fields] : [addCodeField, ...fields]}
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}

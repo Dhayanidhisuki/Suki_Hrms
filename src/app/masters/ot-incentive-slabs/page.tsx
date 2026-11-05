@@ -3,6 +3,7 @@
 import SlabPage from '@/components/SlabPage';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import type { Column, FieldDef } from '@/components/ui';
+import { codeField } from '@/components/ui/codeField';
 
 const baseFields: FieldDef[] = [
   { name: 'name', label: 'Slab Name', type: 'text', required: true, placeholder: 'e.g. 0-25 hours' },
@@ -15,9 +16,9 @@ const baseFields: FieldDef[] = [
   { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
 ];
 
-// Code is assigned by the server on save (OTS001, OTS002…) — not asked for on Add, shown read-only on Edit.
+// Code is optional on Add (blank → the server assigns OTS001, OTS002…), shown read-only on Edit.
 const fields = (isEditing: boolean): FieldDef[] => [
-  ...(isEditing ? [{ name: 'code', label: 'Code', type: 'text', disabled: true, helpText: 'Generated automatically' } as FieldDef] : []),
+  isEditing ? { name: 'code', label: 'Code', type: 'text', disabled: true, helpText: 'Generated automatically' } : codeField(),
   ...baseFields,
 ];
 

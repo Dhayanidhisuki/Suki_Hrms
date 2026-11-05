@@ -87,7 +87,7 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
       where: { companyId: scope.companyId, code, NOT: { id } },
       select: { id: true },
     });
-    if (duplicate) return NextResponse.json({ error: 'A template with this code already exists' }, { status: 409 });
+    if (duplicate) return NextResponse.json({ error: `Code "${code}" is already in use` }, { status: 409 });
 
     const { kras, code: _c, ...header } = parsed.data;
     const row = await prisma.$transaction(async (tx) => {

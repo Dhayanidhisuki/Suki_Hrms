@@ -16,7 +16,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'rea
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import * as XLSX from 'xlsx';
-import { Alert, Button, ConfirmDialog, DataTable, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, type BadgeTone, type Column } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, PageHeader, PreviewButton, SectionCard, StatusBadge, StatusFilterTabs, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -52,6 +52,7 @@ interface UploadRow {
 }
 
 const TEMPLATE_COLUMNS = ['Emp ID', 'Component Code', 'Amount'];
+const TEMPLATE_FILENAME = 'payroll-bulk-adhoc-template.xlsx';
 
 const UPLOAD_ROW_TONE: Record<UploadRow['status'], BadgeTone> = {
   ready: 'info',
@@ -107,7 +108,7 @@ function BulkAdhocContent() {
     fetchData();
   }, [fetchData]);
 
-  const downloadTemplate = () => {
+  const templateWorkbook = () => {
     const wb = XLSX.utils.book_new();
     const sheet = XLSX.utils.aoa_to_sheet([TEMPLATE_COLUMNS, ['EMP001', 'DOUBLE_MACHINE', '500']]);
     sheet['!cols'] = TEMPLATE_COLUMNS.map(() => ({ wch: 22 }));
@@ -118,8 +119,13 @@ function BulkAdhocContent() {
     compSheet['!cols'] = [{ wch: 20 }, { wch: 30 }, { wch: 12 }];
     XLSX.utils.book_append_sheet(wb, compSheet, 'Valid Component Codes');
 
-    XLSX.writeFile(wb, 'payroll-bulk-adhoc-template.xlsx');
+    return wb;
   };
+  const downloadTemplate = () => XLSX.writeFile(templateWorkbook(), TEMPLATE_FILENAME);
+  const templateBlob = async () =>
+    new Blob([XLSX.write(templateWorkbook(), { bookType: 'xlsx', type: 'array' }) as ArrayBuffer], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
 
   const handleFile = async (file: File) => {
     setFileError(null);
@@ -242,7 +248,8 @@ function BulkAdhocContent() {
 
       <SectionCard title="Upload file" description="Download the template, fill one row per employee, then choose the completed file.">
         <div className="space-y-3">
-          <div>
+          <div className="flex gap-2">
+            <PreviewButton size="sm" source={templateBlob} title="Bulk ad-hoc payroll template" fileName={TEMPLATE_FILENAME} />
             <Button variant="primary" size="sm" leftIcon={<Icon name="download" size={14} />} onClick={downloadTemplate}>
               Download Template
             </Button>

@@ -10,6 +10,7 @@ import {
   KPICard,
   KPIGrid,
   PageHeader,
+  PreviewButton,
   SearchableSelect,
   StatusBadge,
   StatusFilterTabs,
@@ -614,6 +615,9 @@ export default function FnFPage() {
                 >
                   Cancel
                 </Button>
+              )}
+              {['calculated', 'submitted', 'pending_manager', 'approved', 'finance_verified', 'paid', 'completed'].includes(selected.status) && (
+                <PreviewButton variant="ghost" source={`/api/payroll/fnf/${selected.id}/pdf`} title="F&F Settlement" fileName={`fnf-settlement-${selected.id}.pdf`} />
               )}
               {['calculated', 'submitted', 'pending_manager', 'approved', 'finance_verified', 'paid', 'completed'].includes(selected.status) && (
                 <a href={`/api/payroll/fnf/${selected.id}/pdf`} className="rounded-lg px-3 py-1.5 text-xs font-medium" style={{ color: 'var(--primary)' }}>

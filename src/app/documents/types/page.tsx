@@ -8,6 +8,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { DOCUMENT_CATEGORIES } from '@/lib/platform/document/rules';
 import { readApiError } from '@/components/documents/types';
+import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 
 interface DocType {
   /** A Joining Document from Masters — managed there, not on this screen. */
@@ -48,9 +49,11 @@ const TYPE_FILTERS: FilterDef<DocType>[] = [
   { key: 'uploader', label: 'Who uploads', get: uploaderText },
 ];
 
-/** Codes are numbered automatically (DT001, DT002…). A different series from Masters > Joining Documents (DOC…) so the two never clash. */
-const CODE_PREFIX = 'DT';
-
+/**
+ * Add: the admin may type a code, or leave it blank and the API assigns the next
+ * DT### (DT001, DT002…). A different series from Masters > Joining Documents
+ * (DOC…) so the two never clash.
+ */
 const emptyForm = {
   code: '',
   name: '',
@@ -124,18 +127,8 @@ export default function DocumentTypesPage() {
 
   function openCreate() {
     setEditing(null);
-    setForm({ ...emptyForm, code: nextCode() });
+    setForm({ ...emptyForm });
     setOpen(true);
-  }
-
-  /** Next code in the DT series: highest DTnnn among the types here (active or not) plus one. */
-  function nextCode(): string {
-    let max = 0;
-    for (const r of rows) {
-      const m = /^DT(\d+)$/i.exec(r.code.trim());
-      if (m) max = Math.max(max, Number(m[1]));
-    }
-    return CODE_PREFIX + String(max + 1).padStart(3, '0');
   }
 
   function openEdit(row: DocType) {
@@ -433,11 +426,20 @@ export default function DocumentTypesPage() {
         }
       >
         <div className="grid grid-cols-1 gap-3 pb-2 sm:grid-cols-2">
-          <Field
-            def={{ name: 'code', label: 'Document Code', type: 'text', required: true, disabled: true, helpText: editing ? 'Codes cannot be changed' : 'Assigned automatically in sequence (e.g. DT001)' }}
-            value={form.code}
-            onChange={() => undefined}
-          />
+          {editing ? (
+            <Field
+              def={{ name: 'code', label: 'Document Code', type: 'text', required: true, disabled: true, helpText: 'Codes cannot be changed' }}
+              value={form.code}
+              onChange={() => undefined}
+            />
+          ) : (
+            // Upper-cased as typed: the API accepts A–Z, 0–9 and underscore only.
+            <Field
+              def={codeField({ label: 'Document Code', helpText: `e.g. DT001. ${AUTO_CODE_HELP}` })}
+              value={form.code}
+              onChange={(v) => set('code', String(v).toUpperCase())}
+            />
+          )}
           <Field def={{ name: 'name', label: 'Document Name', type: 'text', required: true, placeholder: 'e.g. Aadhaar Card' }} value={form.name} onChange={(v) => set('name', String(v))} />
           <Field
             def={{ name: 'category', label: 'Category', type: 'select', required: true, options: DOCUMENT_CATEGORIES.map((c) => ({ value: c, label: c.charAt(0) + c.slice(1).toLowerCase() })) }}

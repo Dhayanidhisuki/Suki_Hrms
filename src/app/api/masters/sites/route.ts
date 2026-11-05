@@ -11,7 +11,7 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { siteSchema } from '@/lib/validations/master';
 import { siteHierarchyExtension } from '@/lib/validations/employee-master';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -60,11 +60,12 @@ export async function POST(request: NextRequest) {
     if (!unit) return NextResponse.json({ error: 'Unit not found in this company' }, { status: 400 });
   }
 
-  // Code is server-generated as SITE001, SITE002... — ignore whatever the client sent.
+  // A code the admin typed is kept (unless taken); a blank one is the next SITE001, SITE002...
+  // Soft-deleted rows count too — the unique index still holds their codes.
   const siblings = await prisma.site.findMany({ select: { code: true } });
-  const code = nextSequentialCode(siblings.map((s) => s.code), 'SITE');
+  const resolved = typedOrNextCode(parsed.data.code, siblings.map((s) => s.code), 'SITE');
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
 
-  const { code: _ignored, ...rest } = parsed.data;
-  const record = await prisma.site.create({ data: { ...rest, code, unitId }, include: { company: { select: { id: true, name: true } } } });
+  const record = await prisma.site.create({ data: { ...parsed.data, code: resolved.code, unitId }, include: { company: { select: { id: true, name: true } } } });
   return NextResponse.json(record, { status: 201 });
 }

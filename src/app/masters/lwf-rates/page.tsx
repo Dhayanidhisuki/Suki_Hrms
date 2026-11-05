@@ -2,9 +2,13 @@
 
 import SlabPage from '@/components/SlabPage';
 import type { Column, FieldDef } from '@/components/ui';
+import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 
-const fields: FieldDef[] = [
-  { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. LWF-MH', helpText: 'Unique code for this LWF rate' },
+// Code is optional on Add (blank → the server assigns LWF001, LWF002…), required and editable on Edit.
+const fields = (isEditing: boolean): FieldDef[] => [
+  isEditing
+    ? { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. LWF-MH', helpText: 'Unique code for this LWF rate' }
+    : codeField({ helpText: `e.g. LWF-MH. ${AUTO_CODE_HELP}` }),
   { name: 'state', label: 'State', type: 'text', required: true, placeholder: 'e.g. Maharashtra' },
   { name: 'employeeRate', label: 'Employee Rate', type: 'number', required: true, step: '0.01', min: 0, helpText: 'Flat amount or % of gross (per rate type)' },
   { name: 'employerRate', label: 'Employer Rate', type: 'number', required: true, step: '0.01', min: 0 },

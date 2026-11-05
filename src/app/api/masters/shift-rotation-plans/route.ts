@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { shiftRotationPlanSchema } from '@/lib/validations/master';
+import { typedOrNextCode } from '@/lib/master-code';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -43,12 +44,15 @@ export async function POST(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
   const body = await request.json();
-  const parsed = shiftRotationPlanSchema.safeParse(body);
-  if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
-  const existing = await prisma.shiftRotationPlan.findUnique({ where: { code: parsed.data.code } });
+  // A code the admin typed is kept (unless taken); a blank one is the next ROT001, ROT002...
   // A soft-deleted row still holds its code (the column is unique), so it blocks reuse too.
-  if (existing) return NextResponse.json({ error: existing.deletedAt ? 'This code belongs to a deleted record — use a different code' : 'Code already exists' }, { status: 409 });
+  const siblings = await prisma.shiftRotationPlan.findMany({ select: { code: true } });
+  const resolved = typedOrNextCode(body?.code, siblings.map((s) => s.code), 'ROT');
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+
+  const parsed = shiftRotationPlanSchema.safeParse(body ? { ...body, code: resolved.code } : body);
+  if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
   const { shiftMasterIds, ...planData } = parsed.data;
   const record = await prisma.$transaction(async (tx) => {

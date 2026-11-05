@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { unitSchema } from '@/lib/validations/master';
 import { unitHierarchyExtension } from '@/lib/validations/employee-master';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -55,12 +55,14 @@ export async function POST(request: NextRequest) {
     if (!bu) return NextResponse.json({ error: 'Business unit not found in this company' }, { status: 400 });
   }
 
-  // Code is always server-generated, scoped to the company — "<CompanyCode>-001",
-  // "-002"... Ignore whatever (if anything) the client sent. Scans all rows for
+  // A typed code is kept; a blank one is generated, scoped to the company —
+  // "<CompanyCode>-001", "-002"... Scans all rows for
   // this company, deleted included, since (companyId, code) stays unique
   // even after a soft delete.
   const siblings = await prisma.unit.findMany({ where: { companyId: parsed.data.companyId }, select: { code: true } });
-  const code = nextSequentialCode(siblings.map((s) => s.code), `${company.code}-`);
+  const resolved = typedOrNextCode(parsed.data.code, siblings.map((s) => s.code), `${company.code}-`);
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const { code } = resolved;
 
   const record = await prisma.unit.create({ data: { ...parsed.data, code, businessUnitId } });
   return NextResponse.json(record, { status: 201 });

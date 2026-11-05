@@ -39,6 +39,8 @@ export type { ToastApi, ToastTone } from './Toast';
 // ── Suki design-system components ported from the Tools module ──
 export { OverlayModal } from './OverlayModal';
 export type { OverlayModalProps } from './OverlayModal';
+export { FilePreviewModal, PreviewButton } from './FilePreview';
+export type { PreviewSource } from './FilePreview';
 export { Drawer } from './Drawer';
 export type { DrawerProps } from './Drawer';
 export { StatusPillTabs } from './StatusPillTabs';

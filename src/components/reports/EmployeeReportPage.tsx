@@ -7,9 +7,9 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { ReportBreakdownCard, ReportDonutCard, groupBreakdown, BREAKDOWN_GOOD, BREAKDOWN_WARN, BREAKDOWN_BAD, type BreakdownDimension, type BreakdownSegment } from '@/components/ui/ReportBreakdown';
-import { Button, DataTable, KPICard, KPIGrid, PageHeader, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
-import { exportCsv } from '@/lib/downloadUrl';
+import { csvTableBlob, exportCsv } from '@/lib/downloadUrl';
 import EmployeeDossier from '@/components/reports/EmployeeDossier';
 import { useTableFilters, yearKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -201,6 +201,9 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
     ];
   }, [type]);
 
+  const exportHeaders = () => columns.map((c) => String(c.label));
+  const exportRows = () => shownRows.map((r) => columns.map((c) => (r[c.key] === null || r[c.key] === undefined ? '' : String(r[c.key]))));
+
   return (
     <div className="space-y-6">
       <PageHeader eyebrow="Reports · Employee" title={cfg.title} description={cfg.description} />
@@ -227,18 +230,19 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
         </>
       )}
       <SectionCard title={cfg.title} actions={
-          <Button
-            variant="primary" size="sm"
-            onClick={() =>
-              exportCsv(
-                `employee_${type}`,
-                columns.map((c) => String(c.label)),
-                shownRows.map((r) => columns.map((c) => (r[c.key] === null || r[c.key] === undefined ? '' : String(r[c.key]))))
-              )
-            }
-          >
-            Export CSV
-          </Button>
+          <>
+            <PreviewButton
+              source={async () => csvTableBlob(exportHeaders(), exportRows())} disabled={!shownRows.length}
+              title={cfg.title}
+              fileName={`employee_${type}.csv`}
+            />
+            <Button
+              variant="primary" size="sm"
+              onClick={() => exportCsv(`employee_${type}`, exportHeaders(), exportRows())}
+            >
+              Export CSV
+            </Button>
+          </>
         }>
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>

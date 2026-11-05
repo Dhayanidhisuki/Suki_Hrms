@@ -2,23 +2,15 @@
 
 import SlabPage from '@/components/SlabPage';
 import type { Column, FieldDef } from '@/components/ui';
+import { codeField } from '@/components/ui/codeField';
 
-// Code is auto-generated (BONUS-<n>), not typed — mirrors the same
-// auto-code convention as Salary Components, PF Rates, ESI Rates and
-// Deduction Rates.
-function generateBonusRateCode(existing: { code: string }[]): string {
-  const nums = existing
-    .map((r) => /^BONUS-(\d+)$/.exec(r.code))
-    .filter((m): m is RegExpExecArray => m !== null)
-    .map((m) => Number(m[1]));
-  return `BONUS-${(nums.length ? Math.max(...nums) : 0) + 1}`;
-}
-
-function buildFields(isEditing: boolean, existing: { code: string }[]): FieldDef[] {
+// Code is optional on Add — blank lets the server assign the next BONUS-<n>
+// (the same auto-code convention as PF Rates and ESI Rates). Editable on Edit.
+function buildFields(isEditing: boolean): FieldDef[] {
   return [
   isEditing
     ? { name: 'code', label: 'Code', type: 'text', required: true }
-    : { name: 'code', label: 'Code', type: 'text', required: true, hidden: true, compute: () => generateBonusRateCode(existing) },
+    : codeField(),
   {
     name: 'calculationType',
     label: 'Calculation Type',

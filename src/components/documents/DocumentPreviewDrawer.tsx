@@ -16,6 +16,8 @@ interface Props {
   onClose: () => void;
   onChanged: () => void;
   onViewHistory: (doc: PlatformDocument) => void;
+  /** Extra panel above the file details — e.g. the employee on record that Approvals › Document Verification compares against. */
+  aside?: ReactNode;
 }
 
 const fieldClass = 'w-full rounded-lg border px-3 py-2 text-sm';
@@ -49,7 +51,7 @@ function ActionPanel({ tone, title, hint, children }: { tone: 'danger' | 'warnin
   );
 }
 
-export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewHistory }: Props) {
+export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewHistory, aside }: Props) {
   const [isHr, setIsHr] = useState(false);
   const [userId, setUserId] = useState<number | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -227,6 +229,7 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
         </header>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {aside}
           <div className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border p-4 sm:grid-cols-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
             <Detail label="Reference">{doc.documentRef}</Detail>
             <Detail label="Version">v{doc.versionNo}</Detail>

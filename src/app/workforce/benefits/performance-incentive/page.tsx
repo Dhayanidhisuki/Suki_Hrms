@@ -11,7 +11,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } fro
 import * as XLSX from 'xlsx';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
-import { Alert, Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
 import Icon from '@/components/layout/NavIcons';
 import { buildPmsTemplateWorkbook, parsePmsWorkbookRows, monthName, type PmsImportRow } from '@/lib/pms-bulk-import';
@@ -403,8 +403,10 @@ export default function PerformanceIncentivePage() {
     }
   };
 
-  const downloadPmsTemplate = () => {
-    const wb = buildPmsTemplateWorkbook(
+  const pmsFileName = `pms-incentive-${configYearMonth.year}-${String(configYearMonth.month).padStart(2, '0')}.xlsx`;
+
+  const pmsTemplateWorkbook = () =>
+    buildPmsTemplateWorkbook(
       filteredRows.map((r) => ({
         employeeId: r.employeeId,
         employeeCode: r.employeeCode,
@@ -417,7 +419,9 @@ export default function PerformanceIncentivePage() {
         remarks: r.remarks,
       }))
     );
-    XLSX.writeFile(wb, `pms-incentive-${configYearMonth.year}-${String(configYearMonth.month).padStart(2, '0')}.xlsx`);
+
+  const downloadPmsTemplate = () => {
+    XLSX.writeFile(pmsTemplateWorkbook(), pmsFileName);
   };
 
   const handleImportFile = async () => {
@@ -565,8 +569,8 @@ export default function PerformanceIncentivePage() {
     }
   };
 
-  const exportPmsExcel = () => {
-    const wb = buildPmsTemplateWorkbook(
+  const pmsExportWorkbook = () =>
+    buildPmsTemplateWorkbook(
       records.map((r) => ({
         employeeId: r.employeeId,
         employeeCode: r.employeeCode,
@@ -580,8 +584,16 @@ export default function PerformanceIncentivePage() {
         remarks: r.remarks,
       }))
     );
-    XLSX.writeFile(wb, `pms-incentive-${configYearMonth.year}-${String(configYearMonth.month).padStart(2, '0')}.xlsx`);
+
+  const exportPmsExcel = () => {
+    XLSX.writeFile(pmsExportWorkbook(), pmsFileName);
   };
+
+  /** The same workbook the Download writes, as a Blob for the in-app preview. */
+  const xlsxBlob = (wb: XLSX.WorkBook) =>
+    new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
 
   const toggleSelect = (employeeId: number) => {
     setSelectedIds((prev) => {
@@ -659,9 +671,12 @@ export default function PerformanceIncentivePage() {
       label: 'File',
       render: (row) =>
         row.supportingFileName ? (
-          <a href={row.supportingFilePath ?? '#'} target="_blank" rel="noopener noreferrer" className="text-xs hover:underline" style={{ color: 'var(--primary)' }}>
-            {row.supportingFileName}
-          </a>
+          <span className="inline-flex items-center gap-1">
+            <PreviewButton variant="icon" source={row.supportingFilePath} title={`Supporting file — ${row.employeeName}`} fileName={row.supportingFileName} />
+            <a href={row.supportingFilePath ?? '#'} target="_blank" rel="noopener noreferrer" className="text-xs hover:underline" style={{ color: 'var(--primary)' }}>
+              {row.supportingFileName}
+            </a>
+          </span>
         ) : (
           <input
             type="file"
@@ -697,6 +712,13 @@ export default function PerformanceIncentivePage() {
             <StatusBadge tone="neutral" size="sm">
               {access.canApprove ? 'HR / Admin' : 'Reporting Manager'}
             </StatusBadge>
+            <PreviewButton
+              size="md"
+              disabled={records.length === 0}
+              source={() => Promise.resolve(xlsxBlob(pmsExportWorkbook()))}
+              title="Performance Incentive — export"
+              fileName={pmsFileName}
+            />
             <Button
               variant="secondary"
               leftIcon={<Icon name="download" size={14} />}
@@ -1095,6 +1117,12 @@ export default function PerformanceIncentivePage() {
               <Button size="sm" variant="primary" loading={parsingImport} onClick={handleImportFile}>
                 Upload
               </Button>
+              <PreviewButton
+                disabled={filteredRows.length === 0}
+                source={() => Promise.resolve(xlsxBlob(pmsTemplateWorkbook()))}
+                title="PMS incentive template"
+                fileName={pmsFileName}
+              />
               <Button
                 size="sm"
                 variant="secondary"

@@ -57,8 +57,7 @@ export default function GradesPage() {
         icon={<Award />}
         apiPath="/api/masters/grades"
         mastersGroup="org"
-        codeRequired={false}
-        codePlaceholder="e.g. G7 — leave blank to auto-generate"
+        codePlaceholder="e.g. G7"
         nameLabel="Grade Name"
         kpis={gradeKpis}
         filterColumns={FILTER_COLUMNS}

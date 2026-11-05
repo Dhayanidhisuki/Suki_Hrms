@@ -11,6 +11,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import * as XLSX from 'xlsx';
+import { PreviewButton } from '@/components/ui';
 
 interface DesignationOption {
   id: number;
@@ -32,6 +33,7 @@ interface ResultRow {
 }
 
 const HEADERS = ['Designation Code', 'Job Description'];
+const TEMPLATE_FILENAME = 'designation-jd-upload-template.xlsx';
 
 export default function DesignationJdUploadPage() {
   const [downloading, setDownloading] = useState(false);
@@ -42,29 +44,39 @@ export default function DesignationJdUploadPage() {
   const [results, setResults] = useState<ResultRow[] | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
 
+  /** The template workbook — shared by Download and the in-app Preview. */
+  const buildTemplate = async () => {
+    const res = await fetch('/api/masters/designations?limit=500');
+    const json: { data: DesignationOption[] } = await res.json();
+    const designations = json.data ?? [];
+
+    const templateSheet = XLSX.utils.aoa_to_sheet([
+      HEADERS,
+      ...designations.map((d) => [d.code, d.jobDescription ?? '']),
+    ]);
+    templateSheet['!cols'] = [{ wch: 20 }, { wch: 80 }];
+
+    const refSheet = XLSX.utils.aoa_to_sheet([
+      ['Designation Code', 'Designation Name'],
+      ...designations.map((d) => [d.code, d.name]),
+    ]);
+    refSheet['!cols'] = [{ wch: 20 }, { wch: 40 }];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, templateSheet, 'JD Upload');
+    XLSX.utils.book_append_sheet(wb, refSheet, 'Reference — Designations');
+    return wb;
+  };
+
+  const templateBlob = async () =>
+    new Blob([XLSX.write(await buildTemplate(), { type: 'array', bookType: 'xlsx' })], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+
   const downloadTemplate = async () => {
     setDownloading(true);
     try {
-      const res = await fetch('/api/masters/designations?limit=500');
-      const json: { data: DesignationOption[] } = await res.json();
-      const designations = json.data ?? [];
-
-      const templateSheet = XLSX.utils.aoa_to_sheet([
-        HEADERS,
-        ...designations.map((d) => [d.code, d.jobDescription ?? '']),
-      ]);
-      templateSheet['!cols'] = [{ wch: 20 }, { wch: 80 }];
-
-      const refSheet = XLSX.utils.aoa_to_sheet([
-        ['Designation Code', 'Designation Name'],
-        ...designations.map((d) => [d.code, d.name]),
-      ]);
-      refSheet['!cols'] = [{ wch: 20 }, { wch: 40 }];
-
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, templateSheet, 'JD Upload');
-      XLSX.utils.book_append_sheet(wb, refSheet, 'Reference — Designations');
-      XLSX.writeFile(wb, 'designation-jd-upload-template.xlsx');
+      XLSX.writeFile(await buildTemplate(), TEMPLATE_FILENAME);
     } catch {
       setFileError('Could not build the template — try again.');
     } finally {
@@ -156,15 +168,18 @@ export default function DesignationJdUploadPage() {
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           Pre-filled with every current Designation Code (and its existing JD, if any) — edit the Job Description column and re-upload.
         </p>
-        <button
-          type="button"
-          onClick={downloadTemplate}
-          disabled={downloading}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-          style={{ backgroundColor: 'var(--primary)' }}
-        >
-          {downloading ? 'Preparing...' : 'Download Excel Template'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <PreviewButton size="md" source={templateBlob} title="Designation JD upload template" fileName={TEMPLATE_FILENAME} />
+          <button
+            type="button"
+            onClick={downloadTemplate}
+            disabled={downloading}
+            className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
+            style={{ backgroundColor: 'var(--primary)' }}
+          >
+            {downloading ? 'Preparing...' : 'Download Excel Template'}
+          </button>
+        </div>
       </div>
 
       <div className="card space-y-3 p-5">

@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Alert, Button, PageHeader, SearchableSelect, SectionCard, useToast } from '@/components/ui';
+import { Alert, Button, PageHeader, PreviewButton, SearchableSelect, SectionCard, useToast } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { fetchAllMaster, type OptionList } from '@/lib/employee-form-fields';
 
@@ -39,6 +39,8 @@ export default function BankTransferPage() {
       })
       .catch(() => toast.error('Failed to load payroll runs'));
   }, [toast]);
+
+  const fileUrl = runId ? `/api/payroll/runs/${runId}/bank-file${templateId ? `?templateId=${templateId}` : ''}` : null;
 
   const download = useCallback(async () => {
     if (!runId) return;
@@ -95,6 +97,13 @@ export default function BankTransferPage() {
               placeholder="Default template"
             />
           </div>
+          <PreviewButton
+            size="md"
+            disabled={!runId}
+            source={fileUrl}
+            title={`Bank Transfer File${selectedRun ? ` — ${MONTHS[selectedRun.month - 1]} ${selectedRun.year}` : ''}`}
+            fileName={`bank-transfer-${runId}.txt`}
+          />
           <Button variant="primary" onClick={download} loading={busy} disabled={!runId}>
             Generate & Download
           </Button>

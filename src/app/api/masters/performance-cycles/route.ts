@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { performanceCycleSchema } from '@/lib/validations/performance';
@@ -37,11 +37,12 @@ export async function POST(request: NextRequest) {
     const scope = getCompanyId(request);
     if ('error' in scope) return scope.error;
 
-    // Code is server-generated (PC001, PC002…) — whatever the client sent is ignored.
-    const taken = await prisma.performanceCycle.findMany({ where: { companyId: scope.companyId }, select: { code: true } });
-    const code = nextSequentialCode(taken.map((r) => r.code), 'PC');
+    // A code the admin typed is kept (unless taken); a blank one is the next PC001, PC002….
     const incoming = await request.json().catch(() => null);
-    const parsed = performanceCycleSchema.safeParse(incoming ? { ...incoming, code } : incoming);
+    const taken = await prisma.performanceCycle.findMany({ where: { companyId: scope.companyId }, select: { code: true } });
+    const resolved = typedOrNextCode(incoming?.code, taken.map((r) => r.code), 'PC');
+    if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+    const parsed = performanceCycleSchema.safeParse(incoming ? { ...incoming, code: resolved.code } : incoming);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
     }

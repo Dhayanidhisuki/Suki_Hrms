@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { assetMasterSchema } from '@/lib/validations/master';
 
@@ -33,9 +33,11 @@ export async function POST(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
   const body = await request.json();
-  // Code is server-generated (AST001, AST002…) — whatever the client sent is ignored.
+  // A typed code is kept; a blank one gets the next in sequence (AST001, AST002…).
   const taken = await prisma.assetMaster.findMany({ select: { code: true } });
-  const code = nextSequentialCode(taken.map((r) => r.code), 'AST');
+  const resolved = typedOrNextCode(body?.code, taken.map((r) => r.code), 'AST');
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const { code } = resolved;
   const parsed = assetMasterSchema.safeParse({ ...body, code });
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 

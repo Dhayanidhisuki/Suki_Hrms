@@ -2,10 +2,10 @@
 
 import { useState, useEffect } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { Alert, Button, Checkbox, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusFilterTabs } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, FormModal, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
-import { exportXlsx } from '@/lib/exportXlsx';
+import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -270,6 +270,13 @@ export default function SkillMatrixPage() {
       }
     : {};
 
+  const exportRows = () => records.map((r) => ({
+    [EMP_ID_LABEL]: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
+    Grade: r.gradeName, Type: r.itemType ?? 'COMPETENCY', Item: r.competencyName, Category: r.category,
+    Required: r.requiredLevelName, Current: r.currentLevelName, Target: r.targetLevelName ?? '',
+    Gap: r.gap, Status: r.gapStatus,
+  }));
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -278,25 +285,21 @@ export default function SkillMatrixPage() {
         description="Required vs current proficiency per employee and skill — open gaps drive training nominations."
         actions={
           <>
+            <PreviewButton
+              source={async () => xlsxBlob(exportRows(), 'Skill Matrix')} disabled={!records.length}
+              title="Skill Matrix"
+              fileName="skill-matrix.xlsx"
+              size="md"
+            />
             <Button
               variant="secondary"
-              onClick={() => exportCsv('skill-matrix.csv', records.map((r) => ({
-                [EMP_ID_LABEL]: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
-                Grade: r.gradeName, Type: r.itemType ?? 'COMPETENCY', Item: r.competencyName, Category: r.category,
-                Required: r.requiredLevelName, Current: r.currentLevelName, Target: r.targetLevelName ?? '',
-                Gap: r.gap, Status: r.gapStatus,
-              })))}
+              onClick={() => exportCsv('skill-matrix.csv', exportRows())}
             >
               Export CSV
             </Button>
             <Button
               variant="secondary"
-              onClick={() => exportXlsx('skill-matrix.xlsx', records.map((r) => ({
-                [EMP_ID_LABEL]: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
-                Grade: r.gradeName, Type: r.itemType ?? 'COMPETENCY', Item: r.competencyName, Category: r.category,
-                Required: r.requiredLevelName, Current: r.currentLevelName, Target: r.targetLevelName ?? '',
-                Gap: r.gap, Status: r.gapStatus,
-              })), 'Skill Matrix')}
+              onClick={() => exportXlsx('skill-matrix.xlsx', exportRows(), 'Skill Matrix')}
             >
               Export Excel
             </Button>

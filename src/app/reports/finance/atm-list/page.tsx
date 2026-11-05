@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -119,9 +119,12 @@ export default function AtmListPage() {
               />
             </div>
             {runId && (
-              <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/atm-list?runId=${runId}&format=csv`)}>
-                Export CSV
-              </Button>
+              <>
+                <PreviewButton source={`/api/reports/payroll/atm-list?runId=${runId}&format=csv`} title="ATM List" fileName={`atm-list-${runId}.csv`} />
+                <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/atm-list?runId=${runId}&format=csv`)}>
+                  Export CSV
+                </Button>
+              </>
             )}
           </>
         }

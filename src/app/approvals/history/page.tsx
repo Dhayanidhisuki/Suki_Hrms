@@ -12,8 +12,8 @@
 
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
-import { handleExport } from '@/lib/export-utils';
+import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { handleExport, exportBlob } from '@/lib/export-utils';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
@@ -30,6 +30,7 @@ const MODULES = [
   { value: 'promotion', label: 'Promotion' },
   { value: 'transfer', label: 'Transfer' },
   { value: 'designation-change', label: 'Designation Change' },
+  { value: 'document', label: 'Document Verification' },
 ];
 
 const STATUSES = ['pending_manager', 'pending_hr', 'draft', 'returned', 'approved', 'rejected', 'cancelled'];
@@ -191,6 +192,15 @@ export default function ApprovalHistoryPage() {
         description="Every employee request across modules, with who actioned each stage and when."
         actions={
           <>
+            {/* Preview shows the PDF export — the same file the PDF button saves. */}
+            <PreviewButton
+              source={() => exportBlob({ filename: 'approval-history', data: exportRows(), format: 'pdf', title: 'Approval History' }).then((x) => x.blob)}
+              title="Approval History — export"
+              fileName="approval-history.pdf"
+              variant="primary"
+              size="sm"
+              disabled={f.filtered.length === 0}
+            />
             {(['csv', 'excel', 'pdf'] as const).map((fmt) => (
               <Button
                 key={fmt}

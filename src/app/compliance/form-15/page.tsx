@@ -10,9 +10,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
-import { downloadUrl, exportCsv } from '@/lib/downloadUrl';
+import { csvTableBlob, downloadUrl, exportCsv } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { usePersistedState } from '@/hooks/usePersistedState';
@@ -94,12 +94,10 @@ export default function Form15Page() {
 
   // The server CSV covers the monthly register only; the yearly register is
   // already loaded, so it is exported straight from the table rows.
+  const yearHeaders = [EMP_ID_LABEL, 'Employee', 'Leave Type', 'Opening', 'Carried In', 'Accrued', 'Availed', 'Encashed', 'Lapsed', 'Closing'];
+  const yearRows = () => rows.map((r) => [r.employeeCode, r.employeeName, r.leaveType ?? '', r.opening, r.carryForwardIn, r.accrued, r.availed, r.encashed, r.lapsed, r.closing]);
   const exportYearCsv = () => {
-    exportCsv(
-      `form-15-${year}`,
-      [EMP_ID_LABEL, 'Employee', 'Leave Type', 'Opening', 'Carried In', 'Accrued', 'Availed', 'Encashed', 'Lapsed', 'Closing'],
-      rows.map((r) => [r.employeeCode, r.employeeName, r.leaveType ?? '', r.opening, r.carryForwardIn, r.accrued, r.availed, r.encashed, r.lapsed, r.closing]),
-    );
+    exportCsv(`form-15-${year}`, yearHeaders, yearRows());
   };
 
   const cat = (label: string, c: Cell, earned = true) => (
@@ -122,15 +120,24 @@ export default function Form15Page() {
       <SectionCard
         title="Period"
         actions={
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={loading || (!month && rows.length === 0)}
-            onClick={month ? () => downloadUrl(`/api/compliance/form-15?year=${year}&month=${month}&format=csv`) : exportYearCsv}
-            leftIcon={<Icon name="export" size={14} />}
-          >
-            Export CSV
-          </Button>
+          <>
+            {/* Follows the same switch as Export: the server's monthly register, or the yearly CSV built from the table. */}
+            <PreviewButton
+              disabled={loading || (!month && rows.length === 0)}
+              source={month ? `/api/compliance/form-15?year=${year}&month=${month}&format=csv` : async () => csvTableBlob(yearHeaders, yearRows())}
+              title={month ? `Form 15 — ${MONTHS[month - 1]} ${year}` : `Form 15 — ${year}`}
+              fileName={month ? `form-15-${year}-${month}.csv` : `form-15-${year}.csv`}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={loading || (!month && rows.length === 0)}
+              onClick={month ? () => downloadUrl(`/api/compliance/form-15?year=${year}&month=${month}&format=csv`) : exportYearCsv}
+              leftIcon={<Icon name="export" size={14} />}
+            >
+              Export CSV
+            </Button>
+          </>
         }
       >
         <div className="flex flex-wrap items-end gap-3">

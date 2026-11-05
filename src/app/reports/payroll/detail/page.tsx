@@ -11,7 +11,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
-  Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
+  Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner,
   StatusBadge, useToast, type Column,
 } from '@/components/ui';
 import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
@@ -379,11 +379,12 @@ export default function PayrollDetailReportPage() {
     </div>
   );
 
-  const handleExport = (full: boolean) => {
+  const exportUrl = (full: boolean) => {
     const params = new URLSearchParams({ year: String(year), month: String(month), format: 'csv' });
     if (full) params.set('view', 'full');
-    downloadUrl(`/api/reports/payroll/detail?${params.toString()}`);
+    return `/api/reports/payroll/detail?${params.toString()}`;
   };
+  const handleExport = (full: boolean) => downloadUrl(exportUrl(full));
 
   const costChartData = useMemo(() => {
     if (!data) return [];
@@ -420,9 +421,11 @@ export default function PayrollDetailReportPage() {
               onChange={(e) => setYear(Number(e.target.value))}
               className="form-control w-24"
             />
+            <PreviewButton label="Preview Summary" source={exportUrl(false)} title={`Payroll Summary — ${month}/${year}`} fileName={`payroll-detail-summary-${year}-${month}.csv`} />
             <Button variant="primary" size="sm" onClick={() => handleExport(false)}>
               Export Summary CSV
             </Button>
+            <PreviewButton label="Preview Full" source={exportUrl(true)} title={`Payroll Full Detail — ${month}/${year}`} fileName={`payroll-detail-full-${year}-${month}.csv`} />
             <Button variant="secondary" size="sm" onClick={() => handleExport(true)}>
               Export Full CSV
             </Button>

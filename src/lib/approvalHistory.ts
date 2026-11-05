@@ -15,10 +15,10 @@ import { prisma } from '@/lib/prisma';
 
 export type ApprovalModule =
   | 'leave' | 'mispunch' | 'permission' | 'on-duty' | 'wfh' | 'ot'
-  | 'promotion' | 'transfer' | 'designation-change';
+  | 'promotion' | 'transfer' | 'designation-change' | 'document';
 export const ALL_APPROVAL_MODULES: ApprovalModule[] = [
   'leave', 'mispunch', 'permission', 'on-duty', 'wfh', 'ot',
-  'promotion', 'transfer', 'designation-change',
+  'promotion', 'transfer', 'designation-change', 'document',
 ];
 
 const MODULE_LABEL: Record<ApprovalModule, string> = {
@@ -31,7 +31,23 @@ const MODULE_LABEL: Record<ApprovalModule, string> = {
   promotion: 'Promotion',
   transfer: 'Transfer',
   'designation-change': 'Designation Change',
+  document: 'Document Verification',
 };
+
+// Approvals › Document Verification: an employee's self-uploaded document is
+// the "request", the single HR/Admin verdict its one stage.
+const DOCUMENT_STATUS_TO_COMMON: Record<string, string> = {
+  Uploaded: 'pending_hr',
+  UnderVerification: 'pending_hr',
+  Verified: 'approved',
+  Rejected: 'rejected',
+  ReuploadRequired: 'returned',
+  Withdrawn: 'cancelled',
+};
+const COMMON_STATUS_TO_DOCUMENT: Record<string, string[]> = {};
+for (const [docStatus, common] of Object.entries(DOCUMENT_STATUS_TO_COMMON)) {
+  (COMMON_STATUS_TO_DOCUMENT[common] ??= []).push(docStatus);
+}
 
 // The Employees lifecycle modules run on the generic platform workflow
 // engine (WorkflowRequest), not the fixed Manager→HR pair the other modules
@@ -291,6 +307,60 @@ export async function buildApprovalHistory(params: ApprovalHistoryParams) {
             hrActionByUserId: lastAction?.actorUserId ?? null,
             hrActionAt: lastAction?.createdAt ?? r.decidedAt,
             hrRejectionReason: commonStatus === 'rejected' ? r.decisionRemark : null,
+          });
+        }
+      }
+    }
+  }
+
+  if (modules.includes('document')) {
+    const docStatuses = status ? COMMON_STATUS_TO_DOCUMENT[status] ?? [] : Object.keys(DOCUMENT_STATUS_TO_COMMON);
+    if (docStatuses.length > 0) {
+      const uploadedAt =
+        from || to
+          ? { ...(from ? { gte: new Date(`${from}T00:00:00.000Z`) } : {}), ...(to ? { lte: new Date(`${to}T23:59:59.999Z`) } : {}) }
+          : undefined;
+      const docs = await prisma.platformDocument.findMany({
+        where: {
+          companyId,
+          deletedAt: null,
+          ownerEntityType: 'EMPLOYEE',
+          uploadedByUserId: { not: null },
+          verificationStatus: { in: docStatuses },
+          ...(employeeId ? { ownerEntityId: employeeId } : {}),
+          ...(uploadedAt ? { uploadedAt } : {}),
+        },
+        orderBy: { uploadedAt: 'desc' },
+        take: limit,
+      });
+      if (docs.length > 0) {
+        const owners = await prisma.employee.findMany({
+          where: { companyId, deletedAt: null, id: { in: [...new Set(docs.map((r) => r.ownerEntityId))] } },
+          select: { id: true, userId: true, oldEmployeeCode: true, firstName: true, lastName: true },
+        });
+        const ownerById = new Map(owners.map((e) => [e.id, e]));
+        const types = await prisma.platformDocumentType.findMany({
+          where: { companyId, id: { in: [...new Set(docs.map((r) => r.documentTypeId))] } },
+          select: { id: true, name: true },
+        });
+        const typeName = new Map(types.map((t) => [t.id, t.name]));
+        for (const r of docs) {
+          const owner = ownerById.get(r.ownerEntityId);
+          // Only what the employee uploaded themselves — the same rule as the queue page.
+          if (!owner || owner.userId == null || owner.userId !== r.uploadedByUserId) continue;
+          const commonStatus = DOCUMENT_STATUS_TO_COMMON[r.verificationStatus];
+          const decided = commonStatus !== 'pending_hr' && commonStatus !== 'cancelled';
+          rows.push({
+            module: 'document', moduleLabel: MODULE_LABEL.document, id: r.id, ...empOf(owner),
+            detail: typeName.get(r.documentTypeId) ?? 'Document',
+            period: r.documentRef,
+            reason: r.verificationRemark,
+            status: commonStatus,
+            appliedAt: r.uploadedAt,
+            managerActionByUserId: null, managerActionAt: null, managerRejectionReason: null,
+            hrActionByUserId: decided ? r.verifiedByUserId : null,
+            hrActionAt: decided ? r.verifiedAt : null,
+            hrRejectionReason: commonStatus === 'rejected' || commonStatus === 'returned' ? r.verificationRemark : null,
           });
         }
       }

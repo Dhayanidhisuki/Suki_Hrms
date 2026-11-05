@@ -20,6 +20,7 @@ import { usePersistedState } from '@/hooks/usePersistedState';
 import { DataTable, SearchableSelect, ConfirmDialog, FormModal, PageHeader, Button, StatusPillTabs, useToast, type Column, type FieldDef } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 
 interface ShiftRef {
   id: number;
@@ -104,7 +105,7 @@ export default function ShiftRotationPlansPage() {
 
   const handleAdd = () => {
     setEditingId(null);
-    setInitialValues({ anchorDate: todayIso(), isActive: true });
+    setInitialValues({ code: '', anchorDate: todayIso(), isActive: true });
     setCycle([]);
     setModalOpen(true);
   };
@@ -190,7 +191,10 @@ export default function ShiftRotationPlansPage() {
   ];
 
   const fields: FieldDef[] = [
-    { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. ROT-3W' },
+    // Required and editable on Edit; optional on Add — a blank code is assigned by the server (ROT001…).
+    editingId
+      ? { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. ROT-3W' }
+      : codeField({ helpText: `e.g. ROT-3W. ${AUTO_CODE_HELP}` }),
     { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. 3-Week Rotation' },
     {
       name: 'anchorDate',

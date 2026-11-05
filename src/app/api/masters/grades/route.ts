@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { gradeSchema } from '@/lib/validations/master';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 
 const designationSelect = {
   designation: { select: { id: true, name: true } },
@@ -24,10 +24,12 @@ export async function GET(request: NextRequest) {
   const where = {
     deletedAt: null,
     ...(status === 'active' ? { isActive: true } : status === 'inactive' ? { isActive: false } : {}),
-    ...(designationId
-      ? { OR: [{ designationId: parseInt(designationId) }, { designationMappings: { some: { designationId: parseInt(designationId) } } }] }
-      : {}),
-    ...(search ? { OR: [{ code: { contains: search } }, { name: { contains: search } }] } : {}),
+    AND: [
+      ...(designationId
+        ? [{ OR: [{ designationId: parseInt(designationId) }, { designationMappings: { some: { designationId: parseInt(designationId) } } }] }]
+        : []),
+      ...(search ? [{ OR: [{ code: { contains: search } }, { name: { contains: search } }] }] : []),
+    ],
   };
 
   const [data, total] = await Promise.all([
@@ -56,19 +58,12 @@ export async function POST(request: NextRequest) {
     if (found.length !== idsToCheck.length) return NextResponse.json({ error: 'Designation not found' }, { status: 400 });
   }
 
-  // The admin may type their own code; left blank, one is auto-generated
-  // (GRD001…). Either way Grade.code is globally unique even after a soft
-  // delete, so a typed code is checked against deleted rows too.
-  const trimmedCode = requestedCode?.trim();
-  let code: string;
-  if (trimmedCode) {
-    const existing = await prisma.grade.findFirst({ where: { code: trimmedCode }, select: { id: true } });
-    if (existing) return NextResponse.json({ error: 'Validation failed', details: { fieldErrors: { code: ['Code already in use'] } } }, { status: 400 });
-    code = trimmedCode;
-  } else {
-    const existingCodes = await prisma.grade.findMany({ select: { code: true } });
-    code = nextSequentialCode(existingCodes.map((c) => c.code), 'GRD');
-  }
+  // A typed code is kept, a blank one generated (GRD001…) — scan deleted rows too since
+  // Grade.code is globally unique even after a soft delete.
+  const existingCodes = await prisma.grade.findMany({ select: { code: true } });
+  const resolved = typedOrNextCode(requestedCode, existingCodes.map((c) => c.code), 'GRD');
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const { code } = resolved;
 
   const record = await prisma.grade.create({
     data: {

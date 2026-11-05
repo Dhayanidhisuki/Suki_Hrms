@@ -1,6 +1,6 @@
 /**
  * GET  /api/jd-master — paginated list (search/filters + usageCount)
- * POST /api/jd-master — create (auto jdCode). Duplicate Active JD for the
+ * POST /api/jd-master — create (typed jdCode kept if free, blank → next JD0001…). Duplicate Active JD for the
  * same department + designation returns a warning unless acknowledgeDuplicate.
  */
 
@@ -103,6 +103,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
+  // A JD Code the admin typed is kept, unless any JD (deleted ones included — the
+  // unique index still holds their codes) already has it; blank gets the next JD0001….
+  const typedJdCode = String(body.jdCode ?? '').trim();
+  if (typedJdCode.length > 40) return NextResponse.json({ error: 'JD Code must be at most 40 characters' }, { status: 400 });
+  if (typedJdCode) {
+    const taken = await prisma.jobDescription.findFirst({ where: { jdCode: typedJdCode }, select: { id: true } });
+    if (taken) return NextResponse.json({ error: `Code "${typedJdCode}" is already in use` }, { status: 409 });
+  }
+
   const { departmentId, designationId, title, description, status, acknowledgeDuplicate } = parsed.data;
   const tags = normalizeTags(parsed.data.tags);
   const minExperienceYears = parsed.data.minExperienceYears ?? null;
@@ -138,7 +147,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const created = await prisma.$transaction(async (tx) => {
-      const jdCode = await allocateJdCode(tx);
+      const jdCode = typedJdCode || (await allocateJdCode(tx));
       const record = await tx.jobDescription.create({
         data: {
           jdCode,

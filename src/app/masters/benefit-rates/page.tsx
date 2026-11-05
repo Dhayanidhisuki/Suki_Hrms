@@ -10,6 +10,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldOption } from '@/components/ui';
+import { codeField } from '@/components/ui/codeField';
 
 interface BenefitComponent {
   id: number;
@@ -63,8 +64,8 @@ export default function BenefitRatesPage() {
 
   const fields: FieldDef[] = [
     { name: 'companyId', label: 'Company', type: 'select', required: true, options: companyOptions },
-    // Code is assigned by the server on save (BEN001…) — not asked for on Add, shown read-only on Edit.
-    ...(editingId ? [{ name: 'code', label: 'Benefit Code', type: 'text', disabled: true, helpText: 'Generated automatically' } as FieldDef] : []),
+    // Code is optional on Add (blank → the server assigns BEN001…), shown read-only on Edit.
+    editingId ? { name: 'code', label: 'Benefit Code', type: 'text', disabled: true, helpText: 'Generated automatically' } : codeField({ label: 'Benefit Code' }),
     { name: 'name', label: 'Benefit Name', type: 'text', required: true, placeholder: 'e.g. Canteen Token' },
     {
       name: 'calcMode',

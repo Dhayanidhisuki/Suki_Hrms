@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { levelSchema } from '@/lib/validations/master';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 
 const gradeSelect = { grade: { select: { id: true, name: true } } };
 
@@ -43,10 +43,12 @@ export async function POST(request: NextRequest) {
   const grade = await prisma.grade.findFirst({ where: { id: parsed.data.gradeId, deletedAt: null }, select: { id: true } });
   if (!grade) return NextResponse.json({ error: 'Grade not found' }, { status: 400 });
 
-  // Code is server-generated (LVL001…). Globally unique scanning keeps the
+  // A typed code is kept; a blank one is generated (LVL001…). Globally unique scanning keeps the
   // per-grade unique constraint satisfied.
   const existingCodes = await prisma.level.findMany({ select: { code: true } });
-  const code = nextSequentialCode(existingCodes.map((c) => c.code), 'LVL');
+  const resolved = typedOrNextCode(parsed.data.code, existingCodes.map((c) => c.code), 'LVL');
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const { code } = resolved;
 
   const record = await prisma.level.create({ data: { ...parsed.data, code }, include: gradeSelect });
   return NextResponse.json(record, { status: 201 });

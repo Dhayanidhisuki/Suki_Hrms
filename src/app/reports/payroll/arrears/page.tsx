@@ -8,9 +8,9 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, StatusPillTabs, statusTone, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, SectionCard, Spinner, StatusBadge, StatusPillTabs, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
-import { exportCsv, downloadUrl } from '@/lib/downloadUrl';
+import { csvTableBlob, exportCsv, downloadUrl } from '@/lib/downloadUrl';
 import Icon from '@/components/layout/NavIcons';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -109,6 +109,9 @@ export default function ArrearsReportPage() {
     { key: 'calculatedAt', label: 'Calculated', render: (r) => formatDate(r.calculatedAt) },
   ], []);
 
+  const exportHeaders = ['Employee', EMP_ID_LABEL, 'Source', 'From', 'To', 'Old Gross', 'Revised Gross', 'Gross Arrear', 'PF', 'ESI', 'Net Arrear', 'Status', 'Calculated'];
+  const exportRows = () => shown.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), empId(r.employee), r.salaryRevisionRequest?.revisionType ?? '', ym(r.arrearFromYear, r.arrearFromMonth), ym(r.arrearToYear, r.arrearToMonth), r.oldGross, r.revisedGross, r.grossArrearTotal, r.pfArrearTotal, r.esiArrearTotal, r.netArrearTotal, r.status, formatDate(r.calculatedAt)]);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -119,10 +122,12 @@ export default function ArrearsReportPage() {
 
       <SectionCard title="Salary Arrears" actions={
           <div className="flex gap-2">
+            <PreviewButton source="/api/payroll/arrears?format=csv" title="Arrear Sheet (KUN)" fileName="arrear-sheet.csv" />
             <Button variant="secondary" size="sm" onClick={() => downloadUrl('/api/payroll/arrears?format=csv')} leftIcon={<Icon name="export" size={14} />}>
               Arrear Sheet (KUN)
             </Button>
-            <Button variant="primary" size="sm" onClick={() => exportCsv('arrears', ['Employee', EMP_ID_LABEL, 'Source', 'From', 'To', 'Old Gross', 'Revised Gross', 'Gross Arrear', 'PF', 'ESI', 'Net Arrear', 'Status', 'Calculated'], shown.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), empId(r.employee), r.salaryRevisionRequest?.revisionType ?? '', ym(r.arrearFromYear, r.arrearFromMonth), ym(r.arrearToYear, r.arrearToMonth), r.oldGross, r.revisedGross, r.grossArrearTotal, r.pfArrearTotal, r.esiArrearTotal, r.netArrearTotal, r.status, formatDate(r.calculatedAt)]))}>
+            <PreviewButton source={async () => csvTableBlob(exportHeaders, exportRows())} disabled={!shown.length} title="Arrears Report" fileName="arrears.csv" />
+            <Button variant="primary" size="sm" onClick={() => exportCsv('arrears', exportHeaders, exportRows())}>
               Export CSV
             </Button>
           </div>

@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -247,9 +247,12 @@ export default function FinanceReportPage({ type }: { type: FinanceReportType })
             />
           </div>
           {run && (
-            <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/reports/finance/${type}?runId=${run.id}&format=csv`)}>
-              Download CSV
-            </Button>
+            <>
+              <PreviewButton source={`/api/reports/finance/${type}?runId=${run.id}&format=csv`} title={`${cfg.title} — ${MONTHS[run.month - 1]} ${run.year}`} fileName={`${type}-${run.year}-${run.month}.csv`} />
+              <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/reports/finance/${type}?runId=${run.id}&format=csv`)}>
+                Download CSV
+              </Button>
+            </>
           )}
         </div>
       </SectionCard>

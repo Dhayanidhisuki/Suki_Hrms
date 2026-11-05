@@ -9,7 +9,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { DoorOpen } from 'lucide-react';
-import { useToast } from '@/components/ui';
+import { PreviewButton, useToast } from '@/components/ui';
 import { fetchCurrentUser, type CurrentUser } from '@/lib/currentUser';
 import LiveCameraCapture from './LiveCameraCapture';
 import QrCameraScanner from './QrCameraScanner';
@@ -350,6 +350,12 @@ export default function GateScanBox({ mode = 'auto', onDone, autoToken }: { mode
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <PreviewButton
+              size="md"
+              source={`/api/visitor/gate-passes/${checkedInPass.id}/mini-pass.pdf`}
+              title={`Mini pass — ${checkedInPass.gatePassNo}`}
+              fileName={`mini-pass-${checkedInPass.gatePassNo}.pdf`}
+            />
             <a
               href={`/api/visitor/gate-passes/${checkedInPass.id}/mini-pass.pdf`}
               target="_blank"

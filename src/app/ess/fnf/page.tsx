@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { PageHeader, Spinner, StatusBadge } from '@/components/ui';
+import { FilePreviewModal, PageHeader, Spinner, StatusBadge } from '@/components/ui';
 import FnFOverview, { type FnFOverviewSettlement } from '@/components/fnf/FnFOverview';
 import { ESS_VISIBLE_WITH_AMOUNTS, FNF_STATUS_TONE } from '@/lib/fnf/workflow';
 
@@ -14,6 +14,7 @@ export default function EssFnfPage() {
   const [rows, setRows] = useState<EssRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [previewId, setPreviewId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -80,16 +81,35 @@ export default function EssFnfPage() {
             <FnFOverview settlement={s} lines={s.lines ?? []} readOnly maskAccount />
           )}
           {s.id && ESS_VISIBLE_WITH_AMOUNTS.has(s.status) && (
-            <a
-              href={`/api/ess/fnf/pdf?id=${s.id}`}
-              className="mt-3 inline-block text-sm font-medium hover:underline"
-              style={{ color: 'var(--primary)' }}
-            >
-              Download statement
-            </a>
+            <div className="mt-3 flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => setPreviewId(s.id ?? null)}
+                className="text-sm font-medium hover:underline"
+                style={{ color: 'var(--primary)' }}
+              >
+                Preview statement
+              </button>
+              <a
+                href={`/api/ess/fnf/pdf?id=${s.id}`}
+                className="text-sm font-medium hover:underline"
+                style={{ color: 'var(--primary)' }}
+              >
+                Download statement
+              </a>
+            </div>
           )}
         </div>
       ))}
+      {previewId != null && (
+        <FilePreviewModal
+          open
+          onClose={() => setPreviewId(null)}
+          title="Full & Final settlement statement"
+          source={`/api/ess/fnf/pdf?id=${previewId}`}
+          fileName={`fnf-statement-${previewId}.pdf`}
+        />
+      )}
     </div>
   );
 }

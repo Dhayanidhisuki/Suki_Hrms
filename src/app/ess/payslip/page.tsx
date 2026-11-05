@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { PayslipView, fmt, type PayrollLineDetail } from '@/components/payroll/PayslipView';
-import { Button, DataTable, PageHeader, StatusBadge, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, StatusBadge, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
@@ -150,6 +150,12 @@ export default function EssPayslipPage() {
               <Button size="xs" variant="secondary" onClick={() => setSelectedId(row.id)}>
                 View
               </Button>
+              <PreviewButton
+                size="xs"
+                source={`/api/workforce/my-payslips/${row.id}/pdf`}
+                title={`Payslip — ${monthLabel(row.payrollRun.year, row.payrollRun.month)}`}
+                fileName={`payslip-${row.payrollRun.year}-${String(row.payrollRun.month).padStart(2, '0')}.pdf`}
+              />
               <Button
                 size="xs"
                 variant="secondary"

@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 
@@ -161,6 +161,13 @@ export default function BudgetComparisonPage() {
         <div className="w-72">
           <SearchableSelect options={runOptions} value={runId ?? undefined} onChange={(v) => setRunId(v === '' ? null : Number(v))} placeholder="Select payroll run" />
         </div>
+        <PreviewButton
+          size="md"
+          disabled={!runId}
+          source={`/api/reports/finance/budget-comparison?runId=${runId}&format=csv`}
+          title={`Budget Comparison${run ? ` — ${MONTHS[run.month - 1]} ${run.year}` : ''}`}
+          fileName={`budget-comparison-${runId}.csv`}
+        />
         <Button variant="secondary" disabled={!runId} onClick={() => downloadUrl(`/api/reports/finance/budget-comparison?runId=${runId}&format=csv`)}>
           Export CSV
         </Button>

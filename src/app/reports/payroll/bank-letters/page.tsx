@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { formatDate } from '@/lib/format-date';
 import { inr } from '@/lib/payrollSummaryTypes';
@@ -68,10 +68,11 @@ export default function BankStatementPage() {
   }, [runId, load]);
 
   // One bank's salary credit request letter as PDF (the company template when uploaded).
-  const letterPdf = useCallback(
-    (bank: string) => downloadUrl(`/api/reports/payroll/bank-letters?runId=${runId}&format=pdf&bank=${encodeURIComponent(bank)}`),
+  const letterUrl = useCallback(
+    (bank: string) => `/api/reports/payroll/bank-letters?runId=${runId}&format=pdf&bank=${encodeURIComponent(bank)}`,
     [runId]
   );
+  const letterPdf = useCallback((bank: string) => downloadUrl(letterUrl(bank)), [letterUrl]);
 
   const summaryColumns = useMemo<Column<BankGroup>[]>(() => [
     { key: 'bank', label: 'Bank', sortable: true, render: (r) => <span className="font-medium">{r.bank}</span> },
@@ -85,14 +86,17 @@ export default function BankStatementPage() {
             {openBank === r.id ? 'Hide' : 'View'} Letter
           </Button>
           {r.bank !== 'Missing bank details' && (
-            <Button size="xs" variant="secondary" onClick={() => letterPdf(r.bank)}>
-              <Download className="mr-1 inline h-3.5 w-3.5" />PDF
-            </Button>
+            <>
+              <PreviewButton size="xs" source={letterUrl(r.bank)} title={`Salary Credit Letter — ${r.bank}`} fileName={`bank-letter-${r.bank}.pdf`} />
+              <Button size="xs" variant="secondary" onClick={() => letterPdf(r.bank)}>
+                <Download className="mr-1 inline h-3.5 w-3.5" />PDF
+              </Button>
+            </>
           )}
         </div>
       ),
     },
-  ], [openBank, letterPdf]);
+  ], [openBank, letterPdf, letterUrl]);
 
   interface EmpRow { id: number; code: string; name: string; account: string | null; ifsc: string | null; net: number }
   const empColumns = useMemo<Column<EmpRow>[]>(
@@ -125,9 +129,12 @@ export default function BankStatementPage() {
               />
             </div>
             {runId && (
-              <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/bank-letters?runId=${runId}&format=csv`)}>
-                Export CSV
-              </Button>
+              <>
+                <PreviewButton source={`/api/reports/payroll/bank-letters?runId=${runId}&format=csv`} title="Bank Statement" fileName={`bank-statement-${runId}.csv`} />
+                <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/bank-letters?runId=${runId}&format=csv`)}>
+                  Export CSV
+                </Button>
+              </>
             )}
           </>
         }
@@ -166,6 +173,9 @@ export default function BankStatementPage() {
                   </p>
                 </div>
                 <div className="mt-5 flex justify-end gap-2">
+                  {open.bank !== 'Missing bank details' && (
+                    <PreviewButton variant="chip" className="print:hidden" source={letterUrl(open.bank)} title={`Salary Credit Letter — ${open.bank}`} fileName={`bank-letter-${open.bank}.pdf`} />
+                  )}
                   {open.bank !== 'Missing bank details' && (
                     <button
                       className="rounded-lg border px-3 py-1 text-xs font-semibold print:hidden"

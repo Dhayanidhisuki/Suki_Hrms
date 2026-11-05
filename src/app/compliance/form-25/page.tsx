@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, PageHeader, SearchableSelect, SectionCard, Spinner, useToast } from '@/components/ui';
+import { Button, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { usePersistedState } from '@/hooks/usePersistedState';
@@ -79,9 +79,12 @@ export default function Form25Page() {
       />
 
       <SectionCard title="Month" actions={
-        <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/compliance/form-25?year=${year}&month=${month}&format=csv`)} leftIcon={<Icon name="export" size={14} />}>
-          Export CSV
-        </Button>
+        <>
+          <PreviewButton source={`/api/compliance/form-25?year=${year}&month=${month}&format=csv`} title={`Form 25 — Muster Roll · ${month}/${year}`} fileName={`form-25-${year}-${month}.csv`} />
+          <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/compliance/form-25?year=${year}&month=${month}&format=csv`)} leftIcon={<Icon name="export" size={14} />}>
+            Export CSV
+          </Button>
+        </>
       }>
         <div className="flex flex-wrap gap-3 print:hidden">
           <div className="w-40"><SearchableSelect options={monthOptions} value={month} onChange={(v) => setMonth(Number(v))} /></div>

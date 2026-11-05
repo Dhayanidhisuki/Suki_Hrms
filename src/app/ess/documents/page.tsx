@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Button, ConfirmDialog, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, Tabs, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Button, ConfirmDialog, DataTable, FilePreviewModal, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, Tabs, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import Icon from '@/components/layout/NavIcons';
@@ -97,6 +97,7 @@ export default function EssDocumentsPage() {
   const [expiryDate, setExpiryDate] = useState('');
   const [uploading, setUploading] = useState(false);
   const [withdrawDoc, setWithdrawDoc] = useState<DocRow | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<DocRow | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<File | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -499,6 +500,14 @@ export default function EssDocumentsPage() {
                 type="button"
                 className="mr-3 text-xs font-medium hover:underline"
                 style={{ color: 'var(--primary)' }}
+                onClick={() => setPreviewDoc(d)}
+              >
+                Preview
+              </button>
+              <button
+                type="button"
+                className="mr-3 text-xs font-medium hover:underline"
+                style={{ color: 'var(--primary)' }}
                 onClick={() =>
                   downloadFile(`/api/platform/document/${d.id}/download`, d.originalFileName).catch((err) =>
                     toast.error(err instanceof Error ? err.message : 'Download failed'),
@@ -527,6 +536,16 @@ export default function EssDocumentsPage() {
           )}
         />
         </div>
+      )}
+
+      {previewDoc && (
+        <FilePreviewModal
+          open
+          onClose={() => setPreviewDoc(null)}
+          title={`${previewDoc.documentTypeName} — ${previewDoc.originalFileName}`}
+          source={`/api/platform/document/${previewDoc.id}/download`}
+          fileName={previewDoc.originalFileName}
+        />
       )}
 
       <ConfirmDialog

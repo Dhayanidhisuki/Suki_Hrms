@@ -7,7 +7,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { otIncentiveSlabSchema } from '@/lib/validations/master';
@@ -43,11 +43,12 @@ export async function POST(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 
-  // Code is server-generated (OTS001, OTS002…) — whatever the client sent is ignored.
+  // A typed code is kept unless this company already has it; blank gets the next OTS001, OTS002…
   const taken = await prisma.oTIncentiveSlab.findMany({ where: { companyId: scope.companyId }, select: { code: true } });
-  const code = nextSequentialCode(taken.map((r) => r.code), 'OTS');
   const incoming = await request.json().catch(() => null);
-  const parsed = otIncentiveSlabSchema.safeParse(incoming ? { ...incoming, code } : incoming);
+  const resolved = typedOrNextCode(incoming?.code, taken.map((r) => r.code), 'OTS');
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const parsed = otIncentiveSlabSchema.safeParse(incoming ? { ...incoming, code: resolved.code } : incoming);
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }

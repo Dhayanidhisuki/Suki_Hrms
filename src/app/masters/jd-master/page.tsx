@@ -18,6 +18,7 @@ import {
   KPIGrid,
   OverlayModal,
   PageHeader,
+  PreviewButton,
   SearchableSelect,
   SectionCard,
   useToast,
@@ -30,6 +31,7 @@ import Icon from '@/components/layout/NavIcons';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import { formatDate } from '@/lib/format-date';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import { codeField } from '@/components/ui/codeField';
 
 interface OrgOption {
   id: number;
@@ -237,11 +239,15 @@ export default function JdMasterPage() {
     else setViewing(row);
   };
 
-  const handleExport = async () => {
+  const exportUrl = () => {
     const params = queryParams();
     params.delete('page');
     params.delete('limit');
-    const res = await fetch(`/api/masters/jd-master/export?${params}`);
+    return `/api/masters/jd-master/export?${params}`;
+  };
+
+  const handleExport = async () => {
+    const res = await fetch(exportUrl());
     if (!res.ok) {
       toast.error('Export failed');
       return;
@@ -287,16 +293,19 @@ export default function JdMasterPage() {
       label: 'File',
       render: (row) =>
         row.jdFileUrl ? (
-          <a
-            href={row.jdFileUrl}
-            className="inline-flex items-center gap-1 text-xs font-semibold hover:underline"
-            style={{ color: 'var(--primary)' }}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <Icon name="document" size={14} />
-            Download
-          </a>
+          <span className="inline-flex items-center gap-1">
+            <PreviewButton variant="icon" source={row.jdFileUrl} title={`${row.jdCode} — ${row.title}`} fileName={`${row.jdCode}${row.jdFileExt ?? ''}`} />
+            <a
+              href={row.jdFileUrl}
+              className="inline-flex items-center gap-1 text-xs font-semibold hover:underline"
+              style={{ color: 'var(--primary)' }}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <Icon name="document" size={14} />
+              Download
+            </a>
+          </span>
         ) : (
           <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
             No file
@@ -315,6 +324,7 @@ export default function JdMasterPage() {
         description="Job descriptions per department + designation — the document a job posting is raised against. Every edit keeps a version snapshot."
         actions={
           <>
+            <PreviewButton size="md" source={exportUrl()} title="JD Master export" fileName="jd-master.xlsx" />
             <Button variant="secondary" onClick={handleExport} leftIcon={<Icon name="export" size={16} />}>
               Export
             </Button>
@@ -511,6 +521,9 @@ function JdForm({
 
   const fields = useMemo<FieldDef[]>(
     () => [
+      // Add only (Edit has no code field): a typed JD Code is kept, a blank one is
+      // assigned by the server (JD0001…).
+      ...(editing ? [] : [codeField({ name: 'jdCode', label: 'JD Code' })]),
       {
         name: 'departmentId',
         label: 'Department',
@@ -533,7 +546,7 @@ function JdForm({
       { name: 'maxExperienceYears', label: 'Max experience (years)', type: 'number', min: 0, max: 60, step: '0.5', placeholder: 'e.g. 5' },
       { name: 'salaryPackage', label: 'Salary package', type: 'text', placeholder: 'e.g. 4–6 LPA', span: 'full' },
     ],
-    [departments, designations]
+    [departments, designations, editing]
   );
 
   // Memoized: FormModal re-seeds its values whenever this reference changes.
@@ -549,7 +562,7 @@ function JdForm({
             maxExperienceYears: editing.maxExperienceYears ?? '',
             salaryPackage: editing.salaryPackage ?? '',
           }
-        : {},
+        : { jdCode: '' },
     [editing]
   );
 
@@ -568,6 +581,7 @@ function JdForm({
     }
 
     const form = new FormData();
+    if (!editing && asText(values.jdCode).trim()) form.set('jdCode', asText(values.jdCode).trim());
     form.set('departmentId', asText(values.departmentId));
     form.set('designationId', asText(values.designationId));
     form.set('title', asText(values.title).trim());
@@ -621,15 +635,28 @@ function JdForm({
         <p className="text-xs font-normal" style={{ color: 'var(--text-muted)' }}>
           Upload the full job description: title, description, roles, work, and skills. Download a blank PDF if you need a template.
         </p>
-        <a href="/api/masters/jd-master/sample-pdf" className="w-fit text-xs font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
-          Download JD document template (PDF)
-        </a>
+        <div className="flex flex-wrap items-center gap-2">
+          <PreviewButton variant="chip" source="/api/masters/jd-master/sample-pdf" title="JD document template" fileName="jd-document-template.pdf" />
+          <a href="/api/masters/jd-master/sample-pdf" className="w-fit text-xs font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
+            Download JD document template (PDF)
+          </a>
+        </div>
         <FilePicker
           accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           fileName={file?.name ?? (editing?.jdFileUrl ? 'A file is already attached' : null)}
           hint="PDF, .doc or .docx — max 10 MB"
           onChange={setFile}
         />
+        {!file && editing?.jdFileUrl && (
+          <PreviewButton
+            variant="chip"
+            className="w-fit"
+            label="Preview attached file"
+            source={editing.jdFileUrl}
+            title={`${editing.jdCode} — ${editing.title}`}
+            fileName={`${editing.jdCode}${editing.jdFileExt ?? ''}`}
+          />
+        )}
         {!file && !editing?.jdFileUrl && (
           <span className="form-hint mt-0">No file attached — recommended, but you can save without one.</span>
         )}
@@ -1022,12 +1049,14 @@ function BulkUploadModal({
               uploading the sample CSV (or the ZIP pack) attaches the document to each JD.
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
+              <PreviewButton source="/templates/jd-master-sample.csv" title="JD Master — sample CSV" fileName="jd-master-sample.csv" />
               <Button variant="primary" size="sm" onClick={downloadSampleCsv} disabled={downloading !== null} loading={downloading === 'csv'}>
                 Download sample CSV
               </Button>
               <Button variant="secondary" size="sm" onClick={downloadSampleZip} disabled={downloading !== null} loading={downloading === 'zip'}>
                 Download CSV + PDFs (ZIP)
               </Button>
+              <PreviewButton source="/api/masters/jd-master/sample-pdf" title="Blank JD PDF template" fileName="jd-document-template.pdf" />
               <Button variant="secondary" size="sm" onClick={downloadSamplePdf} disabled={downloading !== null} loading={downloading === 'pdf'}>
                 Blank JD PDF template
               </Button>

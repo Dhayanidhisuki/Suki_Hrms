@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SectionCard } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
+import { codeField } from '@/components/ui/codeField';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface Program {
@@ -26,6 +27,10 @@ interface Program {
   refresherFrequency: string | null;
   estimatedCost: string | number | null;
 }
+
+// Add: type a code or leave it blank for the next TPR### in sequence.
+// Edit: the code is shown read-only.
+const addCodeField: FieldDef = codeField();
 
 const fields: FieldDef[] = [
   { name: 'code', label: 'Code', type: 'text', disabled: true, placeholder: 'Generated automatically' },
@@ -145,7 +150,6 @@ export default function TrainingProgramsPage() {
 
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
     const payload = { ...values };
-    if (editingId == null) delete payload.code;
     const url = editingId ? `/api/training-programs/${editingId}` : '/api/training-programs';
     const method = editingId ? 'PUT' : 'POST';
     const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -212,7 +216,7 @@ export default function TrainingProgramsPage() {
 
       <FormModal
         title={editingId ? 'Edit Program' : 'Add Program'}
-        fields={editingId ? allFields : allFields.filter((f) => f.name !== 'code')}
+        fields={editingId ? allFields : allFields.map((f) => (f.name === 'code' ? addCodeField : f))}
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}

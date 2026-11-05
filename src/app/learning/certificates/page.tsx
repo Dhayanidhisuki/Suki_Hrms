@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusFilterTabs } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
+import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -110,7 +111,10 @@ export default function CertificatesPage() {
         value: s.id,
       })),
     },
-    { name: 'certificateNumber', label: 'Certificate No.', type: 'text', helpText: 'Leave blank to auto-generate (CERT####).' },
+    // Add: the shared optional code field (blank = next CERT####). Edit keeps the plain field.
+    editingId
+      ? { name: 'certificateNumber', label: 'Certificate No.', type: 'text', helpText: 'Leave blank to auto-generate (CERT####).' }
+      : codeField({ name: 'certificateNumber', label: 'Certificate No.', helpText: `e.g. CERT0001. ${AUTO_CODE_HELP}` }),
     { name: 'issueDate', label: 'Issue Date', type: 'date' },
     { name: 'expiryDate', label: 'Expiry Date', type: 'date' },
     { name: 'filePath', label: 'Certificate File Path / URL', type: 'text' },

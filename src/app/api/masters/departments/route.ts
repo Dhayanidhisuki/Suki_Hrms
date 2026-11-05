@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { nextAutoCode } from '@/lib/recruitment/auto-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { departmentSchema } from '@/lib/validations/master';
 import { currentHeadcounts } from '@/lib/master-headcount';
@@ -67,6 +68,9 @@ export async function POST(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
   const body = await request.json();
+  // A typed code is kept (the duplicate check below still applies); a blank one
+  // gets the next in sequence (DEPT001, DEPT002…).
+  if (body && !String(body.code ?? '').trim()) body.code = await nextAutoCode('department', 'code', 'DEPT');
   const parsed = departmentSchema.safeParse(body);
 
   if (!parsed.success) {

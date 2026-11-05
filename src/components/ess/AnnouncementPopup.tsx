@@ -13,8 +13,10 @@ import {
   FileText,
   Megaphone,
   Info,
+  Eye,
   type LucideIcon,
 } from "lucide-react";
+import { FilePreviewModal } from "@/components/ui";
 
 interface UnreadAnnouncement {
   id: number;
@@ -153,6 +155,31 @@ interface CardProps {
   busy: boolean;
   isLast: boolean;
   onConfirm: () => void;
+  /** Opens the attachment (image, PDF, …) full-size in the file preview. */
+  onPreview: () => void;
+}
+
+/** Name the attachment downloads under — the last path segment of its URL. */
+function attachmentName(url: string) {
+  return decodeURIComponent(url.split("?")[0].split("/").pop() || "attachment");
+}
+
+/**
+ * The file preview sits on the page-level overlay layer, below this popup's
+ * z-[80] backdrop — so while it is open the card is swapped out for it rather
+ * than stacked under it, and closing the preview brings the card back.
+ */
+function AttachmentPreview({ item, onClose }: { item: UnreadAnnouncement; onClose: () => void }) {
+  if (!item.attachmentUrl) return null;
+  return (
+    <FilePreviewModal
+      open
+      onClose={onClose}
+      title={item.title}
+      source={item.attachmentUrl}
+      fileName={attachmentName(item.attachmentUrl)}
+    />
+  );
 }
 
 /**
@@ -163,7 +190,7 @@ interface CardProps {
  * category gets the same polish — including the attachment image, which only
  * the old default card used to show.
  */
-function AnnouncementCard({ current, queue, index, busy, isLast, onConfirm }: CardProps) {
+function AnnouncementCard({ current, queue, index, busy, isLast, onConfirm, onPreview }: CardProps) {
   const theme = themeFor(current.category);
   const Icon = theme.icon;
   const isUrgent = current.category === "URGENT";
@@ -209,6 +236,17 @@ function AnnouncementCard({ current, queue, index, busy, isLast, onConfirm }: Ca
         />
       )}
 
+      {current.attachmentUrl && (
+        <button
+          type="button"
+          onClick={onPreview}
+          className="mt-2 inline-flex items-center gap-1 text-xs font-semibold underline-offset-2 hover:underline"
+          style={{ color: theme.titleColor }}
+        >
+          <Eye size={13} strokeWidth={2.25} /> Preview attachment
+        </button>
+      )}
+
       {queue.length > 1 && (
         <p className="mt-3 text-[11px] font-semibold" style={{ color: theme.labelColor }}>
           {index + 1} of {queue.length}
@@ -244,6 +282,8 @@ const POPUP_KEYFRAMES = (
  * already happened (or wasn't needed) by the time this opens.
  */
 export function AnnouncementViewModal({ item, onClose }: { item: UnreadAnnouncement; onClose: () => void }) {
+  const [previewing, setPreviewing] = useState(false);
+  if (previewing) return <AttachmentPreview item={item} onClose={() => setPreviewing(false)} />;
   return (
     <div
       className="fixed inset-0 z-[80] flex items-center justify-center p-4 backdrop-blur-sm"
@@ -254,7 +294,7 @@ export function AnnouncementViewModal({ item, onClose }: { item: UnreadAnnouncem
       onClick={onClose}
     >
       <div onClick={(e) => e.stopPropagation()}>
-        <AnnouncementCard current={item} queue={[item]} index={0} busy={false} isLast onConfirm={onClose} />
+        <AnnouncementCard current={item} queue={[item]} index={0} busy={false} isLast onConfirm={onClose} onPreview={() => setPreviewing(true)} />
       </div>
       {POPUP_KEYFRAMES}
     </div>
@@ -276,6 +316,7 @@ export function AnnouncementPopup() {
   const [queue, setQueue] = useState<UnreadAnnouncement[]>([]);
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const startedRef = useRef(false);
 
   useEffect(() => {
@@ -313,6 +354,8 @@ export function AnnouncementPopup() {
 
   const isLast = index === queue.length - 1;
 
+  if (previewing) return <AttachmentPreview item={current} onClose={() => setPreviewing(false)} />;
+
   return (
     <div
       className="fixed inset-0 z-[80] flex items-center justify-center p-4 backdrop-blur-sm"
@@ -321,7 +364,7 @@ export function AnnouncementPopup() {
       aria-modal="true"
       aria-label={`Announcement: ${current.title}`}
     >
-      <AnnouncementCard current={current} queue={queue} index={index} busy={busy} isLast={isLast} onConfirm={() => void confirm()} />
+      <AnnouncementCard current={current} queue={queue} index={index} busy={busy} isLast={isLast} onConfirm={() => void confirm()} onPreview={() => setPreviewing(true)} />
       {POPUP_KEYFRAMES}
     </div>
   );

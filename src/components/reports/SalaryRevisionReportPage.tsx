@@ -7,9 +7,9 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, StatusPillTabs, statusTone, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, SectionCard, Spinner, StatusBadge, StatusPillTabs, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
-import { exportCsv } from '@/lib/downloadUrl';
+import { csvTableBlob, exportCsv } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -109,14 +109,20 @@ export default function SalaryRevisionReportPage({ eyebrow, title, description }
     { key: 'createdAt', label: 'Raised', render: (r) => formatDate(r.createdAt) },
   ], []);
 
+  const exportHeaders = ['Employee', EMP_ID_LABEL, 'Type', 'Old Gross', 'Inc %', 'Increment', 'Revised Gross', 'Effective', 'Arrear', 'Status'];
+  const exportRows = () => shown.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), empId(r.employee), r.revisionType, r.incrementPercent ?? '', r.incrementAmount ?? '', r.revisedGross, formatDate(r.effectiveFrom), r.arrear ? r.arrear.netArrearTotal : '', r.status]);
+
   return (
     <div className="space-y-6">
       <PageHeader eyebrow={eyebrow} title={title} description={description} />
 
       <SectionCard title={title} actions={
-          <Button variant="primary" size="sm" onClick={() => exportCsv('salary_revisions', ['Employee', EMP_ID_LABEL, 'Type', 'Old Gross', 'Inc %', 'Increment', 'Revised Gross', 'Effective', 'Arrear', 'Status'], shown.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), empId(r.employee), r.revisionType, r.incrementPercent ?? '', r.incrementAmount ?? '', r.revisedGross, formatDate(r.effectiveFrom), r.arrear ? r.arrear.netArrearTotal : '', r.status]))}>
-            Export CSV
-          </Button>
+          <>
+            <PreviewButton source={async () => csvTableBlob(exportHeaders, exportRows())} disabled={!shown.length} title={title} fileName="salary_revisions.csv" />
+            <Button variant="primary" size="sm" onClick={() => exportCsv('salary_revisions', exportHeaders, exportRows())}>
+              Export CSV
+            </Button>
+          </>
         }>
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>

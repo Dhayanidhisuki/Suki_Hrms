@@ -15,8 +15,8 @@
 
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
-import { handleExport } from '@/lib/export-utils';
+import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { handleExport, exportBlob } from '@/lib/export-utils';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import DateInput from '@/components/ui/DateInput';
 
@@ -181,6 +181,15 @@ export default function MyApprovalHistoryPage() {
         description="Every request you've submitted, across modules, with who actioned each stage and when."
         actions={
           <>
+            {/* Preview shows the PDF export — the same file the PDF button saves. */}
+            <PreviewButton
+              source={() => exportBlob({ filename: 'my-approval-history', data: exportRows(), format: 'pdf', title: 'My Approval History' }).then((x) => x.blob)}
+              title="My Approval History — export"
+              fileName="my-approval-history.pdf"
+              variant="primary"
+              size="sm"
+              disabled={rows.length === 0}
+            />
             {(['csv', 'excel', 'pdf'] as const).map((fmt) => (
               <Button
                 key={fmt}

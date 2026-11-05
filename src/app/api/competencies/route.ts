@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { competencySchema } from '@/lib/validations/learning';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 
 export async function GET(request: NextRequest) {
   if (!request.headers.get('x-role-id')) {
@@ -69,17 +69,20 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Code is always server-generated — ignore whatever the client sent.
+  // A typed code is kept unless taken; a blank one gets the next CMP###.
   // Scans all rows for this company, deleted included, so a code is never
   // reused after a soft delete.
   const existing = await prisma.competency.findMany({
     where: { companyId },
     select: { code: true },
   });
-  const code = nextSequentialCode(
+  const resolved = typedOrNextCode(
+    parsed.data.code,
     existing.map((c) => c.code).filter((c): c is string => c != null),
     'CMP'
   );
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const { code } = resolved;
 
   const record = await prisma.competency.create({
     data: { ...parsed.data, code, companyId },

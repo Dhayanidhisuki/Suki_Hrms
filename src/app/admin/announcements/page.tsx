@@ -17,6 +17,7 @@ import {
   MultiSelect,
   OverlayModal,
   PageHeader,
+  PreviewButton,
   SearchableSelect,
   SectionCard,
   StatusBadge,
@@ -602,6 +603,7 @@ export default function AdminAnnouncementsPage() {
                   >
                     {attachment.fileName}
                   </a>
+                  <PreviewButton variant="chip" source={`/api/uploads/${attachment.path}`} title={attachment.fileName} fileName={attachment.fileName} />
                   <Button size="xs" variant="ghost" disabled={attachmentBusy} onClick={() => void removeAttachment()} style={{ color: 'var(--color-danger)' }}>
                     <X size={14} />
                   </Button>
@@ -618,6 +620,7 @@ export default function AdminAnnouncementsPage() {
                   >
                     {pendingFile.name}
                   </a>
+                  <PreviewButton variant="chip" source={() => Promise.resolve(pendingFile)} title={pendingFile.name} fileName={pendingFile.name} />
                   <Button size="xs" variant="ghost" onClick={() => setPendingFile(null)} style={{ color: 'var(--color-danger)' }}>
                     <X size={14} />
                   </Button>

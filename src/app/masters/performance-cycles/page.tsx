@@ -19,6 +19,7 @@ import {
   Alert, Button, ConfirmDialog, DataTable, FormModal, PageHeader, SectionCard, StatusBadge,
   type Column, type FieldDef,
 } from '@/components/ui';
+import { codeField } from '@/components/ui/codeField';
 
 interface Cycle {
   id: number;
@@ -36,7 +37,7 @@ interface Cycle {
 const STATUS_TONE = { DRAFT: 'neutral', ACTIVE: 'success', CLOSED: 'danger' } as const;
 
 const fields: FieldDef[] = [
-  // Code is assigned by the server on save (PC001…) — the form shows it read-only on Edit only.
+  // Read-only on Edit. On Add it is swapped for the optional codeField (addFields below).
   { name: 'code', label: 'Cycle Code', type: 'text', disabled: true, helpText: 'Generated automatically' },
   { name: 'name', label: 'Cycle Name', type: 'text', required: true, placeholder: 'e.g. FY 2026–27 Annual Performance Review' },
   {
@@ -61,6 +62,9 @@ const fields: FieldDef[] = [
     helpText: 'Goals can only be assigned while the cycle is Active',
   },
 ];
+
+// Add form: a typed code is kept, a blank one is assigned by the server on save (PC001…).
+const addFields: FieldDef[] = fields.map((f) => (f.name === 'code' ? codeField({ label: 'Cycle Code' }) : f));
 
 export default function PerformanceCyclesPage() {
   const [rows, setRows] = useState<Cycle[]>([]);
@@ -96,7 +100,7 @@ export default function PerformanceCyclesPage() {
 
   const handleAdd = () => {
     setEditingId(null);
-    setInitialValues({ status: 'DRAFT', cycleType: 'ANNUAL' });
+    setInitialValues({ code: '', status: 'DRAFT', cycleType: 'ANNUAL' });
     setModalOpen(true);
   };
 
@@ -192,7 +196,7 @@ export default function PerformanceCyclesPage() {
       </SectionCard>
       <FormModal
         title={editingId ? 'Edit Cycle' : 'Add Cycle'}
-        fields={editingId ? fields : fields.filter((f) => f.name !== 'code')}
+        fields={editingId ? fields : addFields}
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}

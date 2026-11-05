@@ -3,10 +3,10 @@
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { ReportBarChart, ReportMultiLineChart } from '@/components/ui/ReportCharts';
-import { Button, KPICard, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, Tabs, useToast } from '@/components/ui';
+import { Button, KPICard, OverlayModal, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, Tabs, useToast } from '@/components/ui';
 import { MyTeamTodayPanel } from '@/components/ess/MyTeamTodayPanel';
 import Icon from '@/components/layout/NavIcons';
-import { handleExport } from '@/lib/export-utils';
+import { handleExport, exportBlob, type ExportOptions } from '@/lib/export-utils';
 import { fetchCurrentUser } from '@/lib/currentUser';
 import { Pin, Megaphone } from 'lucide-react';
 import { AnnouncementBadge, CategoryIcon } from '@/components/ess/AnnouncementBadge';
@@ -498,6 +498,20 @@ export default function EssDashboardPage() {
       </div>
     </>
   );
+
+  // Leave Balance export — shared by its download buttons and Preview.
+  const leaveBalanceExport = (fmt: 'csv' | 'excel' | 'pdf'): ExportOptions => ({
+    filename: `leave-balance_${year}`,
+    format: fmt,
+    title: `Leave Balance - ${year}`,
+    data: (data?.leaveBalances ?? []).map((b) => ({
+      'Leave Type': b.name,
+      'Opening': b.opening.toFixed(1),
+      'Accrued': b.accrued.toFixed(1),
+      'Availed': b.availed.toFixed(1),
+      'Closing Balance': b.closing.toFixed(1),
+    })),
+  });
 
   return (
     <div className="space-y-5">
@@ -1052,6 +1066,14 @@ export default function EssDashboardPage() {
         flush
         actions={
           <>
+            <PreviewButton
+              source={() => exportBlob(leaveBalanceExport('pdf')).then((x) => x.blob)}
+              title={`Leave Balance — ${year}`}
+              fileName={`leave-balance_${year}.pdf`}
+              variant="primary"
+              size="sm"
+              disabled={!data || data.leaveBalances.length === 0}
+            />
             {(['csv', 'excel', 'pdf'] as const).map((fmt) => (
               <Button
                 key={fmt}
@@ -1059,20 +1081,7 @@ export default function EssDashboardPage() {
                 size="sm"
                 disabled={!data || data.leaveBalances.length === 0}
                 title={`Download as ${fmt.toUpperCase()}`}
-                onClick={() =>
-                  handleExport({
-                    filename: `leave-balance_${year}`,
-                    format: fmt,
-                    title: `Leave Balance - ${year}`,
-                    data: (data?.leaveBalances ?? []).map((b) => ({
-                      'Leave Type': b.name,
-                      'Opening': b.opening.toFixed(1),
-                      'Accrued': b.accrued.toFixed(1),
-                      'Availed': b.availed.toFixed(1),
-                      'Closing Balance': b.closing.toFixed(1),
-                    })),
-                  })
-                }
+                onClick={() => handleExport(leaveBalanceExport(fmt))}
               >
                 {fmt === 'excel' ? 'Excel' : fmt.toUpperCase()}
               </Button>

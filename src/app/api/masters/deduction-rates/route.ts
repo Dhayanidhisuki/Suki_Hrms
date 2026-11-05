@@ -12,6 +12,15 @@ import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { deductionRateSchema, validateSlabOverlap } from '@/lib/validations/master';
 
+/** Name slugified to an upper-snake code ("Canteen Deduction" → "CANTEEN_DEDUCTION"). */
+function codeFromName(name: unknown): string {
+  return String(name ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
@@ -47,7 +56,13 @@ export async function POST(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 
-  const parsed = deductionRateSchema.safeParse(await request.json().catch(() => null));
+  // A typed code is kept; blank is derived from Name (e.g. "Canteen Deduction"
+  // → CANTEEN_DEDUCTION) so it lines up with that SalaryComponent's code. One
+  // code legitimately spans several versions here, so the clash check is the
+  // effective-window overlap check below rather than a plain code-taken check.
+  const incoming = await request.json().catch(() => null);
+  const code = String(incoming?.code ?? '').trim() || codeFromName(incoming?.name);
+  const parsed = deductionRateSchema.safeParse(incoming ? { ...incoming, code } : incoming);
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
   const existing = await prisma.deductionRate.findMany({ where: { companyId: scope.companyId, code: parsed.data.code } });

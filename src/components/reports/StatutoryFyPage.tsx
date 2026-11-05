@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
@@ -120,6 +120,7 @@ export default function StatutoryFyPage({ kind }: { kind: 'esi-pf' | 'tds-quarte
             <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Financial Year</div>
             <SearchableSelect options={fyOptions} value={fy} onChange={(v) => setFy(Number(v))} />
           </div>
+          <PreviewButton source={`/api/reports/statutory/${type}?financialYear=${fy}&format=csv`} title={`${title} — FY ${fy}–${(fy + 1) % 100}`} fileName={`${type}-fy${fy}.csv`} />
           <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/reports/statutory/${type}?financialYear=${fy}&format=csv`)}>
             Download CSV
           </Button>

@@ -9,7 +9,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
+  Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner,
   StatusBadge, statusTone, useToast, type BadgeTone, type Column,
 } from '@/components/ui';
 import { ReportChartCard } from '@/components/ui/ReportCharts';
@@ -188,11 +188,12 @@ export default function CompOffReportPage() {
 
   const collapseAll = () => setExpandedRows(new Set());
 
-  const openExport = (format: 'csv' | 'pdf', detail: boolean) => {
+  const exportUrl = (format: 'csv' | 'pdf', detail: boolean) => {
     const params = new URLSearchParams({ year: String(year), month: String(month), format });
     if (detail) params.set('detail', '1');
-    downloadUrl(`/api/reports/attendance/comp-off?${params.toString()}`);
+    return `/api/reports/attendance/comp-off?${params.toString()}`;
   };
+  const openExport = (format: 'csv' | 'pdf', detail: boolean) => downloadUrl(exportUrl(format, detail));
   const handleExport = (detail: boolean) => openExport('csv', detail);
 
   // One workbook covering both views: the per-employee summary and the flat
@@ -418,9 +419,11 @@ export default function CompOffReportPage() {
               onChange={(e) => setYear(Number(e.target.value))}
               className="form-control w-24"
             />
+            <PreviewButton label="Preview Summary" disabled={!hasRows} source={exportUrl('pdf', false)} title={`Comp-Off Summary — ${month}/${year}`} fileName={`comp-off-summary-${year}-${month}.pdf`} />
             <Button variant="primary" size="sm" onClick={() => handleExport(false)} disabled={!hasRows}>
               Export Summary CSV
             </Button>
+            <PreviewButton label="Preview Detail" disabled={!hasRows} source={exportUrl('pdf', true)} title={`Comp-Off Detail — ${month}/${year}`} fileName={`comp-off-detail-${year}-${month}.pdf`} />
             <Button variant="secondary" size="sm" onClick={() => handleExport(true)} disabled={!hasRows}>
               Export Detail CSV
             </Button>

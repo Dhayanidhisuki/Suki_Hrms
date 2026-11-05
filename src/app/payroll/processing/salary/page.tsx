@@ -17,7 +17,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
-import { DataTable, PageHeader, StatusBadge, SectionCard, Button, Checkbox, KPICard, KPIGrid, Stepper, ConfirmDialog, OverlayModal, SearchableSelect, Alert, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { DataTable, PageHeader, StatusBadge, SectionCard, Button, Checkbox, KPICard, KPIGrid, Stepper, ConfirmDialog, OverlayModal, SearchableSelect, Alert, StatusFilterTabs, PreviewButton, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -566,6 +566,16 @@ export default function PayrollSalaryPage() {
           >
             Print / PDF
           </Link>
+          {run && (
+            <PreviewButton
+              variant="icon"
+              label={r.status === 'PROCESSED' ? 'Preview payslip PDF' : 'The payslip PDF is ready once the line is processed'}
+              source={`/api/reports/payroll/payslip?year=${run.year}&month=${run.month}&employeeId=${r.employeeId}&format=pdf`}
+              disabled={r.status !== 'PROCESSED'}
+              title={`Payslip — ${r.employee.firstName} ${r.employee.lastName} · ${run.month}/${run.year}`}
+              fileName={`payslip-${r.employeeId}-${run.year}-${String(run.month).padStart(2, '0')}.pdf`}
+            />
+          )}
         </div>
       ),
     },

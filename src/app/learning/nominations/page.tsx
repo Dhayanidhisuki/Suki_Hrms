@@ -1,11 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, Checkbox, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusPillTabs } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, PreviewButton, StatusBadge, StatusPillTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { exportCsv } from '@/lib/exportCsv';
-import { exportXlsx } from '@/lib/exportXlsx';
+import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 
@@ -177,6 +177,11 @@ export default function NominationsPage() {
   const pending = records.filter((r) => r.status === 'PENDING').length;
   const approved = records.filter((r) => r.status === 'APPROVED').length;
 
+  const exportRows = () => records.map((r) => ({
+    Id: r.id, Schedule: r.trainingScheduleId, Employee: r.employeeId, Reason: r.reason ?? '',
+    Priority: r.priority, Status: r.status, Date: r.nominationDate?.slice(0, 10) ?? '',
+  }));
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -185,23 +190,22 @@ export default function NominationsPage() {
         description="Nominate employees for scheduled trainings and route each nomination through approval."
         actions={
           <>
+            <PreviewButton
+              source={async () => xlsxBlob(exportRows(), 'Nominations')} disabled={!records.length}
+              title="Training Nominations"
+              fileName="nominations.xlsx"
+            />
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => exportCsv('nominations.csv', records.map((r) => ({
-                Id: r.id, Schedule: r.trainingScheduleId, Employee: r.employeeId, Reason: r.reason ?? '',
-                Priority: r.priority, Status: r.status, Date: r.nominationDate?.slice(0, 10) ?? '',
-              })))}
+              onClick={() => exportCsv('nominations.csv', exportRows())}
             >
               Export CSV
             </Button>
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => exportXlsx('nominations.xlsx', records.map((r) => ({
-                Id: r.id, Schedule: r.trainingScheduleId, Employee: r.employeeId, Reason: r.reason ?? '',
-                Priority: r.priority, Status: r.status, Date: r.nominationDate?.slice(0, 10) ?? '',
-              })), 'Nominations')}
+              onClick={() => exportXlsx('nominations.xlsx', exportRows(), 'Nominations')}
             >
               Export Excel
             </Button>

@@ -6,10 +6,10 @@
  */
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, PreviewButton, SearchableSelect, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, ButtonVariant, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
-import { exportXlsx } from '@/lib/exportXlsx';
+import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
 import { empId } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -271,6 +271,8 @@ export default function ExternalTrainingsPage() {
   const totalCost = rows.reduce((s, r) => s + Number(r.invoiceAmount ?? r.poAmount ?? 0), 0);
   const totalPaid = rows.reduce((s, r) => s + Number(r.paidAmount ?? 0), 0);
 
+  const exportRows = () => rows.map((r) => ({ Title: r.title, Provider: r.providerName, Trainer: r.trainerName ?? '', PO: r.poNumber ?? '', Invoice: r.invoiceNumber ?? '', Amount: r.invoiceAmount ?? r.poAmount ?? '', Paid: r.paidAmount ?? '', Payment: r.paymentStatus, Status: r.status }));
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -279,17 +281,22 @@ export default function ExternalTrainingsPage() {
         description="Provider-managed trainings with commercial tracking: PO → invoice → payment → certificate."
         actions={
           <>
+            <PreviewButton
+              source={async () => xlsxBlob(exportRows(), 'External Trainings')} disabled={!rows.length}
+              title="External Trainings"
+              fileName="external-trainings.xlsx"
+            />
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => exportCsv('external-trainings.csv', rows.map((r) => ({ Title: r.title, Provider: r.providerName, Trainer: r.trainerName ?? '', PO: r.poNumber ?? '', Invoice: r.invoiceNumber ?? '', Amount: r.invoiceAmount ?? r.poAmount ?? '', Paid: r.paidAmount ?? '', Payment: r.paymentStatus, Status: r.status })))}
+              onClick={() => exportCsv('external-trainings.csv', exportRows())}
             >
               Export CSV
             </Button>
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => exportXlsx('external-trainings.xlsx', rows.map((r) => ({ Title: r.title, Provider: r.providerName, Trainer: r.trainerName ?? '', PO: r.poNumber ?? '', Invoice: r.invoiceNumber ?? '', Amount: r.invoiceAmount ?? r.poAmount ?? '', Paid: r.paidAmount ?? '', Payment: r.paymentStatus, Status: r.status })), 'External Trainings')}
+              onClick={() => exportXlsx('external-trainings.xlsx', exportRows(), 'External Trainings')}
             >
               Export Excel
             </Button>

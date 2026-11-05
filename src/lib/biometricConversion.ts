@@ -380,11 +380,19 @@ export function deriveStatusAndMinutes(
     };
   }
   const h = hours ?? 0;
+  // In-punch only (employee still at work / forgot to punch out): lateness depends on the
+  // in-punch alone, so it is shown now instead of waiting for the out-punch. Same raw
+  // late rule as above (grace applied by consumers); early-out / OT / work stay 0.
+  let lateMinutes = 0;
+  if (inTime && !outTime) {
+    const window = shiftWindow(inTime, shift);
+    if (window) lateMinutes = Math.max(0, Math.round((inTime.getTime() - window.start) / 60000));
+  }
   return {
     status: h >= HALF_DAY_THRESHOLD_HOURS ? 'Present' : h > 0 ? 'HalfDay' : 'Absent',
     workingMinutes: Math.round(h * 60),
     otMinutes: 0,
-    lateMinutes: 0,
+    lateMinutes,
     earlyOutMinutes: 0,
     snappedInTime: null,
   };

@@ -8,7 +8,7 @@
 
 import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, Tabs, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, Tabs, useToast, type Column } from '@/components/ui';
 import OtComparisonTab from '@/components/reports/OtComparisonTab';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -172,9 +172,12 @@ function OtJustificationInner() {
             </div>
             <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control w-24" aria-label="Year" />
             {tab === 'justification' && (
-              <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/attendance/ot-justification?year=${year}&month=${month}&format=csv`)}>
-                Export CSV
-              </Button>
+              <>
+                <PreviewButton source={`/api/reports/attendance/ot-justification?year=${year}&month=${month}&format=csv`} title={`OT Justification — ${month}/${year}`} fileName={`ot-justification-${year}-${month}.csv`} />
+                <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/attendance/ot-justification?year=${year}&month=${month}&format=csv`)}>
+                  Export CSV
+                </Button>
+              </>
             )}
           </>
         }

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { categorySchema } from '@/lib/validations/master';
-import { nextSequentialCode } from '@/lib/master-code';
+import { typedOrNextCode } from '@/lib/master-code';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -36,11 +36,12 @@ export async function POST(request: NextRequest) {
   const parsed = categorySchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
-  // Code is always server-generated — ignore whatever (if anything) the
-  // client sent. Scans all rows, deleted included, since code stays unique
-  // even after a soft delete.
+  // A typed code is kept; a blank one is generated. Scans all rows, deleted
+  // included, since code stays unique even after a soft delete.
   const existing = await prisma.category.findMany({ select: { code: true } });
-  const code = nextSequentialCode(existing.map((c) => c.code), 'CAT');
+  const resolved = typedOrNextCode(parsed.data.code, existing.map((c) => c.code), 'CAT');
+  if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
+  const { code } = resolved;
 
   const record = await prisma.category.create({ data: { ...parsed.data, code } });
   return NextResponse.json(record, { status: 201 });
