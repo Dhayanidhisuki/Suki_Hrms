@@ -61,7 +61,7 @@ echo "== 7. information only: schema.prisma against the migrations"
 if DATABASE_URL="$DB_URL" $PRISMA migrate diff --from-url "$DB_URL" --to-schema-datamodel prisma/schema.prisma --exit-code >$DRIFT 2>/dev/null; then
   echo "schema.prisma matches the database"
 else
-  echo "NOTE: schema.prisma and the migrations disagree ($(wc -l < "$DRIFT") lines of difference). Not a failure yet; see docs/MIGRATIONS.md section 7."
+  echo "NOTE: schema.prisma and the migrations disagree ($(wc -l < "$DRIFT") lines of difference). Not a failure yet; see docs/MIGRATIONS.md, section 'schema.prisma is behind the database'."
   [ "${DRIFT_STRICT:-0}" != "1" ] || fail "DRIFT_STRICT=1 and schema.prisma has drifted"
 fi
 echo "OK: an empty database was built from the migrations alone."
