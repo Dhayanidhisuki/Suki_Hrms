@@ -6,12 +6,23 @@
  *   account — a different response would let someone probe which emails are
  *   registered (user enumeration). If it does match an active, non-deleted
  *   user, a single-use reset link is emailed via src/lib/email/sendEmail.
+ *
+ *   Security audit 2026-11-07:
+ *   - M1: the link is built ONLY from APP_BASE_URL / NEXTAUTH_URL, never from
+ *     the request's Host header, so an attacker cannot make the real email
+ *     point at their own site. In production with neither set, no email is
+ *     sent (and the server logs why).
+ *   - M2: at most 3 reset emails per address per hour, 20 requests per IP per
+ *     15 minutes; the email is sent in the background so response time does
+ *     not reveal whether the address exists.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { randomBytes, createHash } from 'node:crypto';
 import { prisma } from '@/lib/prisma';
 import { sendEmail } from '@/lib/email/sendEmail';
+import { clientIp, hit } from '@/lib/rateLimit';
+import { appBaseUrl } from '@/lib/appBaseUrl';
 
 const TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
 
@@ -25,15 +36,31 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Email is required' }, { status: 400 });
   }
 
+  const ipHit = hit(`forgot-ip:${clientIp(request)}`, 20, 15 * 60 * 1000);
+  if (!ipHit.allowed) {
+    return NextResponse.json({ error: 'Too many requests. Try again later.' }, { status: 429, headers: { 'Retry-After': String(ipHit.retryAfterSeconds) } });
+  }
+  // Per-address cap: over it, answer exactly as usual but send nothing.
+  const addressHit = hit(`forgot-email:${email.toLowerCase()}`, 3, 60 * 60 * 1000);
+
+  const baseUrl = appBaseUrl();
+  if (!baseUrl) {
+    console.error('[forgot-password] APP_BASE_URL / NEXTAUTH_URL is not set — refusing to build a reset link from the request Host header.');
+    return NextResponse.json(GENERIC_RESPONSE);
+  }
+
+  if (addressHit.allowed) {
+    void issueResetLink(email, baseUrl).catch((err) => console.error('[forgot-password] could not send reset email', err));
+  }
+  return NextResponse.json(GENERIC_RESPONSE);
+}
+
+async function issueResetLink(email: string, baseUrl: string) {
   const user = await prisma.user.findFirst({
     where: { email, isActive: true, deletedAt: null },
     select: { id: true, email: true },
   });
-
-  // Same response whether or not a user was found.
-  if (!user) {
-    return NextResponse.json(GENERIC_RESPONSE);
-  }
+  if (!user) return;
 
   const rawToken = randomBytes(32).toString('hex');
   const tokenHash = createHash('sha256').update(rawToken).digest('hex');
@@ -46,7 +73,6 @@ export async function POST(request: NextRequest) {
     },
   });
 
-  const baseUrl = process.env.NEXTAUTH_URL || request.nextUrl.origin;
   const resetLink = `${baseUrl}/reset-password?token=${rawToken}`;
 
   await sendEmail({
@@ -54,7 +80,6 @@ export async function POST(request: NextRequest) {
     subject: 'Reset your Suki HRMS password',
     text: `We received a request to reset your Suki HRMS password.\n\nReset it here (valid for 1 hour): ${resetLink}\n\nIf you didn't request this, you can ignore this email — your password won't change.`,
     html: `<p>We received a request to reset your Suki HRMS password.</p><p><a href="${resetLink}">Reset your password</a> (valid for 1 hour).</p><p>If you didn't request this, you can ignore this email — your password won't change.</p>`,
+    sensitive: true,
   });
-
-  return NextResponse.json(GENERIC_RESPONSE);
 }

@@ -8,6 +8,7 @@ import { findActiveGate } from '@/lib/visitor-gate';
 import { purposeProblem } from '@/lib/visitor-purpose';
 import { loadVisitorGateConfig } from '@/lib/visitorConfig';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const requestSchema = z.object({
   // Required — the gate the visitor will come through (admin's Directory list).
@@ -98,7 +99,7 @@ export async function GET(request: NextRequest) {
     });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to fetch visitor passes' },
+      { error: safeErrorMessage(err, 'Failed to fetch visitor passes') },
       { status: 500 }
     );
   }
@@ -235,7 +236,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(pass, { status: 201 });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to create visitor pass request' },
+      { error: safeErrorMessage(err, 'Failed to create visitor pass request') },
       { status: 500 }
     );
   }

@@ -16,38 +16,46 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getCompanyId } from '@/lib/companyScope';
+
+// Security audit 2026-11-07 (H6): company-scoped. Legacy rows (companyId NULL) stay visible.
+type Own = { OR: ({ companyId: number } | { companyId: null })[] };
 
 export async function GET(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const own: Own = { OR: [{ companyId: scope.companyId }, { companyId: null }] };
   const { searchParams } = new URL(request.url);
   const type = searchParams.get('type') ?? 'pipeline';
 
   switch (type) {
     case 'pipeline':
-      return await pipelineReport();
+      return await pipelineReport(own);
     case 'time-to-hire':
-      return await timeToHireReport();
+      return await timeToHireReport(own);
     case 'sla-breach':
-      return await slaBreachReport();
+      return await slaBreachReport(own);
     case 'source-wise':
-      return await sourceWiseReport();
+      return await sourceWiseReport(own);
     case 'offer-acceptance':
-      return await offerAcceptanceReport();
+      return await offerAcceptanceReport(own);
     case 'rejection':
-      return await rejectionReport();
+      return await rejectionReport(own);
     case 'interviewer-perf':
-      return await interviewerPerformanceReport();
+      return await interviewerPerformanceReport(own);
     case 'joining':
-      return await joiningReport();
+      return await joiningReport(own);
     case 'bgv':
-      return await bgvReport();
+      return await bgvReport(own);
     default:
       return NextResponse.json({ error: 'Unknown report type' }, { status: 400 });
   }
 }
 
-async function pipelineReport() {
+async function pipelineReport(own: Own) {
   const candidates = await prisma.candidate.findMany({
-    where: { deletedAt: null },
+    where: { deletedAt: null, ...own },
     include: {
       currentStatus: { select: { statusCode: true, statusName: true, stageCategory: true } },
       department: { select: { name: true } },
@@ -59,9 +67,9 @@ async function pipelineReport() {
   return NextResponse.json({ data: candidates });
 }
 
-async function timeToHireReport() {
+async function timeToHireReport(own: Own) {
   const joinings = await prisma.candidateJoining.findMany({
-    where: { actualJoiningDate: { not: null } },
+    where: { actualJoiningDate: { not: null }, candidate: own },
     include: {
       candidate: {
         include: { department: { select: { name: true } }, designation: { select: { name: true } } },
@@ -83,11 +91,11 @@ async function timeToHireReport() {
   return NextResponse.json({ data });
 }
 
-async function slaBreachReport() {
+async function slaBreachReport(own: Own) {
   const slaConfigs = await prisma.slaConfig.findMany({ where: { isActive: true } });
   const slaMap = new Map(slaConfigs.map((s) => [s.stageCode, s.slaDays]));
   const candidates = await prisma.candidate.findMany({
-    where: { deletedAt: null, currentStatusId: { not: null } },
+    where: { deletedAt: null, currentStatusId: { not: null }, ...own },
     include: {
       currentStatus: { select: { statusCode: true, statusName: true } },
       activityLogs: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
@@ -112,16 +120,17 @@ async function slaBreachReport() {
   return NextResponse.json({ data: breached });
 }
 
-async function sourceWiseReport() {
+async function sourceWiseReport(own: Own) {
   const sources = await prisma.sourcingChannel.findMany({ where: { isActive: true } });
   const data = await Promise.all(
     sources.map(async (s) => {
-      const total = await prisma.candidate.count({ where: { sourceChannelId: s.id, deletedAt: null } });
+      const total = await prisma.candidate.count({ where: { sourceChannelId: s.id, deletedAt: null, ...own } });
       const joined = await prisma.candidate.count({
         where: {
           sourceChannelId: s.id,
           deletedAt: null,
           currentStatus: { statusCode: 'JOINED' },
+          ...own,
         },
       });
       return {
@@ -136,17 +145,18 @@ async function sourceWiseReport() {
   return NextResponse.json({ data });
 }
 
-async function offerAcceptanceReport() {
+async function offerAcceptanceReport(own: Own) {
   const offers = await prisma.offerLetter.findMany({
+    where: { candidate: own },
     include: { candidate: { select: { firstName: true, lastName: true, applicationNo: true } } },
     orderBy: { createdAt: 'desc' },
   });
   return NextResponse.json({ data: offers });
 }
 
-async function rejectionReport() {
+async function rejectionReport(own: Own) {
   const rejected = await prisma.candidate.findMany({
-    where: { deletedAt: null, currentStatus: { statusCode: 'REJECTED' } },
+    where: { deletedAt: null, currentStatus: { statusCode: 'REJECTED' }, ...own },
     include: {
       department: { select: { name: true } },
       designation: { select: { name: true } },
@@ -164,8 +174,9 @@ async function rejectionReport() {
   return NextResponse.json({ data });
 }
 
-async function interviewerPerformanceReport() {
+async function interviewerPerformanceReport(own: Own) {
   const evaluations = await prisma.interviewEvaluationSummary.findMany({
+    where: { schedule: { candidate: own } },
     include: {
       schedule: {
         include: {
@@ -188,9 +199,9 @@ async function interviewerPerformanceReport() {
   return NextResponse.json({ data });
 }
 
-async function joiningReport() {
+async function joiningReport(own: Own) {
   const joinings = await prisma.candidateJoining.findMany({
-    where: { joiningStatus: 'Joined' },
+    where: { joiningStatus: 'Joined', candidate: own },
     include: {
       candidate: {
         include: { department: { select: { name: true } }, designation: { select: { name: true } } },
@@ -201,8 +212,9 @@ async function joiningReport() {
   return NextResponse.json({ data: joinings });
 }
 
-async function bgvReport() {
+async function bgvReport(own: Own) {
   const bgvRecords = await prisma.candidateBgv.findMany({
+    where: { candidate: own },
     include: {
       candidate: { select: { firstName: true, lastName: true, applicationNo: true } },
       bgvStep: { select: { stepName: true, stepCode: true } },

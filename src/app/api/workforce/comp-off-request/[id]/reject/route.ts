@@ -9,6 +9,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { decideChainReject } from '@/lib/approvalChainEngine';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -35,6 +36,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (req.status !== 'pending') {
     return NextResponse.json({ error: `Request is already ${req.status}` }, { status: 409 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, req.employeeId);
+  if (selfErr) return selfErr;
 
   // Masters > Approval Chain: whoever holds the current stage may reject.
   const rej = await decideChainReject(scope.companyId, 'COMP_OFF', { currentStage: req.approvalStage, status: 'pending_hr' }, { request, userId, subjectEmployeeId: req.employeeId, hrPermission: 'workforce.leave.approve', managerLevel: 'any' });

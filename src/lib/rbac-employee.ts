@@ -28,7 +28,10 @@ const PATH_RULES: Array<{ test: (pathname: string) => boolean; codes: { view: st
     codes: { view: 'employee.kyc.view', edit: 'employee.kyc.edit' },
   },
   {
-    test: (p) => /^\/api\/employees\/[^/]+\/salary(\/|\?|$)/.test(p),
+    // CTC revisions, CTC components and deduction exclusions are salary data
+    // too — they used to fall through to plain employee.view / employee.edit
+    // (security audit 2026-11-07, M6).
+    test: (p) => /^\/api\/employees\/[^/]+\/(salary|ctc|deduction-exclusions)(\/|\?|$)/.test(p),
     codes: { view: 'employee.salary.view', edit: 'employee.salary.edit' },
   },
   {
@@ -69,7 +72,14 @@ export async function checkEmployeePermission(request: NextRequest): Promise<Nex
   }
 
   const codes = resolveCodes(request.nextUrl.pathname);
-  if (!codes) return null; // not a route this helper governs
+  if (!codes) {
+    // Fail CLOSED (security audit 2026-11-07, H3). This used to return null —
+    // "allowed" — so any route outside /api/employees and /api/uploads that
+    // called this helper had no permission check at all. Such a route must
+    // call checkSpecificPermission with its own code instead.
+    console.error(`[rbac] checkEmployeePermission called for unmapped path ${request.nextUrl.pathname} — refusing`);
+    return NextResponse.json({ error: 'Forbidden — no permission rule for this route' }, { status: 403 });
+  }
 
   const method = request.method.toUpperCase();
   const requiredCode = method === 'GET' ? codes.view : codes.edit;

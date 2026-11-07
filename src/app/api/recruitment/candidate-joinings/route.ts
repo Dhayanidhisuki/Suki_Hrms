@@ -12,6 +12,7 @@ import { candidateJoiningCreateSchema } from '@/lib/validations/recruitment';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 import { documentGate, gateMessage } from '@/lib/recruitment/document-rules';
 import { refreshJoiningStage } from '@/lib/recruitment/joining-rules';
+import { getCompanyId } from '@/lib/companyScope';
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, convertedEmployeeId: true, department: { select: { name: true } }, designation: { select: { name: true } } } },
@@ -20,9 +21,13 @@ const include = {
 } as const;
 
 export async function GET(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const { searchParams } = new URL(request.url);
   const candidateId = searchParams.get('candidateId');
-  const where: Record<string, unknown> = { candidate: { deletedAt: null } };
+  const where: Record<string, unknown> = { candidate: { deletedAt: null, OR: [{ companyId }, { companyId: null }] } };
   if (candidateId) where.candidateId = parseInt(candidateId);
   const records = await prisma.candidateJoining.findMany({
     where,
@@ -33,6 +38,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const body = await request.json();
   const parsed = candidateJoiningCreateSchema.safeParse(body);
   if (!parsed.success) {
@@ -40,7 +49,7 @@ export async function POST(request: NextRequest) {
   }
 
   const candidate = await prisma.candidate.findFirst({
-    where: { id: parsed.data.candidateId, deletedAt: null },
+    where: { id: parsed.data.candidateId, deletedAt: null, OR: [{ companyId }, { companyId: null }] },
   });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
 

@@ -27,6 +27,8 @@ import { findLinkedLeaveDates, linkedLeaveMessage } from '@/lib/leave/leaveDays'
 
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
+import { getCompanyId } from '@/lib/companyScope';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 function eachDate(from: Date, to: Date): Date[] {
   const dates: Date[] = [];
@@ -47,10 +49,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { id } = await params;
   const requestId = Number(id);
-  const record = await prisma.wfhRequest.findUnique({ where: { id: requestId } });
+  // Security audit 2026-11-07 (A3): company-scoped lookup.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const record = await prisma.wfhRequest.findFirst({ where: { id: requestId, employee: { companyId: scope.companyId } } });
   if (!record) {
     return NextResponse.json({ error: 'WFH request not found' }, { status: 404 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, record.employeeId);
+  if (selfErr) return selfErr;
 
   // ── Masters > Approval Chain ───────────────────────────────────────────
   // A request that started under configured approvers follows them; others

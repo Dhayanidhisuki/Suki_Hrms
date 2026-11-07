@@ -15,6 +15,7 @@ import { notifyVisitorPass } from '@/lib/ess/notifyVisitorPass';
 import { loadVisitorGateConfig } from '@/lib/visitorConfig';
 import { findActiveGate, gateNameMap, gateWhere, getGateScope } from '@/lib/visitor-gate';
 import { purposeProblem } from '@/lib/visitor-purpose';
+import { safeErrorMessage } from '@/lib/safeError';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkVisitorPermission(request, 'view');
@@ -325,7 +326,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(pass, { status: 201 });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to create gate pass' },
+      { error: safeErrorMessage(err, 'Failed to create gate pass') },
       { status: 400 }
     );
   }

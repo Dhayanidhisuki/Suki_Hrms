@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { isLevel1ManagerFor, resolveActor } from '@/lib/performance/access';
+import { safeErrorMessage } from '@/lib/safeError';
 
 export async function POST(request: NextRequest) {
   try {
@@ -55,7 +56,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(revision, { status: 201 });
   } catch (err) {
     console.error('[kpi-revisions] POST failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to request revision' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to request revision') }, { status: 500 });
   }
 }
 
@@ -84,6 +85,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ data: rows });
   } catch (err) {
     console.error('[kpi-revisions] GET failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to load revisions' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to load revisions') }, { status: 500 });
   }
 }

@@ -5,9 +5,10 @@
  */
 
 import * as XLSX from 'xlsx';
+import { neutralizeRows } from './formulaGuard';
 
 function workbook(rows: Record<string, unknown>[], sheetName: string) {
-  const ws = XLSX.utils.json_to_sheet(rows);
+  const ws = XLSX.utils.json_to_sheet(neutralizeRows(rows));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
   return wb;

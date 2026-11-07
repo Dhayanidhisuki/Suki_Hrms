@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { MAX_ALL } from '@/lib/pagination';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveActor } from '@/lib/performance/access';
+import { safeErrorMessage } from '@/lib/safeError';
 
 /** Active templates for the assignment picker — not a master CRUD surface. */
 export async function GET(request: NextRequest) {
@@ -40,6 +41,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ data, truncated: data.length === MAX_ALL });
   } catch (err) {
     console.error('[performance/goal-templates] GET failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to load templates' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to load templates') }, { status: 500 });
   }
 }

@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { candidateOtherDocumentSchema } from '@/lib/validations/recruitment';
 import { saveUploadedFile } from '@/lib/file-storage';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
@@ -65,7 +66,7 @@ export async function POST(
     try {
       storedPath = await saveUploadedFile(Buffer.from(await file.arrayBuffer()), `recruitment/${candidate.id}/other`, file.name);
     } catch (e) {
-      return NextResponse.json({ error: e instanceof Error ? e.message : 'Could not save the file' }, { status: 400 });
+      return NextResponse.json({ error: safeErrorMessage(e, 'Could not save the file') }, { status: 400 });
     }
   }
 

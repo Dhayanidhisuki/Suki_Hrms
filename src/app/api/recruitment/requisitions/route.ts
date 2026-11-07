@@ -15,6 +15,7 @@ import { requisitionSchema } from '@/lib/validations/recruitment';
 import { allocateRequisitionNo } from '@/lib/recruitment/requisition-sequence';
 import { latestChain } from '@/lib/recruitment/approval-chain';
 import { resolveApprovers } from '@/lib/recruitment/approval-notify';
+import { getCompanyId } from '@/lib/companyScope';
 
 const requisitionInclude = {
   department: { select: { id: true, name: true, code: true } },
@@ -25,6 +26,10 @@ const requisitionInclude = {
 } as const;
 
 export async function GET(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const { searchParams } = new URL(request.url);
   const page = Math.max(1, parseInt(searchParams.get('page') ?? '1', 10) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') ?? '20', 10) || 20));
@@ -34,6 +39,8 @@ export async function GET(request: NextRequest) {
 
   const where = {
     deletedAt: null,
+    // Security audit 2026-11-07 (H6): company-scoped. Legacy rows (companyId NULL) stay visible.
+    AND: [{ OR: [{ companyId }, { companyId: null }] }],
     ...(status ? { status } : {}),
     ...(searchParams.get('mine') === '1' && userId ? { raisedByUserId: userId } : {}),
     ...(search ? { OR: [{ title: { contains: search } }, { requisitionNo: { contains: search } }] } : {}),
@@ -74,7 +81,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
   const userId = Number(request.headers.get('x-user-id')) || null;
-  const companyId = Number(request.headers.get('x-company-id')) || null;
+  // Security audit 2026-11-07 (H6): company-scoped — via getCompanyId, never a silent NULL.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
 
   const requisitionNo = await allocateRequisitionNo();
   const record = await prisma.manpowerRequisition.create({

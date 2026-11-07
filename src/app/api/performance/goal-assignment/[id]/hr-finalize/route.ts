@@ -12,6 +12,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { resolveActor } from '@/lib/performance/access';
 import { ASSESSMENT_COMPLETED, ASSESSMENT_RETURNED, ASSESSMENT_STAGE_HR } from '@/lib/performance/assessmentWorkflow';
 import { computeFinalScore } from '@/lib/performance/finalize';
+import { safeErrorMessage } from '@/lib/safeError';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -59,6 +60,6 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     return NextResponse.json(updated);
   } catch (err) {
     console.error('[goal-assignment] hr-finalize failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to finalise assessment' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to finalise assessment') }, { status: 500 });
   }
 }

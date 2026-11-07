@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
   if (myTeam) {
     const actor: PlatformActor = {
       userId: Number(request.headers.get('x-user-id')) || null,
-      employeeId: Number(request.headers.get('x-employee-id')) || null,
+      employeeId: null, // resolved from x-user-id (callerEmployeeId); never from a client header
       source: 'user',
       ipAddress: null,
     };
@@ -369,7 +369,7 @@ export async function POST(request: NextRequest) {
   if (resolved > 0) {
     const actor = {
       userId: Number(request.headers.get('x-user-id')) || null,
-      employeeId: Number(request.headers.get('x-employee-id')) || null,
+      employeeId: null, // resolved from x-user-id (callerEmployeeId); never from a client header
       source: 'user' as const,
       ipAddress: request.headers.get('x-forwarded-for') ?? null,
     };

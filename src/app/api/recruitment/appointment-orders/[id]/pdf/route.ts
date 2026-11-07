@@ -6,6 +6,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { LetterPdfError, renderAppointmentOrderPdf } from '@/lib/recruitment/letter-pdf';
+import { safeErrorMessage } from '@/lib/safeError';
 
 export async function POST(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -14,6 +15,6 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
     return NextResponse.json(rendered);
   } catch (err) {
     if (err instanceof LetterPdfError) return NextResponse.json({ error: err.message }, { status: err.status });
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'PDF generation failed' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'PDF generation failed') }, { status: 500 });
   }
 }

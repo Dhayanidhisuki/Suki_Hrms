@@ -9,6 +9,7 @@ import { navIcon } from "./navIconMap";
 import { allNavLeaves, leafHrefs, type NavModule, type NavLeaf } from "./navigation";
 import { navigationFor, canSeeLeaf as canSeeLeafFor } from "./navAccess";
 import { clearCurrentUser, fetchCurrentUser } from "@/lib/currentUser";
+import { signOut as signOutEverywhere } from "@/lib/sessionClient";
 
 interface SidebarProps {
   open: boolean;
@@ -390,12 +391,9 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
   };
 
   const signOut = async () => {
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-    } finally {
-      clearCurrentUser();
-      window.location.href = "/login";
-    }
+    clearCurrentUser();
+    // Ends this user's sessions on every device and signs out every open tab.
+    await signOutEverywhere("everywhere");
   };
   const userName = me?.name || "Not signed in";
   const userRole = me?.isSuperAdmin

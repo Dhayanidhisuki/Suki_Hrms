@@ -14,6 +14,8 @@ import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManag
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { decideChainReject } from '@/lib/approvalChainEngine';
+import { getCompanyId } from '@/lib/companyScope';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 const bodySchema = z.object({ rejectionReason: z.string().min(1).max(500) });
 
@@ -30,10 +32,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { id } = await params;
   const attendanceId = Number(id);
-  const record = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId } });
+  // Security audit 2026-11-07 (A3): company-scoped lookup.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const record = await prisma.dailyAttendance.findFirst({ where: { id: attendanceId, employee: { companyId: scope.companyId } } });
   if (!record) {
     return NextResponse.json({ error: 'Attendance record not found' }, { status: 404 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, record.employeeId);
+  if (selfErr) return selfErr;
 
   // A rejection is still a decision on a pay input — locked month, no change.
   const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);

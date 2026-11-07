@@ -20,6 +20,10 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends openssl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
+# vendor/ holds the patched SheetJS (xlsx 0.20.3) tarball referenced as
+# file:vendor/… in package.json — the fixed release is not on the npm registry
+# and the CI sandbox cannot reach cdn.sheetjs.com (security audit 2026-11-07, H7).
+COPY vendor ./vendor
 # --ignore-scripts: nothing here needs postinstall hooks, and it keeps a
 # compromised transitive dependency from executing at build time. `prisma
 # generate` is run explicitly in the build stage instead.
@@ -47,10 +51,9 @@ ENV DATABASE_URL="sqlserver://placeholder:1433;database=placeholder;user=placeho
 # deliberately carries no JWT_SECRET of its own, so if the real .env ever fails
 # to mount the app must not quietly sign session tokens with a build artefact.
 #
-# NOTE: src/lib/jwt.ts falls back to a HARDCODED secret when JWT_SECRET is
-# unset, which defeats that intent -- see ops-runbooks
-# servers/202-suki-hrms.md. The placeholder is kept regardless so the build
-# never silently depends on that fallback.
+# src/lib/jwt.ts refuses to start when JWT_SECRET is unset (there is no
+# hard-coded fallback), so a missing runtime .env fails loudly. Each server
+# must have its OWN secret — see docs/SECURITY_AUDIT_2026-11-07.md, C1.
 ENV JWT_SECRET="build-time-placeholder-not-used-at-runtime"
 # ENCRYPTION_KEY is deliberately NOT set here. src/lib/crypto.ts reads it
 # inside encryptField/decryptField only -- never at module scope -- so the

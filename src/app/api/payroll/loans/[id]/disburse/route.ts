@@ -10,6 +10,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { disburseLoan } from '@/lib/loanCalculation';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const bodySchema = z.object({
   disbursementReference: z.string().max(100).optional(),
@@ -53,6 +54,6 @@ export async function POST(
     });
     return NextResponse.json(updated);
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Disbursement failed' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Disbursement failed') }, { status: 500 });
   }
 }

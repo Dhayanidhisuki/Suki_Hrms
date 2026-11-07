@@ -8,7 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
-import { getCompanyId } from '@/lib/companyScope';
+import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -17,6 +17,12 @@ export async function GET(request: NextRequest) {
   if (employeeId) {
     const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
     if (permErr) return permErr;
+    // Security audit 2026-11-07 (A3): company-scoped lookup.
+    const empScope = getCompanyId(request);
+    if ('error' in empScope) return empScope.error;
+    if (!(await findEmployeeInCompany(Number(employeeId), empScope.companyId))) {
+      return NextResponse.json({ error: 'Employee not found' }, { status: 404 });
+    }
     const balance = await prisma.compOffBalance.findUnique({
       where: { employeeId: Number(employeeId) },
       include: { employee: { select: { employeeCode: true, firstName: true, lastName: true } } },

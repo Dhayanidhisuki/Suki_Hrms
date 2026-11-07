@@ -447,6 +447,24 @@ export default function DocumentTypesPage() {
             onChange={(v) => set('category', String(v))}
           />
           <Field
+            def={{
+              name: 'documentClass',
+              label: 'Who can see it',
+              type: 'select',
+              required: true,
+              helpText: 'HR only: warnings, investigation notes, legal papers — hidden from the employee and their manager; every view is logged',
+              options: [
+                { value: 'PUBLIC', label: 'Employee, manager and HR' },
+                { value: 'INTERNAL', label: 'Employee, manager and HR (internal)' },
+                { value: 'CONFIDENTIAL', label: 'Employee and HR — views logged' },
+                { value: 'RESTRICTED', label: 'Employee and HR — restricted, views logged' },
+                { value: 'HR_ONLY', label: 'HR only — views logged' },
+              ],
+            }}
+            value={form.documentClass}
+            onChange={(v) => set('documentClass', String(v))}
+          />
+          <Field
             def={{ name: 'applicableDepartment', label: 'Applicable Department', type: 'select', helpText: 'Leave blank for all', options: withCurrent(deptOptions, form.applicableDepartment) }}
             value={form.applicableDepartment}
             onChange={(v) => set('applicableDepartment', String(v ?? ''))}

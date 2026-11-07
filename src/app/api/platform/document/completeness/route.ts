@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pdocCompletenessQuerySchema } from '@/lib/validations/platform-document';
 import { completeness } from '@/lib/platform/document/service';
 import { documentErrorResponse, openDocumentRequest } from '@/lib/platform/document/http';
+import { checkSpecificPermission } from '@/lib/rbac-employee';
 
 export async function GET(request: NextRequest) {
   const opened = await openDocumentRequest(request, 'platform.document.view');
@@ -23,6 +24,12 @@ export async function GET(request: NextRequest) {
   }
   try {
     const { stage, ...owner } = parsed.data;
+    // Without the HR grant (self-service), only the caller's own record
+    // (security audit 2026-11-07, L11).
+    const isHr = (await checkSpecificPermission(request, 'platform.document.view')) === null;
+    if (!isHr && (owner.ownerEntityType !== 'EMPLOYEE' || Number(owner.ownerEntityId) !== opened.ctx.caller.employeeId)) {
+      return NextResponse.json({ error: 'Forbidden — insufficient permissions' }, { status: 403 });
+    }
     return NextResponse.json(await completeness(opened.ctx.companyId, owner, stage));
   } catch (err) {
     return documentErrorResponse(err);

@@ -18,6 +18,7 @@ import { checkEmployeePermission } from '@/lib/rbac-employee';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { deleteStoredFile } from '@/lib/file-storage';
 import { logActivity } from '@/lib/activity-log';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
@@ -116,7 +117,7 @@ export async function POST(
 
     return NextResponse.json({ profilePhotoPath });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Upload failed' }, { status: 400 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Upload failed') }, { status: 400 });
   }
 }
 

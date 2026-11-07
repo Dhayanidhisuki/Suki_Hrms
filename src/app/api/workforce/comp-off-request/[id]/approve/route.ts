@@ -12,6 +12,7 @@ import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { creditCompOff } from '@/lib/compOffTransactions';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -38,6 +39,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (req.status !== 'pending') {
     return NextResponse.json({ error: `Request is already ${req.status}` }, { status: 409 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, req.employeeId);
+  if (selfErr) return selfErr;
 
   // Masters > Approval Chain: a request started under configured approvers follows them.
   const step = await decideChainApproval(scope.companyId, 'COMP_OFF', { currentStage: req.approvalStage, status: 'pending_hr' }, { request, userId, subjectEmployeeId: req.employeeId, hrPermission: 'workforce.leave.approve', managerLevel: 'any' });

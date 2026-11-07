@@ -9,7 +9,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
-import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManager';
+import { checkSpecificPermission } from '@/lib/rbac-employee';
 
 export async function GET(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -25,6 +26,17 @@ export async function GET(request: NextRequest) {
   let employeeId: number | undefined;
   if (employeeIdParam) {
     employeeId = Number(employeeIdParam);
+    // Someone else's notifications: HR (attendance view) or that employee's
+    // reporting manager only (security audit 2026-11-07, L10).
+    const ownEmployeeId = await resolveOwnEmployeeId(userId);
+    if (employeeId !== ownEmployeeId) {
+      const isHr = (await checkSpecificPermission(request, 'workforce.attendance.view')) === null;
+      const isManager = ownEmployeeId != null && (await isReportingManagerOf(ownEmployeeId, employeeId));
+      const inCompany = await prisma.employee.count({ where: { id: employeeId, companyId: scope.companyId } });
+      if (!inCompany || (!isHr && !isManager)) {
+        return NextResponse.json({ error: 'Forbidden — insufficient permissions' }, { status: 403 });
+      }
+    }
   } else {
     // Default: show the logged-in employee's own notifications
     const ownEmployeeId = await resolveOwnEmployeeId(userId);

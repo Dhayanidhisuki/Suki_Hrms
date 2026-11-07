@@ -72,9 +72,13 @@ export async function GET(request: NextRequest) {
     if (!ownEmployeeId) {
       return NextResponse.json({ error: "No linked employee record" }, { status: 403 });
     }
+    // Always limited to the manager's own direct reports in this company; an
+    // employeeId narrows within that team, it never widens past it (security
+    // audit 2026-11-07, M4 — it used to return anyone's visits).
+    const team = { reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null };
     const empFilter = employeeIdParam
-      ? { employeeId: Number(employeeIdParam) }
-      : { employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null } };
+      ? { employeeId: Number(employeeIdParam), employee: team }
+      : { employee: team };
     const data = await prisma.siteVisitLog.findMany({
       where: { ...empFilter, ...dateWhere },
       include,

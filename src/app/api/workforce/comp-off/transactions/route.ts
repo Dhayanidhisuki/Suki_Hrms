@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
+import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
@@ -15,6 +16,12 @@ export async function GET(request: NextRequest) {
   const employeeId = searchParams.get('employeeId');
   if (!employeeId) {
     return NextResponse.json({ error: 'employeeId is required' }, { status: 400 });
+  }
+  // Security audit 2026-11-07 (A3): company-scoped lookup.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  if (!(await findEmployeeInCompany(Number(employeeId), scope.companyId))) {
+    return NextResponse.json({ error: 'Employee not found' }, { status: 404 });
   }
 
   const limit = parseInt(searchParams.get('limit') ?? '50');

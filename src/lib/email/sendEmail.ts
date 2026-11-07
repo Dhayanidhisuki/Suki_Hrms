@@ -22,6 +22,8 @@ export interface SendEmailInput {
   text: string;
   html?: string;
   attachments?: { filename: string; content: Buffer; contentType?: string; cid?: string }[];
+  /** Body carries a secret (reset link, credentials) — never log it. */
+  sensitive?: boolean;
 }
 
 export async function sendEmail(input: SendEmailInput): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -34,8 +36,14 @@ export async function sendEmail(input: SendEmailInput): Promise<{ ok: true } | {
   }
 
   if (!transporter) {
-    // Dev-safe fallback — no mail provider configured for this deployment yet.
-    console.log(`[email] → ${input.to} | ${input.subject}\n${input.text}`);
+    // No mail provider configured for this deployment. Security audit
+    // 2026-11-07 (M10): the body (reset links, passwords) is printed only in
+    // development and never for sensitive mail; production logs a one-liner.
+    if (process.env.NODE_ENV !== 'production' && !input.sensitive) {
+      console.log(`[email] → ${input.to} | ${input.subject}\n${input.text}`);
+    } else {
+      console.warn(`[email] not sent — no mail provider configured (to: ${input.to}, subject: ${input.subject})`);
+    }
     return { ok: true };
   }
 

@@ -11,8 +11,13 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getCompanyId } from '@/lib/companyScope';
 
 export async function GET(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped (postings / requisitions / candidates).
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const own = { OR: [{ companyId: scope.companyId }, { companyId: null }] };
   const departmentId = Number(new URL(request.url).searchParams.get('departmentId')) || null;
 
   const all = await prisma.designation.findMany({
@@ -25,9 +30,9 @@ export async function GET(request: NextRequest) {
   const [jobInfos, processes, postings, requisitions, candidates] = await Promise.all([
     prisma.jobInfo.findMany({ where: { departmentId }, select: { designationId: true }, distinct: ['designationId'] }),
     prisma.interviewProcess.findMany({ where: { departmentId, isActive: true, deletedAt: null }, select: { designationId: true }, distinct: ['designationId'] }),
-    prisma.jobPosting.findMany({ where: { departmentId, deletedAt: null, designationId: { not: null } }, select: { designationId: true }, distinct: ['designationId'] }),
-    prisma.manpowerRequisition.findMany({ where: { departmentId, deletedAt: null }, select: { designationId: true }, distinct: ['designationId'] }),
-    prisma.candidate.findMany({ where: { departmentId, deletedAt: null, designationId: { not: null } }, select: { designationId: true }, distinct: ['designationId'] }),
+    prisma.jobPosting.findMany({ where: { departmentId, deletedAt: null, designationId: { not: null }, ...own }, select: { designationId: true }, distinct: ['designationId'] }),
+    prisma.manpowerRequisition.findMany({ where: { departmentId, deletedAt: null, ...own }, select: { designationId: true }, distinct: ['designationId'] }),
+    prisma.candidate.findMany({ where: { departmentId, deletedAt: null, designationId: { not: null }, ...own }, select: { designationId: true }, distinct: ['designationId'] }),
   ]);
 
   const ids = new Set<number>();

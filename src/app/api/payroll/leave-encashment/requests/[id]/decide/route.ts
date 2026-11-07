@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
 
@@ -36,6 +37,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const row = await prisma.leaveEncashmentRequest.findFirst({ where: { id: requestId, companyId: scope.companyId } });
   if (!row) return NextResponse.json({ error: 'Request not found' }, { status: 404 });
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, row.employeeId);
+  if (selfErr) return selfErr;
 
   const userId = Number(request.headers.get('x-user-id')) || null;
   const now = new Date();

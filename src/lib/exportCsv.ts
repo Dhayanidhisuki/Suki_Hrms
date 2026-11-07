@@ -1,3 +1,4 @@
+import { neutralizeFormula } from './formulaGuard';
 /**
  * Client-side CSV export for Learning list pages (BRD §44 — export).
  * Converts an array of flat objects to a .csv download — opens in Excel.
@@ -7,7 +8,7 @@
 export function csvBlob(rows: Record<string, unknown>[]): Blob {
   const headers = rows.length ? Object.keys(rows[0]) : [];
   const escape = (v: unknown) => {
-    const s = v == null ? '' : String(v);
+    const s = v == null ? '' : String(neutralizeFormula(v));
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = [

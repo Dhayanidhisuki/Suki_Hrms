@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { biometricApiConfigured, fetchDeviceDailyAttendance } from '@/lib/biometricApi';
 import { normaliseDeviceUserId } from '@/lib/biometricSync';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const LOOKUP_WINDOW_DAYS = Number(process.env.BIOMETRIC_LOOKUP_WINDOW_DAYS ?? 30);
 
@@ -35,7 +36,7 @@ export async function GET(request: NextRequest) {
   try {
     days = await fetchDeviceDailyAttendance(rangeStart, rangeEnd);
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to reach biometric device API' }, { status: 502 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to reach biometric device API') }, { status: 502 });
   }
 
   const target = normaliseDeviceUserId(userid);

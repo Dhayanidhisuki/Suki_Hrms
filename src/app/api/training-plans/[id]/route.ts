@@ -11,7 +11,7 @@ function unauthorized() {
 function actorOf(request: NextRequest) {
   return {
     userId: Number(request.headers.get('x-user-id')) || null,
-    employeeId: Number(request.headers.get('x-employee-id')) || null,
+    employeeId: null, // resolved from x-user-id (callerEmployeeId); never from a client header
     source: 'user' as const,
     ipAddress: request.headers.get('x-forwarded-for') ?? null,
   };

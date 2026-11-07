@@ -9,6 +9,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { logActivity } from '@/lib/activity-log';
+import { getCompanyId } from '@/lib/companyScope';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 import { z } from 'zod';
 import { currentLifecycle, transition, emitTransitionEvent, TransitionError, type TransitionResult } from '@/lib/employee/lifecycle';
 
@@ -37,8 +39,11 @@ export async function POST(
     );
   }
 
+  // Security audit 2026-11-07 (A3): company-scoped lookup.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
   const employee = await prisma.employee.findFirst({
-    where: { id: employeeId, deletedAt: null },
+    where: { id: employeeId, companyId: scope.companyId, deletedAt: null },
     include: { jobInfos: { where: { effectiveTo: null }, take: 1 } },
   });
   if (!employee) {
@@ -57,6 +62,10 @@ export async function POST(
       { status: 409 }
     );
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, employee.id);
+  if (selfErr) return selfErr;
 
   const confirmationDate = parsed.data.confirmationDate ?? new Date();
 

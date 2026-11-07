@@ -6,6 +6,7 @@ import { buildPagination, parsePageRequest } from '@/lib/pagination';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { kraSchema } from '@/lib/validations/performance';
+import { safeErrorMessage } from '@/lib/safeError';
 
 /** BRD §8 — KRA master. */
 export async function GET(request: NextRequest) {
@@ -63,7 +64,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ data, pagination: buildPagination(pageReq, total, data.length) });
   } catch (err) {
     console.error('[kra] GET failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to load KRAs' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to load KRAs') }, { status: 500 });
   }
 }
 
@@ -94,6 +95,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(row, { status: 201 });
   } catch (err) {
     console.error('[kra] POST failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to create KRA' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to create KRA') }, { status: 500 });
   }
 }

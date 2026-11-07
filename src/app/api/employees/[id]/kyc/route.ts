@@ -15,7 +15,7 @@ import { prisma } from '@/lib/prisma';
 import { checkEmployeePermission } from '@/lib/rbac-employee';
 import { kycSchema } from '@/lib/validations/employee';
 import { logActivity } from '@/lib/activity-log';
-import { encryptField, tryDecryptField, maskValue } from '@/lib/crypto';
+import { encryptField, tryDecryptField, maskValue, isMaskedValue } from '@/lib/crypto';
 
 export async function GET(
   request: NextRequest,
@@ -45,7 +45,9 @@ export async function GET(
     verifiedDate: kyc?.verifiedDate ?? null,
     bankName: bank?.bankName ?? null,
     branchName: bank?.branchName ?? null,
-    accountNumber: bank?.accountNumber ?? null,
+    // Masked like PAN/Aadhaar (security audit 2026-11-07, M5); the full number
+    // is available through the audited POST …/kyc/reveal.
+    accountNumber: maskValue(bank?.accountNumber ?? null),
     ifscCode: bank?.ifscCode ?? null,
     accountType: bank?.accountType ?? null,
   });
@@ -89,6 +91,11 @@ export async function PUT(
     kycData.verifiedDate = null;
   }
 
+  // The form posts back the masked number it was shown — keep the stored one
+  // unless a real new number was typed.
+  const bankUpdate: Record<string, unknown> = { bankName, branchName, ifscCode, accountType };
+  if (accountNumber && !isMaskedValue(accountNumber)) bankUpdate.accountNumber = accountNumber;
+
   const result = await prisma.$transaction(async (tx) => {
     const kyc = await tx.employeeKyc.upsert({
       where: { employeeId },
@@ -97,8 +104,8 @@ export async function PUT(
     });
     const bank = await tx.employeeBankDetail.upsert({
       where: { employeeId },
-      update: { bankName, branchName, accountNumber, ifscCode, accountType },
-      create: { employeeId, bankName, branchName, accountNumber, ifscCode, accountType },
+      update: bankUpdate,
+      create: { employeeId, ...bankUpdate },
     });
     await logActivity(tx, {
       employeeId,
@@ -115,5 +122,6 @@ export async function PUT(
     panNumberMasked: maskValue(tryDecryptField(result.kyc.panNumberEnc)),
     aadhaarNumberMasked: maskValue(tryDecryptField(result.kyc.aadhaarNumberEnc)),
     ...result.bank,
+    accountNumber: maskValue(result.bank.accountNumber),
   });
 }

@@ -77,6 +77,7 @@
   - if: $CI_PIPELINE_SOURCE == "schedule"
 
 stages:
+  - test
   - build
   - scan
   - deploy
@@ -118,6 +119,34 @@ default:
   tags:
     - ci-sandbox
   retry: 0
+
+# ---------------------------------------------------------------------------
+# SECURITY GATE (security audit 2026-11-07) -- runs BEFORE the image build.
+# A failure here means no image is built or pushed, so nothing can deploy.
+#   * tests/security: session rules, password policy, upload checks, and the
+#     route-coverage test that fails when a new API route has no auth or
+#     permission check (docs/SECURITY_AUDIT_2026-11-07.md).
+#   * npm audit: fails on any CRITICAL advisory in production dependencies.
+# Pure code -- no database, no .env, no secrets.
+# ---------------------------------------------------------------------------
+security:tests:
+  stage: test
+  allow_failure: false
+  rules:
+    - if: $OPS_ONLY == "1"
+      when: never
+    - *deploy_rules
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  needs: []
+  image:
+    name: node:24-bookworm-slim
+  script:
+    - set -eu
+    - npm ci --ignore-scripts --no-audit --no-fund
+    - DATABASE_URL="sqlserver://127.0.0.1:1;database=none;user=none;password=none" npx prisma generate
+    - npx vitest run -c vitest.security.config.mts
+    - npm audit --omit=dev --audit-level=critical
+
 
 # ---------------------------------------------------------------------------
 # BUILD -- one image, pushed to the registry, tagged with the commit SHA.

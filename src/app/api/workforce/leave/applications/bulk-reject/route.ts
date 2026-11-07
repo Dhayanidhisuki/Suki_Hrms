@@ -19,7 +19,9 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
 import { decideChainReject } from '@/lib/approvalChainEngine';
+import { isCallersOwnEmployee, SELF_APPROVAL_MESSAGE } from '@/lib/selfApproval';
 import type { BulkLeaveResult } from '@/lib/leave/finalizeApproval';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const bodySchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, 'At least one ID required'),
@@ -63,6 +65,12 @@ export async function POST(request: NextRequest) {
   for (const record of records) {
     const base = { id: record.id, employeeCode: record.employee.employeeCode };
     try {
+      // Security audit 2026-11-07 (A4): no self-approval.
+      if (await isCallersOwnEmployee(request, record.employeeId)) {
+        results.push({ ...base, status: 'skipped', message: SELF_APPROVAL_MESSAGE });
+        skipped++;
+        continue;
+      }
       // Masters > Approval Chain first; legacy Manager → HR below.
       const rej = await decideChainReject(scope.companyId, 'LEAVE', { currentStage: record.approvalStage, status: record.status }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.leave.approve', managerLevel: 'any' });
       if (rej.kind === 'forbidden') {
@@ -108,7 +116,7 @@ export async function POST(request: NextRequest) {
         skipped++;
       }
     } catch (err) {
-      results.push({ ...base, status: 'error', message: err instanceof Error ? err.message : 'Unknown error' });
+      results.push({ ...base, status: 'error', message: safeErrorMessage(err, 'Unknown error') });
     }
   }
 

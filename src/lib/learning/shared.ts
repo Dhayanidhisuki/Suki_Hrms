@@ -13,6 +13,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { audit } from '@/lib/platform/audit/service';
 import { emitPlatformEvent } from '@/lib/platform/events';
 import { prisma } from '@/lib/prisma';
+import { hasAnyPermission } from '@/lib/rbac';
 import type { PlatformActor } from '@/lib/platform/contracts';
 
 export type LearningAuth = {
@@ -30,7 +31,7 @@ export function learningAuth(request: NextRequest): LearningAuth | { error: Next
 
   const actor: PlatformActor = {
     userId: Number(request.headers.get('x-user-id')) || null,
-    employeeId: Number(request.headers.get('x-employee-id')) || null,
+    employeeId: null, // resolved from x-user-id (callerEmployeeId); never from a client header
     source: 'user',
     ipAddress: request.headers.get('x-forwarded-for') ?? null,
   };
@@ -74,20 +75,27 @@ export async function learningRoleName(request: NextRequest): Promise<string | n
 /** True when the caller holds an administrative role (Company/HR Admin). */
 export async function isLearningAdmin(request: NextRequest): Promise<boolean> {
   const name = (await learningRoleName(request)) ?? '';
-  return /admin/i.test(name);
+  // Security audit 2026-11-07 (H4): a role NAME alone ("Canteen Admin") is not
+  // enough — the role must also be an HR-side role holding real permissions.
+  return /admin/i.test(name) && (await roleHoldsAnyPermission(request));
 }
 
 /** True when the caller holds an HR or admin role (HR-stage approvers). */
 export async function isLearningHrOrAdmin(request: NextRequest): Promise<boolean> {
   const name = (await learningRoleName(request)) ?? '';
-  return /hr|admin/i.test(name);
+  return /hr|admin/i.test(name) && (await roleHoldsAnyPermission(request));
+}
+
+async function roleHoldsAnyPermission(request: NextRequest): Promise<boolean> {
+  const roleId = Number(request.headers.get('x-role-id'));
+  return roleId ? hasAnyPermission(roleId) : false;
 }
 
 /* ------------------------------------------------------------------ */
 /* §4 role-scoped actions — trainers/mentors act on their own records  */
 /* ------------------------------------------------------------------ */
 
-/** Resolve the caller's employeeId — x-employee-id header, else Employee.userId. */
+/** Resolve the caller's employeeId from the signed-in user (proxy.ts strips any client x-employee-id). */
 export async function callerEmployeeId(companyId: number, actor: PlatformActor): Promise<number | null> {
   if (actor.employeeId) return actor.employeeId;
   if (!actor.userId) return null;

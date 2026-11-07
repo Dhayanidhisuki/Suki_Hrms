@@ -19,6 +19,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { checkBenefitRequestApprover } from '@/lib/benefitRequests';
 import { notifyEssRequest } from '@/lib/ess/notifyRequest';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 const bodySchema = z
   .object({
@@ -64,6 +65,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (row.status !== 'PENDING') {
     return NextResponse.json({ error: `This request is already ${row.status.toLowerCase()}` }, { status: 409 });
   }
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, row.employeeId);
+  if (selfErr) return selfErr;
   if (action === 'APPROVED' && !row.benefitRate.isActive) {
     return NextResponse.json({ error: `${row.benefitRate.name} is no longer an active component — reject the request instead` }, { status: 422 });
   }

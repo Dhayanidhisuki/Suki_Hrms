@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { z } from 'zod';
 import { allocateJobCode } from '@/lib/recruitment/requisition-sequence';
+import { getCompanyId } from '@/lib/companyScope';
 
 const postingInclude = {
   department: { select: { id: true, name: true, code: true } },
@@ -22,6 +23,10 @@ const postingInclude = {
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
 
   const { searchParams } = new URL(request.url);
   const page = Math.max(1, parseInt(searchParams.get('page') ?? '1', 10) || 1);
@@ -32,6 +37,8 @@ export async function GET(request: NextRequest) {
 
   const where = {
     deletedAt: null,
+    // Security audit 2026-11-07 (H6): company-scoped. Legacy rows (companyId NULL) stay visible.
+    OR: [{ companyId }, { companyId: null }],
     ...(jdId && !Number.isNaN(jdId) ? { jdId } : {}),
     ...(status ? { status } : {}),
     ...(search ? { title: { contains: search } } : {}),
@@ -71,6 +78,10 @@ export async function POST(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
   const createdByUserId = Number(request.headers.get('x-user-id')) || null;
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
 
   const parsed = openingSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
@@ -78,7 +89,8 @@ export async function POST(request: NextRequest) {
   }
 
   const req = await prisma.manpowerRequisition.findFirst({
-    where: { id: parsed.data.requisitionId, deletedAt: null },
+    // Security audit 2026-11-07 (H6): company-scoped.
+    where: { id: parsed.data.requisitionId, deletedAt: null, OR: [{ companyId }, { companyId: null }] },
     include: { jobOpenings: { where: { deletedAt: null }, select: { id: true } } },
   });
   if (!req) return NextResponse.json({ error: 'Requisition not found' }, { status: 404 });
@@ -115,6 +127,8 @@ export async function POST(request: NextRequest) {
         jobCode,
         status: 'Open',
         createdByUserId,
+        // Security audit 2026-11-07 (H6): company-scoped.
+        companyId,
       },
       include: postingInclude,
     });

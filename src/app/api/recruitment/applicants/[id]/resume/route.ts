@@ -20,6 +20,7 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { saveUploadedFile, readStoredFile } from '@/lib/file-storage';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 const RESUME_EXTENSIONS = new Set(['.pdf', '.doc', '.docx']);
@@ -96,7 +97,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     });
     return NextResponse.json({ resumePath: relativePath, resumeFileName: file.name });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Upload failed' }, { status: 400 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Upload failed') }, { status: 400 });
   }
 }
 

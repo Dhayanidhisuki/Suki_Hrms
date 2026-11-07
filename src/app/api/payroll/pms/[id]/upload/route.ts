@@ -1,13 +1,16 @@
 /** POST /api/payroll/pms/[id]/upload — attach a supporting document to a
- * Performance Incentive row. Files are stored under /public/uploads/pms.
+ * Performance Incentive row. Files are stored in the private uploads/ folder
+ * (security audit 2026-11-07: they used to go to /public/uploads/pms, where
+ * anyone could download them without signing in) and are served through
+ * /api/uploads/pms/<recordId>/… with the same PMS access check.
  * Manager access is team-scoped; HR/Admin can upload for any employee.
  */
 
 export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { saveUploadedFile } from '@/lib/file-storage';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { getPmsAccess, canModifyEmployee, PMS_STATUSES } from '@/lib/pmsIncentive';
@@ -53,16 +56,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'File is larger than the 5 MB limit.' }, { status: 400 });
   }
 
-  const uploadsDir = path.join(process.cwd(), 'public', 'uploads', 'pms');
-  await mkdir(uploadsDir, { recursive: true });
-  const safeName = `${record.id}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-  const filePath = path.join(uploadsDir, safeName);
-  await writeFile(filePath, Buffer.from(await file.arrayBuffer()));
+  let storedPath: string;
+  try {
+    storedPath = await saveUploadedFile(Buffer.from(await file.arrayBuffer()), `pms/${record.id}`, file.name);
+  } catch (err) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : 'Upload failed' }, { status: 400 });
+  }
 
   const updated = await prisma.$transaction(async (tx) => {
     const saved = await tx.pmsIncentive.update({
       where: { id: record.id },
-      data: { supportingFileName: file.name, supportingFilePath: `/uploads/pms/${safeName}` },
+      data: { supportingFileName: file.name, supportingFilePath: `/api/uploads/${storedPath}` },
     });
     await logActivity(tx, {
       employeeId: record.employeeId,

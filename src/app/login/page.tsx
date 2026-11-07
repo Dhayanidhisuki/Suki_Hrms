@@ -7,17 +7,20 @@
  * ./HrIllustration, module chips) on the left, sign-in form on the right; the
  * Log In button carries a periodic shimmer.
  * Everything fits one viewport — no page scroll at 100% zoom.
- * "Remember for 30 days" extends both the JWT expiry and the cookie max-age.
+ * There is no "remember me": a session ends when the browser closes or after
+ * 30 idle minutes (security audit 2026-11-07, H1). `?expired=1` shows why the
+ * user landed back here.
  */
 
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { SukiHrmsWordmark } from '@/components/ui/SukiHrmsWordmark';
-import { Checkbox, useToast } from '@/components/ui';
+import { useToast } from '@/components/ui';
 import { clearCurrentUser } from '@/lib/currentUser';
+import { markTabSignedIn } from '@/lib/sessionClient';
 import GradientWaves from '@/components/ui/GradientWaves';
 import { HrIllustration } from './HrIllustration';
 
@@ -37,9 +40,17 @@ export default function LoginPage() {
   const toast = useToast();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [remember, setRemember] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [expired, setExpired] = useState(false);
+
+  // Read the URL after mount — reading it during render would make the
+  // server-rendered markup differ from the first client render.
+  useEffect(() => {
+    // Syncing from a browser-only source after mount is the point here.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setExpired(new URLSearchParams(window.location.search).get('expired') === '1');
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,7 +60,7 @@ export default function LoginPage() {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, remember }),
+        body: JSON.stringify({ email, password }),
       });
 
       if (!res.ok) {
@@ -65,6 +76,8 @@ export default function LoginPage() {
       }
 
       clearCurrentUser();
+      // This tab is now signed in (SessionGuard): reloads keep it, closing it ends it.
+      markTabSignedIn();
       router.push('/');
       router.refresh();
     } catch (err) {
@@ -107,6 +120,11 @@ export default function LoginPage() {
         <p className="mt-2 text-sm" style={{ color: MUTED }}>
           Enter your work email and password to continue.
         </p>
+        {expired && (
+          <p role="status" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-800">
+            Your session ended — you were inactive for 30 minutes or signed out elsewhere. Please sign in again.
+          </p>
+        )}
 
         <form onSubmit={handleSubmit} className="mt-7 space-y-5">
           <div>
@@ -175,14 +193,7 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-3">
-            <label className="flex cursor-pointer select-none items-center gap-2.5 text-[13px]" style={{ color: MUTED }}>
-              <Checkbox
-                checked={remember}
-                onChange={setRemember}
-              />
-              Remember for 30 days
-            </label>
+          <div className="flex items-center justify-end gap-3">
             <Link
               href="/forgot-password"
               className="text-[13px] font-semibold transition hover:underline"

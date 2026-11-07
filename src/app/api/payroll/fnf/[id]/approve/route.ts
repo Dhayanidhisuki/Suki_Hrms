@@ -7,6 +7,7 @@ import { fnfInclude } from '@/lib/fnf/include';
 import { FNF_APPROVABLE, assertStatus, statusAfterHrApprove } from '@/lib/fnf/workflow';
 import { emitFnfEvent } from '@/lib/fnf/notify';
 import { segregationConflict } from '@/lib/fnf/segregation';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 export async function POST(
   request: NextRequest,
@@ -26,6 +27,9 @@ export async function POST(
   if (!settlement) return NextResponse.json({ error: 'Settlement not found' }, { status: 404 });
   const blocked = assertStatus(settlement.status, FNF_APPROVABLE, 'approve');
   if (blocked) return NextResponse.json({ error: blocked }, { status: 409 });
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, settlement.employeeId);
+  if (selfErr) return selfErr;
   const config = await prisma.fullAndFinalConfig.findUnique({ where: { companyId: scope.companyId } });
   const sod = segregationConflict(settlement, userId, 'approve', config?.enforceSegregationOfDuties !== false);
   if (sod) return NextResponse.json({ error: sod }, { status: 403 });

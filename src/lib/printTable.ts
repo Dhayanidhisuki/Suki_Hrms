@@ -34,11 +34,15 @@ export function printTable<T>(title: string, columns: PrintColumn<T>[], rows: T[
 <h1>${esc(title)}</h1>
 <div class="meta">Exported ${new Date().toLocaleString()} · ${rows.length} row(s)</div>
 <table><thead><tr>${header}</tr></thead><tbody>${body || `<tr><td colspan="${columns.length}">No data</td></tr>`}</tbody></table>
-<script>window.onload = () => { window.print(); };</script>
 </body></html>`;
 
   const win = window.open('', '_blank', 'width=900,height=700');
   if (!win) return;
   win.document.write(html);
   win.document.close();
+  // Triggered from here, not by an inline <script> in the print window: the
+  // window inherits the app's Content-Security-Policy, which blocks inline
+  // scripts without a nonce (security audit 2026-11-07).
+  win.focus();
+  setTimeout(() => win.print(), 250);
 }

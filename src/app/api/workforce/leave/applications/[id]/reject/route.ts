@@ -20,6 +20,7 @@ import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { leaveRejectSchema } from '@/lib/validations/workforce';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
 import { decideChainReject } from '@/lib/approvalChainEngine';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 export async function POST(
   request: NextRequest,
@@ -37,6 +38,10 @@ export async function POST(
   if (!application) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, application.employeeId);
+  if (selfErr) return selfErr;
 
   const parsed = leaveRejectSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {

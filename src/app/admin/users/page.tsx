@@ -19,6 +19,7 @@ interface User {
   loginId: string | null;
   roleId: number;
   isActive: boolean;
+  loginLocked?: boolean;
   deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -245,6 +246,18 @@ export default function UsersPage() {
     fetchData();
   };
 
+  // Clears the 15-minute lock after 5 wrong passwords (security audit 2026-11-07).
+  const handleUnlock = async (id: number) => {
+    const res = await fetch(`/api/admin/users/${id}/unlock`, { method: 'POST' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast.error(err.error ?? 'Unlock failed');
+      return;
+    }
+    toast.success('Sign-in unlocked');
+    fetchData();
+  };
+
   const handleDelete = async (id: number) => {
     const res = await fetch(`/api/admin/users/${id}`, { method: 'DELETE' });
     if (!res.ok) {
@@ -264,6 +277,19 @@ export default function UsersPage() {
       key: 'isActive',
       label: 'Status',
       render: (row) => <StatusBadge tone={row.isActive ? 'success' : 'danger'}>{row.isActive ? 'Active' : 'Inactive'}</StatusBadge>,
+    },
+    {
+      key: 'loginLocked',
+      label: 'Sign-in',
+      render: (row) =>
+        row.loginLocked ? (
+          <span className="inline-flex items-center gap-2">
+            <StatusBadge tone="warning">Locked</StatusBadge>
+            <Button variant="secondary" size="sm" onClick={(e) => { e.stopPropagation(); void handleUnlock(row.id); }}>Unlock</Button>
+          </span>
+        ) : (
+          <span className="text-[var(--text-muted)]">OK</span>
+        ),
     },
   ];
 

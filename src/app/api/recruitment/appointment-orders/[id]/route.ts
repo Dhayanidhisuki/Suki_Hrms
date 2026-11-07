@@ -19,6 +19,7 @@ import { appointmentStatusSchema } from '@/lib/validations/recruitment';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 import { APPOINTMENT_STAGES, transitionError } from '@/lib/recruitment/status-flow';
 import { EVT, fmtDate, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, email: true, department: { select: { name: true } }, designation: { select: { name: true } } } },
@@ -68,7 +69,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
           attachment = { filename: `${existing.apptNo.replace(/\//g, '-')}.pdf`, content: Buffer.from(bytes), contentType: 'application/pdf' };
         }
       } catch (e) {
-        const msg = e instanceof Error ? e.message : 'Could not read the appointment order PDF';
+        const msg = safeErrorMessage(e, 'Could not read the appointment order PDF');
         return NextResponse.json({ error: `The appointment order PDF could not be attached — ${msg}`, canSkipEmail: true }, { status: 502 });
       }
       if (!attachment) return NextResponse.json({ error: 'The appointment order PDF could not be found — generate it again.', canSkipEmail: true }, { status: 502 });

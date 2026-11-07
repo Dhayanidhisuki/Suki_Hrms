@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { neutralizeFormula, neutralizeRows } from './formulaGuard';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
@@ -12,7 +13,7 @@ export interface ExportOptions {
 
 function escapeCSV(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const str = String(value);
+  const str = String(neutralizeFormula(value));
   if (str.includes(',') || str.includes('"') || str.includes('\n')) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -49,7 +50,7 @@ export function downloadFile(content: string | ArrayBuffer, filename: string, mi
 
 function excelWorkbook(options: Omit<ExportOptions, 'format'>) {
   const { data, title } = options;
-  const ws = XLSX.utils.json_to_sheet(data);
+  const ws = XLSX.utils.json_to_sheet(neutralizeRows(data as Record<string, unknown>[]));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, title || 'Sheet1');
   return wb;

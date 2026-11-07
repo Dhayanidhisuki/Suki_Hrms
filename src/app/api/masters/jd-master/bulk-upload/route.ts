@@ -14,6 +14,7 @@ import { checkMasterPermission } from '@/lib/rbac-masters';
 import { saveUploadedFile } from '@/lib/file-storage';
 import { bulkJdRowSchema } from '@/lib/validations/jd-master';
 import { allocateJdCode, normalizeTags, replaceTags } from '@/lib/jd-master';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const JD_FILE_EXTS = new Set(['.pdf', '.doc', '.docx']);
 const SHEET_EXTS = new Set(['.csv', '.xlsx', '.xls']);
@@ -229,7 +230,7 @@ export async function POST(request: NextRequest) {
     } catch (err) {
       failedRows.push({
         row: excelRow,
-        reason: err instanceof Error ? err.message : 'Failed to create JD',
+        reason: safeErrorMessage(err, 'Failed to create JD'),
       });
     }
   }

@@ -6,6 +6,7 @@ import { checkGNRPermission } from '@/lib/rbac-gnr';
 import { gnrSchema, generateGnrNo } from '@/lib/gnr-helpers';
 import { notifyVisitorEvent } from '@/lib/visitor-notifications';
 import { logVisitorAudit } from '@/lib/visitor-audit';
+import { safeErrorMessage } from '@/lib/safeError';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkGNRPermission(request, 'view');
@@ -154,6 +155,6 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(gnr, { status: 201 });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to create GNR' }, { status: 400 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to create GNR') }, { status: 400 });
   }
 }

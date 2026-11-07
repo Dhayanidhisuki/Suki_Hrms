@@ -7,6 +7,7 @@ import { logActivity } from '@/lib/activity-log';
 import { fnfInclude } from '@/lib/fnf/include';
 import { FNF_REJECTABLE, assertStatus } from '@/lib/fnf/workflow';
 import { emitFnfEvent } from '@/lib/fnf/notify';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 const bodySchema = z.object({
   rejectionReason: z.string().min(1).max(500),
@@ -34,6 +35,9 @@ export async function POST(
   if (!settlement) return NextResponse.json({ error: 'Settlement not found' }, { status: 404 });
   const blocked = assertStatus(settlement.status, FNF_REJECTABLE, 'reject');
   if (blocked) return NextResponse.json({ error: blocked }, { status: 409 });
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, settlement.employeeId);
+  if (selfErr) return selfErr;
 
   const updated = await prisma.$transaction(async (tx) => {
     const rec = await tx.fnFSettlement.update({

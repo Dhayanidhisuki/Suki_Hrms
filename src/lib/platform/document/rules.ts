@@ -58,7 +58,15 @@ export const REJECTION_REASON_CODES = [
 ] as const;
 export type RejectionReasonCode = (typeof REJECTION_REASON_CODES)[number];
 
-export const DOCUMENT_CLASSES = ['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED'] as const;
+/**
+ * HR_ONLY (security audit 2026-11-07, H8): warnings, investigation notes,
+ * legal papers. Only HR (HR_MANAGER_ROLE_CODES) can list, open or download
+ * them — not the employee they concern, not their manager. Every view and
+ * download is written to the audit log.
+ */
+export const DOCUMENT_CLASSES = ['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED', 'HR_ONLY'] as const;
+/** Classes whose every view and download is audited. */
+export const AUDITED_DOCUMENT_CLASSES: readonly string[] = ['CONFIDENTIAL', 'RESTRICTED', 'HR_ONLY'];
 export const DOCUMENT_CATEGORIES = [
   'IDENTITY', 'EDUCATION', 'EMPLOYMENT', 'STATUTORY', 'MEDICAL', 'FINANCIAL',
   'TRAINING', 'ASSET', 'EXIT', 'COMPANY', 'OTHER',

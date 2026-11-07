@@ -14,6 +14,7 @@ import { readStoredFile } from '@/lib/file-storage';
 import { getChatActor, loadAccessibleGroup } from '@/lib/chat';
 import { prisma } from '@/lib/prisma';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+import { canModifyEmployee, getPmsAccess } from '@/lib/pmsIncentive';
 
 /**
  * Petrol claim bills (uploads/petrol/<claimId>/…): HR (employee.view) or the
@@ -34,6 +35,18 @@ async function checkPetrolAttachment(request: NextRequest, claimId: number) {
  * Chat attachments (uploads/chat/<groupId>/…): any member of that chat may
  * open them, nobody else — plain employees chat too, so no employee.view here.
  */
+/** PMS supporting documents: HR (canViewAll) or the employee's own reporting manager, same company. */
+async function checkPmsAttachment(request: NextRequest, recordId: number) {
+  const access = await getPmsAccess(request);
+  if (access instanceof NextResponse) return access;
+  const record = Number.isFinite(recordId)
+    ? await prisma.pmsIncentive.findFirst({ where: { id: recordId, employee: { companyId: access.companyId } }, select: { employeeId: true } })
+    : null;
+  if (!record) return NextResponse.json({ error: 'File not found' }, { status: 404 });
+  if (access.canViewAll || (await canModifyEmployee(access.ownEmployeeId, record.employeeId))) return null;
+  return NextResponse.json({ error: 'File not found' }, { status: 404 });
+}
+
 async function checkChatAttachment(request: NextRequest, groupId: number) {
   const r = await getChatActor(request);
   if ('error' in r) return r.error;
@@ -49,7 +62,12 @@ const CONTENT_TYPES: Record<string, string> = {
   '.pdf': 'application/pdf',
   '.doc': 'application/msword',
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  // PMS supporting documents may be spreadsheets — always downloaded, never shown inline.
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.csv': 'text/csv; charset=utf-8',
 };
+const DOWNLOAD_ONLY = new Set(['.xls', '.xlsx', '.csv', '.doc', '.docx']);
 
 export async function GET(
   request: NextRequest,
@@ -67,7 +85,9 @@ export async function GET(
       ? await checkChatAttachment(request, Number(segments[1]))
       : relativePath.startsWith('petrol/')
         ? await checkPetrolAttachment(request, Number(segments[1]))
-        : await checkEmployeePermission(request);
+        : relativePath.startsWith('pms/')
+          ? await checkPmsAttachment(request, Number(segments[1]))
+          : await checkEmployeePermission(request);
   if (permErr) return permErr;
   const ext = `.${relativePath.split('.').pop()?.toLowerCase() ?? ''}`;
   const contentType = CONTENT_TYPES[ext];
@@ -81,6 +101,8 @@ export async function GET(
       status: 200,
       headers: {
         'Content-Type': contentType,
+        'X-Content-Type-Options': 'nosniff',
+        ...(DOWNLOAD_ONLY.has(ext) ? { 'Content-Disposition': 'attachment' } : {}),
         // Uploaded files are content-addressed by a random uuid filename —
         // once fetched under a given URL, that content never changes, so a
         // long-lived immutable cache is safe (a new upload gets a new URL).

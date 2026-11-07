@@ -14,6 +14,7 @@ import { canSeeEmployee, scopeContextFromHeaders } from '@/lib/employee/scope';
 import { changeJob, JobChangeError, type JobChangeFields } from '@/lib/employee/resolveJob';
 import { jobChangeSchema } from '@/lib/validations/employee-master';
 import { gradeMatchesDesignation } from '@/lib/masters/gradeDesignation';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const ADMIN_ROLE_CODES = new Set(['company-admin', 'hr-admin', 'system-admin']);
 
@@ -103,6 +104,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json(row, { status: 201 });
   } catch (err) {
     if (err instanceof JobChangeError) return NextResponse.json({ error: err.message }, { status: err.status });
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Job change failed' }, { status: 400 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Job change failed') }, { status: 400 });
   }
 }

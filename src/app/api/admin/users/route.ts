@@ -12,6 +12,8 @@ import { getCompanyId } from '@/lib/companyScope';
 import { userCreateSchema } from '@/lib/validations/user';
 import { resolveLoginGate } from '@/lib/visitor-gate-login';
 import { gateNameMap } from '@/lib/visitor-gate';
+import { loginLocked } from '@/lib/rateLimit';
+import { safeErrorMessage } from '@/lib/safeError';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkAdminPermission(request);
@@ -53,7 +55,8 @@ export async function GET(request: NextRequest) {
   const gateNames = await gateNameMap(scope.companyId);
 
   return NextResponse.json({
-    data: data.map((u) => ({ ...u, gateName: u.gateId ? gateNames.get(u.gateId) ?? null : null })),
+    // loginLocked: 5 wrong passwords → 15-minute lock; Admin can unlock (security audit 2026-11-07).
+    data: data.map((u) => ({ ...u, gateName: u.gateId ? gateNames.get(u.gateId) ?? null : null, loginLocked: loginLocked(u.email) })),
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
   });
 }
@@ -139,7 +142,7 @@ export async function POST(request: NextRequest) {
     const gate = await resolveLoginGate(scope.companyId, role.code, parsed.data.gateId);
     if ('error' in gate) return NextResponse.json({ error: gate.error }, { status: 400 });
 
-    const passwordHash = await bcrypt.hash(parsed.data.password, 10);
+    const passwordHash = await bcrypt.hash(parsed.data.password, 12);
 
     const record = await prisma.$transaction(async (tx) => {
       const userData = {
@@ -180,6 +183,6 @@ export async function POST(request: NextRequest) {
     // empty response body — "Unexpected end of JSON input" when the form
     // tried to parse it — instead of a readable error.
     console.error('[admin/users] POST failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to create user' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to create user') }, { status: 500 });
   }
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { isGoalOwner, resolveActor } from '@/lib/performance/access';
+import { safeErrorMessage } from '@/lib/safeError';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -35,6 +36,6 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     return NextResponse.json(updated);
   } catch (err) {
     console.error('[goal-assignment] accept failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to accept goals' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to accept goals') }, { status: 500 });
   }
 }

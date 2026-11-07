@@ -21,6 +21,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { saveUploadedFile } from '@/lib/file-storage';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const SECTIONS = ['80C', '80D', '80CCD', '80G', '80E', '80TTA', 'OTHER', 'HRA'] as const;
 
@@ -124,7 +125,7 @@ export async function POST(request: NextRequest) {
       documentUrl = `/api/uploads/${key}`;
     } catch (err) {
       return NextResponse.json(
-        { error: err instanceof Error ? err.message : 'Could not store the uploaded file' },
+        { error: safeErrorMessage(err, 'Could not store the uploaded file') },
         { status: 400 }
       );
     }

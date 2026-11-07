@@ -10,6 +10,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { canSeeEmployee, scopeContextFromHeaders } from '@/lib/employee/scope';
 import { transition, TransitionError } from '@/lib/employee/lifecycle';
 import { lifecycleTransitionSchema } from '@/lib/validations/employee-master';
+import { safeErrorMessage } from '@/lib/safeError';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const permErr = await checkSpecificPermission(request, 'employee.edit');
@@ -42,6 +43,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json(result);
   } catch (err) {
     if (err instanceof TransitionError) return NextResponse.json({ error: err.message }, { status: err.status });
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Transition failed' }, { status: 400 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Transition failed') }, { status: 400 });
   }
 }

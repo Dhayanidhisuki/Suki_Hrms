@@ -12,6 +12,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { employeeCodePolicySchema } from '@/lib/validations/employee-master';
 import { getOrCreateCodePolicy, peekNextEmployeeCode, updateCodePolicy } from '@/lib/employee/codePolicy';
 import { audit } from '@/lib/platform/audit/service';
+import { safeErrorMessage } from '@/lib/safeError';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'masters.org.view');
@@ -40,7 +41,7 @@ export async function PUT(request: NextRequest) {
   try {
     after = await updateCodePolicy(scope.companyId, parsed.data);
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Update failed' }, { status: 400 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Update failed') }, { status: 400 });
   }
 
   await audit({

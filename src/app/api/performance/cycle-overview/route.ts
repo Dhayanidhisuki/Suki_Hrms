@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveActor, scopedEmployeeIds } from '@/lib/performance/access';
 import { canReissueAssignment } from '@/lib/performance/copyTemplate';
+import { safeErrorMessage } from '@/lib/safeError';
 
 /** A PENDING_ACCEPTANCE set left untouched this long surfaces as needs-action. */
 const STALE_PENDING_DAYS = 7;
@@ -155,6 +156,6 @@ export async function GET(request: NextRequest) {
     });
   } catch (err) {
     console.error('[cycle-overview] GET failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to load cycle overview' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to load cycle overview') }, { status: 500 });
   }
 }

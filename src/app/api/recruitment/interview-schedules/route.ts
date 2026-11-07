@@ -15,6 +15,7 @@ import { interviewScheduleCreateSchema } from '@/lib/validations/recruitment';
 import { assertCanSchedule, getActor, resolveInterviewPlace, RuleError } from '@/lib/recruitment/interview-rules';
 import { EVT } from '@/lib/recruitment/mailer';
 import { sendInterviewEmails } from '@/lib/recruitment/interview-mail';
+import { getCompanyId } from '@/lib/companyScope';
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, mobile: true, email: true } },
@@ -27,6 +28,10 @@ const include = {
 } as const;
 
 export async function GET(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const { searchParams } = new URL(request.url);
   const page = parseInt(searchParams.get('page') ?? '1');
   const limit = parseInt(searchParams.get('limit') ?? '20');
@@ -38,7 +43,8 @@ export async function GET(request: NextRequest) {
   // its own interviews, whatever filters it sends — see INTERVIEWER_* in proxy.ts.
   const interviewerOnly = request.headers.get('x-interviewer-only') === '1';
 
-  const where: Record<string, unknown> = { candidate: { deletedAt: null } };
+  // Security audit 2026-11-07 (H6): company-scoped (applies to the interviewer-only branch too).
+  const where: Record<string, unknown> = { candidate: { deletedAt: null, OR: [{ companyId }, { companyId: null }] } };
   if (candidateId) where.candidateId = parseInt(candidateId);
   if (interviewerOnly || searchParams.get('mine') === '1') {
     // "My Interviews" — only the signed-in employee's own assignments.
@@ -67,6 +73,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const body = await request.json();
   const parsed = interviewScheduleCreateSchema.safeParse(body);
   if (!parsed.success) {
@@ -74,7 +84,7 @@ export async function POST(request: NextRequest) {
   }
 
   const candidate = await prisma.candidate.findFirst({
-    where: { id: parsed.data.candidateId, deletedAt: null },
+    where: { id: parsed.data.candidateId, deletedAt: null, OR: [{ companyId }, { companyId: null }] },
     include: { currentStatus: { select: { statusCode: true } } },
   });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
+import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { logVisitorScan } from '@/lib/visitor-audit';
 import { gateMismatch, gateNameMap, getGateScope } from '@/lib/visitor-gate';
 
@@ -14,6 +15,9 @@ import { gateMismatch, gateNameMap, getGateScope } from '@/lib/visitor-gate';
  * for), and blocked once the per-pass scan cap (qrMaxScans) is exceeded.
  */
 export async function GET(request: NextRequest) {
+  // The documented rule was never enforced (security audit 2026-11-07).
+  const viewErr = await checkVisitorPermission(request, 'view');
+  if (viewErr) return viewErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 

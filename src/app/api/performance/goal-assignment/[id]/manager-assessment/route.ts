@@ -17,6 +17,7 @@ import { ASSESSMENT_COMPLETED, ASSESSMENT_RETURNED, ASSESSMENT_STAGE_MANAGER, st
 import { isMeasurementType, type AchievementCaps } from '@/lib/performance/measurement';
 import { scoreKpi } from '@/lib/performance/scoring';
 import { computeFinalScore } from '@/lib/performance/finalize';
+import { safeErrorMessage } from '@/lib/safeError';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -119,6 +120,6 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     return NextResponse.json({ saved: true, submitted: true, data: updated });
   } catch (err) {
     console.error('[goal-assignment] manager-assessment failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to save manager assessment' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to save manager assessment') }, { status: 500 });
   }
 }

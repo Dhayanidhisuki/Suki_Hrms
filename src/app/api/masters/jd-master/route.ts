@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { saveUploadedFile } from '@/lib/file-storage';
 import { jobDescriptionCreateSchema } from '@/lib/validations/jd-master';
+import { safeErrorMessage } from '@/lib/safeError';
 import {
   allocateJdCode,
   buildListWhere,
@@ -86,7 +87,7 @@ export async function GET(request: NextRequest) {
   } catch (err) {
     console.error('[jd-master GET]', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to load JD list' },
+      { error: safeErrorMessage(err, 'Failed to load JD list') },
       { status: 500 }
     );
   }
@@ -189,7 +190,7 @@ export async function POST(request: NextRequest) {
     );
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Create failed' },
+      { error: safeErrorMessage(err, 'Create failed') },
       { status: 400 }
     );
   }

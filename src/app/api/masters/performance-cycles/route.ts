@@ -4,6 +4,7 @@ import { typedOrNextCode } from '@/lib/master-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { performanceCycleSchema } from '@/lib/validations/performance';
+import { safeErrorMessage } from '@/lib/safeError';
 
 /** BRD §7 — performance cycles. Goal sets hang off these and inherit their date bounds. */
 export async function GET(request: NextRequest) {
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
     });
   } catch (err) {
     console.error('[performance-cycles] GET failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to load cycles' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to load cycles') }, { status: 500 });
   }
 }
 
@@ -57,6 +58,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(row, { status: 201 });
   } catch (err) {
     console.error('[performance-cycles] POST failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to create cycle' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to create cycle') }, { status: 500 });
   }
 }

@@ -8,6 +8,7 @@ import { logActivity } from '@/lib/activity-log';
 import { fnfInclude } from '@/lib/fnf/include';
 import { FNF_CALCULABLE, assertStatus } from '@/lib/fnf/workflow';
 import { fnfEligibility } from '@/lib/fnf/eligibility';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const bodySchema = z.object({
   noticeServedDays: z.coerce.number().int().min(0).optional(),
@@ -80,6 +81,6 @@ export async function POST(
     });
     return NextResponse.json(updated);
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Calculation failed' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Calculation failed') }, { status: 500 });
   }
 }

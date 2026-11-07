@@ -18,6 +18,7 @@ import { rejectRevisionSchema } from '@/lib/validations/payroll';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
 import { decideChainReject } from '@/lib/approvalChainEngine';
 import { REVISION_PENDING_STATUSES } from '@/lib/salaryRevisionChain';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const scope = getCompanyId(request);
@@ -35,6 +36,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!REVISION_PENDING_STATUSES.includes(record.status)) {
     return NextResponse.json({ error: `Cannot reject a revision in ${record.status} status.` }, { status: 409 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, record.employeeId);
+  if (selfErr) return selfErr;
 
   // ── Masters > Approval Chain ───────────────────────────────────────────
   const step = await decideChainReject(

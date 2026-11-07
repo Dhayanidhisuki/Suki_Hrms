@@ -6,6 +6,7 @@ import { goalTemplateSchema } from '@/lib/validations/performance';
 import { validateWeightages } from '@/lib/performance/weightage';
 import { resolveTemplateLines, snapshotTemplateKpis } from '@/lib/performance/templates';
 import { TEMPLATE_LOCK_STATUSES } from '@/lib/performance/copyTemplate';
+import { safeErrorMessage } from '@/lib/safeError';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -105,7 +106,7 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
     return NextResponse.json(row);
   } catch (err) {
     console.error('[goal-templates] PUT failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to update template' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to update template') }, { status: 500 });
   }
 }
 
@@ -136,6 +137,6 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error('[goal-templates] DELETE failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to delete template' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to delete template') }, { status: 500 });
   }
 }

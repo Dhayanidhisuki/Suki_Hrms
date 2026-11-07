@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { allocateTemplateCode } from '@/lib/performance/templateCode';
+import { safeErrorMessage } from '@/lib/safeError';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -69,6 +70,6 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     return NextResponse.json(row, { status: 201 });
   } catch (err) {
     console.error('[goal-templates] clone failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to clone template' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to clone template') }, { status: 500 });
   }
 }

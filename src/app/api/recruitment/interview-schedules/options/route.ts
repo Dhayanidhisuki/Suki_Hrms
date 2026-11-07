@@ -11,14 +11,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { defaultModeForType, eligibleInterviewerIds, levelProgress, resolveProcess } from '@/lib/recruitment/interview-rules';
 import { empId } from '@/lib/employeeId';
+import { getCompanyId } from '@/lib/companyScope';
 
 type State = 'available' | 'passed' | 'open' | 'blocked' | 'failed' | 'exhausted';
 
 export async function GET(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const candidateId = Number(new URL(request.url).searchParams.get('candidateId'));
   if (!candidateId) return NextResponse.json({ error: 'candidateId is required' }, { status: 400 });
 
-  const candidate = await prisma.candidate.findFirst({ where: { id: candidateId, deletedAt: null } });
+  const candidate = await prisma.candidate.findFirst({ where: { id: candidateId, deletedAt: null, OR: [{ companyId }, { companyId: null }] } });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
 
   const proc = await resolveProcess(candidate);

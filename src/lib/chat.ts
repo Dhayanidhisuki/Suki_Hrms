@@ -41,7 +41,9 @@ export async function getChatActor(request: NextRequest): Promise<ActorResult> {
   const roleId = Number(request.headers.get('x-role-id')) || null;
 
   const [hasHrAccess, hasAdminAccess, employeeId] = await Promise.all([
-    isSuperAdmin || !roleId ? Promise.resolve(false) : hasAnyPermission(roleId),
+    // Moderating every group chat is an HR power: the role must hold employee-module permissions,
+    // not just any one permission (security audit 2026-11-07, L12).
+    isSuperAdmin || !roleId ? Promise.resolve(false) : hasAnyPermissionInModule(roleId, 'employee'),
     isSuperAdmin || !roleId ? Promise.resolve(false) : hasAnyPermissionInModule(roleId, 'admin'),
     resolveOwnEmployeeId(userId),
   ]);

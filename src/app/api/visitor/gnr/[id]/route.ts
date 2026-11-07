@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { checkGNRPermission } from '@/lib/rbac-gnr';
 import { gnrSchema } from '@/lib/gnr-helpers';
+import { safeErrorMessage } from '@/lib/safeError';
 
 async function getGnrInScope(id: string, companyId: number) {
   const gnrId = Number(id);
@@ -110,7 +111,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
     return NextResponse.json(updated);
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to update GNR' }, { status: 400 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to update GNR') }, { status: 400 });
   }
 }
 

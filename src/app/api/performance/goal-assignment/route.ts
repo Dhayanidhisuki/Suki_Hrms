@@ -5,6 +5,7 @@ import { bulkAssignSchema } from '@/lib/validations/performance';
 import { canManageGoalsFor, isGoalOwner, resolveActor, scopedEmployeeIds } from '@/lib/performance/access';
 import { canReissueAssignment, goalSetCreateFromTemplate } from '@/lib/performance/copyTemplate';
 import { findIneffectiveKras, validateWeightages } from '@/lib/performance/weightage';
+import { safeErrorMessage } from '@/lib/safeError';
 
 /**
  * Bulk goal assignment — copy an Active template onto one or more employees
@@ -99,7 +100,7 @@ export async function GET(request: NextRequest) {
     });
   } catch (err) {
     console.error('[goal-assignment] GET failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to load assignments' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to load assignments') }, { status: 500 });
   }
 }
 
@@ -247,6 +248,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ assigned, skipped, assignedCount: assigned.length, skippedCount: skipped.length }, { status: 201 });
   } catch (err) {
     console.error('[goal-assignment] POST failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to assign goals' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to assign goals') }, { status: 500 });
   }
 }

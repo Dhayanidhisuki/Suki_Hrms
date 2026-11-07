@@ -78,3 +78,14 @@ next-env.d.ts
 
 # Local logical data exports — never commit (contains employee data)
 db-export-*/
+
+# Client data, DB exports and debug dumps — never commit (security audit 2026-11-07).
+# backups/ held employee addresses, mobiles and salaries and was pushed before this rule.
+/backups/
+/kun_shared/
+/db-export-*/
+/tmp_*
+/*.zip
+/Suki-Increment-*.xlsx
+/employee_summary-*
+/nul

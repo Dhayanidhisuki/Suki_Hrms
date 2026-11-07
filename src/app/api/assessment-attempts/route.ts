@@ -18,7 +18,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { assessmentAttemptSchema } from '@/lib/validations/learning';
-import { learningAuth, auditLearning, notifyLearning, promoteOnAssessmentPass, isLearningAdmin, canGradeAssessment } from '@/lib/learning/shared';
+import { learningAuth, auditLearning, notifyLearning, promoteOnAssessmentPass, isLearningAdmin, canGradeAssessment, callerEmployeeId } from '@/lib/learning/shared';
 
 const TIMER_GRACE_SECONDS = 60;
 const NEGATIVE_MARK_RATIO = 0.25;
@@ -101,7 +101,9 @@ export async function POST(request: NextRequest) {
   }
 
   // ESS callers omit employeeId → resolve their own; admins may supply any.
-  const employeeId = parsed.data.employeeId ?? actor.employeeId ?? 0;
+  // The caller's own employee comes from the signed-in user, never a header.
+  const ownEmployeeId = await callerEmployeeId(companyId, actor);
+  const employeeId = parsed.data.employeeId ?? ownEmployeeId ?? 0;
   if (!employeeId) {
     return NextResponse.json({ error: 'employeeId could not be resolved from the session' }, { status: 400 });
   }
@@ -116,7 +118,7 @@ export async function POST(request: NextRequest) {
   // §51: non-admin users may only start/submit attempts for themselves, and
   // for schedule-linked assessments must hold an active nomination.
   if (!(await isLearningAdmin(request))) {
-    if (!actor.employeeId || actor.employeeId !== employeeId) {
+    if (!ownEmployeeId || ownEmployeeId !== employeeId) {
       return NextResponse.json({ error: 'You may only submit attempts for yourself' }, { status: 403 });
     }
     if (assessment.trainingScheduleId) {

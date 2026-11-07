@@ -24,8 +24,8 @@
     "jsqr": "^1.4.0",
     "lucide-react": "^1.47.0",
     "mssql": "^12.7.2",
-    "next": "16.3.6",
-    "nodemailer": "^10.0.13",
+    "next": "16.4.5",
+    "nodemailer": "^10.3.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
     "prisma": "6.19",
@@ -33,9 +33,9 @@
     "react-dom": "19.2.4",
     "recharts": "^3.10.1",
     "sonner": "^2.0.8",
-    "undici": "^6.28.1",
-    "xlsx": "^0.18.5",
-    "zod": "^4.4.3"
+    "undici": "^6.29.1",
+    "xlsx": "file:vendor/xlsx-0.20.3.tgz",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
@@ -47,7 +47,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.10",
+    "eslint-config-next": "16.4.5",
     "jszip": "^3.10.2",
     "mammoth": "^1.12.2",
     "pdfkit": "^0.20.2",
@@ -55,5 +55,8 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.11"
+  },
+  "overrides": {
+    "dompurify": "^3.4.17"
   }
 }

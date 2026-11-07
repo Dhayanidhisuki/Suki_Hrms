@@ -19,6 +19,7 @@ import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManage
 import { checkCanApprove, commitLeaveApproval, planFor, LeaveApprovalError, type LeaveApprovalTarget } from '@/lib/leave/finalizeApproval';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 export async function POST(
   request: NextRequest,
@@ -37,6 +38,10 @@ export async function POST(
   if (!application) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, application.employeeId);
+  if (selfErr) return selfErr;
 
   // ── Masters > Approval Chain ───────────────────────────────────────────
   // A leave that started under configured approvers follows them; others use

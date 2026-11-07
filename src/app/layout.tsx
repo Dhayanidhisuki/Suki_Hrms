@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Poppins } from "next/font/google";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import "./globals.css";
 import AppShell from "@/components/layout/AppShell";
 import { AppToaster, ConfirmProvider, NavigationLoader, ToastProvider } from "@/components/ui";
@@ -29,6 +29,9 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const cookieStore = await cookies();
+  // Per-request nonce from proxy.ts — the Content-Security-Policy only lets
+  // inline scripts carrying it run (security audit 2026-11-07).
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   const { theme, mode } = parseCookieString(cookieStore.toString());
 
   // Applied before paint so a dark/non-default theme never flashes white.
@@ -59,7 +62,7 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: antiFoucScript }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: antiFoucScript }} />
       </head>
       <body className="min-h-full font-sans antialiased">
         <ThemeProvider initialTheme={theme} initialMode={mode}>

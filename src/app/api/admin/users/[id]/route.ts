@@ -146,7 +146,7 @@ export async function PUT(
   };
 
   if (parsed.data.password) {
-    data.passwordHash = await bcrypt.hash(parsed.data.password, 10);
+    data.passwordHash = await bcrypt.hash(parsed.data.password, 12);
   }
 
   const record = await prisma.user.update({

@@ -18,6 +18,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { isGoalOwner, isLevel1ManagerFor, isLevel2ManagerFor, resolveActor } from '@/lib/performance/access';
+import { safeErrorMessage } from '@/lib/safeError';
 import {
   ASSESSMENT_RETURNABLE_FROM,
   ASSESSMENT_RETURNED,
@@ -66,7 +67,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     return NextResponse.json(updated);
   } catch (err) {
     console.error('[goal-assignment] return failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to return goals' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to return goals') }, { status: 500 });
   }
 }
 
@@ -108,6 +109,6 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     return NextResponse.json(updated);
   } catch (err) {
     console.error('[goal-assignment] return failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to return assessment' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to return assessment') }, { status: 500 });
   }
 }

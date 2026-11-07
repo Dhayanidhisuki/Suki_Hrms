@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { getCompanyId } from '@/lib/companyScope';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 export async function POST(
   request: NextRequest,
@@ -27,6 +28,10 @@ export async function POST(
   if (loan.status !== 'pending') {
     return NextResponse.json({ error: `Loan is already ${loan.status}` }, { status: 409 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, loan.employeeId);
+  if (selfErr) return selfErr;
 
   // Masters > Approval Chain: a loan raised under configured approvers follows them.
   const step = await decideChainApproval(scope.companyId, 'LOAN', { currentStage: loan.approvalStage, status: 'pending_hr' }, { request, userId: Number(request.headers.get('x-user-id')), subjectEmployeeId: loan.employeeId, hrPermission: 'payroll.processing.manage', managerLevel: 'any' as const });

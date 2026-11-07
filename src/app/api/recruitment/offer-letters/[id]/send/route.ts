@@ -17,6 +17,7 @@ import { readDocumentBytes } from '@/lib/platform/document/service';
 import { LetterPdfError, defaultOfferValidUntil, renderOfferLetterPdf } from '@/lib/recruitment/letter-pdf';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 import { EVT, fmtDate, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
+import { safeErrorMessage } from '@/lib/safeError';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         attachment = { filename: `${offer.offerNo.replace(/\//g, '-')}.pdf`, content: Buffer.from(bytes), contentType: 'application/pdf' };
       }
     } catch (e) {
-      const msg = e instanceof LetterPdfError || e instanceof Error ? e.message : 'Could not prepare the offer letter PDF';
+      const msg = e instanceof LetterPdfError ? e.message : safeErrorMessage(e, 'Could not prepare the offer letter PDF');
       return NextResponse.json({ error: `The offer letter PDF could not be attached — ${msg}`, canSkipEmail: true }, { status: 502 });
     }
     if (!attachment) return NextResponse.json({ error: 'The offer letter PDF could not be found — generate it again.', canSkipEmail: true }, { status: 502 });

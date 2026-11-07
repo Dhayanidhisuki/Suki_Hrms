@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { goalTemplateStatusSchema } from '@/lib/validations/performance';
+import { safeErrorMessage } from '@/lib/safeError';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -32,6 +33,6 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     return NextResponse.json(row);
   } catch (err) {
     console.error('[goal-templates] PATCH status failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to update status' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to update status') }, { status: 500 });
   }
 }

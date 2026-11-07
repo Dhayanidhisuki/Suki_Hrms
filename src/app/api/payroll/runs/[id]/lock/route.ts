@@ -15,6 +15,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { resolveDocumentActor } from '@/lib/platform/document/actor';
 import { archiveRunPayslips } from '@/lib/payroll/payslip-pdf';
 import { markLapsedLeavePayPaid } from '@/lib/lapsedLeavePay';
+import { safeErrorMessage } from '@/lib/safeError';
 
 export async function POST(
   request: NextRequest,
@@ -70,7 +71,7 @@ export async function POST(
     const { actor } = await resolveDocumentActor(request, scope.companyId);
     payslips = await archiveRunPayslips(scope.companyId, runId, actor);
   } catch (err) {
-    payslipError = err instanceof Error ? err.message : 'Failed to archive payslips';
+    payslipError = safeErrorMessage(err, 'Failed to archive payslips');
     console.error('[payroll/lock] payslip archival failed', err);
   }
 

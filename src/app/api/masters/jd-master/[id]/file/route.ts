@@ -8,6 +8,7 @@ import path from 'path';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { readStoredFile, saveUploadedFile } from '@/lib/file-storage';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const CONTENT_TYPES: Record<string, string> = {
   '.pdf': 'application/pdf',
@@ -129,6 +130,6 @@ export async function POST(
     await prisma.jobDescription.update({ where: { id }, data: { jdFileUrl } });
     return NextResponse.json({ jdFileUrl: `/api/masters/jd-master/${id}/file` });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Upload failed' }, { status: 400 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Upload failed') }, { status: 400 });
   }
 }

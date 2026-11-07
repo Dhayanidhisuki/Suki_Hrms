@@ -36,6 +36,9 @@ import { refreshMonthlySummary } from '@/lib/biometricConversion';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { loadOtPlanLite, otPayLimits, isValidOtPayEdit } from '@/lib/otPayable';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
+import { getCompanyId } from '@/lib/companyScope';
+import { refuseSelfApproval } from '@/lib/selfApproval';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const bodySchema = z.object({
   settlementType: z.enum(['OT', 'COMP_OFF']).default('OT'),
@@ -50,10 +53,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { id } = await params;
   const attendanceId = Number(id);
-  const record = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId } });
+  // Security audit 2026-11-07 (A3): company-scoped lookup.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const record = await prisma.dailyAttendance.findFirst({ where: { id: attendanceId, employee: { companyId: scope.companyId } } });
   if (!record) {
     return NextResponse.json({ error: 'Attendance record not found' }, { status: 404 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, record.employeeId);
+  if (selfErr) return selfErr;
 
   // ── Masters > Approval Chain ───────────────────────────────────────────
   // OT that entered the queue under configured approvers follows them; other
@@ -138,7 +148,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         await grantCompOff(record.employeeId, record.date);
       } catch (err) {
         return NextResponse.json(
-          { error: err instanceof Error ? err.message : 'Could not grant the comp-off day' },
+          { error: safeErrorMessage(err, 'Could not grant the comp-off day') },
           { status: 409 }
         );
       }

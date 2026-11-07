@@ -359,6 +359,8 @@ model Company {
   documentTemplateFiles      DocumentTemplateFile[]
   siteVisitLogs              SiteVisitLog[]
 
+  recruitmentCandidates  Candidate[]  @relation("CandidateCompany")
+  recruitmentJobPostings JobPosting[] @relation("JobPostingCompany")
   @@map("Company")
 }
 
@@ -1070,6 +1072,9 @@ model User {
   roleId       Int?
   isSuperAdmin Boolean   @default(false)
   isActive     Boolean   @default(true)
+  // Bumped by logout / "log out all devices": every older session token stops
+  // working (security audit 2026-11-07, H1). Read with raw SQL in src/lib/session.ts.
+  sessionVersion Int     @default(0)
   // Security gate logins only: the one VisitorGate this login works at.
   // Null for every other role (and for the all-gates Security Lead).
   gateId       Int?
@@ -1758,7 +1763,7 @@ model EmployeeBankDetail {
   employeeId    Int     @unique
   bankName      String? @db.NVarChar(100)
   branchName    String? @db.NVarChar(100)
-  accountNumber String? @db.NVarChar(30)
+  accountNumber String? @db.NVarChar(255) // encrypted at rest (src/lib/fieldEncryption.ts)
   ifscCode      String? @db.NVarChar(20)
   accountType   String? @db.NVarChar(20) // savings | current | salary
   isPrimary     Boolean @default(true)
@@ -5275,6 +5280,9 @@ model JobPosting {
   locationId         Int?
   status             String    @default("Open") @db.NVarChar(20)
   createdByUserId    Int?
+  // Owning company (security audit 2026-11-07, H6).
+  companyId          Int?
+  company            Company?        @relation("JobPostingCompany", fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   // Job opening created from an approved Manpower Requisition (BRD §2/§3).
   requisitionId      Int?
   jobCode            String?   @db.NVarChar(30) // JOB/YYYY/NNNN
@@ -5294,6 +5302,7 @@ model JobPosting {
   @@index([departmentId])
   @@index([designationId])
   @@index([createdByUserId])
+  @@index([companyId])
   @@map("JobPosting")
 }
 
@@ -6719,7 +6728,11 @@ model Candidate {
   mobile            String    @db.NVarChar(20)
   email             String    @db.NVarChar(100)
   dateOfBirth       DateTime?
-  aadhaar           String?   @db.NVarChar(20)
+  aadhaar           String?   @db.NVarChar(255) // encrypted at rest (src/lib/fieldEncryption.ts)
+  aadhaarHash       String?   @db.NVarChar(64) // keyed hash for the duplicate check
+  // Owning company (security audit 2026-11-07, H6) — recruitment used to be global.
+  companyId         Int?
+  company           Company?  @relation("CandidateCompany", fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   departmentId      Int?
   designationId     Int?
   jobPostingId      Int?
@@ -6773,6 +6786,8 @@ model Candidate {
   @@index([currentStatusId])
   @@index([sourceChannelId])
   @@index([createdById])
+  @@index([companyId])
+  @@index([aadhaarHash])
   @@map("Candidate")
 }
 
@@ -7197,12 +7212,12 @@ model EsiApplication {
   dateOfJoining         DateTime?
   photoUrl              String?   @db.NVarChar(500)
   aadhaarMobile         String?   @db.NVarChar(20)
-  aadhaar               String?   @db.NVarChar(20)
+  aadhaar               String?   @db.NVarChar(255) // encrypted at rest
   dateOfBirth           DateTime?
   presentAddress        String?   @db.NVarChar(Max)
   nomineeDetails        String?   @db.NVarChar(Max)
   bankIfsc              String?   @db.NVarChar(20)
-  bankAccount           String?   @db.NVarChar(30)
+  bankAccount           String?   @db.NVarChar(255) // encrypted at rest
   reasonIfNotApplicable String?   @db.NVarChar(500)
   status                String    @default("Pending") @db.NVarChar(20)
   createdAt             DateTime  @default(now())
@@ -7899,7 +7914,7 @@ model PfNomination {
   id                   Int      @id @default(autoincrement())
   candidateId          Int      @unique
   employeeName         String   @db.NVarChar(200)
-  aadhaar              String?  @db.NVarChar(20)
+  aadhaar              String?  @db.NVarChar(255) // encrypted at rest
   mobile               String?  @db.NVarChar(20)
   uan                  String?  @db.NVarChar(20)
   employeeSignatureUrl String?  @db.NVarChar(500)

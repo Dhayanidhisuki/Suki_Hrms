@@ -6,6 +6,7 @@ import { issueHrLetter, type LetterType } from '@/lib/letters/generate-letter';
 import { buildLetterFields, letterInputSchema, templateEditSchema } from '@/lib/letters/letter-input';
 import { logoFromDataUrl } from '@/lib/letters/letter-template-fill';
 import { resolveActor } from '@/lib/platform/workflow/http';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const issueSchema = letterInputSchema.merge(templateEditSchema);
 
@@ -54,6 +55,6 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     );
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Issue failed' }, { status: 400 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Issue failed') }, { status: 400 });
   }
 }

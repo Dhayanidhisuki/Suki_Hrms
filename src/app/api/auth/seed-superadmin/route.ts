@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
   const user = await prisma.user.create({
     data: {
       email: SUPERADMIN_EMAIL,
-      passwordHash: await bcrypt.hash(password, 10),
+      passwordHash: await bcrypt.hash(password, 12),
       isSuperAdmin: true,
       isActive: true,
     },

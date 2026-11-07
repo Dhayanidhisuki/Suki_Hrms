@@ -12,6 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { canManageGoalsFor, resolveActor } from '@/lib/performance/access';
 import { ASSESSMENT_STAGE_SELF, ASSESSMENT_STARTABLE_FROM, assertStatus, selfAssessmentDueDate } from '@/lib/performance/assessmentWorkflow';
+import { safeErrorMessage } from '@/lib/safeError';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -48,6 +49,6 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     return NextResponse.json(updated);
   } catch (err) {
     console.error('[goal-assignment] start-assessment failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to start assessment' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to start assessment') }, { status: 500 });
   }
 }

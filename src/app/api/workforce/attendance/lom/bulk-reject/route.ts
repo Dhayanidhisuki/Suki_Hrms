@@ -12,6 +12,9 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { decideChainReject } from '@/lib/approvalChainEngine';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { getCompanyId } from '@/lib/companyScope';
+import { isCallersOwnEmployee, SELF_APPROVAL_MESSAGE } from '@/lib/selfApproval';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const bodySchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, 'At least one ID required'),
@@ -34,8 +37,11 @@ export async function POST(request: NextRequest) {
 
   const { ids, rejectionReason } = parsed.data;
 
+  // Security audit 2026-11-07 (A3): company-scoped lookup.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
   const records = await prisma.dailyAttendance.findMany({
-    where: { id: { in: ids }, lomApprovalStatus: 'pending' },
+    where: { id: { in: ids }, lomApprovalStatus: 'pending', employee: { companyId: scope.companyId } },
   });
 
   const results: { id: number; status: 'ok' | 'skipped' | 'error'; message?: string }[] = [];
@@ -46,6 +52,12 @@ export async function POST(request: NextRequest) {
     try {
       if (await checkMonthNotFrozen(record.employeeId, record.date)) {
         results.push({ id: record.id, status: 'skipped', message: 'Month is locked' });
+        skipped++;
+        continue;
+      }
+      // Security audit 2026-11-07 (A4): no self-approval.
+      if (await isCallersOwnEmployee(request, record.employeeId)) {
+        results.push({ id: record.id, status: 'skipped', message: SELF_APPROVAL_MESSAGE });
         skipped++;
         continue;
       }
@@ -69,7 +81,7 @@ export async function POST(request: NextRequest) {
       results.push({ id: record.id, status: 'ok' });
       rejected++;
     } catch (err) {
-      results.push({ id: record.id, status: 'error', message: err instanceof Error ? err.message : 'Unknown error' });
+      results.push({ id: record.id, status: 'error', message: safeErrorMessage(err, 'Unknown error') });
     }
   }
 

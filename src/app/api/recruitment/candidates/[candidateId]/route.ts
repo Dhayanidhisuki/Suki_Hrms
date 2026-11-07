@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { candidateUpdateSchema, firstIssue } from '@/lib/validations/recruitment';
 import { requireRecruitment } from '@/lib/recruitment/access';
+import { maskSensitiveFields } from '@/lib/fieldEncryption';
 
 const candidateInclude = {
   department: { select: { id: true, name: true, code: true } },
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     include: candidateInclude,
   });
   if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  return NextResponse.json({ ...record, fullName: `${record.firstName} ${record.lastName}` });
+  return NextResponse.json(maskSensitiveFields({ ...record, fullName: `${record.firstName} ${record.lastName}` }));
 }
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ candidateId: string }> }) {
@@ -45,7 +46,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     data,
     include: candidateInclude,
   });
-  return NextResponse.json({ ...record, fullName: `${record.firstName} ${record.lastName}` });
+  return NextResponse.json(maskSensitiveFields({ ...record, fullName: `${record.firstName} ${record.lastName}` }));
 }
 
 /**

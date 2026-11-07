@@ -7,6 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { internshipSchema } from '@/lib/validations/recruitment';
+import { getCompanyId } from '@/lib/companyScope';
 
 const INTERN_SEQ_KEY = 'internship';
 
@@ -38,9 +39,13 @@ const include = {
 } as const;
 
 export async function GET(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const { searchParams } = new URL(request.url);
   const candidateId = searchParams.get('candidateId');
-  const where: Record<string, unknown> = { candidate: { deletedAt: null } };
+  const where: Record<string, unknown> = { candidate: { deletedAt: null, OR: [{ companyId }, { companyId: null }] } };
   if (candidateId) where.candidateId = parseInt(candidateId);
   const records = await prisma.internship.findMany({
     where,
@@ -51,13 +56,17 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const body = await request.json();
   const parsed = internshipSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const candidate = await prisma.candidate.findFirst({ where: { id: parsed.data.candidateId, deletedAt: null } });
+  const candidate = await prisma.candidate.findFirst({ where: { id: parsed.data.candidateId, deletedAt: null, OR: [{ companyId }, { companyId: null }] } });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
 
   const internId = await allocateInternId();

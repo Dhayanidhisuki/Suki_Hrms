@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 export async function POST(
   request: NextRequest,
@@ -27,6 +28,10 @@ export async function POST(
   if (arrear.status !== 'PENDING') {
     return NextResponse.json({ error: `Arrear is already ${arrear.status}` }, { status: 409 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, arrear.employeeId);
+  if (selfErr) return selfErr;
 
   const updated = await prisma.manualArrear.update({
     where: { id: arrearId },

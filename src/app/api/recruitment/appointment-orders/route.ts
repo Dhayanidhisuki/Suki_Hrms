@@ -10,6 +10,8 @@ import { appointmentOrderCreateSchema } from '@/lib/validations/recruitment';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 import { renderAppointmentOrderPdf } from '@/lib/recruitment/letter-pdf';
 import { documentGate, gateMessage } from '@/lib/recruitment/document-rules';
+import { safeErrorMessage } from '@/lib/safeError';
+import { getCompanyId } from '@/lib/companyScope';
 
 const APPT_SEQ_KEY = 'appointment-order';
 
@@ -47,9 +49,13 @@ function createOrder(candidateId: number, offerLetterId: number, apptNo: string)
 }
 
 export async function GET(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const { searchParams } = new URL(request.url);
   const candidateId = searchParams.get('candidateId');
-  const where: Record<string, unknown> = { candidate: { deletedAt: null } };
+  const where: Record<string, unknown> = { candidate: { deletedAt: null, OR: [{ companyId }, { companyId: null }] } };
   if (candidateId) where.candidateId = parseInt(candidateId);
   const records = await prisma.appointmentOrder.findMany({
     where,
@@ -60,6 +66,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const body = await request.json();
   const parsed = appointmentOrderCreateSchema.safeParse(body);
   if (!parsed.success) {
@@ -67,7 +77,7 @@ export async function POST(request: NextRequest) {
   }
 
   const candidate = await prisma.candidate.findFirst({
-    where: { id: parsed.data.candidateId, deletedAt: null },
+    where: { id: parsed.data.candidateId, deletedAt: null, OR: [{ companyId }, { companyId: null }] },
   });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
 
@@ -124,7 +134,7 @@ export async function POST(request: NextRequest) {
   try {
     generatedPdfUrl = (await renderAppointmentOrderPdf(record.id, request)).pdfUrl;
   } catch (err) {
-    pdfError = err instanceof Error ? err.message : 'PDF generation failed';
+    pdfError = safeErrorMessage(err, 'PDF generation failed');
   }
 
   return NextResponse.json({ ...record, generatedPdfUrl, pdfError }, { status: 201 });

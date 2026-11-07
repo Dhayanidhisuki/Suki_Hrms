@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 const bodySchema = z.object({
   rejectionReason: z.string().min(1).max(500),
@@ -39,6 +40,10 @@ export async function POST(
   if (declaration.status !== 'pending_hr') {
     return NextResponse.json({ error: `Declaration is already ${declaration.status}` }, { status: 409 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, declaration.employeeId);
+  if (selfErr) return selfErr;
 
   const updated = await prisma.tdsInvestmentDeclaration.update({
     where: { id: declarationId },

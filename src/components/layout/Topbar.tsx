@@ -17,6 +17,7 @@ import ChatButton from "./ChatButton";
 import TopbarCalendar from "./TopbarCalendar";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { fetchCurrentUser, clearCurrentUser, type CurrentUser as FullCurrentUser } from "@/lib/currentUser";
+import { signOut as signOutEverywhere } from "@/lib/sessionClient";
 import VoiceSearchButton from "@/components/assistant/VoiceSearchButton";
 import { buildRouteRegistry, type RegistryEntry } from "@/lib/assistant/routeRegistry";
 import { matchIntent } from "@/lib/assistant/matchIntent";
@@ -277,12 +278,9 @@ export default function Topbar({ onMenuClick, chatOpen, chatUnread, onChatToggle
               <button
                 type="button"
                 onClick={async () => {
-                  try {
-                    await fetch("/api/auth/logout", { method: "POST" });
-                  } finally {
-                    clearCurrentUser();
-                    window.location.href = "/login";
-                  }
+                  clearCurrentUser();
+                  // Ends this user's sessions on every device and signs out every open tab.
+                  await signOutEverywhere("everywhere");
                 }}
                 className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-xs font-bold text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950/30"
               >

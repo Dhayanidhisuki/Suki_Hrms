@@ -27,6 +27,7 @@ import {
   DOC_STATUS,
   DocumentError,
   HR_MANAGER_ROLE_CODES,
+  AUDITED_DOCUMENT_CLASSES,
   PENDING_STATUSES,
   REJECTION_REASON_CODES,
   assertTransition,
@@ -806,6 +807,9 @@ export async function searchDocuments(
   if (!isHr && caller.employeeId != null) {
     where.ownerEntityType = 'EMPLOYEE';
     where.ownerEntityId = caller.employeeId;
+    // An employee never sees HR-only papers about themselves (H8).
+    const hrOnly = await prisma.platformDocumentType.findMany({ where: { companyId, documentClass: 'HR_ONLY' }, select: { id: true } });
+    if (hrOnly.length) where.AND = [{ documentTypeId: { notIn: hrOnly.map((t) => t.id) } }];
   } else if (query.q) {
     const q = query.q.trim();
     if (q) {
@@ -934,6 +938,8 @@ export type DocumentCaller = {
 export async function canAccessDocument(companyId: number, view: PlatformDocumentView, caller: DocumentCaller): Promise<boolean> {
   if (view.companyId !== companyId) return false;
   if (caller.roleCode && HR_MANAGER_ROLE_CODES.includes(caller.roleCode)) return true;
+  // HR-only papers: not the employee concerned, not their manager (H8).
+  if (view.documentClass === 'HR_ONLY') return false;
   const terminalHidden = view.verificationStatus === DOC_STATUS.Revoked || view.verificationStatus === DOC_STATUS.Withdrawn;
   if (view.ownerEntityType !== 'EMPLOYEE' || caller.employeeId == null) return false;
   if (caller.employeeId === view.ownerEntityId) return !terminalHidden;
@@ -955,7 +961,7 @@ export async function readDocumentBytes(companyId: number, documentId: number, a
   } catch {
     throw new DocumentError(404, 'File not found');
   }
-  if (type.documentClass === 'CONFIDENTIAL' || type.documentClass === 'RESTRICTED') {
+  if (AUDITED_DOCUMENT_CLASSES.includes(type.documentClass)) {
     await audit({
       companyId,
       entityType: ENTITY_TYPE,

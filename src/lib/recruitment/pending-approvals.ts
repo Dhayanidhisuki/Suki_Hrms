@@ -52,7 +52,11 @@ async function backfillSelectionChains(): Promise<void> {
   }
 }
 
-export async function listPendingApprovals(actor: Actor, type?: EntityType | string | null): Promise<PendingItem[]> {
+export async function listPendingApprovals(actor: Actor, type?: EntityType | string | null, companyId?: number): Promise<PendingItem[]> {
+  // Security audit 2026-11-07 (H6): company-scoped when the caller passes its companyId.
+  // Legacy rows (companyId NULL) stay visible. Omitted → unchanged (global) behaviour.
+  const own = companyId != null ? { OR: [{ companyId }, { companyId: null }] } : {};
+  const ownCandidate = companyId != null ? { candidate: own } : {};
   if (!type || type === 'Selection') {
     try { await backfillSelectionChains(); } catch { /* never block the queue */ }
   }
@@ -74,7 +78,7 @@ export async function listPendingApprovals(actor: Actor, type?: EntityType | str
 
     if (p.entityType === 'Requisition') {
       const r = await prisma.manpowerRequisition.findFirst({
-        where: { id: p.entityId, deletedAt: null, status: 'Pending Approval' },
+        where: { id: p.entityId, deletedAt: null, status: 'Pending Approval', ...own },
         include: { department: { select: { name: true } }, designation: { select: { name: true } }, raisedBy: { select: { email: true } } },
       });
       if (!r || !canDecide(step, actor, r.raisedByUserId)) continue;
@@ -88,7 +92,7 @@ export async function listPendingApprovals(actor: Actor, type?: EntityType | str
       });
     } else if (p.entityType === 'Selection') {
       const o = await prisma.offerLetter.findFirst({
-        where: { id: p.entityId, status: 'Draft' },
+        where: { id: p.entityId, status: 'Draft', ...ownCandidate },
         include: {
           candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, department: { select: { name: true } }, designation: { select: { name: true } } } },
           createdBy: { select: { email: true } },
@@ -107,7 +111,7 @@ export async function listPendingApprovals(actor: Actor, type?: EntityType | str
       });
     } else if (p.entityType === 'InterviewOverride') {
       const s = await prisma.interviewEvaluationSummary.findFirst({
-        where: { id: p.entityId, overrideStatus: 'Pending' },
+        where: { id: p.entityId, overrideStatus: 'Pending', ...(companyId != null ? { schedule: ownCandidate } : {}) },
         include: {
           schedule: {
             include: {

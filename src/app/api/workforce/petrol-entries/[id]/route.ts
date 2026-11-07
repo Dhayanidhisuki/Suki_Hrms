@@ -11,7 +11,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
-import { checkEmployeePermission } from '@/lib/rbac-employee';
+import { checkBenefitsAccess } from '@/lib/benefitRequests';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 const actionSchema = z.object({
   action: z.enum(['APPROVED', 'REJECTED']),
@@ -20,7 +21,7 @@ const actionSchema = z.object({
 });
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const permErr = await checkEmployeePermission(request);
+  const permErr = await checkBenefitsAccess(request, 'approve');
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
@@ -43,6 +44,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (entry.status !== 'PENDING') {
     return NextResponse.json({ error: `Entry is already ${entry.status.toLowerCase()}` }, { status: 409 });
   }
+  const selfErr = await refuseSelfApproval(request, entry.employeeId);
+  if (selfErr) return selfErr;
 
   const updated = await prisma.petrolAllowanceEntry.update({
     where: { id: entry.id },

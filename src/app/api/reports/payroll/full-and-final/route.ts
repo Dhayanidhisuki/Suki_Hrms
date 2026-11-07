@@ -15,6 +15,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { safeErrorMessage } from '@/lib/safeError';
 
 export async function GET(request: NextRequest) {
   try {
@@ -140,7 +141,7 @@ export async function GET(request: NextRequest) {
   } catch (err) {
     console.error('[reports/full-and-final] GET failed', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to build the F&F register' },
+      { error: safeErrorMessage(err, 'Failed to build the F&F register') },
       { status: 500 },
     );
   }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { canManageGoalsFor, isGoalOwner, resolveActor } from '@/lib/performance/access';
+import { safeErrorMessage } from '@/lib/safeError';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -50,6 +51,6 @@ export async function GET(request: NextRequest, { params }: Ctx) {
     return NextResponse.json({ ...set, employee, template });
   } catch (err) {
     console.error('[goal-assignment/:id] GET failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to load assignment' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to load assignment') }, { status: 500 });
   }
 }

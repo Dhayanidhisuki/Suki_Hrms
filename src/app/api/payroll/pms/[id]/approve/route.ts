@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 import { logActivity } from '@/lib/activity-log';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const permErr = await checkSpecificPermission(request, 'payroll.pms.approve');
@@ -31,6 +32,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         : `Already ${record.status} — nothing to approve`,
     }, { status: 409 });
   }
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, record.employeeId);
+  if (selfErr) return selfErr;
 
   const userId = Number(request.headers.get('x-user-id')) || null;
   const updated = await prisma.$transaction(async (tx) => {

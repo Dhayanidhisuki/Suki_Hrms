@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 import { rejectGratuitySchema } from '@/lib/validations/gratuity';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -26,6 +27,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (record.status !== 'CALCULATED') {
     return NextResponse.json({ error: `Cannot reject a gratuity record in ${record.status} status.` }, { status: 409 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, record.employeeId);
+  if (selfErr) return selfErr;
 
   const updated = await prisma.gratuityRecord.update({
     where: { id: record.id },

@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { findEmployeeInCompany } from '@/lib/companyScope';
-import { getPmsAccess } from '@/lib/pmsIncentive';
+import { canModifyEmployee, getPmsAccess } from '@/lib/pmsIncentive';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const access = await getPmsAccess(request);
@@ -14,6 +14,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { id } = await params;
   const record = await prisma.pmsIncentive.findUnique({ where: { id: Number(id) } });
   if (!record || !(await findEmployeeInCompany(record.employeeId, access.companyId))) {
+    return NextResponse.json({ error: 'PMS incentive submission not found' }, { status: 404 });
+  }
+  // A reporting manager sees only their own team's audit trail (security audit 2026-11-07, A5).
+  if (!access.canViewAll && !(await canModifyEmployee(access.ownEmployeeId, record.employeeId))) {
     return NextResponse.json({ error: 'PMS incentive submission not found' }, { status: 404 });
   }
 

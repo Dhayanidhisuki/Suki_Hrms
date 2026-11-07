@@ -70,8 +70,8 @@ function ResetPasswordForm() {
     e.preventDefault();
     setError(null);
 
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters');
+    if (password.length < 10) {
+      setError('Password must be at least 10 characters');
       return;
     }
     if (password !== confirmPassword) {
@@ -158,7 +158,7 @@ function ResetPasswordForm() {
                     id="new-password"
                     type={showNew ? 'text' : 'password'}
                     required
-                    minLength={8}
+                    minLength={10}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="At least 8 characters"

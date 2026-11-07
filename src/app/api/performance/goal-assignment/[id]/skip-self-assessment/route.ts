@@ -12,6 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { isLevel1ManagerFor, resolveActor } from '@/lib/performance/access';
 import { ASSESSMENT_MANAGER_SKIPPABLE_FROM, ASSESSMENT_STAGE_MANAGER, assertStatus } from '@/lib/performance/assessmentWorkflow';
+import { safeErrorMessage } from '@/lib/safeError';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -41,6 +42,6 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     return NextResponse.json(updated);
   } catch (err) {
     console.error('[goal-assignment] skip-self-assessment failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to skip self-assessment' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to skip self-assessment') }, { status: 500 });
   }
 }

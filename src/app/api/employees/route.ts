@@ -19,6 +19,7 @@ import { recordReportingChange, resolveNoticePeriod } from '@/lib/employee/resol
 import { scopeContextFromHeaders, visibleEmployeeWhere } from '@/lib/employee/scope';
 import { audit } from '@/lib/platform/audit/service';
 import { emitPlatformEvent } from '@/lib/platform/events';
+import { safeErrorMessage } from '@/lib/safeError';
 
 /**
  * Sort allowlist for the Employees list (UI-redesign scope exception —
@@ -320,7 +321,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(employee, { status: 201 });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to create employee' },
+      { error: safeErrorMessage(err, 'Failed to create employee') },
       { status: 400 }
     );
   }

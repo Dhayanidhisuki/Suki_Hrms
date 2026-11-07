@@ -73,3 +73,8 @@ export function maskValue(value: string | null | undefined, visibleTailChars = 4
   if (value.length <= visibleTailChars) return 'X'.repeat(value.length);
   return 'X'.repeat(value.length - visibleTailChars) + value.slice(-visibleTailChars);
 }
+
+/** True for a value produced by maskValue (e.g. "XXXXXXXX1234") — a form posting it back means "unchanged". */
+export function isMaskedValue(value: string | null | undefined): boolean {
+  return !!value && /^X{2,}[0-9A-Za-z]{0,4}$/.test(value);
+}

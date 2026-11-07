@@ -6,11 +6,12 @@
 
 import { NextResponse } from 'next/server';
 import { runRecruitmentReminders } from '@/lib/recruitment/reminders';
+import { safeErrorMessage } from '@/lib/safeError';
 
 export async function POST() {
   try {
     return NextResponse.json(await runRecruitmentReminders());
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : 'Reminder run failed' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(e, 'Reminder run failed') }, { status: 500 });
   }
 }

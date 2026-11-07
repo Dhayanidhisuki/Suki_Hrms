@@ -16,6 +16,8 @@ import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
 import { computeLomMinutes } from '@/lib/attendanceCalc';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import { getCompanyId } from '@/lib/companyScope';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 const bodySchema = z.object({
   approvedMinutes: z.number().int().min(0).optional(),
@@ -32,8 +34,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { id } = await params;
   const attendanceId = Number(id);
-  const record = await prisma.dailyAttendance.findUnique({
-    where: { id: attendanceId },
+  // Security audit 2026-11-07 (A3): company-scoped lookup.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const record = await prisma.dailyAttendance.findFirst({
+    where: { id: attendanceId, employee: { companyId: scope.companyId } },
     include: {
       shiftMaster: { select: { startTime: true, endTime: true, graceMinutes: true } },
       employee: { select: { companyId: true } },
@@ -46,6 +51,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (record.lomApprovalStatus !== 'pending') {
     return NextResponse.json({ error: `LOM is already ${record.lomApprovalStatus ?? 'not pending'} — nothing to approve` }, { status: 409 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, record.employeeId);
+  if (selfErr) return selfErr;
 
   // Masters > Approval Chain: LOM queued under configured approvers follows them.
   const step = await decideChainApproval(record.employee.companyId, 'LOM', { currentStage: record.lomApprovalStage, status: 'pending_hr' }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.ot.approve', managerLevel: 'l1' as const });

@@ -27,7 +27,8 @@ export async function POST(request: NextRequest) {
   const companyId = scope.companyId;
 
   const candidate = await prisma.candidate.findFirst({
-    where: { id: parsed.data.candidateId, deletedAt: null },
+    // Security audit 2026-11-07 (H6): company-scoped — only the caller's company's (or legacy NULL) candidates.
+    where: { id: parsed.data.candidateId, deletedAt: null, OR: [{ companyId }, { companyId: null }] },
     include: {
       department: true,
       designation: true,

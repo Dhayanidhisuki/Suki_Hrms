@@ -5,8 +5,14 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getCompanyId } from '@/lib/companyScope';
 
 export async function GET(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped. Legacy rows (companyId NULL) stay visible.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const own = { OR: [{ companyId: scope.companyId }, { companyId: null }] };
+
   // Pipeline counts by status category
   const statuses = await prisma.recruitmentStatus.findMany({ where: { isActive: true }, orderBy: { sequence: 'asc' } });
   const statusCounts = await Promise.all(
@@ -15,17 +21,17 @@ export async function GET(request: NextRequest) {
       statusName: s.statusName,
       stageCategory: s.stageCategory,
       color: s.color,
-      count: await prisma.candidate.count({ where: { currentStatusId: s.id, deletedAt: null } }),
+      count: await prisma.candidate.count({ where: { currentStatusId: s.id, deletedAt: null, ...own } }),
     }))
   );
 
   // Summary pipeline cards (BRD §5.1)
-  const totalApplicants = await prisma.candidate.count({ where: { deletedAt: null } });
+  const totalApplicants = await prisma.candidate.count({ where: { deletedAt: null, ...own } });
   const newApplicants = statusCounts.find((s) => s.statusCode === 'NEW')?.count ?? 0;
   const callPending = statusCounts.find((s) => s.statusCode === 'CALL_INTERVIEW')?.count ?? 0;
   const interviewScheduled = statusCounts.filter((s) => s.stageCategory === 'Interview').reduce((sum, s) => sum + s.count, 0);
   const evaluationPending = await prisma.interviewSchedule.count({
-    where: { status: 'Completed', evaluationSummary: null },
+    where: { status: 'Completed', evaluationSummary: null, candidate: own },
   });
   const docVerification = statusCounts.find((s) => s.statusCode === 'DOCUMENT_VERIFICATION')?.count ?? 0;
   const selected = statusCounts.find((s) => s.statusCode === 'FINAL_APPROVAL')?.count ?? 0;
@@ -34,12 +40,12 @@ export async function GET(request: NextRequest) {
   const rejected = statusCounts.find((s) => s.statusCode === 'REJECTED')?.count ?? 0;
 
   // Open job postings
-  const openPostings = await prisma.jobPosting.count({ where: { status: 'Open', deletedAt: null } });
+  const openPostings = await prisma.jobPosting.count({ where: { status: 'Open', deletedAt: null, ...own } });
 
   // Velocity metrics (BRD §10.5) — simplified for now
   // Time-to-hire: average days from applicantDate to joiningDate
   const joinedCandidates = await prisma.candidateJoining.findMany({
-    where: { actualJoiningDate: { not: null } },
+    where: { actualJoiningDate: { not: null }, candidate: own },
     include: { candidate: { select: { applicantDate: true } } },
   });
   // Average only over joinings that have BOTH dates — a missing applicant
@@ -54,8 +60,8 @@ export async function GET(request: NextRequest) {
       : 0;
 
   // Offer acceptance rate
-  const offersSent = await prisma.offerLetter.count({ where: { status: { in: ['Sent', 'Accepted', 'Rejected', 'Expired'] } } });
-  const offersAccepted = await prisma.offerLetter.count({ where: { status: 'Accepted' } });
+  const offersSent = await prisma.offerLetter.count({ where: { status: { in: ['Sent', 'Accepted', 'Rejected', 'Expired'] }, candidate: own } });
+  const offersAccepted = await prisma.offerLetter.count({ where: { status: 'Accepted', candidate: own } });
   const offerAcceptanceRate = offersSent > 0 ? Math.round((offersAccepted / offersSent) * 100) : 0;
 
   // SLA metrics (BRD §10.5) — compute Stage Aging + SLA Breach from SLA Config
@@ -64,7 +70,7 @@ export async function GET(request: NextRequest) {
 
   // Pipeline Aging: avg days candidates have been in their current stage
   const candidatesWithStatus = await prisma.candidate.findMany({
-    where: { deletedAt: null, currentStatusId: { not: null } },
+    where: { deletedAt: null, currentStatusId: { not: null }, ...own },
     include: { currentStatus: { select: { statusCode: true } }, activityLogs: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } } },
   });
   const now = new Date();

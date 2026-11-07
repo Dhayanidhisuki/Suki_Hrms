@@ -4,6 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { maskSensitiveFields } from '@/lib/fieldEncryption';
 import { prisma } from '@/lib/prisma';
 import { loadFlowsForActor } from '@/lib/recruitment/flow-facts';
 
@@ -85,5 +86,5 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   });
   if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const flows = await loadFlowsForActor(request, [record]);
-  return NextResponse.json({ ...record, fullName: `${record.firstName} ${record.lastName}`, flow: flows.get(record.id) ?? null });
+  return NextResponse.json(maskSensitiveFields({ ...record, fullName: `${record.firstName} ${record.lastName}`, flow: flows.get(record.id) ?? null }));
 }

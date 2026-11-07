@@ -1,3 +1,4 @@
+import { neutralizeFormula } from './formulaGuard';
 export interface CSVExportOptions {
   filename: string;
   data: Record<string, unknown>[];
@@ -6,7 +7,7 @@ export interface CSVExportOptions {
 
 function escapeCSV(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const str = String(value);
+  const str = String(neutralizeFormula(value));
   if (str.includes(',') || str.includes('"') || str.includes('\n')) {
     return `"${str.replace(/"/g, '""')}"`;
   }

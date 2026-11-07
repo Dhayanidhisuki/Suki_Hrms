@@ -11,6 +11,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { logActivity } from '@/lib/activity-log';
 import { fnfInclude } from '@/lib/fnf/include';
 import { payableStatuses, queueStatuses } from '@/lib/fnf/workflow';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const createSchema = z.object({
   employeeId: z.coerce.number().int().positive().optional(),
@@ -68,7 +69,7 @@ export async function GET(request: NextRequest) {
   } catch (err) {
     console.error('[GET /api/payroll/fnf]', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to load settlements' },
+      { error: safeErrorMessage(err, 'Failed to load settlements') },
       { status: 500 },
     );
   }

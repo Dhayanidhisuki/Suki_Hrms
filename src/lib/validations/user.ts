@@ -3,6 +3,13 @@
  */
 
 import { z } from 'zod';
+import { passwordPolicyError } from '@/lib/passwordPolicy';
+
+// One password rule everywhere (security audit 2026-11-07, L1).
+const strongPassword = z.string().superRefine((v, ctx) => {
+  const err = passwordPolicyError(v);
+  if (err) ctx.addIssue({ code: 'custom', message: err });
+});
 
 // Security gate logins only — which VisitorGate this login works at. The
 // route decides whether it is required (role = security) or dropped (any
@@ -14,7 +21,7 @@ const gateIdField = z.preprocess(
 
 export const userCreateSchema = z.object({
   email: z.string().email().max(100),
-  password: z.string().min(6).max(72),
+  password: strongPassword,
   roleId: z.number().int().positive(),
   isActive: z.boolean().default(true),
   // Optional — links this account to an Employee (Admin > Users > Add
@@ -29,6 +36,6 @@ export const userUpdateSchema = z.object({
   roleId: z.number().int().positive(),
   isActive: z.boolean().default(true),
   // Non-empty only when the caller wants to change the password.
-  password: z.string().min(6).max(72).optional().or(z.literal('')),
+  password: strongPassword.optional().or(z.literal('')),
   gateId: gateIdField,
 });

@@ -14,6 +14,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { invalidateMailConfig, resolveMailConfig } from '@/lib/email/mailConfig';
 import { buildTransporter } from '@/lib/email/mailTransport';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const bodySchema = z.object({ to: z.string().trim().email('Enter a valid email address to send the test to.') });
 const TIMEOUT_MS = 30_000;
@@ -55,7 +56,7 @@ export async function POST(request: NextRequest) {
     );
   } catch (e) {
     ok = false;
-    error = (e instanceof Error ? e.message : 'Test failed').slice(0, 500);
+    error = (safeErrorMessage(e, 'Test failed')).slice(0, 500);
   }
 
   if (config.source === 'database') {

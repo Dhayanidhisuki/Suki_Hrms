@@ -720,7 +720,10 @@ export const portalMessageSchema = z.object({
 export const portalDocumentUploadSchema = z.object({
   documentName: z.string().min(1).max(200),
   fileName: z.string().max(200).optional().nullable(),
-  filePath: z.string().max(500).optional().nullable(),
+  // A candidate-supplied link is shown to HR as a clickable link — only an
+  // https:// URL or an app-relative /api/ path, never javascript: or data:
+  // (security audit 2026-11-07, L8).
+  filePath: z.string().max(500).regex(/^(https:\/\/|\/api\/)/i, 'Must be an https:// link').optional().nullable(),
   remarks: z.string().max(500).optional().nullable(),
 });
 

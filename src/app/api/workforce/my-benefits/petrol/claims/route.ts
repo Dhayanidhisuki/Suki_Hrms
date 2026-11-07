@@ -19,6 +19,7 @@ import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 import { saveUploadedFile, deleteStoredFile } from '@/lib/file-storage';
 import { petrolClaimSubmitSchema } from '@/lib/validations/master';
+import { safeErrorMessage } from '@/lib/safeError';
 import {
   PETROL_ATTACHMENT_MAX_BYTES,
   PETROL_ATTACHMENT_TYPES,
@@ -176,7 +177,7 @@ export async function POST(request: NextRequest) {
         prisma.petrolClaim.delete({ where: { id: claim.id } }),
       ]);
       await deleteStoredFile(`petrol/${claim.id}`);
-      return NextResponse.json({ error: err instanceof Error ? err.message : 'Could not store the attachment' }, { status: 400 });
+      return NextResponse.json({ error: safeErrorMessage(err, 'Could not store the attachment') }, { status: 400 });
     }
   }
 

@@ -11,6 +11,7 @@ import { basicDetailsSchema } from '@/lib/validations/employee';
 import { logActivity } from '@/lib/activity-log';
 import { calculateProbationEndDate } from '@/lib/employee-form-fields';
 import { recordReportingChange } from '@/lib/employee/resolveJob';
+import { safeErrorMessage } from '@/lib/safeError';
 
 export async function GET(
   request: NextRequest,
@@ -246,7 +247,7 @@ export async function PUT(
     return NextResponse.json(updated);
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to update basic details' },
+      { error: safeErrorMessage(err, 'Failed to update basic details') },
       { status: 400 }
     );
   }

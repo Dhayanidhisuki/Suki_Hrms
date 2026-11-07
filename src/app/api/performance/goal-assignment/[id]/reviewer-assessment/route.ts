@@ -12,6 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { isLevel2ManagerFor, resolveActor } from '@/lib/performance/access';
 import { ASSESSMENT_RETURNED, ASSESSMENT_STAGE_HR, ASSESSMENT_STAGE_REVIEWER } from '@/lib/performance/assessmentWorkflow';
+import { safeErrorMessage } from '@/lib/safeError';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -80,6 +81,6 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     return NextResponse.json({ saved: true, submitted: true, data: updated });
   } catch (err) {
     console.error('[goal-assignment] reviewer-assessment failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to save reviewer assessment' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to save reviewer assessment') }, { status: 500 });
   }
 }

@@ -13,6 +13,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { getAttendanceLock } from '@/lib/attendanceFreeze';
+import { safeErrorMessage } from '@/lib/safeError';
 
 interface BulkRow {
   employeeCode: string;
@@ -161,7 +162,7 @@ export async function POST(request: NextRequest) {
       results.push({ row: rowNum, employeeCode, date: displayDate(rawDate), shiftCode, status: 'ok' });
       created++;
     } catch (err) {
-      results.push({ row: rowNum, employeeCode, date: displayDate(rawDate), shiftCode, status: 'error', message: err instanceof Error ? err.message : 'Unknown error' });
+      results.push({ row: rowNum, employeeCode, date: displayDate(rawDate), shiftCode, status: 'error', message: safeErrorMessage(err, 'Unknown error') });
       errors++;
     }
   }

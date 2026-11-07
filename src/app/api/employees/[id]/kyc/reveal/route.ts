@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { logActivity } from '@/lib/activity-log';
-import { decryptField } from '@/lib/crypto';
+import { tryDecryptField } from '@/lib/crypto';
 
 export async function POST(
   request: NextRequest,
@@ -24,16 +24,19 @@ export async function POST(
   const kyc = await prisma.employeeKyc.findUnique({ where: { employeeId } });
   if (!kyc) return NextResponse.json({ error: 'No KYC record found' }, { status: 404 });
 
-  const panNumber = decryptField(kyc.panNumberEnc);
-  const aadhaarNumber = decryptField(kyc.aadhaarNumberEnc);
+  const bank = await prisma.employeeBankDetail.findUnique({ where: { employeeId }, select: { accountNumber: true } });
+  // One unreadable value (e.g. written under another ENCRYPTION_KEY) shows
+  // as empty instead of failing the whole reveal.
+  const panNumber = tryDecryptField(kyc.panNumberEnc);
+  const aadhaarNumber = tryDecryptField(kyc.aadhaarNumberEnc);
 
   await logActivity(prisma, {
     employeeId,
     activityType: 'kyc_revealed',
     module: 'kyc',
     performedByUserId,
-    remarks: 'Sensitive KYC fields (PAN/Aadhaar) were revealed in full',
+    remarks: 'Sensitive KYC fields (PAN/Aadhaar/bank account) were revealed in full',
   });
 
-  return NextResponse.json({ panNumber, aadhaarNumber });
+  return NextResponse.json({ panNumber, aadhaarNumber, accountNumber: bank?.accountNumber ?? null });
 }

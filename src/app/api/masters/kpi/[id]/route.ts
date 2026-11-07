@@ -4,6 +4,7 @@ import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { kpiSchema } from '@/lib/validations/performance';
 import { validateTargetForType } from '@/lib/performance/measurement';
+import { safeErrorMessage } from '@/lib/safeError';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -62,7 +63,7 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
     return NextResponse.json(row);
   } catch (err) {
     console.error('[kpi] PUT failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to update KPI' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to update KPI') }, { status: 500 });
   }
 }
 
@@ -95,6 +96,6 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error('[kpi] DELETE failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to delete KPI' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to delete KPI') }, { status: 500 });
   }
 }

@@ -22,6 +22,8 @@ import { allocateOfferNo } from '@/lib/recruitment/offer-sequence';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 import { renderOfferLetterPdf } from '@/lib/recruitment/letter-pdf';
 import { employeeTypeProblem } from '@/lib/recruitment/employee-types';
+import { safeErrorMessage } from '@/lib/safeError';
+import { getCompanyId } from '@/lib/companyScope';
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, email: true, mobile: true, department: { select: { name: true } }, designation: { select: { name: true } } } },
@@ -30,9 +32,13 @@ const include = {
 } as const;
 
 export async function GET(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const { searchParams } = new URL(request.url);
   const candidateId = searchParams.get('candidateId');
-  const where: Record<string, unknown> = { candidate: { deletedAt: null } };
+  const where: Record<string, unknown> = { candidate: { deletedAt: null, OR: [{ companyId }, { companyId: null }] } };
   if (candidateId) where.candidateId = parseInt(candidateId);
   const records = await prisma.offerLetter.findMany({
     where,
@@ -43,6 +49,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const body = await request.json();
   const parsed = offerLetterCreateSchema.safeParse(body);
   if (!parsed.success) {
@@ -50,7 +60,7 @@ export async function POST(request: NextRequest) {
   }
 
   const candidate = await prisma.candidate.findFirst({
-    where: { id: parsed.data.candidateId, deletedAt: null },
+    where: { id: parsed.data.candidateId, deletedAt: null, OR: [{ companyId }, { companyId: null }] },
     include: { currentStatus: { select: { statusCode: true, statusName: true } } },
   });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
@@ -126,7 +136,7 @@ export async function POST(request: NextRequest) {
   try {
     generatedPdfUrl = (await renderOfferLetterPdf(record.id, request)).pdfUrl;
   } catch (err) {
-    pdfError = err instanceof Error ? err.message : 'PDF generation failed';
+    pdfError = safeErrorMessage(err, 'PDF generation failed');
   }
 
   return NextResponse.json({ ...record, generatedPdfUrl, pdfError }, { status: 201 });

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const createSchema = z.object({
   title: z.string().trim().max(10).optional().nullable(),
@@ -59,7 +60,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ data });
   } catch (err) {
     console.error('[applicants] GET failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to load applicants' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to load applicants') }, { status: 500 });
   }
 }
 

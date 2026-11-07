@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveActor } from '@/lib/performance/access';
+import { safeErrorMessage } from '@/lib/safeError';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -34,6 +35,6 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     return NextResponse.json(updated);
   } catch (err) {
     console.error('[kpi-revisions] reject failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to reject revision' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to reject revision') }, { status: 500 });
   }
 }

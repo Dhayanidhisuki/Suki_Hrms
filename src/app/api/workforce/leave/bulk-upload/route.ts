@@ -38,6 +38,7 @@ import {
   type LeaveApprovalTarget,
 } from '@/lib/leave/finalizeApproval';
 import type { LeavePlan } from '@/lib/leave/leaveDays';
+import { safeErrorMessage } from '@/lib/safeError';
 
 export interface RowResult {
   row: number;
@@ -103,7 +104,7 @@ export async function POST(request: NextRequest) {
     parsed = parseLeaveWorkbook(await file.arrayBuffer());
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Could not read the uploaded file' },
+      { error: safeErrorMessage(err, 'Could not read the uploaded file') },
       { status: 400 }
     );
   }
@@ -347,7 +348,7 @@ export async function POST(request: NextRequest) {
       imported++;
     } catch (err) {
       r.result.status = 'error';
-      r.result.errors.push(err instanceof Error ? err.message : 'Import failed for this row');
+      r.result.errors.push(safeErrorMessage(err, 'Import failed for this row'));
     }
   }
 

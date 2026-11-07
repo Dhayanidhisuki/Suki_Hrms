@@ -17,6 +17,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { encryptField } from '@/lib/crypto';
 import { invalidateMailConfig, resolveMailConfig } from '@/lib/email/mailConfig';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const text = (max: number) => z.string().trim().max(max).optional().nullable().transform((v) => v || null);
 
@@ -108,7 +109,7 @@ export async function PUT(request: NextRequest) {
     if (d.smtpPassword?.trim()) smtpPasswordEnc = encryptField(d.smtpPassword);
     if (d.ms365ClientSecret?.trim()) ms365ClientSecretEnc = encryptField(d.ms365ClientSecret);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : 'Could not encrypt the credentials' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(e, 'Could not encrypt the credentials') }, { status: 500 });
   }
   // A user-less SMTP relay has no password to keep.
   if (d.provider === 'SMTP' && !d.smtpUser) smtpPasswordEnc = null;

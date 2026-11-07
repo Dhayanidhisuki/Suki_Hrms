@@ -17,6 +17,8 @@ import { EVT, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
 import { candidateCreateSchema, firstIssue } from '@/lib/validations/recruitment';
 import { allocateApplicationNo } from '@/lib/recruitment/candidate-sequence';
 import { loadFlowsForActor } from '@/lib/recruitment/flow-facts';
+import { aadhaarHash, maskSensitiveFields } from '@/lib/fieldEncryption';
+import { getCompanyId } from '@/lib/companyScope';
 
 const candidateInclude = {
   department: { select: { id: true, name: true, code: true } },
@@ -46,6 +48,10 @@ const pipelineInclude = {
 } satisfies Prisma.CandidateInclude;
 
 export async function GET(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const { searchParams } = new URL(request.url);
   const page = parseInt(searchParams.get('page') ?? '1');
   const limit = parseInt(searchParams.get('limit') ?? '20');
@@ -57,7 +63,8 @@ export async function GET(request: NextRequest) {
   const jobPostingId = searchParams.get('jobPostingId');
   const sourceChannelId = searchParams.get('sourceChannelId');
 
-  const where: Record<string, unknown> = { deletedAt: null };
+  // Security audit 2026-11-07 (H6): company-scoped. Legacy rows (companyId NULL) stay visible.
+  const where: Record<string, unknown> = { deletedAt: null, AND: [{ OR: [{ companyId }, { companyId: null }] }] };
   if (search) {
     where.OR = [
       { applicationNo: { contains: search } },
@@ -121,7 +128,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     data: data.map(({ interviewSchedules, offerLetters, ...c }) => ({
-      ...c,
+      ...maskSensitiveFields(c),
       fullName: `${c.firstName} ${c.lastName}`,
       hasPendingInterview: interviewSchedules.length > 0,
       latestOfferStatus: offerLetters[0]?.status ?? null,
@@ -131,6 +138,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const body = await request.json();
   const parsed = candidateCreateSchema.safeParse(body);
   if (!parsed.success) {
@@ -145,10 +156,14 @@ export async function POST(request: NextRequest) {
   const duplicates = await prisma.candidate.findMany({
     where: {
       deletedAt: null,
+      // Security audit 2026-11-07 (H6): company-scoped.
+      AND: [{ OR: [{ companyId }, { companyId: null }] }],
       OR: [
         ...(data.mobile ? [{ mobile: data.mobile }] : []),
         ...(data.email ? [{ email: data.email }] : []),
-        ...(data.aadhaar ? [{ aadhaar: data.aadhaar }] : []),
+        // Aadhaar is stored encrypted — match on its keyed hash, plus the plain
+        // value for rows written before encryption (security audit 2026-11-07, M5).
+        ...(data.aadhaar ? [{ aadhaarHash: aadhaarHash(data.aadhaar) }, { aadhaar: data.aadhaar }] : []),
       ],
     },
     select: { id: true, applicationNo: true, firstName: true, lastName: true, mobile: true, email: true },
@@ -178,6 +193,8 @@ export async function POST(request: NextRequest) {
     data: {
       ...data,
       applicationNo,
+      // Security audit 2026-11-07 (H6): company-scoped.
+      companyId,
       currentStatusId: newStatus.id,
       dateOfBirth: data.dateOfBirth ?? null,
       aadhaar: data.aadhaar ?? null,
@@ -200,5 +217,5 @@ export async function POST(request: NextRequest) {
   // "Application Received" email — logged as Sent/Failed; never blocks registration.
   await sendRecruitmentEmail({ candidateId: record.id, event: EVT.APPLICATION_RECEIVED, triggeredBy: 'Auto' });
 
-  return NextResponse.json({ ...record, fullName: `${record.firstName} ${record.lastName}` }, { status: 201 });
+  return NextResponse.json(maskSensitiveFields({ ...record, fullName: `${record.firstName} ${record.lastName}` }), { status: 201 });
 }

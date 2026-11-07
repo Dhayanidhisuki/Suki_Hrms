@@ -35,9 +35,10 @@ import { prisma } from '@/lib/prisma';
 import { requireSuperAdmin } from '@/lib/rbac-superadmin';
 import { DEFAULT_SALARY_COMPONENTS } from '@/lib/defaultSalaryComponents';
 import bcrypt from 'bcryptjs';
+import { passwordPolicyError } from '@/lib/passwordPolicy';
 
 const bodySchema = z.object({
-  password: z.string().min(6).max(72),
+  password: z.string().superRefine((v, ctx) => { const e = passwordPolicyError(v); if (e) ctx.addIssue({ code: 'custom', message: e }); }),
   role: z.string().optional(),
   email: z.string().email().max(255).optional(),
 });
@@ -315,7 +316,7 @@ export async function POST(
   // typed in (never auto-generated) and the role they picked.
   const derivedEmail = `admin@${company.code.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.suki.hrms`;
   const email = parsed.data.email?.trim().toLowerCase() || derivedEmail;
-  const passwordHash = await bcrypt.hash(parsed.data.password, 10);
+  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
   // Find this company's admin login even if its email was changed earlier —
   // look up by the company-admin role first, then fall back to the derived
   // email so a pre-override account still gets repaired instead of a second

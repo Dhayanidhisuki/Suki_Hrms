@@ -36,8 +36,11 @@ export async function checkMasterPermission(
 
   const group = resolveMasterGroup(request.nextUrl.pathname);
   if (!group) {
-    // Not a master route — allow (shouldn't happen if wired correctly)
-    return null;
+    // Fail CLOSED (security audit 2026-11-07, H3): a master route missing from
+    // MASTER_PATH_TO_GROUP used to be open to every signed-in login. Add the
+    // route to src/lib/masterGroups.ts instead.
+    console.error(`[rbac] checkMasterPermission: ${request.nextUrl.pathname} is not in MASTER_PATH_TO_GROUP — refusing`);
+    return NextResponse.json({ error: 'Forbidden — no permission rule for this route' }, { status: 403 });
   }
 
   const method = request.method.toUpperCase();

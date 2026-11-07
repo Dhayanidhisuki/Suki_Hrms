@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { decryptResult, encryptArgs } from './fieldEncryption';
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -6,13 +7,26 @@ const globalForPrisma = globalThis as unknown as {
 };
 
 function createClient() {
-  const client = new PrismaClient({
+  const base = new PrismaClient({
     log: ['error', 'warn'],
   });
   // Connect eagerly and store the promise so routes can await it before
   // their first query, avoiding "Engine is not yet connected" on hot-reload.
-  globalForPrisma.prismaConnectPromise = client.$connect().catch(() => {});
-  return client;
+  globalForPrisma.prismaConnectPromise = base.$connect().catch(() => {});
+  // Transparent at-rest encryption of bank account / Aadhaar columns
+  // (security audit 2026-11-07, M5 — see src/lib/fieldEncryption.ts). The
+  // extension only adds query hooks, so the client keeps PrismaClient's shape;
+  // the cast keeps every existing `PrismaClient` / transaction type as it was.
+  const client = base.$extends({
+    name: 'field-encryption',
+    query: {
+      async $allOperations({ model, operation, args, query }) {
+        encryptArgs(model, operation, args);
+        return decryptResult(await query(args));
+      },
+    },
+  });
+  return client as unknown as PrismaClient;
 }
 
 /**

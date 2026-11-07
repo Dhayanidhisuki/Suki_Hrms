@@ -16,6 +16,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveDocumentActor } from '@/lib/platform/document/actor';
 import { archivePayslip, archiveRunPayslips } from '@/lib/payroll/payslip-pdf';
+import { safeErrorMessage } from '@/lib/safeError';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   // Filing a payslip publishes pay data into the document hub, so this needs
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   } catch (err) {
     console.error('[archive-payslips] failed', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to archive payslips' },
+      { error: safeErrorMessage(err, 'Failed to archive payslips') },
       { status: 500 },
     );
   }

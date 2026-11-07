@@ -13,6 +13,7 @@ import ChatMessageToaster from "@/components/chat/ChatMessageToaster";
 import FilterMemory from "./FilterMemory";
 import PageBackButton from "./PageBackButton";
 import SideScrollAssist from "./SideScrollAssist";
+import SessionGuard from "./SessionGuard";
 
 const COLLAPSE_KEY = "suki_sidebar_collapsed";
 
@@ -29,6 +30,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     pathname === "/login" ||
     pathname === "/forgot-password" ||
     pathname === "/reset-password" ||
+    pathname === "/access-denied" ||
     pathname.startsWith("/portal");
 
   // Restore the rail state after mount — reading localStorage during render
@@ -61,6 +63,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
+    <SessionGuard>
     <div className="flex min-h-screen bg-[var(--bg-app)]">
       <Sidebar
         open={sidebarOpen}
@@ -139,5 +142,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       {/* "‹ SCROLL ›" on any table wider than its box. */}
       <SideScrollAssist />
     </div>
+    </SessionGuard>
   );
 }

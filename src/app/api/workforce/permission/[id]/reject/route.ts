@@ -14,6 +14,7 @@ import { permissionRejectSchema } from '@/lib/validations/workforce';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
 import { decideChainReject } from '@/lib/approvalChainEngine';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const scope = getCompanyId(request);
@@ -31,6 +32,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!record || !(await findEmployeeInCompany(record.employeeId, scope.companyId))) {
     return NextResponse.json({ error: 'Permission request not found' }, { status: 404 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, record.employeeId);
+  if (selfErr) return selfErr;
 
   // ── Stage 1: Manager rejection ──────────────────────────────────────────
   // Masters > Approval Chain: whoever holds the current stage may reject.

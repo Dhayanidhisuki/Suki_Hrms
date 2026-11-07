@@ -39,6 +39,7 @@ import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { resolveEmployeeShiftConfig, resolveDailyShiftWithOverride, deriveStatusAndMinutes, refreshMonthlySummary } from '@/lib/biometricConversion';
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from '@/lib/weeklyOff';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -54,6 +55,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!record || !(await findEmployeeInCompany(record.employeeId, scope.companyId))) {
     return NextResponse.json({ error: 'Mispunch correction request not found' }, { status: 404 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, record.employeeId);
+  if (selfErr) return selfErr;
 
   // ── Masters > Approval Chain ───────────────────────────────────────────
   // A request that started under configured approvers follows them; others

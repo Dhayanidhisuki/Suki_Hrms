@@ -31,6 +31,7 @@ import { encryptField, decryptField } from '@/lib/crypto';
 import { audit } from '@/lib/platform/audit/service';
 import { emitPlatformEvent } from '@/lib/platform/events';
 import { gradeMatchesDesignation } from '@/lib/masters/gradeDesignation';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const ADMIN_ROLE_CODES = new Set(['company-admin', 'hr-admin', 'system-admin']);
 
@@ -306,7 +307,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ ...rehired, rehired: true }, { status: 200 });
     } catch (err) {
       if (err instanceof TransitionError) return NextResponse.json({ error: err.message }, { status: err.status });
-      return NextResponse.json({ error: err instanceof Error ? err.message : 'Rehire failed' }, { status: 400 });
+      return NextResponse.json({ error: safeErrorMessage(err, 'Rehire failed') }, { status: 400 });
     }
   }
 
@@ -367,6 +368,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     });
     return NextResponse.json({ employeeId: created.id, employeeCode: created.employeeCode, lifecycleState: created.lifecycleState, personUid: created.personUid }, { status: 201 });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to create employee' }, { status: 400 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to create employee') }, { status: 400 });
   }
 }

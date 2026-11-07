@@ -84,6 +84,9 @@ export interface ActorContext {
 }
 
 export async function canActOnStage(stage: ChainStage, ctx: ActorContext): Promise<boolean> {
+  // Nobody approves their own request, whatever their role (security audit 2026-11-07, A4).
+  const subject = await prisma.employee.findUnique({ where: { id: ctx.subjectEmployeeId }, select: { userId: true } });
+  if (subject?.userId != null && subject.userId === ctx.userId) return false;
   switch (stage.approverType) {
     case 'REPORTING_MANAGER': {
       const own = await resolveOwnEmployeeId(ctx.userId);

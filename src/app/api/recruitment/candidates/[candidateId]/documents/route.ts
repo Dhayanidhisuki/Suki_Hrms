@@ -15,6 +15,7 @@ import { prisma } from '@/lib/prisma';
 import { deleteStoredFile, saveUploadedFile } from '@/lib/file-storage';
 import { DOC_STATUS, applicableDocTypes, checkUpload, documentGate, refreshVerificationStage, stageOfDoc } from '@/lib/recruitment/document-rules';
 import { getActor } from '@/lib/recruitment/interview-rules';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const include = {
   documentType: { select: { id: true, documentName: true, category: true, mandatory: true, expiryRequired: true } },
@@ -120,7 +121,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     storagePath = await saveUploadedFile(Buffer.from(await file.arrayBuffer()), `recruitment/${cid}`, file.name);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : 'Could not save the file' }, { status: 400 });
+    return NextResponse.json({ error: safeErrorMessage(e, 'Could not save the file') }, { status: 400 });
   }
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
   const mimeType = file.type || EXTENSION_MIME[ext] || 'application/octet-stream';

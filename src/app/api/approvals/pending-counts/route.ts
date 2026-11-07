@@ -160,17 +160,17 @@ export async function GET(request: NextRequest) {
       href: '/approvals/recruitment/hiring',
       permission: null,
       // Same rule as the queue page: only requests this user can actually decide (not their own, not another approver's).
-      count: async () => (await listPendingApprovals(await getActor(request), 'Requisition')).length,
+      count: async () => (await listPendingApprovals(await getActor(request), 'Requisition', companyId)).length,
     },
     {
       href: '/approvals/recruitment/interview-override',
       permission: null,
-      count: async () => (await listPendingApprovals(await getActor(request), 'InterviewOverride')).length,
+      count: async () => (await listPendingApprovals(await getActor(request), 'InterviewOverride', companyId)).length,
     },
     {
       href: '/approvals/recruitment/final-selection',
       permission: null,
-      count: async () => (await listPendingApprovals(await getActor(request), 'Selection')).length,
+      count: async () => (await listPendingApprovals(await getActor(request), 'Selection', companyId)).length,
     },
     {
       href: '/approvals/recruitment/offer',

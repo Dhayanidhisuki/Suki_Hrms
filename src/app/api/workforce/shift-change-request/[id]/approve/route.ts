@@ -13,6 +13,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -37,6 +38,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (req.status !== 'pending') {
     return NextResponse.json({ error: `Request is already ${req.status}` }, { status: 409 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, req.employeeId);
+  if (selfErr) return selfErr;
 
   // The override changes which shift the day is measured against (late,
   // early-out, OT) — a locked month cannot take one.
@@ -119,6 +124,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (currentStage.approverUserId !== userId) {
       return NextResponse.json({ error: 'You are not the designated approver for this stage' }, { status: 403 });
     }
+  } else if (currentStage.approverType === 'ROLE') {
+    // Security audit 2026-11-07 (A2): ROLE stages used to fall through with no check.
+    if (currentStage.approverRoleId == null || Number(request.headers.get('x-role-id')) !== currentStage.approverRoleId) {
+      return NextResponse.json({ error: 'Your role is not the approver for this stage' }, { status: 403 });
+    }
+  } else {
+    return NextResponse.json({ error: 'You are not an approver for this stage' }, { status: 403 });
   }
 
   // Check if there's a next stage

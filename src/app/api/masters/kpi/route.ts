@@ -7,6 +7,7 @@ import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { kpiSchema } from '@/lib/validations/performance';
 import { validateTargetForType } from '@/lib/performance/measurement';
+import { safeErrorMessage } from '@/lib/safeError';
 
 /** BRD §9 — KPI master. Every KPI belongs to exactly one KRA. */
 export async function GET(request: NextRequest) {
@@ -43,7 +44,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ data, pagination: buildPagination(pageReq, total, data.length) });
   } catch (err) {
     console.error('[kpi] GET failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to load KPIs' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to load KPIs') }, { status: 500 });
   }
 }
 
@@ -87,6 +88,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(row, { status: 201 });
   } catch (err) {
     console.error('[kpi] POST failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to create KPI' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to create KPI') }, { status: 500 });
   }
 }

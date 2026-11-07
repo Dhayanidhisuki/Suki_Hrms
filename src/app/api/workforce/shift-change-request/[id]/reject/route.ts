@@ -10,6 +10,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 const bodySchema = z.object({ rejectionReason: z.string().min(1).max(500) });
 
@@ -42,6 +43,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: `Request is already ${req.status}` }, { status: 409 });
   }
 
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, req.employeeId);
+  if (selfErr) return selfErr;
+
   // Check permission: same as approve
   const chainConfigs = await prisma.approvalChainConfig.findMany({
     where: { companyId: scope.companyId, module: 'SHIFT_CHANGE', isActive: true },
@@ -61,6 +66,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if (currentStage.approverUserId !== userId) {
         return NextResponse.json({ error: 'You are not the designated approver for this stage' }, { status: 403 });
       }
+    } else if (currentStage.approverType === 'ROLE') {
+      // Security audit 2026-11-07 (A2): ROLE stages used to fall through with no check.
+      if (currentStage.approverRoleId == null || Number(request.headers.get('x-role-id')) !== currentStage.approverRoleId) {
+        return NextResponse.json({ error: 'Your role is not the approver for this stage' }, { status: 403 });
+      }
+    } else {
+      return NextResponse.json({ error: 'You are not an approver for this stage' }, { status: 403 });
     }
   } else {
     // No chain configured (or the stage no longer exists) — mirror the

@@ -13,7 +13,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
-import { checkEmployeePermission } from '@/lib/rbac-employee';
+import { checkBenefitsAccess } from '@/lib/benefitRequests';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 import { deriveClaimStatus, sumApproved } from '@/lib/petrolClaims';
 import { serializeClaim, CLAIM_INCLUDE } from '../serialize';
 
@@ -24,7 +25,7 @@ const actionSchema = z.object({
 });
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const permErr = await checkEmployeePermission(request);
+  const permErr = await checkBenefitsAccess(request, 'approve');
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
@@ -44,6 +45,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     include: { entries: { select: { id: true, status: true, eligibleAmount: true } } },
   });
   if (!claim) return NextResponse.json({ error: 'Claim not found' }, { status: 404 });
+  const selfErr = await refuseSelfApproval(request, claim.employeeId);
+  if (selfErr) return selfErr;
 
   const pending = claim.entries.filter((e) => e.status === 'PENDING');
   if (pending.length === 0) {

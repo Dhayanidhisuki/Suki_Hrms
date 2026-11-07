@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { performanceCycleSchema } from '@/lib/validations/performance';
+import { safeErrorMessage } from '@/lib/safeError';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -57,7 +58,7 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
     return NextResponse.json(row);
   } catch (err) {
     console.error('[performance-cycles] PUT failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to update cycle' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to update cycle') }, { status: 500 });
   }
 }
 
@@ -85,6 +86,6 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error('[performance-cycles] DELETE failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to delete cycle' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to delete cycle') }, { status: 500 });
   }
 }

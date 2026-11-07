@@ -27,6 +27,7 @@ import EmployeeKraTab from '@/components/employees/EmployeeKraTab';
 import EmployeeAvatarUpload from '@/components/employees/EmployeeAvatarUpload';
 import { SectionCard, DetailGrid, EditButton, SectionIcon } from '@/components/employees/SectionCard';
 import EmployeeAttendanceSites from '@/components/employees/EmployeeAttendanceSites';
+import KycRevealPanel from '@/components/employees/KycRevealPanel';
 import { formatDate } from '@/lib/format-date';
 import { EMP_ID_LABEL, REFERENCE_ID_LABEL, empId } from '@/lib/employeeId';
 import {
@@ -2901,6 +2902,7 @@ export default function EmployeeProfilePage() {
             fields={buildKycFields()}
             onDirtyChange={setActiveTabDirty}
           />
+          <KycRevealPanel employeeId={employeeId} />
           <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
             Identity file scans (Aadhaar, PAN, passport) should be uploaded on the Documents tab. This tab keeps the numbers on file.
           </p>

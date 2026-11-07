@@ -21,6 +21,7 @@ import { prisma } from '@/lib/prisma';
 import { employeeCodeSearch } from '@/lib/employeeId';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveActor } from '@/lib/performance/access';
+import { safeErrorMessage } from '@/lib/safeError';
 
 /** Synthetic status for an employee with no goal set at all. */
 export const NOT_ASSIGNED = 'NOT_ASSIGNED';
@@ -214,7 +215,7 @@ export async function GET(request: NextRequest) {
   } catch (err) {
     console.error('[reports/performance/goal-coverage] GET failed', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to build the coverage report' },
+      { error: safeErrorMessage(err, 'Failed to build the coverage report') },
       { status: 500 },
     );
   }

@@ -25,6 +25,9 @@ import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
 import { loadOtPlanLite, otPayLimits, isValidOtPayEdit } from '@/lib/otPayable';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
+import { getCompanyId } from '@/lib/companyScope';
+import { isCallersOwnEmployee, SELF_APPROVAL_MESSAGE } from '@/lib/selfApproval';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const bodySchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, 'At least one ID required'),
@@ -47,8 +50,11 @@ export async function POST(request: NextRequest) {
   const { ids, approvedMinutes: editedMinutes } = parsed.data;
 
   // Fetch all requested rows in one query.
+  // Security audit 2026-11-07 (A3): company-scoped lookup.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
   const records = await prisma.dailyAttendance.findMany({
-    where: { id: { in: ids } },
+    where: { id: { in: ids }, employee: { companyId: scope.companyId } },
     include: { employee: { select: { companyId: true } }, shiftMaster: { select: { endTime: true } } },
   });
   const otPlan = await loadOtPlanLite();
@@ -75,6 +81,12 @@ export async function POST(request: NextRequest) {
 
   for (const record of records) {
     try {
+      // Security audit 2026-11-07 (A4): no self-approval.
+      if (await isCallersOwnEmployee(request, record.employeeId)) {
+        results.push({ id: record.id, status: 'skipped', message: SELF_APPROVAL_MESSAGE });
+        skipped++;
+        continue;
+      }
       // Masters > Approval Chain first; legacy Manager → HR below.
       const step = await decideChainApproval(record.employee.companyId, 'OT', { currentStage: record.otApprovalStage, status: record.otApprovalStatus }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.ot.approve', managerLevel: 'l1' as const });
       if (step.kind === 'forbidden') {
@@ -199,7 +211,7 @@ export async function POST(request: NextRequest) {
         skipped++;
       }
     } catch (err) {
-      results.push({ id: record.id, status: 'error', message: err instanceof Error ? err.message : 'Unknown error' });
+      results.push({ id: record.id, status: 'error', message: safeErrorMessage(err, 'Unknown error') });
     }
   }
 

@@ -8,6 +8,7 @@ import { goalTemplateSchema } from '@/lib/validations/performance';
 import { validateWeightages } from '@/lib/performance/weightage';
 import { resolveTemplateLines, snapshotTemplateKpis } from '@/lib/performance/templates';
 import { allocateTemplateCode } from '@/lib/performance/templateCode';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const LIST_INCLUDE = {
   kras: {
@@ -62,7 +63,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ data, pagination: buildPagination(pageReq, total, data.length) });
   } catch (err) {
     console.error('[goal-templates] GET failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to load templates' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to load templates') }, { status: 500 });
   }
 }
 
@@ -116,6 +117,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(row, { status: 201 });
   } catch (err) {
     console.error('[goal-templates] POST failed', err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to create template' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(err, 'Failed to create template') }, { status: 500 });
   }
 }

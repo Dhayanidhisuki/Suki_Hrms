@@ -103,7 +103,10 @@ export async function GET(request: NextRequest) {
         ? {}
         : { reportingManagerId: access.ownEmployeeId }),
       ...(departmentId ? { jobInfos: { some: { effectiveTo: null, departmentId: parseInt(departmentId) } } } : {}),
-      ...(managerId ? { reportingManagerId: parseInt(managerId) } : {}),
+      // The manager filter is for HR (canViewAll) only — for a reporting
+      // manager it used to overwrite the own-team restriction above and expose
+      // any other team (security audit 2026-11-07, A1).
+      ...(managerId && access.canViewAll ? { reportingManagerId: parseInt(managerId) } : {}),
     };
 
     const and: unknown[] = [];

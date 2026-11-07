@@ -11,6 +11,7 @@ import { callInterviewCreateSchema } from '@/lib/validations/recruitment';
 import { EVT, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
 import { triggerRejectionEmail } from '@/lib/recruitment/email-automation';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
+import { getCompanyId } from '@/lib/companyScope';
 
 /** A call moves the candidate only while they are still being screened. */
 const SCREENING_CODES = ['NEW', 'SCREENING', 'CALL_INTERVIEW'];
@@ -22,12 +23,16 @@ const include = {
 } as const;
 
 export async function GET(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const { searchParams } = new URL(request.url);
   const page = parseInt(searchParams.get('page') ?? '1');
   const limit = parseInt(searchParams.get('limit') ?? '20');
   const candidateId = searchParams.get('candidateId');
 
-  const where: Record<string, unknown> = { candidate: { deletedAt: null } };
+  const where: Record<string, unknown> = { candidate: { deletedAt: null, OR: [{ companyId }, { companyId: null }] } };
   if (candidateId) where.candidateId = parseInt(candidateId);
 
   const [data, total] = await Promise.all([
@@ -45,6 +50,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const { companyId } = scope;
   const body = await request.json();
   const parsed = callInterviewCreateSchema.safeParse(body);
   if (!parsed.success) {
@@ -52,7 +61,7 @@ export async function POST(request: NextRequest) {
   }
 
   const candidate = await prisma.candidate.findFirst({
-    where: { id: parsed.data.candidateId, deletedAt: null },
+    where: { id: parsed.data.candidateId, deletedAt: null, OR: [{ companyId }, { companyId: null }] },
     include: { currentStatus: { select: { statusCode: true } }, designation: { select: { name: true } } },
   });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });

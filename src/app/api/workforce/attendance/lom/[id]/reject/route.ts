@@ -11,6 +11,8 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { decideChainReject } from '@/lib/approvalChainEngine';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { getCompanyId } from '@/lib/companyScope';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 
 const bodySchema = z.object({ rejectionReason: z.string().min(1).max(500) });
 
@@ -30,7 +32,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { id } = await params;
   const attendanceId = Number(id);
-  const record = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId } });
+  // Security audit 2026-11-07 (A3): company-scoped lookup.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const record = await prisma.dailyAttendance.findFirst({ where: { id: attendanceId, employee: { companyId: scope.companyId } } });
   if (!record) {
     return NextResponse.json({ error: 'Attendance record not found' }, { status: 404 });
   }
@@ -38,6 +43,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (record.lomApprovalStatus !== 'pending') {
     return NextResponse.json({ error: `LOM is already ${record.lomApprovalStatus ?? 'not pending'} — nothing to reject` }, { status: 409 });
   }
+
+  // Security audit 2026-11-07 (A4): no self-approval.
+  const selfErr = await refuseSelfApproval(request, record.employeeId);
+  if (selfErr) return selfErr;
 
   // Masters > Approval Chain: whoever holds the current stage may reject.
   const rej = await decideChainReject(Number(request.headers.get('x-company-id')) || 0, 'LOM', { currentStage: record.lomApprovalStage, status: 'pending_hr' }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.ot.approve', managerLevel: 'l1' as const });

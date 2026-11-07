@@ -16,6 +16,9 @@ import { decideChainReject } from '@/lib/approvalChainEngine';
 import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManager';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { getCompanyId } from '@/lib/companyScope';
+import { isCallersOwnEmployee, SELF_APPROVAL_MESSAGE } from '@/lib/selfApproval';
+import { safeErrorMessage } from '@/lib/safeError';
 
 const bodySchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, 'At least one ID required'),
@@ -35,7 +38,10 @@ export async function POST(request: NextRequest) {
 
   const { ids, rejectionReason } = parsed.data;
 
-  const records = await prisma.dailyAttendance.findMany({ where: { id: { in: ids } } });
+  // Security audit 2026-11-07 (A3): company-scoped lookup.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const records = await prisma.dailyAttendance.findMany({ where: { id: { in: ids }, employee: { companyId: scope.companyId } } });
   if (records.length === 0) {
     return NextResponse.json({ error: 'No matching attendance records found' }, { status: 404 });
   }
@@ -58,6 +64,12 @@ export async function POST(request: NextRequest) {
     try {
       if (await checkMonthNotFrozen(record.employeeId, record.date)) {
         results.push({ id: record.id, status: 'skipped', message: 'Month is locked' });
+        skipped++;
+        continue;
+      }
+      // Security audit 2026-11-07 (A4): no self-approval.
+      if (await isCallersOwnEmployee(request, record.employeeId)) {
+        results.push({ id: record.id, status: 'skipped', message: SELF_APPROVAL_MESSAGE });
         skipped++;
         continue;
       }
@@ -125,7 +137,7 @@ export async function POST(request: NextRequest) {
         skipped++;
       }
     } catch (err) {
-      results.push({ id: record.id, status: 'error', message: err instanceof Error ? err.message : 'Unknown error' });
+      results.push({ id: record.id, status: 'error', message: safeErrorMessage(err, 'Unknown error') });
     }
   }
 
