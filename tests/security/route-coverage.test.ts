@@ -30,6 +30,7 @@ const CHECK = new RegExp([
   'requireOwnEmployee', 'resolveOwnEmployeeId', 'requireOwn', 'getPmsAccess\\(', 'getChatActor\\(', 'openDocumentRequest\\(',
   'resolveDocumentContext\\(', 'resolveDocumentActor\\(', 'callerEmployeeId\\(', 'learningAuth\\(', 'x-role-code',
   'x-interviewer-only', 'verifyToken', 'canAccess\\w*\\(', 'canActOnStage\\(', 'resolveSelf\\(', 'getSessionUser',
+  'requireRecruitment\\(', 'recruitmentRole\\(',
 ].join('|'));
 
 const PUBLIC_PREFIXES = ['/api/auth/login', '/api/auth/logout', '/api/auth/forgot-password', '/api/auth/reset-password',

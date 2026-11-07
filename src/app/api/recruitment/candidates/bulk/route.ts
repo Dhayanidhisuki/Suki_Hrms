@@ -19,15 +19,19 @@ import { allocateApplicationNo } from '@/lib/recruitment/candidate-sequence';
 import { APPLICANT_COLUMNS, SAMPLE_ROW_NOTE, normaliseHeaderRow, parseDateText, type RawApplicantRow } from '@/lib/recruitment/applicant-bulk';
 import { EVT, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
 import { candidateCreateSchema, firstIssue } from '@/lib/validations/recruitment';
+import { getCompanyId } from '@/lib/companyScope';
 
 const MAX_ROWS = 1000;
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const company = getCompanyId(request);
+  if ('error' in company) return company.error;
   const [departments, designations, sources, postings] = await Promise.all([
     prisma.department.findMany({ where: { isActive: true, deletedAt: null }, orderBy: { name: 'asc' }, select: { name: true } }),
     prisma.designation.findMany({ where: { isActive: true, deletedAt: null }, orderBy: { name: 'asc' }, select: { name: true } }),
     prisma.sourcingChannel.findMany({ where: { isActive: true, deletedAt: null }, orderBy: { channelName: 'asc' }, select: { channelName: true } }),
-    prisma.jobPosting.findMany({ where: { deletedAt: null }, orderBy: { title: 'asc' }, select: { title: true } }),
+    prisma.jobPosting.findMany({ where: { deletedAt: null, OR: [{ companyId: company.companyId }, { companyId: null }] }, orderBy: { title: 'asc' }, select: { title: true } }),
   ]);
 
   const sheet = XLSX.utils.aoa_to_sheet([
@@ -84,6 +88,8 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const company = getCompanyId(request);
+  if ('error' in company) return company.error;
   const body = await request.json().catch(() => null);
   const rawRows: RawApplicantRow[] = Array.isArray(body?.rows) ? body.rows : [];
   const dryRun = body?.dryRun !== false;
@@ -95,8 +101,8 @@ export async function POST(request: NextRequest) {
     prisma.department.findMany({ where: { deletedAt: null }, select: { id: true, name: true, code: true } }),
     prisma.designation.findMany({ where: { deletedAt: null }, select: { id: true, name: true, code: true } }),
     prisma.sourcingChannel.findMany({ where: { deletedAt: null }, select: { id: true, channelName: true } }),
-    prisma.jobPosting.findMany({ where: { deletedAt: null }, select: { id: true, title: true } }),
-    prisma.candidate.findMany({ where: { deletedAt: null }, select: { applicationNo: true, mobile: true, email: true, aadhaar: true } }),
+    prisma.jobPosting.findMany({ where: { deletedAt: null, OR: [{ companyId: company.companyId }, { companyId: null }] }, select: { id: true, title: true } }),
+    prisma.candidate.findMany({ where: { deletedAt: null, OR: [{ companyId: company.companyId }, { companyId: null }] }, select: { applicationNo: true, mobile: true, email: true, aadhaar: true } }),
     prisma.recruitmentStatus.findUnique({ where: { statusCode: 'NEW' } }),
   ]);
   if (!newStatus) return NextResponse.json({ error: 'RecruitmentStatus "NEW" not found — run seed script' }, { status: 500 });
@@ -191,7 +197,7 @@ export async function POST(request: NextRequest) {
       const applicationNo = await allocateApplicationNo();
       const userId = Number(request.headers.get('x-user-id')) || null;
       const record = await prisma.candidate.create({
-        data: { ...data, applicationNo, currentStatusId: newStatus.id, dateOfBirth: data.dateOfBirth ?? null, aadhaar: data.aadhaar ?? null, createdById: userId },
+        data: { ...data, applicationNo, companyId: company.companyId, currentStatusId: newStatus.id, dateOfBirth: data.dateOfBirth ?? null, aadhaar: data.aadhaar ?? null, createdById: userId },
       });
       await prisma.candidateActivityLog.create({
         data: { candidateId: record.id, action: 'Candidate registered', toStatus: 'NEW', remarks: `Application ${applicationNo} created by bulk upload`, performedById: userId },

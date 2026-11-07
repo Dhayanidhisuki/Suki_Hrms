@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getCompanyId } from '@/lib/companyScope';
 import { firstIssue, followUpUpdateSchema } from '@/lib/validations/recruitment';
 
 const include = {
@@ -13,13 +14,16 @@ const include = {
 } as const;
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const company = getCompanyId(request);
+  if ('error' in company) return company.error;
   const { id } = await params;
   const parsed = followUpUpdateSchema.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) {
     return NextResponse.json({ error: firstIssue(parsed.error), details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const existing = await prisma.candidateFollowUp.findUnique({ where: { id: parseInt(id) } });
+  const existing = await prisma.candidateFollowUp.findFirst({ where: { id: parseInt(id), candidate: { OR: [{ companyId: company.companyId }, { companyId: null }] } } });
   if (!existing) return NextResponse.json({ error: 'Follow-up not found' }, { status: 404 });
 
   const closing = parsed.data.status && parsed.data.status !== 'Open' && existing.status === 'Open';

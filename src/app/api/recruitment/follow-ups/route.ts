@@ -10,6 +10,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { getCompanyId } from '@/lib/companyScope';
 import { firstIssue, followUpCreateSchema } from '@/lib/validations/recruitment';
 
 export const followUpInclude = {
@@ -24,6 +25,9 @@ function todayIst(): Date {
 }
 
 export async function GET(request: NextRequest) {
+  // Security audit 2026-11-07 (H6): company-scoped.
+  const company = getCompanyId(request);
+  if ('error' in company) return company.error;
   const { searchParams } = new URL(request.url);
   const page = Math.max(1, parseInt(searchParams.get('page') ?? '1') || 1);
   const limit = Math.min(200, Math.max(1, parseInt(searchParams.get('limit') ?? '20') || 20));
@@ -38,6 +42,7 @@ export async function GET(request: NextRequest) {
   const scope: Prisma.CandidateFollowUpWhereInput = {
     candidate: {
       deletedAt: null,
+      AND: [{ OR: [{ companyId: company.companyId }, { companyId: null }] }],
       ...(search
         ? { OR: [{ applicationNo: { contains: search } }, { firstName: { contains: search } }, { lastName: { contains: search } }, { mobile: { contains: search } }] }
         : {}),
@@ -78,11 +83,13 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const company = getCompanyId(request);
+  if ('error' in company) return company.error;
   const parsed = followUpCreateSchema.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) {
     return NextResponse.json({ error: firstIssue(parsed.error), details: parsed.error.flatten() }, { status: 400 });
   }
-  const candidate = await prisma.candidate.findFirst({ where: { id: parsed.data.candidateId, deletedAt: null }, select: { id: true } });
+  const candidate = await prisma.candidate.findFirst({ where: { id: parsed.data.candidateId, deletedAt: null, OR: [{ companyId: company.companyId }, { companyId: null }] }, select: { id: true } });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
 
   const userId = Number(request.headers.get('x-user-id')) || null;
