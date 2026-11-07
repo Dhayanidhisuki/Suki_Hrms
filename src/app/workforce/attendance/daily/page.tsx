@@ -73,6 +73,11 @@ interface AttendanceRow {
   outSource: string | null;
   /** Feed that wrote the row ('biometric' | 'app' | 'manual' …). */
   source?: string | null;
+  /** Web punch selfie vs profile photo: match | mismatch | noface | multiple | spoof | noprofile | error. */
+  inPhotoCheck?: string | null;
+  inPhotoScore?: number | null;
+  outPhotoCheck?: string | null;
+  outPhotoScore?: number | null;
   employee: { id: number; employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
   shiftMaster: { id: number; code: string; name: string; startTime: string; endTime: string; graceMinutes: number } | null;
 }
@@ -261,6 +266,36 @@ function SourceTag({ source, onViewPhoto }: { source: string | null; onViewPhoto
     <span className="mt-0.5 inline-block rounded border px-1 text-[10px] font-medium" style={tagStyle}>
       {label}
     </span>
+  );
+}
+
+/** Punch photo results HR should look at — the punch went through, but the selfie is questionable. */
+const PHOTO_WARNINGS: Record<string, string> = {
+  mismatch: "Punch photo doesn't match the profile photo",
+  noface: 'No face found in the punch photo',
+  multiple: 'More than one face in the punch photo',
+  spoof: 'Punch photo looks like a photo of a photo or a screen',
+};
+
+function PhotoWarning({ check, score, onView }: { check?: string | null; score?: number | null; onView: () => void }) {
+  if (!check || !PHOTO_WARNINGS[check]) return null;
+  const text = PHOTO_WARNINGS[check] + (score != null ? ` (similarity ${Math.round(score * 100)}%)` : '') + ' — click to review';
+  return (
+    <button onClick={onView} title={text} aria-label={text} className="mt-0.5 inline-flex cursor-pointer items-center gap-0.5 rounded border px-1 text-[10px] font-semibold hover:opacity-80" style={{ borderColor: 'var(--color-warning)', backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text)' }}>
+      <TriangleAlert className="h-2.5 w-2.5" /> Invalid photo
+    </button>
+  );
+}
+
+/** One line under each photo in the review popup: what the automatic check found. */
+function PhotoCheckNote({ check, score }: { check?: string | null; score?: number | null }) {
+  if (!check) return null;
+  const label = PHOTO_WARNINGS[check] ?? (check === 'match' ? 'Matches the profile photo' : check === 'noprofile' ? 'No usable profile photo to compare with' : 'Not checked');
+  const warn = !!PHOTO_WARNINGS[check];
+  return (
+    <p className="text-xs font-medium" style={{ color: warn ? 'var(--color-warning-text)' : 'var(--text-muted)' }}>
+      {label}{score != null ? ` · similarity ${Math.round(score * 100)}%` : ''}
+    </p>
   );
 }
 
@@ -978,6 +1013,7 @@ export default function DailyAttendancePage() {
         <span className="inline-flex flex-col whitespace-nowrap">
           {formatWallClockTime(r.inTime)}
           <SourceTag source={r.inTime ? punchSource(r.inSource, r) : null} onViewPhoto={r.inSource === 'hrms' ? () => fetchHrmsPhotos(r) : undefined} />
+          {r.inSource === 'hrms' && <PhotoWarning check={r.inPhotoCheck} score={r.inPhotoScore} onView={() => fetchHrmsPhotos(r)} />}
         </span>
       ),
     },
@@ -990,6 +1026,7 @@ export default function DailyAttendancePage() {
             <span className="inline-flex flex-col whitespace-nowrap">
               {formatWallClockTime(r.outTime)}
               <SourceTag source={punchSource(r.outSource, r)} onViewPhoto={r.outSource === 'hrms' ? () => fetchHrmsPhotos(r) : undefined} />
+              {r.outSource === 'hrms' && <PhotoWarning check={r.outPhotoCheck} score={r.outPhotoScore} onView={() => fetchHrmsPhotos(r)} />}
             </span>
           );
         }
@@ -1487,6 +1524,7 @@ export default function DailyAttendancePage() {
           <div className="grid grid-cols-2 gap-4 py-2">
             <div className="flex flex-col items-center gap-2">
               <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Punch In</p>
+              <PhotoCheckNote check={photoRow?.inPhotoCheck} score={photoRow?.inPhotoScore} />
               {photoResult.inPhoto ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={photoResult.inPhoto} alt="Punch in camera check" className="w-full rounded-lg border object-cover" style={{ borderColor: 'var(--border-main)' }} />
@@ -1496,6 +1534,7 @@ export default function DailyAttendancePage() {
             </div>
             <div className="flex flex-col items-center gap-2">
               <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Punch Out</p>
+              <PhotoCheckNote check={photoRow?.outPhotoCheck} score={photoRow?.outPhotoScore} />
               {photoResult.outPhoto ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={photoResult.outPhoto} alt="Punch out camera check" className="w-full rounded-lg border object-cover" style={{ borderColor: 'var(--border-main)' }} />

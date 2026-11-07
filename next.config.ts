@@ -25,7 +25,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ['undici', 'pdfjs-dist', 'fontkit', '@napi-rs/canvas'],
+  serverExternalPackages: ['undici', 'pdfjs-dist', 'fontkit', '@napi-rs/canvas', '@vladmandic/human', '@tensorflow/tfjs-core', '@tensorflow/tfjs-converter', '@tensorflow/tfjs-backend-wasm', 'jpeg-js', 'pngjs'],
   allowedDevOrigins: ['127.0.0.1'],
   // Don't advertise the framework in every response.
   poweredByHeader: false,

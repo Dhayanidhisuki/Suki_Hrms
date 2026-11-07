@@ -1207,6 +1207,12 @@ model Employee {
   // Optional link to JD Master — used for usageCount (employees referencing a JD).
   jdId                     Int?
 
+  // Field tracking (Workforce › Field Tracking): location is recorded only
+  // while this is on, the employee has agreed (locationConsentAt) and they
+  // are on duty between punch-in and punch-out.
+  locationTrackingEnabled  Boolean   @default(false)
+  locationConsentAt        DateTime?
+
   isActive  Boolean   @default(true)
   deletedAt DateTime?
   createdAt DateTime  @default(now())
@@ -1299,6 +1305,8 @@ model Employee {
   projectAllocations         EmployeeProjectAllocation[]
   projectAssignments         ProjectAssignment[]
   siteVisitLogs              SiteVisitLog[]
+  locationPings              LocationPing[]
+  faceTemplate               EmployeeFaceTemplate?
   attendanceSites            EmployeeAttendanceSite[]
   candidateFollowUpsAssigned CandidateFollowUp[] @relation("FollowUpAssignee")
 
@@ -2799,6 +2807,43 @@ model BiometricSyncRun {
 // lets a corrected app/biometric value REPLACE a previously winning punch
 // (min/max against the saved final row alone can never go backwards).
 // GPS columns are populated for the app and hrms sources.
+/// One GPS position of an employee on duty (Workforce › Field Tracking).
+/// Recorded only between punch-in and punch-out, for employees with
+/// locationTrackingEnabled who have agreed (Employee.locationConsentAt).
+model LocationPing {
+  id         Int      @id @default(autoincrement())
+  companyId  Int
+  employeeId Int
+  recordedAt DateTime // real instant (UTC), as reported by the server on receipt
+  latitude   Float
+  longitude  Float
+  accuracyM  Float?
+  source     String   @default("duty") @db.NVarChar(20) // duty | punch-in | punch-out
+  createdAt  DateTime @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([employeeId, recordedAt])
+  @@index([companyId, recordedAt])
+  @@map("LocationPing")
+}
+
+/// Face embedding of an employee's profile photo, cached for the punch photo
+/// check (src/lib/faceMatch.ts). Kept in its own table so no employee API
+/// ever returns it; the embedding is encrypted at rest (fieldEncryption.ts).
+/// `source` is the profilePhotoPath it was computed from — a new photo recomputes it.
+model EmployeeFaceTemplate {
+  id         Int      @id @default(autoincrement())
+  employeeId Int      @unique
+  embedding  String   @db.NVarChar(Max)
+  source     String   @db.NVarChar(500)
+  updatedAt  DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("EmployeeFaceTemplate")
+}
+
 model AttendanceSourceDay {
   id         Int      @id @default(autoincrement())
   employeeId Int
@@ -2822,6 +2867,14 @@ model AttendanceSourceDay {
   // logic or any matching/recognition step.
   inPhoto  String? @db.NVarChar(Max)
   outPhoto String? @db.NVarChar(Max)
+
+  // Punch photo vs profile photo (src/lib/faceMatch.ts): match | mismatch |
+  // noface | multiple | spoof | noprofile | error. The punch is never
+  // blocked; HR sees a warning on Daily Attendance. Score = similarity 0..1.
+  inPhotoCheck  String? @db.NVarChar(12)
+  inPhotoScore  Float?
+  outPhotoCheck String? @db.NVarChar(12)
+  outPhotoScore Float?
 
   // The source row this rollup came from (app log ROW_ID / device date
   // key), so attribution on DailyAttendance can name the winning record.

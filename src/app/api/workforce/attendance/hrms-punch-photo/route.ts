@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
 
   const row = await prisma.attendanceSourceDay.findUnique({
     where: { employeeId_date_source: { employeeId, date, source: 'hrms' } },
-    select: { inTime: true, outTime: true, inPhoto: true, outPhoto: true },
+    select: { inTime: true, outTime: true, inPhoto: true, outPhoto: true, inPhotoCheck: true, inPhotoScore: true, outPhotoCheck: true, outPhotoScore: true },
   });
 
   return NextResponse.json({
@@ -46,5 +46,9 @@ export async function GET(request: NextRequest) {
     outTime: row?.outTime ?? null,
     inPhoto: row?.inPhoto ?? null,
     outPhoto: row?.outPhoto ?? null,
+    inPhotoCheck: row?.inPhotoCheck ?? null,
+    inPhotoScore: row?.inPhotoScore ?? null,
+    outPhotoCheck: row?.outPhotoCheck ?? null,
+    outPhotoScore: row?.outPhotoScore ?? null,
   });
 }

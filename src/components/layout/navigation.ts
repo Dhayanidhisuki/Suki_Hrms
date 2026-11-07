@@ -29,6 +29,8 @@ export type NavLeaf = {
   label: string;
   /** Compact name shown in the sidebar rail. Falls back to `label`. */
   short?: string;
+  /** One-line summary of what the page shows (used by module home pages such as /reports). */
+  description?: string;
   href: string;
   ready?: boolean;
   /** Restrict to a specific role code (e.g. 'company-admin'). */
@@ -458,6 +460,8 @@ export const navigation: NavModule[] = [
             { label: "Monthly Attendance", href: "/workforce/attendance/monthly" },
             { label: "Time Office Final", href: "/workforce/attendance/time-office-final" },
           ] },
+          // On-duty GPS route, km travelled and Day 360 for field staff (needs workforce.tracking.view).
+          { label: "Field Tracking", href: "/workforce/attendance/field-tracking", ready: true },
         ],
       },
       {
@@ -871,95 +875,103 @@ export const navigation: NavModule[] = [
     key: "reports",
     icon: "reports",
     href: "/reports",
+    // The Reports home (/reports) lists exactly these entries, with their
+    // `description`, so the menu and the home page can't drift apart. Every
+    // href here is a real report page — redirect-only aliases
+    // (finance/headcount, payroll/ot-comparison, payroll/bank-statement)
+    // stay as URLs but are not listed.
     groups: [
+      {
+        label: "Overview",
+        items: [{ label: "All Reports", href: "/reports", ready: true }],
+      },
       {
         label: "Employee",
         items: [
-          { label: "Employee Summary", short: "Summary", href: "/reports/employee/summary", ready: true },
-          { label: "KYC Report", short: "KYC", href: "/reports/employee/kyc", ready: true },
-          { label: "Birthday List", short: "Birthdays", href: "/reports/employee/birthday", ready: true },
-          { label: "Headcount", href: "/reports/headcount", ready: true },
+          { label: "Employee Summary", short: "Summary", href: "/reports/employee/summary", ready: true, description: "Directory register — code, designation, department, join date and status." },
+          { label: "KYC Report", short: "KYC", href: "/reports/employee/kyc", ready: true, description: "Which statutory documents are on file per employee, and their verification state." },
+          { label: "Birthday List", short: "Birthdays", href: "/reports/employee/birthday", ready: true, description: "Employees ordered by their next upcoming birthday." },
+          { label: "Headcount", href: "/reports/headcount", ready: true, description: "Headcount by department, type, designation and gender, with the FY movement grid." },
         ],
       },
       {
         label: "Attendance",
         items: [
-          { label: "Attendance Summary", short: "Summary", href: "/reports/attendance-summary", ready: true },
-          { label: "Attendance Statement", short: "Statement", href: "/reports/attendance/statement", ready: true },
-          { label: "Leave Report", short: "Leave", href: "/reports/attendance/leave-summary", ready: true },
-          { label: "OT Report", short: "Overtime", href: "/reports/attendance/overtime", ready: true },
-          { label: "Comp-Off Report", short: "Comp-Off", href: "/reports/attendance/comp-off", ready: true },
+          { label: "Attendance Summary", short: "Summary", href: "/reports/attendance-summary", ready: true, description: "Company attendance totals for a period, with a per-employee breakdown." },
+          { label: "Attendance Statement", short: "Statement", href: "/reports/attendance/statement", ready: true, description: "Daily in/out, shift, late, early-out and OT per employee for a month." },
+          { label: "Leave Report", short: "Leave", href: "/reports/attendance/leave-summary", ready: true, description: "Leave applications and balances per employee for the month." },
+          { label: "Comp-Off Report", short: "Comp-Off", href: "/reports/attendance/comp-off", ready: true, description: "Comp-off balances, transactions and requests matched to OT days settled as comp-off." },
+          // The three overtime reports sit together: worked → justified → paid.
+          { label: "OT Report", short: "Overtime", href: "/reports/attendance/overtime", ready: true, description: "OT worked per employee and day, beside the OT amount payroll computed." },
+          { label: "OT Justification Comparison", short: "OT Justification", href: "/reports/attendance/ot-justification", ready: true, description: "Day-wise attendance codes with approved OT hours, plus the OT comparison tab." },
+          { label: "OT & Other Incentive Register", short: "OT & Other Incentive", href: "/reports/payroll/ot-other-incentive", ready: true, description: "Monthly OT and incentive register, department summary and 12-month trend." },
         ],
       },
       {
         label: "Payroll",
         items: [
-          { label: "Payroll Summary", short: "Summary", href: "/reports/payroll-summary", ready: true },
-          { label: "Exception Report", short: "Exceptions", href: "/reports/exceptions", ready: true },
-          { label: "Salary Statement", href: "/reports/payroll/salary-statement", ready: true },
-          { label: "Bank Statement", href: "/reports/payroll/bank-letters", ready: true },
-          { label: "Payslip Report", short: "Payslip", href: "/reports/payroll/payslip", ready: true },
-          { label: "OT Justification Comparison", short: "OT Justification", href: "/reports/attendance/ot-justification", ready: true },
-          { label: "Salary Reconciliation", short: "Reconciliation", href: "/reports/payroll/reconciliation", ready: true },
-          { label: "OT Comparison Report", short: "OT Comparison", href: "/reports/payroll/ot-comparison", ready: true },
-          { label: "Performance Incentive Report", short: "Performance Incentive", href: "/reports/payroll/performance-incentive", ready: true },
-          { label: "OT & Other Incentive Register", short: "OT & Other Incentive", href: "/reports/payroll/ot-other-incentive", ready: true },
-          { label: "F&F Settlement Register", short: "F&F Register", href: "/reports/payroll/full-and-final", ready: true },
-          { label: "Arrear Report", short: "Arrears", href: "/reports/payroll/arrears", ready: true },
-          { label: "PT Slab Report", short: "PT Slabs", href: "/reports/payroll/pt-slab", ready: true },
-          { label: "Salary Revision Report", short: "Salary Revision", href: "/reports/payroll/salary-revision", ready: true },
+          { label: "Payroll Summary", short: "Summary", href: "/reports/payroll-summary", ready: true, description: "Company totals by component type, headcount, gross/net and statutory split." },
+          { label: "Exception Report", short: "Exceptions", href: "/reports/exceptions", ready: true, description: "Employees on hold, with negative net, zero gross or other validation issues." },
+          { label: "Salary Statement", href: "/reports/payroll/salary-statement", ready: true, description: "The monthly salary register — structure, earnings, deductions and net per employee." },
+          { label: "Payslip Report", short: "Payslip", href: "/reports/payroll/payslip", ready: true, description: "Every active employee for the month, with each FORM-25B payslip as a PDF." },
+          { label: "Bank Statement", href: "/reports/payroll/bank-letters", ready: true, description: "Salary credit grouped by bank — count, total net and the employees behind each letter." },
+          { label: "Salary Reconciliation", short: "Reconciliation", href: "/reports/payroll/reconciliation", ready: true, description: "Month-over-month movement of every pay head: joiners, leavers, increments and changes." },
+          { label: "Performance Incentive Report", short: "Performance Incentive", href: "/reports/payroll/performance-incentive", ready: true, description: "Computed PMS incentive per employee, attendance- and ESI-adjusted." },
+          { label: "F&F Settlement Register", short: "F&F Register", href: "/reports/payroll/full-and-final", ready: true, description: "Full and final settlements by last working day, with the component breakdown." },
+          { label: "Arrear Report", short: "Arrears", href: "/reports/payroll/arrears", ready: true, description: "Arrears from salary revisions — period, splits and whether applied to payroll." },
+          { label: "PT Slab Report", short: "PT Slabs", href: "/reports/payroll/pt-slab", ready: true, description: "Employees grouped by the professional-tax amount deducted in the run." },
+          { label: "Salary Revision Report", short: "Salary Revision", href: "/reports/payroll/salary-revision", ready: true, description: "Every salary-revision request — old vs revised gross, increment, arrear and status." },
         ],
       },
       {
         label: "Performance",
         items: [
-          { label: "Goal Assignment Coverage", short: "Goal Coverage", href: "/reports/performance/goal-coverage", ready: true },
+          { label: "Goal Assignment Coverage", short: "Goal Coverage", href: "/reports/performance/goal-coverage", ready: true, description: "Who has goals for a cycle, who has accepted, and who has none yet." },
         ],
       },
       {
         label: "Statutory",
         items: [
-          { label: "PF Report", short: "PF", href: "/reports/statutory/pf", ready: true },
-          { label: "ESI Report", short: "ESI", href: "/reports/statutory/esi", ready: true },
-          { label: "Professional Tax Report", short: "Professional Tax", href: "/reports/statutory/professional-tax", ready: true },
-          { label: "Labour Welfare Fund Report", short: "LWF", href: "/reports/statutory/lwf", ready: true },
-          { label: "ESI Return Report", short: "ESI Return", href: "/reports/statutory/esi-return", ready: true },
+          { label: "PF Report", short: "PF", href: "/reports/statutory/pf", ready: true, description: "PF register for a payroll run — employee and employer shares." },
+          { label: "ESI Report", short: "ESI", href: "/reports/statutory/esi", ready: true, description: "ESI register for a payroll run — employee and employer shares." },
+          { label: "Professional Tax Report", short: "Professional Tax", href: "/reports/statutory/professional-tax", ready: true, description: "Half-yearly PT summary, employee-wise detail and the slab table." },
+          { label: "Labour Welfare Fund Report", short: "LWF", href: "/reports/statutory/lwf", ready: true, description: "LWF register for a payroll run — employee and employer contributions." },
+          { label: "ESI Return Report", short: "ESI Return", href: "/reports/statutory/esi-return", ready: true, description: "The ESI register laid out for the monthly ESI return." },
         ],
       },
       {
         label: "Visitor",
         items: [
-          { label: "Visitor Register", short: "Visitor Register", href: "/reports/visitor/visitor-register", ready: true },
-          { label: "Current Inside", short: "Current Inside", href: "/reports/visitor/current-inside", ready: true },
-          { label: "GNR Register", short: "GNR Register", href: "/reports/visitor/gnr-register", ready: true },
-          { label: "Gate Audit Trail", short: "Gate Audit", href: "/reports/visitor/gate-audit", ready: true },
+          { label: "Visitor Register", short: "Visitor Register", href: "/reports/visitor/visitor-register", ready: true, description: "All visitor requests and gate passes." },
+          { label: "Current Inside", short: "Current Inside", href: "/reports/visitor/current-inside", ready: true, description: "Visitors currently checked in on the premises." },
+          { label: "GNR Register", short: "GNR Register", href: "/reports/visitor/gnr-register", ready: true, description: "All gate number register (GNR) records." },
+          { label: "Gate Audit Trail", short: "Gate Audit", href: "/reports/visitor/gate-audit", ready: true, description: "Every gate action, the QR scan log, gate-wise movement and security-user activity." },
         ],
       },
       {
         label: "Business",
         items: [
-          { label: "Attrition Report", short: "Attrition", href: "/reports/business/attrition", ready: true },
-          { label: "Increment Report", short: "Increment", href: "/reports/business/increment", ready: true },
-          { label: "Budget Report", short: "Budget", href: "/reports/business/budget", ready: true },
-          { label: "Bonus Report", short: "Bonus", href: "/reports/business/bonus", ready: true },
+          { label: "Attrition Report", short: "Attrition", href: "/reports/business/attrition", ready: true, description: "Monthly joins, exits and attrition rate across the financial year." },
+          { label: "Increment Report", short: "Increment", href: "/reports/business/increment", ready: true, description: "Increments proposed through salary revision, with arrear and status." },
+          { label: "Budget Report", short: "Budget", href: "/reports/business/budget", ready: true, description: "Budget vs actual salary cost, month by month across the financial year." },
+          { label: "Bonus Report", short: "Bonus", href: "/reports/business/bonus", ready: true, description: "Accounting-year bonus register — eligibility, basis and amount per employee." },
         ],
       },
       {
         label: "Finance",
         items: [
-          { label: "Salary to Bank Report", short: "Salary to Bank", href: "/reports/finance/salary-to-bank", ready: true },
-          { label: "Project Cost", href: "/reports/finance/project-cost", ready: true },
-          { label: "Quarterly TDS Report", short: "Quarterly TDS", href: "/reports/finance/quarterly-tds", ready: true },
-          { label: "Headcount", href: "/reports/finance/headcount", ready: true },
-          { label: "ATM List", href: "/reports/finance/atm-list", ready: true },
-          { label: "Overall HRMS Budget Comparison", short: "Budget Comparison", href: "/reports/finance/budget-comparison", ready: true },
-          { label: "Unpaid Salary & OT List", short: "Unpaid Salary & OT", href: "/reports/finance/unpaid-salary-ot", ready: true },
-          { label: "ESI & PF Comparison (FY)", short: "ESI & PF (FY)", href: "/reports/finance/esi-pf-comparison", ready: true },
-          { label: "Comparison Statement", short: "Comparison", href: "/reports/finance/comparison-statement", ready: true },
-          { label: "TDS 24Q Statement", short: "TDS 24Q", href: "/reports/finance/tds-24q", ready: true },
-          { label: "Department-wise Salary Details", short: "Salary by Dept", href: "/reports/finance/department-salary", ready: true },
-          { label: "Salary Comparison", href: "/reports/finance/salary-comparison", ready: true },
-          { label: "Salary JV (COPY-TABLE)", short: "Salary JV", href: "/reports/finance/salary-jv", ready: true },
+          { label: "Salary to Bank Report", short: "Salary to Bank", href: "/reports/finance/salary-to-bank", ready: true, description: "Net-payable disbursal list for the run, with bank account and IFSC." },
+          { label: "Project Cost", href: "/reports/finance/project-cost", ready: true, description: "Salary cost allocated to customer projects (Production / FAI split)." },
+          { label: "Quarterly TDS Report", short: "Quarterly TDS", href: "/reports/finance/quarterly-tds", ready: true, description: "Employee-wise TDS split by financial quarter (Apr–Jun to Jan–Mar)." },
+          { label: "ATM List", href: "/reports/finance/atm-list", ready: true, description: "Incentive payout statement for a run — account, amount and IFSC per employee." },
+          { label: "Overall HRMS Budget Comparison", short: "Budget Comparison", href: "/reports/finance/budget-comparison", ready: true, description: "Department-wise budgeted vs actual salary cost for the payroll run." },
+          { label: "Unpaid Salary & OT List", short: "Unpaid Salary & OT", href: "/reports/finance/unpaid-salary-ot", ready: true, description: "Payroll lines withheld from payment, with the reason for each." },
+          { label: "ESI & PF Comparison (FY)", short: "ESI & PF (FY)", href: "/reports/finance/esi-pf-comparison", ready: true, description: "Employee-wise ESI and PF, employee and employer shares, summed across the FY." },
+          { label: "Comparison Statement", short: "Comparison", href: "/reports/finance/comparison-statement", ready: true, description: "Month-wise headcount, gross, net and incentive across the FY, with differences." },
+          { label: "TDS 24Q Statement", short: "TDS 24Q", href: "/reports/finance/tds-24q", ready: true, description: "Per-employee quarterly gross and TDS — the 24Q quarterly workings." },
+          { label: "Department-wise Salary Details", short: "Salary by Dept", href: "/reports/finance/department-salary", ready: true, description: "Employee count per department per gross-salary band." },
+          { label: "Salary Comparison", href: "/reports/finance/salary-comparison", ready: true, description: "Per-employee gross and incentive against the previous month." },
+          { label: "Salary JV (COPY-TABLE)", short: "Salary JV", href: "/reports/finance/salary-jv", ready: true, description: "Monthly salary journal voucher — GL code, Dr and Cr per ledger account." },
         ],
       },
     ],

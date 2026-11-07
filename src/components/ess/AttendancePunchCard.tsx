@@ -121,6 +121,8 @@ export default function AttendancePunchCard() {
         return;
       }
       toast.success(mode === 'in' ? 'Punched in successfully.' : 'Punched out successfully.');
+      // Field tracking starts/stops with the punch (LocationTracker listens).
+      window.dispatchEvent(new Event('hrms:punch'));
       setNow(Date.now());
       await fetchStatus();
     } catch {

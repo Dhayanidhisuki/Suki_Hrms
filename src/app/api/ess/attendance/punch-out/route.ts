@@ -6,13 +6,14 @@
  *
  * body: { photo, latitude, longitude } — all three required.
  */
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { prisma, ensureDbConnected } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { Prisma } from '@prisma/client';
 import { isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight, checkPunchGeofence, validatePunchBody } from '@/lib/attendancePunch';
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
+import { checkStoredPunchPhoto } from '@/lib/faceMatch';
 import { refreshMonthlySummary, resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
 
 export async function POST(request: NextRequest) {
@@ -87,6 +88,9 @@ export async function POST(request: NextRequest) {
     shiftConfig,
   });
   await refreshMonthlySummary(employeeId, today.getUTCFullYear(), today.getUTCMonth() + 1);
+
+  // Compare the selfie with the profile photo after the response is sent (never blocks the punch).
+  after(() => checkStoredPunchPhoto(employeeId, today, 'out').catch(() => {}));
 
   return NextResponse.json({ data: { outTime: now } }, { status: 200 });
 }

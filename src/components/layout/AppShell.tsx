@@ -14,6 +14,7 @@ import FilterMemory from "./FilterMemory";
 import PageBackButton from "./PageBackButton";
 import SideScrollAssist from "./SideScrollAssist";
 import SessionGuard from "./SessionGuard";
+import LocationTracker from "@/components/tracking/LocationTracker";
 
 const COLLAPSE_KEY = "suki_sidebar_collapsed";
 
@@ -141,6 +142,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <AnnouncementPopup />
       {/* "‹ SCROLL ›" on any table wider than its box. */}
       <SideScrollAssist />
+      {/* On-duty location sharing for employees with Field Tracking on. */}
+      <LocationTracker />
     </div>
     </SessionGuard>
   );

@@ -98,6 +98,8 @@ const WORKFORCE_PERMISSIONS: PermDef[] = [
   { code: 'workforce.on-duty.approve', module: 'workforce', submodule: 'on-duty', page: null, action: 'approve', description: 'Give final HR approval/rejection on an On-Duty request (after Reporting Manager review)' },
   { code: 'workforce.wfh.view', module: 'workforce', submodule: 'wfh', page: null, action: 'view', description: 'View Work From Home (WFH) requests' },
   { code: 'workforce.wfh.approve', module: 'workforce', submodule: 'wfh', page: null, action: 'approve', description: 'Give final HR approval/rejection on a WFH request (after Reporting Manager review)' },
+  { code: 'workforce.tracking.view', module: 'workforce', submodule: 'tracking', page: null, action: 'view', description: 'See field employees on the map: live position, the day route, km travelled (Day 360)' },
+  { code: 'workforce.tracking.manage', module: 'workforce', submodule: 'tracking', page: null, action: 'manage', description: 'Choose which employees are location-tracked while on duty' },
   { code: 'workforce.ot.view', module: 'workforce', submodule: 'ot', page: null, action: 'view', description: 'View overtime awaiting approval' },
   { code: 'workforce.ot.approve', module: 'workforce', submodule: 'ot', page: null, action: 'approve', description: 'Give final HR approval/rejection on overtime, including settling weekly-off/holiday OT as Comp-Off (after Reporting Manager review)' },
   { code: 'workforce.permission.view', module: 'workforce', submodule: 'permission', page: null, action: 'view', description: 'View permission (short-leave) requests' },

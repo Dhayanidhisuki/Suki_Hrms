@@ -190,6 +190,13 @@ export async function GET(request: NextRequest) {
   });
   const otEligibleByEmp = new Map(eligibility.map((j) => [j.employeeId, j.overtimeAllowed]));
 
+  // Web punch photo vs profile photo (src/lib/faceMatch.ts) — a warning for HR, never a block.
+  const photoChecks = await prisma.attendanceSourceDay.findMany({
+    where: { employeeId: { in: employees.map((e) => e.id) }, date, source: 'hrms' },
+    select: { employeeId: true, inPhotoCheck: true, inPhotoScore: true, outPhotoCheck: true, outPhotoScore: true },
+  });
+  const photoCheckByEmp = new Map(photoChecks.map((p) => [p.employeeId, p]));
+
   const data = records.map((r) => {
     // GPS stays server-side for now — strip it from the response (inSource/
     // outSource do flow through for the per-endpoint source badges).
@@ -208,7 +215,12 @@ export async function GET(request: NextRequest) {
       shift ? parseShiftTime(shift.endTime) : undefined
     );
     const otEligible = otEligibleByEmp.get(r.employeeId) ?? false;
-    return { ...rest, lomMinutes, otPayableMinutes: otEligible ? otPayableMinutes : 0, otEligible, permissionExcusedMinutes };
+    const pc = photoCheckByEmp.get(r.employeeId);
+    return {
+      ...rest, lomMinutes, otPayableMinutes: otEligible ? otPayableMinutes : 0, otEligible, permissionExcusedMinutes,
+      inPhotoCheck: pc?.inPhotoCheck ?? null, inPhotoScore: pc?.inPhotoScore ?? null,
+      outPhotoCheck: pc?.outPhotoCheck ?? null, outPhotoScore: pc?.outPhotoScore ?? null,
+    };
   });
 
   return NextResponse.json({

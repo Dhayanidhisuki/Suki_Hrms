@@ -12,13 +12,14 @@
  * or no camera-liveness capture means no punch (enforced in
  * validatePunchBody, not just by the ESS page's own camera/GPS flow).
  */
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma, ensureDbConnected } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { SOURCE_LABEL, fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight, checkPunchGeofence, validatePunchBody } from '@/lib/attendancePunch';
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
+import { checkStoredPunchPhoto } from '@/lib/faceMatch';
 import { refreshMonthlySummary, resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
 
 export async function POST(request: NextRequest) {
@@ -114,6 +115,10 @@ export async function POST(request: NextRequest) {
     shiftConfig,
   });
   await refreshMonthlySummary(employeeId, today.getUTCFullYear(), today.getUTCMonth() + 1);
+
+  // Compare the selfie with the profile photo after the response is sent —
+  // it never slows or blocks the punch; HR sees the result on Daily Attendance.
+  after(() => checkStoredPunchPhoto(employeeId, today, 'in').catch(() => {}));
 
   return NextResponse.json({ data: { inTime: now } }, { status: 201 });
 }
