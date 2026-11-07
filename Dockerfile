@@ -74,6 +74,14 @@ ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME=0.0.0.0
 
+# Read-only root filesystem (Forge hardening): the container may write only to /tmp, /run and
+# its volumes. Prisma, npm and the update checker cache under HOME, so point HOME and the
+# caches at /tmp (a tmpfs in the hardened stack). The directories are created on first use.
+ENV HOME=/tmp \
+    XDG_CACHE_HOME=/tmp/.cache \
+    npm_config_cache=/tmp/.npm \
+    npm_config_update_notifier=false
+
 RUN groupadd -g 1001 nodejs && useradd -u 1001 -g nodejs -m -d /home/nextjs nextjs
 
 # node_modules is copied whole rather than pruned. The generated Prisma client
