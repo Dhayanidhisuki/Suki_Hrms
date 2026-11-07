@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { decryptResult, encryptArgs } from './fieldEncryption';
+import { initAutoAudit, recordWrite } from './audit/autoAudit';
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -17,12 +18,18 @@ function createClient() {
   // (security audit 2026-11-07, M5 — see src/lib/fieldEncryption.ts). The
   // extension only adds query hooks, so the client keeps PrismaClient's shape;
   // the cast keeps every existing `PrismaClient` / transaction type as it was.
+  // Automatic audit trail (2026-11-08): every successful write made during a
+  // signed-in request is recorded in AuditLog — see src/lib/audit/autoAudit.ts.
+  // Audit rows are written with `base`, so they never pass through this hook.
+  initAutoAudit(base);
   const client = base.$extends({
     name: 'field-encryption',
     query: {
       async $allOperations({ model, operation, args, query }) {
         encryptArgs(model, operation, args);
-        return decryptResult(await query(args));
+        const result = decryptResult(await query(args));
+        await recordWrite(model, operation, args, result);
+        return result;
       },
     },
   });

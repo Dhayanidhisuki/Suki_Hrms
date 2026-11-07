@@ -56,6 +56,8 @@ const IDENTITY_HEADERS = [
   'x-is-superadmin',
   'x-employee-id',
   'x-interviewer-only',
+  // Per-request id for the audit trail (src/lib/audit/autoAudit.ts) — set below, never by the client.
+  'x-request-id',
 ];
 
 /**
@@ -464,6 +466,8 @@ export async function proxy(request: NextRequest) {
   if (payload.roleId !== undefined) requestHeaders.set('x-role-id', String(payload.roleId));
   if (payload.roleCode !== undefined) requestHeaders.set('x-role-code', payload.roleCode);
   if (payload.companyId !== undefined) requestHeaders.set('x-company-id', String(payload.companyId));
+  // Groups every audit row this request writes (AuditLog.correlationId).
+  requestHeaders.set('x-request-id', crypto.randomUUID());
 
   const response = nextWithPolicy(requestHeaders, isApiRoute);
   // Signed-in pages must never be served from the browser's cache after

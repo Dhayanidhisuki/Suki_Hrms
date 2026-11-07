@@ -9,6 +9,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import type { PlatformActor } from '../contracts';
+import { currentRequestId } from '@/lib/audit/autoAudit';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -68,7 +69,9 @@ export async function audit(input: AuditInput, db: Db = prisma): Promise<number 
         afterJson: toJson(input.after),
         changedFields: changed ? changed.slice(0, MAX_CHANGED) : null,
         remark: input.remark ? input.remark.slice(0, MAX_REMARK) : null,
-        correlationId: input.correlationId ?? null,
+        // Defaults to this request's id so the automatic trail (src/lib/audit/autoAudit.ts)
+        // recognises the record as already audited and does not log it twice.
+        correlationId: input.correlationId ?? (await currentRequestId()),
         ipAddress: input.actor.ipAddress ?? null,
       },
       select: { id: true },

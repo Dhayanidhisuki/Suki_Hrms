@@ -2,40 +2,52 @@
  * GET /api/employees/activity   — read-only chronological activity timeline
  *                                  across all employees (the "Employee Activity"
  *                                  sidebar page). Filterable by employee/type.
+ *
+ * Company-scoped (2026-11-08): EmployeeActivity has no companyId, so every
+ * query — the list, the count and the filter dropdowns — goes through the
+ * employee's company. Before this it returned every tenant's activity.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { checkEmployeePermission } from '@/lib/rbac-employee';
+import { getCompanyId } from '@/lib/companyScope';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkEmployeePermission(request);
   if (permErr) return permErr;
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
 
   const { searchParams } = new URL(request.url);
-  const page = parseInt(searchParams.get('page') ?? '1');
-  const limit = parseInt(searchParams.get('limit') ?? '20');
+  const page = Math.max(1, parseInt(searchParams.get('page') ?? '1') || 1);
+  const limit = Math.min(200, Math.max(1, parseInt(searchParams.get('limit') ?? '20') || 20));
   const employeeId = searchParams.get('employeeId');
   const activityType = searchParams.get('activityType');
-  const module = searchParams.get('module');
+  const moduleFilter = searchParams.get('module');
   const search = searchParams.get('search') ?? '';
 
-  const where = {
-    ...(employeeId ? { employeeId: parseInt(employeeId) } : {}),
-    ...(activityType ? { activityType } : {}),
-    ...(module ? { module } : {}),
-    ...(search
-      ? {
-          employee: {
-            OR: [
-              { employeeCode: { contains: search } },
-              { oldEmployeeCode: { contains: search } },
-              { firstName: { contains: search } },
-              { lastName: { contains: search } },
-            ],
-          },
-        }
-      : {}),
+  const inCompany: Prisma.EmployeeActivityWhereInput = { employee: { companyId: scope.companyId } };
+  const where: Prisma.EmployeeActivityWhereInput = {
+    AND: [
+      inCompany,
+      ...(employeeId ? [{ employeeId: parseInt(employeeId) }] : []),
+      ...(activityType ? [{ activityType }] : []),
+      ...(moduleFilter ? [{ module: moduleFilter }] : []),
+      ...(search
+        ? [{
+            employee: {
+              OR: [
+                { employeeCode: { contains: search } },
+                { oldEmployeeCode: { contains: search } },
+                { firstName: { contains: search } },
+                { lastName: { contains: search } },
+              ],
+            },
+          }]
+        : []),
+    ],
   };
 
   const [data, total, modules, activityTypes] = await Promise.all([
@@ -49,10 +61,10 @@ export async function GET(request: NextRequest) {
       },
     }),
     prisma.employeeActivity.count({ where }),
-    // Distinct values across the whole table (not just this page) for the
-    // Module / Activity Type filter dropdowns.
-    prisma.employeeActivity.findMany({ distinct: ['module'], select: { module: true }, orderBy: { module: 'asc' } }),
-    prisma.employeeActivity.findMany({ distinct: ['activityType'], select: { activityType: true }, orderBy: { activityType: 'asc' } }),
+    // Distinct values across this company's activity (not just this page) for
+    // the Module / Activity Type filter dropdowns.
+    prisma.employeeActivity.findMany({ where: inCompany, distinct: ['module'], select: { module: true }, orderBy: { module: 'asc' } }),
+    prisma.employeeActivity.findMany({ where: inCompany, distinct: ['activityType'], select: { activityType: true }, orderBy: { activityType: 'asc' } }),
   ]);
 
   return NextResponse.json({

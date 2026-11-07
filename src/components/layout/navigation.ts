@@ -995,6 +995,8 @@ export const navigation: NavModule[] = [
           // Employee Master BRD §20: role × data scope.
           { label: "User Scopes", href: "/admin/user-scopes", ready: true },
           { label: "Page Permissions", href: "/admin/page-permissions", ready: true },
+          // Every change in every module + sign-in events (2026-11-08).
+          { label: "Audit Log", href: "/admin/audit-log", ready: true },
         ],
       },
       {

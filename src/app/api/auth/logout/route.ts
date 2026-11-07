@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyTokenNode } from '@/lib/jwt';
 import { SESSION_COOKIE, revokeAllSessions, sessionCookieOptions } from '@/lib/session';
+import { auditAuth } from '@/lib/audit/authAudit';
 
 export async function POST(request: NextRequest) {
   // ?scope=browser — idle timeout or a reopened tab: clear this browser's
@@ -18,6 +19,12 @@ export async function POST(request: NextRequest) {
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   const payload = token ? verifyTokenNode(token) : null;
   if (payload?.userId && !browserOnly) await revokeAllSessions(Number(payload.userId));
+  if (payload?.userId) {
+    await auditAuth(request, {
+      action: 'LOGOUT', userId: Number(payload.userId), companyId: payload.companyId != null ? Number(payload.companyId) : null,
+      remark: browserOnly ? 'Signed out in this browser (idle timeout or closed tab)' : 'Signed out everywhere',
+    });
+  }
 
   const response = NextResponse.json({ message: 'Logged out' });
   response.cookies.set(SESSION_COOKIE, '', { ...sessionCookieOptions(request.url), maxAge: 0 });

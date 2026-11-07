@@ -19,6 +19,7 @@ import { signTokenNode } from '@/lib/jwt';
 import { SESSION_COOKIE, sessionClaimsFor, sessionCookieOptions } from '@/lib/session';
 import { clientIp, hit, isBlocked, reset, LOGIN_ACCOUNT_LIMIT, LOGIN_IP_LIMIT, LOGIN_WINDOW_MS } from '@/lib/rateLimit';
 import { securityAlert } from '@/lib/securityAlerts';
+import { auditAuth } from '@/lib/audit/authAudit';
 import bcrypt from 'bcryptjs';
 
 function tooMany(retryAfterSeconds: number) {
@@ -74,6 +75,7 @@ export async function POST(request: NextRequest) {
       await bcrypt.compare(password, DUMMY_HASH);
       hit(accountKey, LOGIN_ACCOUNT_LIMIT, LOGIN_WINDOW_MS);
       console.warn(`[login] failed sign-in (no active user) from ${clientIp(request)}`);
+      await auditAuth(request, { action: 'LOGIN_FAILED', userId: null, companyId: null, ref: email, remark: 'No active user with this email' });
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
 
@@ -82,7 +84,12 @@ export async function POST(request: NextRequest) {
     if (!passwordMatch) {
       hit(accountKey, LOGIN_ACCOUNT_LIMIT, LOGIN_WINDOW_MS);
       console.warn(`[login] failed sign-in (wrong password) for user ${user.id} from ${clientIp(request)}`);
-      if (isBlocked(accountKey, LOGIN_ACCOUNT_LIMIT).blocked) {
+      const nowLocked = isBlocked(accountKey, LOGIN_ACCOUNT_LIMIT).blocked;
+      await auditAuth(request, {
+        action: nowLocked ? 'LOGIN_LOCKED' : 'LOGIN_FAILED', userId: user.id, companyId: user.companyId ?? null, ref: user.email,
+        remark: nowLocked ? 'Wrong password — account locked for 15 minutes' : 'Wrong password',
+      });
+      if (nowLocked) {
         void securityAlert('Account locked after repeated wrong passwords', [
           `Login: ${user.email} (user #${user.id})`,
           `From IP: ${clientIp(request)}`,
@@ -99,6 +106,7 @@ export async function POST(request: NextRequest) {
     // the correct password sees it.
     if (!user.isSuperAdmin && (!user.company || !user.company.isActive || user.company.deletedAt)) {
       console.warn(`[login] company deactivated for user ${user.id}`);
+      await auditAuth(request, { action: 'LOGIN_FAILED', userId: user.id, companyId: user.companyId ?? null, ref: user.email, remark: 'Company deactivated' });
       return NextResponse.json(
         { error: 'This company account has been deactivated. Contact your platform administrator.' },
         { status: 403 }
@@ -126,6 +134,7 @@ export async function POST(request: NextRequest) {
     });
 
     response.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(request.url));
+    await auditAuth(request, { action: 'LOGIN', userId: user.id, companyId: user.companyId ?? null, ref: user.email });
 
     if (user.isSuperAdmin) {
       void securityAlert('Superadmin signed in', [`Login: ${user.email} (user #${user.id})`, `From IP: ${clientIp(request)}`]);

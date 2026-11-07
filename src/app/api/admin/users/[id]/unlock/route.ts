@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { checkAdminPermission } from '@/lib/rbac-admin';
 import { getCompanyId } from '@/lib/companyScope';
 import { unlockLogin } from '@/lib/rateLimit';
+import { auditAuth } from '@/lib/audit/authAudit';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const permErr = await checkAdminPermission(request);
@@ -25,5 +26,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   unlockLogin(user.email);
   console.warn(`[admin] login unlocked for user ${user.id} by user ${request.headers.get('x-user-id')}`);
+  await auditAuth(request, { action: 'UNLOCK', userId: user.id, companyId: scope.companyId, ref: user.email, actorUserId: Number(request.headers.get('x-user-id')) || null, remark: 'Sign-in lock cleared by an administrator' });
   return NextResponse.json({ unlocked: true });
 }

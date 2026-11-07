@@ -15,6 +15,7 @@ import { prisma } from '@/lib/prisma';
 import { passwordPolicyError } from '@/lib/passwordPolicy';
 import { revokeAllSessions } from '@/lib/session';
 import { clientIp, hit } from '@/lib/rateLimit';
+import { auditAuth } from '@/lib/audit/authAudit';
 
 /**
  * GET /api/auth/reset-password?token=...
@@ -72,6 +73,8 @@ export async function POST(request: NextRequest) {
   // any other reset links still outstanding for them stop working.
   await prisma.passwordResetToken.updateMany({ where: { userId: resetToken.userId, usedAt: null }, data: { usedAt: new Date() } });
   await revokeAllSessions(resetToken.userId);
+  const owner = await prisma.user.findUnique({ where: { id: resetToken.userId }, select: { email: true, companyId: true } });
+  await auditAuth(request, { action: 'PASSWORD_RESET', userId: resetToken.userId, companyId: owner?.companyId ?? null, ref: owner?.email ?? null, remark: 'Password reset by e-mailed link' });
 
   return NextResponse.json({ reset: true });
 }
