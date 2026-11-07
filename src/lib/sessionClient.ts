@@ -37,6 +37,26 @@ export function markTabSignedIn() {
 
 export function clearTabMarker() {
   safe(() => { sessionStorage.removeItem(TAB_KEY); sessionStorage.removeItem(HIDDEN_AT_KEY); }, undefined);
+  clearRememberedFilters();
+}
+
+/** Prefixes of the list-page filters remembered per tab (FilterMemory, usePersistedState). */
+const FILTER_KEY_PREFIXES = ['filters:', 'filterstate:'];
+
+/**
+ * Forget every page's remembered filters in this tab. Called on sign-out and
+ * again on sign-in, so the next session (same user or another one) always
+ * starts with each page's default filters.
+ */
+export function clearRememberedFilters() {
+  safe(() => {
+    const keys: string[] = [];
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const k = sessionStorage.key(i);
+      if (k && FILTER_KEY_PREFIXES.some((p) => k.startsWith(p))) keys.push(k);
+    }
+    keys.forEach((k) => sessionStorage.removeItem(k));
+  }, undefined);
 }
 
 export function noteTabHidden() {

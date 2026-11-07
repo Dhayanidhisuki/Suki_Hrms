@@ -20,7 +20,7 @@ import Link from 'next/link';
 import { SukiHrmsWordmark } from '@/components/ui/SukiHrmsWordmark';
 import { useToast } from '@/components/ui';
 import { clearCurrentUser } from '@/lib/currentUser';
-import { markTabSignedIn } from '@/lib/sessionClient';
+import { clearRememberedFilters, markTabSignedIn } from '@/lib/sessionClient';
 import GradientWaves from '@/components/ui/GradientWaves';
 import { HrIllustration } from './HrIllustration';
 
@@ -76,6 +76,8 @@ export default function LoginPage() {
       }
 
       clearCurrentUser();
+      // A new session starts with every page's default filters.
+      clearRememberedFilters();
       // This tab is now signed in (SessionGuard): reloads keep it, closing it ends it.
       markTabSignedIn();
       router.push('/');
