@@ -16,6 +16,7 @@ import { dailyAttendanceSchema } from '@/lib/validations/workforce';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshMonthlySummary, resolveEmployeeShiftConfig, resolveDailyShiftWithOverride } from '@/lib/biometricConversion';
 import { computeAttendanceMetrics } from '@/lib/attendanceCalc';
+import { workedDayFlags } from '@/lib/weeklyOff';
 
 export async function PUT(
   request: NextRequest,
@@ -121,6 +122,8 @@ export async function PUT(
       lateMinutes: computed.lateMinutes,
       earlyOutMinutes: computed.earlyOutMinutes,
       otMinutesCalculated: computed.otMinutesCalculated,
+      // Same weekly-off / holiday detection as biometric import (see POST).
+      ...(await workedDayFlags(scope.companyId, existing.employeeId, existing.date, parsed.data)),
       // Absent keeps the existing override; a sent value replaces it —
       // including null, which clears the override and hands the day's
       // excused minutes back to the approved-request sum.

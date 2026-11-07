@@ -101,3 +101,25 @@ export async function isHolidayOrYearlyLeave(companyId: number, date: Date): Pro
   });
   return yearlyLeave !== null;
 }
+
+/**
+ * Weekly-off / holiday "worked" flags for a manually keyed or corrected day —
+ * the same rule biometric import and mispunch approval use: at least one
+ * punch and not Absent. Returned as explicit booleans so a correction (e.g.
+ * the day re-marked Absent) also clears a stale flag. Without these flags a
+ * hand-entered Sunday never reaches OT approval and can't become comp-off.
+ */
+export async function workedDayFlags(
+  companyId: number,
+  employeeId: number,
+  date: Date,
+  day: { status: string; inTime?: Date | string | null; outTime?: Date | string | null },
+): Promise<{ isWeeklyOffWorked: boolean; isHolidayWorked: boolean }> {
+  const worked = !!(day.inTime || day.outTime) && day.status !== 'Absent';
+  if (!worked) return { isWeeklyOffWorked: false, isHolidayWorked: false };
+  const [isWeeklyOffWorked, isHolidayWorked] = await Promise.all([
+    isWeeklyOffForEmployee(companyId, employeeId, date),
+    isHolidayOrYearlyLeave(companyId, date),
+  ]);
+  return { isWeeklyOffWorked, isHolidayWorked };
+}

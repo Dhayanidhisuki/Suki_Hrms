@@ -20,7 +20,7 @@ import { refreshMonthlySummary, resolveEmployeeShiftConfig, resolveDailyShiftWit
 import { dailyAttendanceSchema } from '@/lib/validations/workforce';
 import { computeLomMinutes, computeOtPayableMinutes, computeAttendanceMetrics, parseShiftTime } from '@/lib/attendanceCalc';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
-import { buildWeeklyOffResolver, buildHolidayLookup } from '@/lib/weeklyOff';
+import { buildWeeklyOffResolver, buildHolidayLookup, workedDayFlags } from '@/lib/weeklyOff';
 import { istWallClock, utcMidnight } from '@/lib/attendancePunch';
 
 export async function GET(request: NextRequest) {
@@ -335,6 +335,9 @@ export async function POST(request: NextRequest) {
     lateMinutes: computed.lateMinutes,
     earlyOutMinutes: computed.earlyOutMinutes,
     otMinutesCalculated: computed.otMinutesCalculated,
+    // Same weekly-off / holiday detection as biometric import, so a day worked
+    // on an off day reaches OT approval and can be settled as comp-off.
+    ...(await workedDayFlags(scope.companyId, employeeId, date, rest)),
   };
 
   // Snapshots the superseded values into DailyAttendanceHistory when this
