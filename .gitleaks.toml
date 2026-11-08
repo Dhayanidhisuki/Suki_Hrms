@@ -1,0 +1,10 @@
+# Extends the default gitleaks rules. One narrow exception: the test-only
+# ENCRYPTION_KEY dummy in the vitest security config (reviewed 2026-11-08,
+# 32 low-entropy printable bytes, used only by tests that never connect).
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test-only dummy ENCRYPTION_KEY in vitest.security.config.mts"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)vitest\.security\.config\.mts$''']
