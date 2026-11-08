@@ -331,6 +331,37 @@ gitleaks:
     paths: [gitleaks.json]
 
 # ---------------------------------------------------------------------------
+# MIGRATIONS -- the migrations alone must build a complete EMPTY database.
+#
+# Added 2026-11-06. Before this the migration history could not build an empty
+# database, so every new client database had to be cloned by hand. This job
+# starts a throwaway SQL Server (a service container, gone when the job ends),
+# runs `prisma migrate deploy` on an empty database, checks the result, and
+# proves the baseline leaves an existing database alone. See docs/MIGRATIONS.md.
+# It never touches a real database: the only server it can reach is the service.
+# ---------------------------------------------------------------------------
+"migrations:empty-db":
+  stage: scan
+  rules: *scan_rules
+  needs: []
+  allow_failure: false
+  timeout: 20m
+  image: node:24-bookworm-slim
+  services:
+    - name: mcr.microsoft.com/mssql/server:2019-latest
+      alias: mssql
+  variables:
+    ACCEPT_EULA: "Y"
+    MSSQL_PID: "Express"
+    MSSQL_COLLATION: "SQL_Latin1_General_CP1_CI_AS"
+    # Throwaway password for a container that exists only for this job.
+    MSSQL_SA_PASSWORD: "Ci-Only-Throwaway-9x"
+  script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl ca-certificates
+    - export ADMIN_URL="sqlserver://mssql:1433;database=master;user=sa;password=$MSSQL_SA_PASSWORD;encrypt=true;trustServerCertificate=true;"
+    - bash scripts/ci/check-empty-db.sh
+
+# ---------------------------------------------------------------------------
 # DEPLOY -- visibility, not action.
 #
 # Nothing in this file deploys. A host agent does that on its own timer, and

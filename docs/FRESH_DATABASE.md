@@ -1,5 +1,11 @@
 # Building a database for a new client
 
+> **Superseded on 2026-11-06 by `docs/MIGRATIONS.md`.** The repository now has a
+> baseline migration, so a new client database is built with `npx prisma migrate deploy`
+> and nothing else. This page is kept as the record of why the old route existed. The
+> `scripts/fresh-install/` SQL files are still the source the baseline is built from.
+
+
 Written 2026-11-05 after testing `prisma migrate deploy` against a brand-new empty
 SQL Server database.
 
