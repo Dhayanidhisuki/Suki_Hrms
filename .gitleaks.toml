@@ -7,4 +7,4 @@ useDefault = true
 [[allowlists]]
 description = "Test-only dummy ENCRYPTION_KEY in vitest.security.config.mts"
 targetRules = ["generic-api-key"]
-paths = ['''^vitest\.security\.config\.mts$''']
+paths = ['''(^|/)vitest\.security\.config\.mts$''']
