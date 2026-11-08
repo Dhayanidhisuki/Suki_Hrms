@@ -29,32 +29,38 @@ IF COL_LENGTH('dbo.JobPosting', 'companyId') IS NULL
 IF COL_LENGTH('dbo.Candidate', 'aadhaarHash') IS NULL
     ALTER TABLE [dbo].[Candidate] ADD [aadhaarHash] NVARCHAR(64) NULL;
 
-UPDATE jp SET jp.[companyId] = r.[companyId]
-FROM [dbo].[JobPosting] jp
-JOIN [dbo].[ManpowerRequisition] r ON r.[id] = jp.[requisitionId]
-WHERE jp.[companyId] IS NULL AND r.[companyId] IS NOT NULL;
+-- The UPDATEs below read columns that this same file adds above. SQL Server compiles a
+-- whole batch before running it, so a bare UPDATE on a column that does not exist yet fails
+-- with "Invalid column name" on a database that lacks the columns (an empty database built
+-- by `prisma migrate deploy`). Each UPDATE therefore runs through EXEC(N'...'), which
+-- compiles when it runs, after the ALTERs. Same statements, same effect on a live database.
+-- (No ';' inside the strings: scripts/apply-migration.mjs splits on ';'.)
+EXEC(N'UPDATE jp SET jp.[companyId] = r.[companyId]
+    FROM [dbo].[JobPosting] jp
+    JOIN [dbo].[ManpowerRequisition] r ON r.[id] = jp.[requisitionId]
+    WHERE jp.[companyId] IS NULL AND r.[companyId] IS NOT NULL');
 
-UPDATE jp SET jp.[companyId] = u.[companyId]
-FROM [dbo].[JobPosting] jp
-JOIN [dbo].[User] u ON u.[id] = jp.[createdByUserId]
-WHERE jp.[companyId] IS NULL AND u.[companyId] IS NOT NULL;
+EXEC(N'UPDATE jp SET jp.[companyId] = u.[companyId]
+    FROM [dbo].[JobPosting] jp
+    JOIN [dbo].[User] u ON u.[id] = jp.[createdByUserId]
+    WHERE jp.[companyId] IS NULL AND u.[companyId] IS NOT NULL');
 
-UPDATE c SET c.[companyId] = jp.[companyId]
-FROM [dbo].[Candidate] c
-JOIN [dbo].[JobPosting] jp ON jp.[id] = c.[jobPostingId]
-WHERE c.[companyId] IS NULL AND jp.[companyId] IS NOT NULL;
+EXEC(N'UPDATE c SET c.[companyId] = jp.[companyId]
+    FROM [dbo].[Candidate] c
+    JOIN [dbo].[JobPosting] jp ON jp.[id] = c.[jobPostingId]
+    WHERE c.[companyId] IS NULL AND jp.[companyId] IS NOT NULL');
 
-UPDATE c SET c.[companyId] = u.[companyId]
-FROM [dbo].[Candidate] c
-JOIN [dbo].[User] u ON u.[id] = c.[createdById]
-WHERE c.[companyId] IS NULL AND u.[companyId] IS NOT NULL;
+EXEC(N'UPDATE c SET c.[companyId] = u.[companyId]
+    FROM [dbo].[Candidate] c
+    JOIN [dbo].[User] u ON u.[id] = c.[createdById]
+    WHERE c.[companyId] IS NULL AND u.[companyId] IS NOT NULL');
 
 -- Single-company installs: anything still unassigned belongs to that company.
-UPDATE [dbo].[Candidate] SET [companyId] = (SELECT MIN([id]) FROM [dbo].[Company] WHERE [deletedAt] IS NULL)
-WHERE [companyId] IS NULL AND (SELECT COUNT(*) FROM [dbo].[Company] WHERE [deletedAt] IS NULL) = 1;
+EXEC(N'UPDATE [dbo].[Candidate] SET [companyId] = (SELECT MIN([id]) FROM [dbo].[Company] WHERE [deletedAt] IS NULL)
+    WHERE [companyId] IS NULL AND (SELECT COUNT(*) FROM [dbo].[Company] WHERE [deletedAt] IS NULL) = 1');
 
-UPDATE [dbo].[JobPosting] SET [companyId] = (SELECT MIN([id]) FROM [dbo].[Company] WHERE [deletedAt] IS NULL)
-WHERE [companyId] IS NULL AND (SELECT COUNT(*) FROM [dbo].[Company] WHERE [deletedAt] IS NULL) = 1;
+EXEC(N'UPDATE [dbo].[JobPosting] SET [companyId] = (SELECT MIN([id]) FROM [dbo].[Company] WHERE [deletedAt] IS NULL)
+    WHERE [companyId] IS NULL AND (SELECT COUNT(*) FROM [dbo].[Company] WHERE [deletedAt] IS NULL) = 1');
 
 IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'Candidate_companyId_fkey')
     ALTER TABLE [dbo].[Candidate] ADD CONSTRAINT [Candidate_companyId_fkey] FOREIGN KEY ([companyId]) REFERENCES [dbo].[Company]([id]) ON DELETE NO ACTION ON UPDATE NO ACTION;
