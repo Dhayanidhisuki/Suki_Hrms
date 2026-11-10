@@ -69,7 +69,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     configured: biometricApiConfigured(),
-    apiUrl: process.env.BIOMETRIC_API_URL ?? null, // host only, never the key
+    apiUrl: (process.env.BIOMETRIC_SOURCE === 'matrix-api' ? process.env.MATRIX_API_URL : process.env.BIOMETRIC_API_URL) ?? null, // host only, never the key
     scheduler: scheduler
       ? {
           intervalHours: scheduler.intervalMs / 3600000,
@@ -92,7 +92,8 @@ export async function POST(request: NextRequest) {
 
   const combined = appSyncEnabled();
   if (!combined && !biometricApiConfigured()) {
-    return NextResponse.json({ error: 'Biometric device API is not configured on the server (BIOMETRIC_API_URL / BIOMETRIC_API_KEY).' }, { status: 503 });
+    const missing = process.env.BIOMETRIC_SOURCE === 'matrix-api' ? 'MATRIX_API_URL / MATRIX_API_USER / MATRIX_API_PASSWORD' : 'BIOMETRIC_API_URL / BIOMETRIC_API_KEY';
+    return NextResponse.json({ error: `Biometric device API is not configured on the server (${missing}).` }, { status: 503 });
   }
 
   const parsed = syncSchema.safeParse(await request.json().catch(() => null));

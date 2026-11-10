@@ -30,6 +30,12 @@
  * by default (fetch fails with "unable to verify the first certificate").
  * Set BIOMETRIC_API_ALLOW_SELF_SIGNED=true to accept it — opt-in, and only
  * affects this one client, never global Node TLS behaviour.
+ *
+ * BIOMETRIC_SOURCE=matrix-api swaps this client for the Matrix COSEC web API
+ * (matrixApi.ts, MATRIX_API_URL/USER/PASSWORD): biometricApiConfigured,
+ * testDeviceConnection and fetchDeviceDailyAttendance delegate, so every
+ * caller (sync route, lookup-user, scheduler, app-sync) switches source
+ * without code changes.
  */
 
 import { Agent } from 'undici';
@@ -63,7 +69,15 @@ export interface ParsedDeviceDay {
   eventCount: number;
 }
 
+/** BIOMETRIC_SOURCE=matrix-api routes the device feed through the Matrix COSEC API instead of the Suki controller API. */
+function matrixSourceEnabled(): boolean {
+  return process.env.BIOMETRIC_SOURCE === 'matrix-api';
+}
+
 export function biometricApiConfigured(): boolean {
+  if (matrixSourceEnabled()) {
+    return Boolean(process.env.MATRIX_API_URL && process.env.MATRIX_API_USER && process.env.MATRIX_API_PASSWORD);
+  }
   return Boolean(process.env.BIOMETRIC_API_URL && process.env.BIOMETRIC_API_KEY);
 }
 
@@ -170,6 +184,10 @@ export interface DeviceConnectionTest {
  * button: one request for today's rollup, no DB writes, no retries.
  */
 export async function testDeviceConnection(): Promise<DeviceConnectionTest> {
+  if (matrixSourceEnabled()) {
+    const { testMatrixConnection } = await import('./matrixApi');
+    return testMatrixConnection();
+  }
   const base = process.env.BIOMETRIC_API_URL;
   const key = process.env.BIOMETRIC_API_KEY;
   if (!base || !key) return { ok: false, url: base ?? '', httpStatus: null, ms: 0, error: 'BIOMETRIC_API_URL / BIOMETRIC_API_KEY are not configured' };
@@ -205,6 +223,10 @@ export async function testDeviceConnection(): Promise<DeviceConnectionTest> {
  * caller can record a failed run.
  */
 export async function fetchDeviceDailyAttendance(rangeStart: Date, rangeEnd: Date): Promise<ParsedDeviceDay[]> {
+  if (matrixSourceEnabled()) {
+    const { fetchMatrixDailyAttendance } = await import('./matrixApi');
+    return fetchMatrixDailyAttendance(rangeStart, rangeEnd);
+  }
   const base = process.env.BIOMETRIC_API_URL;
   const key = process.env.BIOMETRIC_API_KEY;
   if (!base || !key) throw new Error('BIOMETRIC_API_URL / BIOMETRIC_API_KEY are not configured');

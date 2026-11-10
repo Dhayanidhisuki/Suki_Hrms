@@ -74,10 +74,16 @@ export interface SyncOutcome {
   skipped?: boolean;
 }
 
-/** "E062" -> "62", "099" -> "99", "105" -> "105" — the key both sides are compared on. */
+/**
+ * "E062" -> "62", "099" -> "99", "105" -> "105" — the key both sides are
+ * compared on. Under BIOMETRIC_SOURCE=matrix-api the raw enrolment ID is the
+ * key instead: COSEC treats "0009" and "009" as different people, so the
+ * Suki-style E-prefix/zero-stripping would wrongly merge them.
+ */
 export function normaliseDeviceUserId(raw: string): string {
-  const s = raw.trim().toUpperCase().replace(/^E/, '').replace(/^0+(?=\d)/, '');
-  return s;
+  const s = raw.trim().toUpperCase();
+  if (process.env.BIOMETRIC_SOURCE === 'matrix-api') return s;
+  return s.replace(/^E/, '').replace(/^0+(?=\d)/, '');
 }
 
 /**
