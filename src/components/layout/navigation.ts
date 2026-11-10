@@ -462,6 +462,8 @@ export const navigation: NavModule[] = [
           ] },
           // On-duty GPS route, km travelled and Day 360 for field staff (needs workforce.tracking.view).
           { label: "Field Tracking", href: "/workforce/attendance/field-tracking", ready: true },
+          // Face photos each in-app punch selfie is compared with; HR reviews what employees send (needs workforce.face.manage).
+          { label: "Face Enrollment", href: "/workforce/attendance/face-enrollment", ready: true },
         ],
       },
       {

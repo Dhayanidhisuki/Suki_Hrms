@@ -28,6 +28,7 @@ export const ENCRYPTED_FIELDS: Record<string, readonly string[]> = {
   PfNomination: ['aadhaar'],
   // Face embeddings are biometric data (punch photo check).
   EmployeeFaceTemplate: ['embedding'],
+  EmployeeFaceSample: ['embedding', 'photo'],
 };
 
 let warnedNoKey = false;

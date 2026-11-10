@@ -1,0 +1,96 @@
+/**
+ * Pure scoring rules for the punch photo check and face enrollment — no
+ * model, no database, so they can be unit-tested (faceScoring.test.ts).
+ * The similarity function is passed in (faceMatch.ts uses the face model's).
+ */
+
+export type Similarity = (a: number[], b: number[]) => number;
+
+/** The photos asked for when enrolling, in capture order. */
+export const ENROLL_POSES = ['front', 'left', 'right', 'up', 'down'] as const;
+export type EnrollPose = (typeof ENROLL_POSES)[number];
+
+export const POSE_LABEL: Record<string, string> = {
+  front: 'Straight',
+  left: 'Turned left',
+  right: 'Turned right',
+  up: 'Chin up',
+  down: 'Chin down',
+  auto: 'Recent punch',
+  profile: 'Profile photo',
+};
+
+/** What the employee is told for each pose. */
+export const POSE_HINT: Record<EnrollPose, string> = {
+  front: 'Look straight at the camera.',
+  left: 'Turn your head a little to your left.',
+  right: 'Turn your head a little to your right.',
+  up: 'Lift your chin a little.',
+  down: 'Lower your chin a little.',
+};
+
+export interface RefFace { pose: string; embedding: number[] }
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/** The reference photo the face is closest to, and how close (0..1). Null when there are none. */
+export function bestMatch(face: number[], refs: readonly RefFace[], sim: Similarity): { score: number; pose: string } | null {
+  let best: { score: number; pose: string } | null = null;
+  for (const r of refs) {
+    const s = sim(face, r.embedding);
+    if (!best || s > best.score) best = { score: s, pose: r.pose };
+  }
+  return best ? { score: round2(best.score), pose: best.pose } : null;
+}
+
+/**
+ * Are all photos of one set the same person? For each photo, its best match
+ * with any other photo of the set; the lowest of those. A side view only has
+ * to resemble one other photo (usually the straight one), not every photo.
+ */
+export function setConsistency(faces: readonly number[][], sim: Similarity): number | null {
+  if (faces.length < 2) return null;
+  let lowest = 1;
+  faces.forEach((f, i) => {
+    let best = 0;
+    faces.forEach((g, j) => { if (i !== j) best = Math.max(best, sim(f, g)); });
+    lowest = Math.min(lowest, best);
+  });
+  return round2(lowest);
+}
+
+/** Does a new set show the same person as the photos already in use? Lowest per-photo best match. */
+export function galleryAgreement(faces: readonly number[][], gallery: readonly RefFace[], sim: Similarity): number | null {
+  if (!faces.length || !gallery.length) return null;
+  let lowest = 1;
+  for (const f of faces) lowest = Math.min(lowest, bestMatch(f, gallery, sim)?.score ?? 0);
+  return round2(lowest);
+}
+
+/** How long an update HR allowed stays open if the employee doesn't use it. */
+export const UPDATE_ALLOW_DAYS = 7;
+
+/**
+ * May the employee send face photos themselves right now?
+ *   first    — no photos in use: they set them up once (in use at once, HR checks after)
+ *   allowed  — HR/admin allowed one update that hasn't expired
+ *   locked   — photos in use and no update allowed: they must ask HR
+ */
+export function selfUploadRule(input: { hasActive: boolean; allowedUntil: Date | null; now: Date }): 'first' | 'allowed' | 'locked' {
+  if (!input.hasActive) return 'first';
+  return input.allowedUntil && input.allowedUntil > input.now ? 'allowed' : 'locked';
+}
+
+/**
+ * Should a punch selfie join the active set? Only a very strong match against
+ * enrolled photos (never the profile-photo fallback), and not a near-copy of
+ * a photo already there.
+ */
+export function shouldLearn(input: { matchedPose: string | null; score: number | null; learnThreshold: number }): boolean {
+  const { matchedPose, score, learnThreshold } = input;
+  if (!matchedPose || matchedPose === 'profile' || score == null) return false;
+  return score >= learnThreshold && score < 0.97;
+}
+
+/** Most recent-punch photos kept per active set; older ones are dropped. */
+export const MAX_AUTO_SAMPLES = 10;

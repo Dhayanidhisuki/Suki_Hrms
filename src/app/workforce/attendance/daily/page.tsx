@@ -18,6 +18,7 @@ import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId } from '@/lib/employeeId';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import DateInput from '@/components/ui/DateInput';
+import { POSE_LABEL } from '@/lib/faceScoring';
 
 /** Left edge of the Late/Early/OT/LOM cluster — separates it from the In/Out/Work cluster with a subtle rule. */
 const CLUSTER_DIVIDER = 'border-l border-[var(--border-main)]';
@@ -271,7 +272,7 @@ function SourceTag({ source, onViewPhoto }: { source: string | null; onViewPhoto
 
 /** Punch photo results HR should look at — the punch went through, but the selfie is questionable. */
 const PHOTO_WARNINGS: Record<string, string> = {
-  mismatch: "Punch photo doesn't match the profile photo",
+  mismatch: "Punch photo doesn't match the employee's face photos",
   noface: 'No face found in the punch photo',
   multiple: 'More than one face in the punch photo',
   spoof: 'Punch photo looks like a photo of a photo or a screen',
@@ -288,14 +289,21 @@ function PhotoWarning({ check, score, onView }: { check?: string | null; score?:
 }
 
 /** One line under each photo in the review popup: what the automatic check found. */
-function PhotoCheckNote({ check, score }: { check?: string | null; score?: number | null }) {
+function PhotoCheckNote({ check, score, matched }: { check?: string | null; score?: number | null; matched?: string | null }) {
   if (!check) return null;
-  const label = PHOTO_WARNINGS[check] ?? (check === 'match' ? 'Matches the profile photo' : check === 'noprofile' ? 'No usable profile photo to compare with' : 'Not checked');
+  const label = PHOTO_WARNINGS[check] ?? (check === 'match' ? "Matches the employee's face photos" : check === 'noprofile' ? 'No face photos or usable profile photo to compare with' : 'Not checked');
   const warn = !!PHOTO_WARNINGS[check];
+  // Which photo the score came from: an enrolled pose, a learned punch, or the profile photo (nothing enrolled yet).
+  const against = !matched ? null
+    : matched === 'profile' ? 'compared with the profile photo — no face photos enrolled yet'
+    : `closest: ${(POSE_LABEL[matched] ?? matched).toLowerCase()} photo`;
   return (
-    <p className="text-xs font-medium" style={{ color: warn ? 'var(--color-warning-text)' : 'var(--text-muted)' }}>
-      {label}{score != null ? ` · similarity ${Math.round(score * 100)}%` : ''}
-    </p>
+    <div className="text-center">
+      <p className="text-xs font-medium" style={{ color: warn ? 'var(--color-warning-text)' : 'var(--text-muted)' }}>
+        {label}{score != null ? ` · similarity ${Math.round(score * 100)}%` : ''}
+      </p>
+      {against && <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{against}</p>}
+    </div>
   );
 }
 
@@ -403,7 +411,7 @@ export default function DailyAttendancePage() {
   // list response never has to carry base64 photos for every row.
   const [photoRow, setPhotoRow] = useState<AttendanceRow | null>(null);
   const [photoLoading, setPhotoLoading] = useState(false);
-  const [photoResult, setPhotoResult] = useState<{ inPhoto: string | null; outPhoto: string | null } | null>(null);
+  const [photoResult, setPhotoResult] = useState<{ inPhoto: string | null; outPhoto: string | null; inPhotoMatch: string | null; outPhotoMatch: string | null } | null>(null);
 
   const fetchHrmsPhotos = useCallback(async (row: AttendanceRow) => {
     setPhotoRow(row);
@@ -412,7 +420,7 @@ export default function DailyAttendancePage() {
     try {
       const res = await fetch(`/api/workforce/attendance/hrms-punch-photo?employeeId=${row.employeeId}&date=${row.date.slice(0, 10)}`);
       const json = await res.json();
-      if (res.ok) setPhotoResult({ inPhoto: json.inPhoto, outPhoto: json.outPhoto });
+      if (res.ok) setPhotoResult({ inPhoto: json.inPhoto, outPhoto: json.outPhoto, inPhotoMatch: json.inPhotoMatch ?? null, outPhotoMatch: json.outPhotoMatch ?? null });
     } finally {
       setPhotoLoading(false);
     }
@@ -1524,7 +1532,7 @@ export default function DailyAttendancePage() {
           <div className="grid grid-cols-2 gap-4 py-2">
             <div className="flex flex-col items-center gap-2">
               <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Punch In</p>
-              <PhotoCheckNote check={photoRow?.inPhotoCheck} score={photoRow?.inPhotoScore} />
+              <PhotoCheckNote check={photoRow?.inPhotoCheck} score={photoRow?.inPhotoScore} matched={photoResult.inPhotoMatch} />
               {photoResult.inPhoto ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={photoResult.inPhoto} alt="Punch in camera check" className="w-full rounded-lg border object-cover" style={{ borderColor: 'var(--border-main)' }} />
@@ -1534,7 +1542,7 @@ export default function DailyAttendancePage() {
             </div>
             <div className="flex flex-col items-center gap-2">
               <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Punch Out</p>
-              <PhotoCheckNote check={photoRow?.outPhotoCheck} score={photoRow?.outPhotoScore} />
+              <PhotoCheckNote check={photoRow?.outPhotoCheck} score={photoRow?.outPhotoScore} matched={photoResult.outPhotoMatch} />
               {photoResult.outPhoto ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={photoResult.outPhoto} alt="Punch out camera check" className="w-full rounded-lg border object-cover" style={{ borderColor: 'var(--border-main)' }} />

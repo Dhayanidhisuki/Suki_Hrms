@@ -1213,6 +1213,17 @@ model Employee {
   locationTrackingEnabled  Boolean   @default(false)
   locationConsentAt        DateTime?
 
+  // Punch photo check (src/lib/faceEnrollment.ts): when the employee agreed
+  // to keep face photos for matching. Withdrawing deletes every sample.
+  faceConsentAt            DateTime?
+  // Once face photos are in use the employee can't replace them on their own:
+  // they request an update, HR/admin allows it once (open until this time,
+  // closed again as soon as the new photos are saved).
+  faceUpdateAllowedUntil   DateTime?
+  faceUpdateAllowedById    Int?
+  faceUpdateRequestedAt    DateTime?
+  faceUpdateRequestNote    String?   @db.NVarChar(300)
+
   isActive  Boolean   @default(true)
   deletedAt DateTime?
   createdAt DateTime  @default(now())
@@ -1307,6 +1318,8 @@ model Employee {
   siteVisitLogs              SiteVisitLog[]
   locationPings              LocationPing[]
   faceTemplate               EmployeeFaceTemplate?
+  faceEnrollments            FaceEnrollment[]
+  faceSamples                EmployeeFaceSample[]
   attendanceSites            EmployeeAttendanceSite[]
   candidateFollowUpsAssigned CandidateFollowUp[] @relation("FollowUpAssignee")
 
@@ -2844,6 +2857,66 @@ model EmployeeFaceTemplate {
   @@map("EmployeeFaceTemplate")
 }
 
+/// One set of face photos an employee (or HR, in person) submitted for the
+/// punch photo check (src/lib/faceEnrollment.ts). Status: pending (waiting
+/// for HR) | approved (the active set, at most one per employee) | rejected
+/// | replaced (a newer set was approved) | withdrawn (a newer set was sent
+/// before HR looked) | removed (HR or the employee deleted it). Only the
+/// approved set's samples are used for matching; samples of every other
+/// status are deleted, so no face data is kept that isn't in use or under review.
+model FaceEnrollment {
+  id            Int       @id @default(autoincrement())
+  companyId     Int
+  employeeId    Int
+  status        String    @default("pending") @db.NVarChar(12)
+  /// self (employee, ESS) | hr (captured by HR in person — approved at once)
+  origin        String    @db.NVarChar(12)
+  /// Lowest "best match with another photo in this set" — are all photos the same person?
+  consistency   Float?
+  /// Lowest "best match with the photos already in use" — only when the
+  /// employee already had an approved set. High enough → approved without HR.
+  galleryScore  Float?
+  autoApproved  Boolean   @default(false)
+  submittedById Int?
+  submittedAt   DateTime  @default(now())
+  reviewedById  Int?
+  reviewedAt    DateTime?
+  reviewNote    String?   @db.NVarChar(500)
+  /// An employee's own set goes into use at once; HR confirms it looks right
+  /// afterwards (null = still to check). Sets HR captured in person are checked already.
+  hrCheckedAt   DateTime?
+  hrCheckedById Int?
+
+  employee Employee             @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  samples  EmployeeFaceSample[]
+
+  @@index([companyId, status])
+  @@index([employeeId, status])
+  @@map("FaceEnrollment")
+}
+
+/// One face photo of an enrollment set: its embedding and, for enrolled
+/// poses, a small copy of the photo so HR can review it. Both encrypted at
+/// rest (fieldEncryption.ts). pose: front | left | right | up | down, or
+/// auto — a punch selfie that matched very strongly, added to the active set
+/// so matching keeps up with gradual changes (at most 10, oldest dropped).
+model EmployeeFaceSample {
+  id           Int      @id @default(autoincrement())
+  employeeId   Int
+  enrollmentId Int
+  pose         String   @db.NVarChar(12)
+  embedding    String   @db.NVarChar(Max)
+  photo        String?  @db.NVarChar(Max)
+  createdAt    DateTime @default(now())
+
+  employee   Employee       @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  enrollment FaceEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([employeeId])
+  @@index([enrollmentId])
+  @@map("EmployeeFaceSample")
+}
+
 model AttendanceSourceDay {
   id         Int      @id @default(autoincrement())
   employeeId Int
@@ -2875,6 +2948,10 @@ model AttendanceSourceDay {
   inPhotoScore  Float?
   outPhotoCheck String? @db.NVarChar(12)
   outPhotoScore Float?
+  // Which reference the score came from: an enrolled pose (front | left |
+  // right | up | down | auto) or "profile" (no enrolled face photos yet).
+  inPhotoMatch  String? @db.NVarChar(12)
+  outPhotoMatch String? @db.NVarChar(12)
 
   // The source row this rollup came from (app log ROW_ID / device date
   // key), so attribution on DailyAttendance can name the winning record.
