@@ -35,7 +35,11 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'person.designation', label: 'Designation', group: 'Person', aliases: ['designation', 'position', 'role', 'job title'] },
   { code: 'person.department', label: 'Department', group: 'Person', aliases: ['department', 'dept'] },
   { code: 'person.joinDate', label: 'Date of joining', group: 'Person', aliases: ['date of joining', 'joining date', 'doj', 'join date', 'start date'] },
-  // Employee letters only (Contact Details / KYC / Job Info) — blank for applicants and candidates.
+  // Employee letters (Contact Details / KYC / Job Info) and recruitment candidates (candidate
+  // details / joining form) — blank for legacy applicants.
+  { code: 'person.fatherName', label: "Father's name", group: 'Person', aliases: ['son of', 's o', 'd o', 'father or guardian', 'guardian name', 'employee father name', 'candidate father name'] },
+  { code: 'person.address', label: 'Address (one line)', group: 'Person', aliases: ['employee address', 'candidate address', 'full address', 'residential address', 'home address', 'person address'] },
+  { code: 'person.pan', label: 'PAN no', group: 'Person', aliases: ['pan', 'pan no', 'pan number', 'pan card', 'pan card no'] },
   { code: 'person.addressLine1', label: 'Address line 1', group: 'Person', aliases: ['employee address line1', 'employee address line 1', 'address line1', 'address line 1'] },
   { code: 'person.addressLine2', label: 'Address line 2', group: 'Person', aliases: ['employee address line2', 'employee address line 2', 'address line2', 'address line 2'] },
   { code: 'person.city', label: 'City', group: 'Person', aliases: ['employee city', 'city'] },

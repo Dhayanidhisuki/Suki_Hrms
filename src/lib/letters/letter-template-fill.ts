@@ -189,6 +189,8 @@ export async function prefillValues(
     'letter.body': opts.body ?? '',
     ...letter.sourceValues,
   };
+  // {{Father Name}} auto-maps to the payslip's source (same alias); in a letter it is the person's father.
+  bySource['payslip.father'] ||= bySource['person.fatherName'] ?? '';
   const out: Record<string, string> = {};
   for (const f of fields) {
     if (f.source === LOGO_SOURCE) continue;
