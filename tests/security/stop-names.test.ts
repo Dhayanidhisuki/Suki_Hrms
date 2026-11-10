@@ -38,8 +38,11 @@ describe('area lookup helpers', () => {
     expect(roundCoord(13.006712345)).toBe(13.007);
     expect(roundCoord(80.22064)).toBe(80.221);
   });
-  it('builds "locality, city" from a Nominatim address', () => {
-    expect(areaLabel({ address: { suburb: 'Guindy', city: 'Chennai', state: 'Tamil Nadu' } })).toBe('Guindy, Chennai');
+  it('builds "road, locality, city" from a Nominatim address', () => {
+    // Real response for 13.007, 80.221 (Guindy, Chennai), 2026-11-10.
+    expect(areaLabel({ address: { road: 'Velachery Main Road', neighbourhood: 'Ward 174', suburb: 'Zone 13 Adyar', city: 'Chennai', county: 'Guindy', state_district: 'Chennai District' } }))
+      .toBe('Velachery Main Road, Guindy, Chennai');
+    expect(areaLabel({ address: { suburb: 'T. Nagar', city: 'Chennai' } })).toBe('T. Nagar, Chennai');
     expect(areaLabel({ address: { village: 'Sriperumbudur', county: 'Kancheepuram' } })).toBe('Sriperumbudur, Kancheepuram');
     expect(areaLabel({ address: { city: 'Chennai' } })).toBe('Chennai');
     expect(areaLabel({ error: 'Unable to geocode' })).toBeNull();

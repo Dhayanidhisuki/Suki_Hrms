@@ -66,15 +66,24 @@ export function roundCoord(v: number): number {
   return Math.round(v * 1000) / 1000;
 }
 
+/** Administrative units OpenStreetMap stores as neighbourhood / suburb in Indian cities ("Ward 174", "Zone 13 Adyar") — not place names people use. */
+const ADMIN_UNIT = /^(ward|zone|division|circle)\b/i;
+
 /**
- * A short locality label from a Nominatim reverse-geocode response:
- * "<suburb / neighbourhood / village>, <city / town / district>".
+ * A short label from a Nominatim reverse-geocode response:
+ * "<road>, <locality>, <city>" — e.g. "Velachery Main Road, Guindy, Chennai".
+ * Ward / zone numbers are skipped; in Indian cities the locality people use
+ * is often OpenStreetMap's `county` (taluk), used when nothing better exists.
  */
 export function areaLabel(json: unknown): string | null {
   const a = (json as { address?: Record<string, string> } | null)?.address;
   if (!a) return null;
-  const local = a.suburb ?? a.neighbourhood ?? a.quarter ?? a.village ?? a.hamlet ?? a.city_district ?? a.road ?? null;
-  const town = a.city ?? a.town ?? a.municipality ?? a.county ?? a.state_district ?? null;
-  const parts = [local, town].filter((p, i, arr): p is string => !!p && arr.indexOf(p) === i);
+  const usable = (v: string | undefined) => (v && !ADMIN_UNIT.test(v.trim()) ? v.trim() : null);
+  const town = usable(a.city) ?? usable(a.town) ?? usable(a.municipality) ?? null;
+  const local = usable(a.neighbourhood) ?? usable(a.quarter) ?? usable(a.suburb) ?? usable(a.village) ?? usable(a.hamlet)
+    ?? (a.county && a.county !== town ? usable(a.county) : null) ?? null;
+  const road = usable(a.road);
+  const parts = [road, local, town ?? usable(a.county) ?? usable(a.state_district)]
+    .filter((p, i, arr): p is string => !!p && arr.indexOf(p) === i);
   return parts.length ? parts.join(', ').slice(0, 80) : null;
 }
