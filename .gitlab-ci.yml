@@ -597,17 +597,11 @@ gitleaks:
 #     may simply be reporting outstanding work, not malfunctioning.
 "status": { <<: *ops_request }
 "prisma:status": { <<: *ops_request }
-# No prisma:generate job (removed 2026-11-10). It ran `prisma generate` inside
-# the running container, whose root filesystem is read-only since 2026-11-08,
-# so it always failed with EROFS. It is not needed: the image build already
-# runs `prisma generate` (Dockerfile), so every image ships its own client.
+"prisma:generate": { <<: *ops_request }
 
 # --- schema. The workflow is: edit prisma/schema.prisma, run
 #     `npx prisma migrate dev --name <change>` LOCALLY, commit the generated
 #     folder under prisma/migrations/, then run this against production.
-#     NOTE: like every ops job, this runs inside the image that is DEPLOYED now,
-#     so it only sees migrations that image contains. New migrations are
-#     applied by running it again after the deploy that brings them.
 "prisma:migrate-deploy": { <<: *ops_request }
 
 # --- seeds and grants. All idempotent upserts (see each script's header).
@@ -662,6 +656,7 @@ gitleaks:
 
 "kun-hrms:status": { <<: *kun_ops_request }
 "kun-hrms:prisma:status": { <<: *kun_ops_request }
+"kun-hrms:prisma:generate": { <<: *kun_ops_request }
 "kun-hrms:prisma:migrate-deploy": { <<: *kun_ops_request }
 "kun-hrms:seed:company-and-org": { <<: *kun_ops_request }
 "kun-hrms:seed:salary-components": { <<: *kun_ops_request }
@@ -685,6 +680,7 @@ gitleaks:
 
 "hrmsdemo:status": { <<: *hrmsdemo_ops_request }
 "hrmsdemo:prisma:status": { <<: *hrmsdemo_ops_request }
+"hrmsdemo:prisma:generate": { <<: *hrmsdemo_ops_request }
 "hrmsdemo:prisma:migrate-deploy": { <<: *hrmsdemo_ops_request }
 "hrmsdemo:seed:company-and-org": { <<: *hrmsdemo_ops_request }
 "hrmsdemo:seed:salary-components": { <<: *hrmsdemo_ops_request }
@@ -709,6 +705,7 @@ gitleaks:
 
 "acehrms:status": { <<: *acehrms_ops_request }
 "acehrms:prisma:status": { <<: *acehrms_ops_request }
+"acehrms:prisma:generate": { <<: *acehrms_ops_request }
 "acehrms:prisma:migrate-deploy": { <<: *acehrms_ops_request }
 "acehrms:seed:company-and-org": { <<: *acehrms_ops_request }
 "acehrms:seed:salary-components": { <<: *acehrms_ops_request }
