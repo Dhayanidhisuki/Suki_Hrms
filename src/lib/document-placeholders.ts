@@ -445,29 +445,24 @@ async function embedLiberation(doc: PDFDocument, bold: boolean): Promise<PDFFont
 /** Swap what a font can't print (standard fonts only cover WinAnsi). */
 function printable(font: PDFFont, text: string): string {
   const flat = text.replace(/[\r\n\t]+/g, ' ');
-  try {
-    font.encodeText(flat);
-    font.widthOfTextAtSize(flat, 10);
-    return flat;
-  } catch {
-    // fall through to the WinAnsi-safe version
-  }
-  const swapped = flat.replace(/₹/g, 'Rs.');
-  try {
-    font.widthOfTextAtSize(swapped, 10);
-    return swapped;
-  } catch {
-    return [...swapped]
-      .map((ch) => {
-        try {
-          font.widthOfTextAtSize(ch, 10);
-          return ch;
-        } catch {
-          return '?';
-        }
-      })
-      .join('');
-  }
+  // An embedded TrueType font (Liberation Sans) encodes a character it has no
+  // glyph for without complaint and prints the empty .notdef box (e.g. ₹), so
+  // ask the font itself; standard fonts throw instead, caught below.
+  const glyphs = (font as unknown as { embedder?: { font?: { hasGlyphForCodePoint?: (cp: number) => boolean } } }).embedder?.font;
+  const missing = (ch: string) => !!glyphs?.hasGlyphForCodePoint && !/\s/.test(ch) && !glyphs.hasGlyphForCodePoint(ch.codePointAt(0)!);
+  const fits = (s: string) => {
+    try {
+      font.encodeText(s);
+      font.widthOfTextAtSize(s, 10);
+      return ![...s].some(missing);
+    } catch {
+      return false;
+    }
+  };
+  if (fits(flat)) return flat;
+  const swapped = flat.replace(/₹\s?/g, 'Rs. ');
+  if (fits(swapped)) return swapped;
+  return [...swapped].map((ch) => (fits(ch) ? ch : '?')).join('');
 }
 
 type Token = { start: number; end: number; field: TemplateField };
@@ -641,9 +636,15 @@ export async function fillTemplatePdf(
     const raster = scan.rasters[line.page];
     const pageHeight = scan.pages[line.page].height;
     const g = line.glyphs;
-    const startX = g[tokens[0].start].x;
+    // A right-aligned field inside a longer line ("Date: 01-Aug-2026" against the
+    // right margin): the whole line is reprinted ending at the design's right
+    // edge, so a longer value grows leftwards instead of shrinking.
+    const wholeLine = tokens.length === 1 && tokens[0].start === 0 && tokens[0].end === g.length;
+    const rightLine = !wholeLine && tokens.some((t) => t.field.align === 'right');
+    const from = rightLine ? 0 : tokens[0].start;
+    const startX = g[from].x;
     const endX = g[g.length - 1].end;
-    const before = g[tokens[0].start - 1];
+    const before = g[from - 1];
     const coverX = before && before.ch === ' ' ? (before.x + before.end) / 2 : startX - 0.6;
     const yBottom = line.y - line.size * 0.32;
     const yTop = line.y + line.size * 0.98;
@@ -661,7 +662,7 @@ export async function fillTemplatePdf(
         i = j;
       }
     };
-    let cursor = tokens[0].start;
+    let cursor = from;
     for (const t of tokens) {
       if (t.start > cursor) pushText(cursor, t.start);
       if (t.field.source === LOGO_SOURCE) runs.push({ logo: true });
@@ -681,14 +682,18 @@ export async function fillTemplatePdf(
     const advance = (r: { font: PDFFont }, text: string, size: number) => r.font.widthOfTextAtSize(text, size);
     const widthAt = (size: number) =>
       prepared.reduce((sum, r, i) => sum + ('logo' in r ? (logoImage ? logoW + 4 : 0) : advance(r, texts[i], size)), 0);
-    const room = Math.max(scan.pages[line.page].width - RIGHT_MARGIN, endX) - startX;
+    const room = rightLine ? endX - RIGHT_MARGIN : Math.max(scan.pages[line.page].width - RIGHT_MARGIN, endX) - startX;
     let size = line.size;
     while (size > 5 && widthAt(size) > room) size -= 0.25;
 
     // A value alone on its line (a table cell) can keep the original's right edge / centre.
-    const only = tokens.length === 1 && tokens[0].start === 0 && tokens[0].end === g.length ? tokens[0].field.align : undefined;
+    const only = wholeLine ? tokens[0].field.align : rightLine ? 'right' : undefined;
     const drawn = widthAt(size);
     let x = only === 'right' ? endX - drawn : only === 'center' ? (startX + endX) / 2 - drawn / 2 : startX;
+    if (rightLine && x < startX) {
+      // The grown line reaches further left than the design's: clear that part too.
+      page.drawRectangle({ x: x - 0.6, y: yBottom, width: startX - x + 0.6, height: yTop - yBottom, color: toRgb(bg) });
+    }
     for (let i = 0; i < prepared.length; i++) {
       const r = prepared[i];
       if ('logo' in r) {
