@@ -105,6 +105,7 @@
   "POST /api/certification-masters",
   "POST /api/competencies",
   "POST /api/employees/[id]/documents",
+  "POST /api/ess/face/check",
   "POST /api/performance/goal-assignment",
   "POST /api/performance/goal-assignment/[id]/hr-finalize",
   "POST /api/performance/goal-assignment/[id]/manager-assessment",
