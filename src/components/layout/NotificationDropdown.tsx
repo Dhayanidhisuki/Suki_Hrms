@@ -20,6 +20,9 @@ const ALL_PAGE_SIZE = 20;
 /** How often the bell re-checks the inbox without a page reload. */
 const POLL_MS = 60_000;
 
+/** Matches .notif-card-out / .notif-collapse in globals.css. */
+const ROW_LEAVE_MS = 320;
+
 const TOASTED_IDS_KEY = 'hrms_notif_toasted_ids';
 // Bounded so the sessionStorage entry can't grow without limit across a long day.
 const MAX_REMEMBERED = 200;
@@ -61,6 +64,8 @@ export default function NotificationDropdown() {
   const [loading, setLoading] = useState(true);
   const [allLoading, setAllLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Rows playing their slide-out before they leave the unread list.
+  const [leavingIds, setLeavingIds] = useState<Set<number>>(() => new Set());
   const ref = useRef<HTMLDivElement>(null);
 
   // Notification ids already popped as a toast — persisted per tab so a page
@@ -138,6 +143,7 @@ export default function NotificationDropdown() {
           toast[toastMethodFor(n.eventCode)](n.title || eventLabel(n.eventCode), {
             body: n.body ?? eventLabel(n.eventCode),
             action: target ? { label: 'View', onClick: () => openNotification(n) } : undefined,
+            notification: true,
           });
         }
         if (freshlyToasted.length > 0) {
@@ -215,7 +221,20 @@ export default function NotificationDropdown() {
 
   /** Mark one as read without leaving the page. */
   const markOneRead = (n: InAppNotification) => {
-    setNotifications((prev) => prev.filter((x) => x.id !== n.id));
+    if (tab === 'unread') {
+      // Slide the row out and close its gap, then drop it from the list.
+      setLeavingIds((prev) => new Set(prev).add(n.id));
+      setTimeout(() => {
+        setNotifications((prev) => prev.filter((x) => x.id !== n.id));
+        setLeavingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(n.id);
+          return next;
+        });
+      }, ROW_LEAVE_MS);
+    } else {
+      setNotifications((prev) => prev.filter((x) => x.id !== n.id));
+    }
     setAllRows((prev) => prev?.map((x) => (x.id === n.id ? { ...x, isRead: true } : x)) ?? prev);
     setTotal((t) => Math.max(0, t - 1));
     void fetch(`/api/platform/notification/inbox/${n.id}/read`, { method: 'POST' }).catch(() => {});
@@ -253,13 +272,15 @@ export default function NotificationDropdown() {
   }, [notifications, allRows]);
   const listLoading = tab === 'unread' ? loading : allLoading && allRows === null;
 
-  const renderRow = (n: InAppNotification) => {
+  const renderRow = (n: InAppNotification, index: number) => {
     const cat = categoryOf(n.eventCode);
     const title = n.title || eventLabel(n.eventCode);
     const target = routeFor(n);
+    const leaving = leavingIds.has(n.id);
     return (
+      <div key={n.id} className="notif-collapse" data-leaving={leaving}>
+      <div>
       <div
-        key={n.id}
         role="button"
         tabIndex={0}
         onClick={() => openNotification(n)}
@@ -267,8 +288,12 @@ export default function NotificationDropdown() {
           if (e.key === 'Enter') openNotification(n);
         }}
         title={target ? `Open ${title}` : n.isRead ? title : 'Mark as read'}
-        className="group relative flex w-full cursor-pointer items-start gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-[color:var(--bg-hover)]"
-        style={{ backgroundColor: n.isRead ? undefined : 'color-mix(in srgb, var(--primary) 6%, transparent)' }}
+        className={`group relative flex w-full cursor-pointer items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-[color:var(--bg-hover)] ${leaving ? 'notif-card-out' : 'notif-card-in'}`}
+        style={{
+          backgroundColor: n.isRead ? undefined : 'color-mix(in srgb, var(--primary) 6%, transparent)',
+          // Rows come in one after another; past the first dozen they arrive together.
+          animationDelay: leaving ? undefined : `${Math.min(index, 12) * 35}ms`,
+        }}
       >
         {!n.isRead && <span className="absolute bottom-3 left-0 top-3 w-[3px] rounded-full" style={{ backgroundColor: 'var(--primary)' }} />}
         <NotificationAvatar code={n.eventCode} size={38} />
@@ -307,6 +332,8 @@ export default function NotificationDropdown() {
           )}
         </span>
       </div>
+      </div>
+      </div>
     );
   };
 
@@ -317,7 +344,11 @@ export default function NotificationDropdown() {
         aria-label={hasUnread ? `Notifications, ${total} unread` : 'Notifications'}
         onClick={toggleOpen}
         className="relative grid h-11 w-11 place-items-center rounded-full border transition hover:bg-[color:var(--bg-hover)]"
-        style={{ borderColor: hasUnread ? 'var(--color-danger)' : 'var(--border-main)', color: hasUnread ? 'var(--text-primary)' : 'var(--text-muted)' }}
+        style={{
+          borderColor: hasUnread ? 'var(--color-danger)' : 'var(--border-main)',
+          color: hasUnread ? 'var(--text-primary)' : 'var(--text-muted)',
+          boxShadow: open ? '0 0 0 2px color-mix(in srgb, var(--primary) 45%, transparent)' : undefined,
+        }}
       >
         <span className={hasUnread ? 'bell-ringing inline-flex' : 'inline-flex'}>
           <Icon name="bell" size={18} />
@@ -334,7 +365,7 @@ export default function NotificationDropdown() {
 
       {open && (
         <div
-          className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-[420px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border shadow-xl"
+          className="notif-panel-in absolute right-0 top-[calc(100%+0.5rem)] z-50 w-[420px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border shadow-xl"
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
         >
           {/* Title, unread pill, mark-all */}
@@ -421,12 +452,16 @@ export default function NotificationDropdown() {
             ) : rows.length === 0 ? (
               <AllCaughtUp unreadTab={tab === 'unread'} filtered={!!filter} />
             ) : (
-              groupByDay(rows).map(([day, items]) => (
-                <div key={day} className="pb-1">
-                  <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{day}</p>
-                  <div className="space-y-0.5">{items.map(renderRow)}</div>
-                </div>
-              ))
+              (() => {
+                // One running index across the day groups, for the stagger.
+                let index = 0;
+                return groupByDay(rows).map(([day, items]) => (
+                  <div key={`${tab}-${filter ?? 'all'}-${day}`} className="pb-1">
+                    <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{day}</p>
+                    <div className="space-y-0.5">{items.map((n) => renderRow(n, index++))}</div>
+                  </div>
+                ));
+              })()
             )}
           </div>
 

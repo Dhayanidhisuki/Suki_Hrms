@@ -1472,3 +1472,66 @@ textarea.form-control {
 @media (prefers-reduced-motion: reduce) {
   .chat-popup-in { animation: none; }
 }
+
+/* ── Notification motion (bell pop-ups panel, bell dropdown, feedback toasts) ──
+   Cards slide in from the right with a slight overshoot, staggered; a dismissed
+   card slides out right while the gap under it closes. Colours stay on tokens. */
+@keyframes notif-card-in {
+  0%   { opacity: 0; transform: translate3d(28px, 0, 0) scale(0.96); }
+  60%  { opacity: 1; transform: translate3d(-3px, 0, 0) scale(1.005); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes notif-card-out {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to   { opacity: 0; transform: translate3d(45px, 0, 0) scale(0.94); }
+}
+@keyframes notif-panel-in {
+  from { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.95); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes notif-panel-out {
+  from { opacity: 1; transform: none; }
+  to   { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.95); }
+}
+@keyframes notif-toast-up {
+  from { opacity: 0; transform: translate3d(0, 20px, 0) scale(0.96); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes notif-toast-down {
+  from { opacity: 1; transform: none; }
+  to   { opacity: 0; transform: translate3d(0, 16px, 0) scale(0.95); }
+}
+@keyframes notif-progress {
+  from { transform: scaleX(1); }
+  to   { transform: scaleX(0); }
+}
+@keyframes notif-dot-pulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.35; }
+}
+.notif-card-in  { animation: notif-card-in 0.38s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.notif-card-out { animation: notif-card-out 0.32s cubic-bezier(0.4, 0, 0.2, 1) forwards; pointer-events: none; }
+.notif-panel-in  { transform-origin: top right; animation: notif-panel-in 0.26s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.notif-panel-out { transform-origin: top right; animation: notif-panel-out 0.26s cubic-bezier(0.4, 0, 0.2, 1) forwards; pointer-events: none; }
+.notif-toast-up   { animation: notif-toast-up 0.32s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.notif-toast-down { animation: notif-toast-down 0.28s cubic-bezier(0.4, 0, 0.2, 1) forwards; pointer-events: none; }
+.notif-progress { transform-origin: left center; animation-name: notif-progress; animation-timing-function: linear; animation-fill-mode: forwards; }
+.notif-dot-pulse { animation: notif-dot-pulse 1.6s ease-in-out infinite; }
+/* Height collapse: the row's slot shrinks to nothing so the cards below glide up. */
+.notif-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  /* minmax(0, 1fr): the row stays the container's width, so long titles
+     truncate instead of stretching the row past the panel edge. */
+  grid-template-columns: minmax(0, 1fr);
+  transition: grid-template-rows 0.32s cubic-bezier(0.4, 0, 0.2, 1), margin 0.32s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.notif-collapse > * { min-height: 0; min-width: 0; }
+.notif-collapse[data-leaving="true"] { grid-template-rows: 0fr; margin-top: 0 !important; margin-bottom: 0 !important; }
+.notif-collapse[data-leaving="true"] > * { overflow: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .notif-card-in, .notif-card-out, .notif-panel-in, .notif-panel-out,
+  .notif-toast-up, .notif-toast-down, .notif-dot-pulse { animation-duration: 0.01ms; animation-delay: 0ms !important; }
+  .notif-progress { animation: none; }
+  .notif-collapse { transition: none; }
+}
