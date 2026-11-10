@@ -37,7 +37,8 @@ interface Day360 {
   punchIn: Punch | null; punchOut: Punch | null; dutyMinutes: number | null;
   route: { lat: number; lon: number; at: string; accuracyM: number | null }[];
   km: number;
-  stops: { lat: number; lon: number; from: string; to: string; minutes: number }[];
+  /** placeName: "Site visit: X" / "Near X" from the server; null until the page looks up the area. */
+  stops: { lat: number; lon: number; from: string; to: string; minutes: number; placeName: string | null; placeKind: 'visit' | 'site' | 'area' | null }[];
   gaps: { from: string; to: string; minutes: number }[];
   siteVisits: { id: number; site: string; purpose: string; outcome: string | null; status: string; checkIn: string; checkOut: string | null; lat: number; lon: number }[];
   petrol: { claimedKm: number; status: string; vehicle: string | null; amount: number; differenceKm: number } | null;
@@ -120,6 +121,28 @@ export default function FieldTrackingPage() {
     if (employeeId) void loadDay(Number(employeeId), date);
   }, [employeeId, date, loadDay]);
 
+  // Stops that matched no site visit or site: look up the area name, one at a time
+  // (the server queues and caches them — OpenStreetMap allows one lookup per second).
+  const [areaNames, setAreaNames] = useState<Record<string, string | null>>({});
+  useEffect(() => {
+    if (!day) return;
+    let cancelled = false;
+    const todo = day.stops.filter((s) => !s.placeName && !(stopKey(s) in areaNames));
+    void (async () => {
+      for (const s of todo) {
+        if (cancelled) return;
+        const name = await fetch(`/api/workforce/tracking/place?lat=${s.lat}&lon=${s.lon}`)
+          .then((r) => (r.ok ? r.json() : { name: null }))
+          .then((j: { name?: string | null }) => j.name ?? null)
+          .catch(() => null);
+        if (!cancelled) setAreaNames((prev) => ({ ...prev, [stopKey(s)]: name }));
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run per loaded day, not per name found
+  }, [day]);
+  const stopName = useCallback((s: Day360['stops'][number]) => s.placeName ?? areaNames[stopKey(s)] ?? null, [areaNames]);
+
   const openDay = (id: number) => { setEmployeeId(id); setTab('day'); };
 
   const toggle = async (e: TrackedEmployee) => {
@@ -146,10 +169,13 @@ export default function FieldTrackingPage() {
       route: day.route,
       start: pt(day.punchIn, 'Punch in'),
       end: pt(day.punchOut, 'Punch out'),
-      stops: day.stops.map((s) => ({ lat: s.lat, lon: s.lon, label: `Stop ${time(s.from)}–${time(s.to)} (${s.minutes} min)` })),
+      stops: day.stops.map((s) => {
+        const name = stopName(s);
+        return { lat: s.lat, lon: s.lon, label: `${name ? `${name} · ` : ''}Stop ${time(s.from)}–${time(s.to)} (${s.minutes} min)` };
+      }),
       visits: day.siteVisits.map((v) => ({ lat: v.lat, lon: v.lon, label: `${v.site} · ${time(v.checkIn)}` })),
     };
-  }, [day]);
+  }, [day, stopName]);
 
   if (denied) {
     return (
@@ -242,14 +268,14 @@ export default function FieldTrackingPage() {
               <div className="grid gap-4 lg:grid-cols-2">
                 <SectionCard title="Timeline">
                   <ol className="space-y-3 text-sm">
-                    {timeline(day).map((t, i) => (
+                    {timeline(day, stopName).map((t, i) => (
                       <li key={i} className="flex gap-3">
                         <span className="w-14 shrink-0 text-xs font-semibold text-[var(--text-muted)]">{time(t.at)}</span>
                         <span className="mt-0.5 shrink-0 text-[var(--text-muted)]">{t.icon}</span>
                         <span className="text-[var(--text-primary)]">{t.text}</span>
                       </li>
                     ))}
-                    {timeline(day).length === 0 && <li className="text-[var(--text-muted)]">Nothing recorded for this day.</li>}
+                    {timeline(day, stopName).length === 0 &&<li className="text-[var(--text-muted)]">Nothing recorded for this day.</li>}
                   </ol>
                 </SectionCard>
                 <SectionCard title="Checks">
@@ -322,10 +348,18 @@ function CheckRow({ label, punch }: { label: string; punch: Punch | null }) {
   );
 }
 
-function timeline(day: Day360) {
+/** Cache key for a stop's area name — the position rounded to ~110 m, same as the server's. */
+function stopKey(s: { lat: number; lon: number }) {
+  return `${Math.round(s.lat * 1000) / 1000},${Math.round(s.lon * 1000) / 1000}`;
+}
+
+function timeline(day: Day360, stopName: (s: Day360['stops'][number]) => string | null) {
   const items: { at: string; text: string; icon: React.ReactNode }[] = [];
   if (day.punchIn) items.push({ at: day.punchIn.at, text: `Punch in (${day.punchIn.source === 'hrms' ? 'web' : day.punchIn.source})`, icon: <MapPin size={14} /> });
-  for (const s of day.stops) items.push({ at: s.from, text: `Stopped ${s.minutes} min`, icon: <Timer size={14} /> });
+  for (const s of day.stops) {
+    const name = stopName(s);
+    items.push({ at: s.from, text: `Stopped ${s.minutes} min${name ? ` — ${name}` : ''}`, icon: <Timer size={14} /> });
+  }
   for (const v of day.siteVisits) items.push({ at: v.checkIn, text: `Site visit: ${v.site} — ${v.purpose}${v.checkOut ? ` (until ${time(v.checkOut)})` : ''}`, icon: <Building2 size={14} /> });
   for (const g of day.gaps) items.push({ at: g.from, text: `No location for ${g.minutes} min (phone locked, browser closed or no signal)`, icon: <AlertTriangle size={14} /> });
   if (day.punchOut) items.push({ at: day.punchOut.at, text: `Punch out — ${day.km.toFixed(1)} km travelled`, icon: <RouteIcon size={14} /> });

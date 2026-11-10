@@ -17,6 +17,7 @@
 
 import { prisma } from './prisma';
 import { distanceMeters } from './haversine';
+import { nameStops } from './stopNames';
 import { fromIstWallClock, istWallClock, loadEffectiveIn, loadEffectiveOut, utcMidnight } from './attendancePunch';
 
 export const PING_INTERVAL_SECONDS = 5 * 60;
@@ -106,7 +107,7 @@ export function findStops(points: { lat: number; lon: number; at: Date }[]): Sto
 /** Everything the Day 360 view shows for one employee and one IST date. */
 export async function dayRoute(companyId: number, employeeId: number, date: Date) {
   const { from, to } = istDayBounds(date);
-  const [employee, pings, sources, visits, petrol] = await Promise.all([
+  const [employee, pings, sources, visits, petrol, sites] = await Promise.all([
     prisma.employee.findFirst({
       where: { id: employeeId, companyId },
       select: {
@@ -131,6 +132,11 @@ export async function dayRoute(companyId: number, employeeId: number, date: Date
     prisma.petrolAllowanceEntry.findMany({
       where: { employeeId, travelDate: date },
       select: { km: true, status: true, vehicleType: true, eligibleAmount: true },
+    }),
+    // Masters › Sites with a location — used to name the stops.
+    prisma.site.findMany({
+      where: { companyId, isActive: true, deletedAt: null, latitude: { not: null }, longitude: { not: null } },
+      select: { name: true, latitude: true, longitude: true, radiusMeters: true },
     }),
   ]);
   if (!employee) return null;
@@ -173,6 +179,17 @@ export async function dayRoute(companyId: number, employeeId: number, date: Date
 
   const claimedKm = petrol.reduce((s, e) => s + Number(e.km), 0);
   const job = employee.jobInfos[0];
+  const siteVisits = visits.map((v) => ({
+    id: v.id, site: v.site.name, purpose: v.purpose, outcome: v.outcome, status: v.status,
+    checkIn: v.checkInTime.toISOString(), checkOut: v.checkOutTime?.toISOString() ?? null,
+    lat: Number(v.checkInLat), lon: Number(v.checkInLon),
+  }));
+  // Stops named from site visits and Masters › Sites; the rest get an area name later (page → /tracking/place).
+  const stops = nameStops(
+    findStops(pts),
+    sites.map((s) => ({ name: s.name, lat: Number(s.latitude), lon: Number(s.longitude), radiusM: s.radiusMeters })),
+    siteVisits,
+  );
   return {
     employee: {
       id: employee.id, code: employee.employeeCode, name: `${employee.firstName} ${employee.lastName ?? ''}`.trim(),
@@ -181,12 +198,8 @@ export async function dayRoute(companyId: number, employeeId: number, date: Date
     },
     date: date.toISOString().slice(0, 10),
     punchIn, punchOut, dutyMinutes,
-    route, km, stops: findStops(pts), gaps,
-    siteVisits: visits.map((v) => ({
-      id: v.id, site: v.site.name, purpose: v.purpose, outcome: v.outcome, status: v.status,
-      checkIn: v.checkInTime.toISOString(), checkOut: v.checkOutTime?.toISOString() ?? null,
-      lat: Number(v.checkInLat), lon: Number(v.checkInLon),
-    })),
+    route, km, stops, gaps,
+    siteVisits,
     petrol: petrol.length ? {
       claimedKm: Math.round(claimedKm * 100) / 100,
       status: petrol.map((e) => e.status).join(', '),
