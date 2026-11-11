@@ -47,7 +47,7 @@
 #   kun-hrms       Kun HRMS    kunhrms.sukierp.com   kun-hrms      .../kun-app:latest
 #   hrmsdemo       HRMS demo   hrmsdemo.sukierp.com  hrmsdemo      .../hrmsdemo-app:latest
 #   acehrms        ACE HRMS    acehrms.sukierp.com   acehrms       .../acehrms-app:latest
-#   neo-heights-hrms Neo Heights neohrms.sukierp.com neo-heights-hrms .../neo-heights-hrms-app:latest (ace branch, added 2026-11-06)
+#   neo-heights-hrms Neo Heights neohrms.sukierp.com neo-heights-hrms .../neo-heights-hrms-app:latest (client branch, added 2026-11-06)
 #
 # Each host deploy agent watches only its own registry path, so which tag this
 # pipeline moves IS the choice of what gets deployed. Pick it on Run pipeline:
@@ -61,9 +61,17 @@
 #   all             deploy to Suki HRMS, Kun HRMS and the demo (NOT ACE)
 #
 # Which branch may deploy where (changed 2026-10-25):
-#   main   suki-hrms, kun-hrms, hrmsdemo, both, all
-#   ace    acehrms only (ACE runs its own code line, the `ace` branch)
-#   any other branch: none only
+#   default branch (main)   suki-hrms, kun-hrms, hrmsdemo, both, all. Never a client.
+#   any other branch        acehrms, neo-heights-hrms (the client targets). Never a
+#                           default-line target.
+#   none                    always allowed.
+# Which branch a client runs on is set in Ostia (the CI/CD console), not here:
+# developers may create any branch and map a client to it in Ostia, with no edit
+# to this file. (Changed 2026-11-11: Neo Heights moved to branch `neohrms` and its
+# build failed because only `ace` was hardcoded.) To add a client, add its target
+# to CLIENT_TARGETS in the build job. This file must be identical on main and on
+# every client branch. The host file /etc/stack-ops/<stack>.conf ALLOWED_REFS must
+# also list the branch.
 #
 # The same variable picks whose ops jobs appear on an OPS_ONLY=1 pipeline.
 # Kun HRMS's ops jobs are named `kun-hrms:<task>`; the broker routes on that
@@ -99,8 +107,10 @@ variables:
       deploy nothing. suki-hrms = hrms.sukierp.com. kun-hrms =
       kunhrms.sukierp.com. hrmsdemo = hrmsdemo.sukierp.com. acehrms =
       acehrms.sukierp.com. both = Suki HRMS and Kun HRMS. all = Suki HRMS,
-      Kun HRMS and the demo (not ACE). Branch main may deploy everything
-      except acehrms; branch ace may deploy acehrms only.
+      Kun HRMS and the demo (not ACE). The default branch may deploy
+      suki-hrms, kun-hrms, hrmsdemo, both and all, never a client. Any other
+      branch may deploy acehrms or neo-heights-hrms only (client branches are
+      mapped in Ostia).
       With OPS_ONLY=1 it picks whose database/ops jobs are offered.
   REGISTRY: registry.sukierp.com
   # Registry paths are lowercase; the GitLab namespace (RoshiniV) is not.
@@ -153,9 +163,10 @@ security:tests:
 # BUILD -- one image, pushed to the registry, tagged with the commit SHA.
 # :latest is published only on a deliberately-triggered pipeline (Run pipeline,
 # API, trigger or schedule) with DEPLOY_TARGET set, because :latest is what the
-# deploy agent watches. A merge request pipeline cannot publish it, and each
-# branch may only publish its own deployments: main -> suki-hrms, kun-hrms,
-# hrmsdemo; ace -> acehrms (changed 2026-10-25). Any other branch: none.
+# deploy agent watches. A merge request pipeline cannot publish it, and the
+# default branch may publish only suki-hrms, kun-hrms, hrmsdemo, both, all; any
+# other branch only the client targets acehrms, neo-heights-hrms (changed
+# 2026-11-11; client branches are mapped in Ostia, see the header).
 # ---------------------------------------------------------------------------
 build:
   stage: build
@@ -195,17 +206,26 @@ build:
           echo "      cannot deploy. Use Run pipeline on the branch instead."
           exit 1
         fi
-        # Each branch deploys only its own sites, so ACE code never reaches
-        # Suki/Kun/demo and main code never reaches ACE.
+        # The default branch deploys only the default-line sites and every other
+        # branch only client sites, so client code never reaches Suki/Kun/demo
+        # and main code never reaches a client. Add a client = add one word to
+        # CLIENT_TARGETS (and map its branch in Ostia).
+        CLIENT_TARGETS="acehrms neo-heights-hrms"
+        IS_CLIENT=no
+        for t in $CLIENT_TARGETS; do [ "$t" = "$DEPLOY_TARGET" ] && IS_CLIENT=yes; done
         BRANCH="${CI_COMMIT_BRANCH:-$CI_COMMIT_REF_NAME}"
         case "$BRANCH:$DEPLOY_TARGET" in
           "$CI_DEFAULT_BRANCH":suki-hrms|"$CI_DEFAULT_BRANCH":kun-hrms|"$CI_DEFAULT_BRANCH":hrmsdemo|"$CI_DEFAULT_BRANCH":both|"$CI_DEFAULT_BRANCH":all) ;;
-          ace:acehrms|ace:neo-heights-hrms) ;;
           *)
-            echo "FAIL: branch '$BRANCH' may not deploy DEPLOY_TARGET=$DEPLOY_TARGET."
-            echo "      $CI_DEFAULT_BRANCH: suki-hrms, kun-hrms, hrmsdemo, both or all."
-            echo "      ace: acehrms or neo-heights-hrms only. Any other branch: none."
-            exit 1 ;;
+            # Any non-default BRANCH (not a tag) may deploy a client target.
+            if [ -n "$CI_COMMIT_BRANCH" ] && [ "$BRANCH" != "$CI_DEFAULT_BRANCH" ] && [ "$IS_CLIENT" = "yes" ]; then
+              :
+            else
+              echo "FAIL: branch '$BRANCH' may not deploy DEPLOY_TARGET=$DEPLOY_TARGET."
+              echo "      $CI_DEFAULT_BRANCH: suki-hrms, kun-hrms, hrmsdemo, both or all."
+              echo "      any other branch: $CLIENT_TARGETS only."
+              exit 1
+            fi ;;
         esac
         echo "deploying branch: $BRANCH @ $CI_COMMIT_SHORT_SHA"
         case "$DEPLOY_TARGET" in suki-hrms|both|all) TAGS="$TAGS,$IMAGE_BASE/app:latest" ;; esac
@@ -482,7 +502,7 @@ gitleaks:
   rules:
     - if: $OPS_ONLY == "1"
       when: never
-    - if: $CI_COMMIT_BRANCH == "ace" && $CI_PIPELINE_SOURCE =~ /^(web|api|trigger|schedule)$/ && $DEPLOY_TARGET == "acehrms"
+    - if: $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE =~ /^(web|api|trigger|schedule)$/ && $DEPLOY_TARGET == "acehrms"
 
 "neo-heights-hrms:deploy:verify":
   <<: *deploy_verify
@@ -493,7 +513,7 @@ gitleaks:
   rules:
     - if: $OPS_ONLY == "1"
       when: never
-    - if: $CI_COMMIT_BRANCH == "ace" && $CI_PIPELINE_SOURCE =~ /^(web|api|trigger|schedule)$/ && $DEPLOY_TARGET == "neo-heights-hrms"
+    - if: $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE =~ /^(web|api|trigger|schedule)$/ && $DEPLOY_TARGET == "neo-heights-hrms"
 
 # ---------------------------------------------------------------------------
 # OPS -- database, seed and rollback jobs, in the pipeline where developers
