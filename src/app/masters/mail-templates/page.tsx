@@ -209,6 +209,7 @@ export default function MailTemplatesPage() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [testTo, setTestTo] = useState('');
+  const [testCopies, setTestCopies] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
 
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -363,11 +364,12 @@ export default function MailTemplatesPage() {
     setSendingTest(true);
     try {
       const res = await fetch(`/api/masters/mail-templates/triggers/${selected}/test`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...toPayload(draft), to: testTo }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...toPayload(draft), to: testTo, includeCopies: testCopies }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) return toast.error(j.error ?? 'Test mail failed');
-      toast.success(`Test mail sent to ${testTo}`);
+      const copies = [j.cc ? `CC ${j.cc}` : '', j.bcc ? `BCC ${j.bcc}` : ''].filter(Boolean).join(' · ');
+      toast.success(`Test mail sent to ${testTo}${copies ? ` (${copies})` : testCopies ? ' — no CC / BCC with an email address to copy' : ''}`);
     } finally {
       setSendingTest(false);
     }
@@ -861,6 +863,21 @@ export default function MailTemplatesPage() {
                 <SectionCard title="Send a test" description="Sends what is on screen, with sample values, to one inbox.">
                   <div className="space-y-2">
                     <input value={testTo} onChange={(e) => setTestTo(e.target.value)} type="email" placeholder="you@yourcompany.com" className={inputCls} style={inputStyle} />
+                    {(() => {
+                      const n = draft.ccEmployees.length + draft.bccEmployees.length
+                        + [draft.cc, draft.bcc].join(',').split(',').map((s) => s.trim()).filter(Boolean).length;
+                      return (
+                        <label className="flex cursor-pointer items-start gap-2 text-xs" style={{ color: n ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+                          <input type="checkbox" className="mt-0.5" checked={testCopies && n > 0} disabled={!n} onChange={(e) => setTestCopies(e.target.checked)} />
+                          <span>
+                            Also send to CC / BCC
+                            <span className="block" style={{ color: 'var(--text-muted)' }}>
+                              {n ? `${n} ${n === 1 ? 'person' : 'people'} on the Trigger & Recipients tab — they will receive this test too` : 'Add CC / BCC on the Trigger & Recipients tab first'}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })()}
                     <Button size="sm" variant="secondary" onClick={() => void sendTest()} disabled={!testTo.trim() || sendingTest}>
                       <Send className="mr-1 h-3.5 w-3.5" /> {sendingTest ? 'Sending…' : 'Send test'}
                     </Button>

@@ -1,7 +1,11 @@
 /**
- * POST /api/masters/mail-templates/triggers/:code/test   Body: { to, subject, heading, body }
+ * POST /api/masters/mail-templates/triggers/:code/test
+ *   Body: { to, subject, heading, body, includeCopies?, cc?, bcc?, ccEmployeeIds?, bccEmployeeIds? }
  *   Sends the draft on screen, with sample values, to one address so the admin
  *   can check it in Outlook / Gmail. The subject is marked "[Test]".
+ *   With includeCopies, the CC / BCC on screen get it too — picked employees at
+ *   their official email, plus typed addresses — exactly as a real mail would.
+ *   → { ok, cc, bcc } (the addresses it actually went to).
  *
  * Masters → Mail Templates. Permission: masters.definition.edit (POST).
  */
@@ -12,8 +16,14 @@ import { getCompanyId } from '@/lib/companyScope';
 import { isMailConfigured } from '@/lib/email/mailTransport';
 import { sendEmail } from '@/lib/email/sendEmail';
 import { previewTrigger } from '@/lib/email/mail-triggers';
+import { joinIds, resolveCopy } from '@/lib/email/copy-recipients';
 
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+
+const ids = (v: unknown): number[] => (Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n > 0) : []);
+
+/** Typed addresses, keeping only well-formed ones. */
+const typed = (v: unknown): string => String(v ?? '').split(',').map((s) => s.trim()).filter((s) => EMAIL.test(s)).join(', ');
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ code: string }> }) {
   const permErr = await checkMasterPermission(request);
@@ -33,9 +43,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }, { forInbox: true });
   if ('error' in out) return NextResponse.json(out, { status: 404 });
 
-  // A test goes only to the address typed — never to the trigger's CC / BCC.
+  // CC / BCC only when asked — by default a test goes to the typed address alone.
+  // Employees are checked against the company inside resolveCopy.
+  const includeCopies = body.includeCopies === true;
+  const cc = includeCopies ? await resolveCopy(scope.companyId, typed(body.cc), joinIds(ids(body.ccEmployeeIds))) : undefined;
+  const bcc = includeCopies ? await resolveCopy(scope.companyId, typed(body.bcc), joinIds(ids(body.bccEmployeeIds))) : undefined;
+
   const res = await sendEmail({
     to,
+    ...(cc ? { cc } : {}),
+    ...(bcc ? { bcc } : {}),
     subject: `[Test] ${out.subject}`,
     text: out.text,
     html: out.html,
@@ -43,5 +60,5 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     ...(out.replyTo ? { replyTo: out.replyTo } : {}),
   });
   if (!res.ok) return NextResponse.json({ error: `Mail failed: ${res.error}` }, { status: 502 });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, cc: cc ?? null, bcc: bcc ?? null });
 }
