@@ -113,7 +113,7 @@ export async function GET(request: NextRequest) {
     const shift = d.shiftMaster
       ? { startTime: d.shiftMaster.startTime, endTime: d.shiftMaster.endTime, graceMinutes: d.shiftMaster.graceMinutes }
       : null;
-    const lom = computeLomMinutes(d.lateMinutes, d.earlyOutMinutes, shift, lomConfig ? { graceMinutesExempt: lomConfig.graceMinutesExempt, dailyLomCap: lomConfig.dailyLomCap } : null, excusedMinutesFor(permissionExcused, d.employeeId, d.date));
+    const lom = computeLomMinutes(d.lateMinutes, d.earlyOutMinutes, shift, lomConfig ? { graceMinutesExempt: lomConfig.graceMinutesExempt, dailyLomCap: lomConfig.dailyLomCap } : null, excusedMinutesFor(permissionExcused, d.employeeId, d.date), d.workingMinutes);
     lomByEmp.set(d.employeeId, (lomByEmp.get(d.employeeId) ?? 0) + lom);
     const otPay = computeOtPayableMinutes(
       d.otMinutesCalculated,

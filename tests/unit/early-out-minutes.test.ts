@@ -52,9 +52,11 @@ describe('early-out minutes', () => {
 describe('night shift 22:00–06:00 — late / early / OT on the shift that started the evening before', () => {
   const night = shift('22:00', '06:00');
 
-  it('in 23:30, out 08:00 next morning: 90 late, 0 early, 120 OT, 510 worked', () => {
+  it('in 23:30, out 08:00 next morning: 90 late, 0 early, 30 OT, 510 worked', () => {
     const r = deriveStatusAndMinutes(null, at(2, '23:30'), at(3, '08:00'), night, 0, null, true);
-    expect(r).toMatchObject({ lateMinutes: 90, earlyOutMinutes: 0, otMinutes: 120, workingMinutes: 510, status: 'Present' });
+    // Stayed 120 past 06:00 against 90 late: the late arrival is made up (lateMadeUp,
+    // 2026-11-11), so OT is time worked beyond the 480-min shift, 510 − 480 = 30.
+    expect(r).toMatchObject({ lateMinutes: 90, earlyOutMinutes: 0, otMinutes: 30, workingMinutes: 510, status: 'Present' });
   });
 
   it('in 00:30 (after midnight), out 06:30: 150 late, 0 early, 30 OT, 360 worked', () => {

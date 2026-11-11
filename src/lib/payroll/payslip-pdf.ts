@@ -250,7 +250,7 @@ async function lomMinutesFor(d: PayslipData): Promise<number> {
     const excused = await getApprovedPermissionMinutes([d.employeeId], start, end);
     let minutes = 0;
     for (const day of days) {
-      minutes += computeLomMinutes(Number(day.lateMinutes ?? 0), Number(day.earlyOutMinutes ?? 0), day.shiftMaster, lite, excusedMinutesFor(excused, d.employeeId, day.date));
+      minutes += computeLomMinutes(Number(day.lateMinutes ?? 0), Number(day.earlyOutMinutes ?? 0), day.shiftMaster, lite, excusedMinutesFor(excused, d.employeeId, day.date), day.workingMinutes);
     }
     return minutes;
   } catch {

@@ -53,7 +53,7 @@ import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from './weeklyOff';
 import type { BiometricAttendanceImport } from '@prisma/client';
 import { getFreeHoursPerMonthForEmployee } from './permissionPolicy';
 import { appMergeEnabled, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
-import { parseShiftTime, HALF_DAY_THRESHOLD_MINUTES } from './attendanceCalc';
+import { parseShiftTime, HALF_DAY_THRESHOLD_MINUTES, lateMadeUp } from './attendanceCalc';
 
 // Shared with the Daily Attendance edit modal's live status suggestion —
 // one threshold, so a hand-corrected day lands on the same status a sync would.
@@ -341,11 +341,6 @@ export function deriveStatusAndMinutes(
     // minimum-to-qualify threshold, not a deduction), then it's optionally
     // capped at maxOtHoursPerDay.
     const clockExcess = minutesAfterShiftEnd(inTime, outTime, shift);
-    const excessMinutes = clockExcess !== null
-      ? Math.max(0, clockExcess)
-      : Math.max(0, workingMinutes - shift.standardMinutes);
-    let otMinutes = overtimeAllowed && excessMinutes >= otThresholdMinutes ? excessMinutes : 0;
-    if (maxOtMinutesPerDay !== null) otMinutes = Math.min(otMinutes, maxOtMinutesPerDay);
 
     // Late = RAW punch-in time of day minus shift start — only computable
     // when a real shift is assigned; the flat 8-hour fallback has no
@@ -369,6 +364,20 @@ export function deriveStatusAndMinutes(
     // alone read a 2:28 am exit from a 14:00–22:00 shift as 1172 minutes early.
     const afterShiftEnd = minutesAfterShiftEnd(inTime, outTime, shift);
     const earlyOutMinutes = afterShiftEnd !== null ? Math.max(0, -afterShiftEnd) : 0;
+
+    // A late arrival made up by staying late (lateMadeUp, attendanceCalc.ts): the
+    // stay-late time first covers the late minutes, so only time worked beyond the
+    // full shift is OT — the same minutes are never both excused from LOM and paid.
+    const madeUp = window !== null && lateMadeUp({
+      lateMinutes, earlyOutMinutes, workedMinutes: workingMinutes, shiftMinutes: shift.standardMinutes, graceMinutes: shift.graceMinutes,
+    });
+    const excessMinutes = madeUp
+      ? Math.max(0, workingMinutes - shift.standardMinutes)
+      : clockExcess !== null
+        ? Math.max(0, clockExcess)
+        : Math.max(0, workingMinutes - shift.standardMinutes);
+    let otMinutes = overtimeAllowed && excessMinutes >= otThresholdMinutes ? excessMinutes : 0;
+    if (maxOtMinutesPerDay !== null) otMinutes = Math.min(otMinutes, maxOtMinutesPerDay);
 
     return {
       status: minutes >= HALF_DAY_THRESHOLD_HOURS * 60 ? 'Present' : minutes > 0 ? 'HalfDay' : 'Absent',

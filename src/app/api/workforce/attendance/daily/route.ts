@@ -208,7 +208,7 @@ export async function GET(request: NextRequest) {
     // An HR-set override replaces the approved-request sum for the day.
     const permissionExcusedMinutes =
       r.permissionOverrideMinutes ?? excusedMinutesFor(permissionExcused, r.employeeId, r.date);
-    const lomMinutes = computeLomMinutes(r.lateMinutes, r.earlyOutMinutes, shift, lomConfig ? { graceMinutesExempt: lomConfig.graceMinutesExempt, dailyLomCap: lomConfig.dailyLomCap } : null, permissionExcusedMinutes);
+    const lomMinutes = computeLomMinutes(r.lateMinutes, r.earlyOutMinutes, shift, lomConfig ? { graceMinutesExempt: lomConfig.graceMinutesExempt, dailyLomCap: lomConfig.dailyLomCap } : null, permissionExcusedMinutes, r.workingMinutes);
     const otPayableMinutes = computeOtPayableMinutes(
       r.otMinutesCalculated,
       otPlan ? { applicableAfterMinutes: otPlan.applicableAfterMinutes, maxOtHoursPerDay: otPlan.maxOtHoursPerDay, roundingSlabMinutes: otPlan.roundingSlabMinutes } : null,

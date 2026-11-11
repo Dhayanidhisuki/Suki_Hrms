@@ -704,7 +704,8 @@ export async function calculatePayrollRun(payrollRunId: number) {
           Number(d.earlyOutMinutes ?? 0),
           d.shiftMaster,
           lomCfgLite,
-          excusedMinutesFor(permissionExcused, emp.id, d.date)
+          excusedMinutesFor(permissionExcused, emp.id, d.date),
+          d.workingMinutes
         );
       }
     }

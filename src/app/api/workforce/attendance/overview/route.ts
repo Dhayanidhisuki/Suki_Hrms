@@ -226,7 +226,8 @@ export async function GET(request: NextRequest) {
       rec?.earlyOutMinutes ?? 0,
       shiftMasterForCalc,
       lomCfg,
-      Math.round((perm?.approvedHours ?? 0) * 60)
+      Math.round((perm?.approvedHours ?? 0) * 60),
+      rec?.workingMinutes ?? null
     );
     const shiftEndTod = shiftMasterForCalc ? parseShiftTime(shiftMasterForCalc.endTime) : undefined;
     const otPayableMinutes = computeOtPayableMinutes(rec?.otMinutesCalculated ?? 0, otCfg, shiftEndTod);

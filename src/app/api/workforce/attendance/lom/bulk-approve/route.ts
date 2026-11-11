@@ -103,7 +103,8 @@ export async function POST(request: NextRequest) {
         record.earlyOutMinutes,
         record.shiftMaster,
         lomConfigByCompany.get(record.employee.companyId) ?? null,
-        excusedMinutesFor(permissionExcused, record.employeeId, record.date)
+        excusedMinutesFor(permissionExcused, record.employeeId, record.date),
+        record.workingMinutes
       );
 
       await prisma.dailyAttendance.update({

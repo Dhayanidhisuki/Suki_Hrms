@@ -87,7 +87,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     record.earlyOutMinutes,
     record.shiftMaster,
     lomConfig ? { graceMinutesExempt: lomConfig.graceMinutesExempt, dailyLomCap: lomConfig.dailyLomCap } : null,
-    excusedMinutesFor(permissionExcused, record.employeeId, record.date)
+    excusedMinutesFor(permissionExcused, record.employeeId, record.date),
+    record.workingMinutes
   );
   const approvedMinutes = parsed.data.approvedMinutes ?? defaultApproved;
 
