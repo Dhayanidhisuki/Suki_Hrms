@@ -54,7 +54,16 @@ const USAGE_DEF: FilterDef<UsageRow> = {
   ],
 };
 
-const hrs = (n: number) => `${Number(n).toFixed(2).replace(/\.00$/, '')}h`;
+// Hours are stored as decimal hours (0.5 = 30 min); show them as h/min so
+// "0.5h" isn't misread as 50 minutes.
+function hrs(hours: number | string): string {
+  const total = Math.round(Number(hours) * 60);
+  if (!Number.isFinite(total)) return '—';
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
 
 export default function PermissionPolicyPage() {
   const toast = useToast();

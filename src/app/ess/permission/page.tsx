@@ -58,7 +58,16 @@ interface Allowance {
   month: string;
 }
 
-const hrs = (n: number) => `${Number(n).toFixed(2).replace(/\.00$/, '')}h`;
+// Hours are stored as decimal hours (0.5 = 30 min); show them as h/min so
+// "0.50" isn't misread as 50 minutes.
+function hrs(hours: number | string): string {
+  const total = Math.round(Number(hours) * 60);
+  if (!Number.isFinite(total)) return '—';
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
 
 /**
  * fromTime/toTime as HH:mm → decimal hours, rounded the same way the API
@@ -133,7 +142,7 @@ function PermissionRequestsInner() {
     { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString() },
     { key: 'from', label: 'From', render: (r) => formatWallClockTime(r.fromTime) },
     { key: 'to', label: 'To', render: (r) => formatWallClockTime(r.toTime) },
-    { key: 'hours', label: 'Hours', render: (r) => Number(r.hours).toFixed(2) },
+    { key: 'hours', label: 'Hours', render: (r) => hrs(r.hours) },
     { key: 'reason', label: 'Reason', render: (r) => r.reason ?? '—' },
     {
       key: 'status',
@@ -143,7 +152,7 @@ function PermissionRequestsInner() {
     {
       key: 'allowance',
       label: 'Allowance',
-      render: (r) => (r.status === 'approved' && r.exceedsAllowance ? `Exceeds by ${Number(r.excessHours).toFixed(2)}h` : r.rejectionReason ?? '—'),
+      render: (r) => (r.status === 'approved' && r.exceedsAllowance ? `Exceeds by ${hrs(r.excessHours)}` : r.rejectionReason ?? '—'),
     },
   ];
 
@@ -302,6 +311,15 @@ function PermissionModal({
             className="form-control"
           />
         </div>
+
+        {/* Grace already excuses the first few minutes after shift start, and
+            the whole requested span counts against the monthly allowance — so
+            a late-arrival request only needs to cover the time beyond grace. */}
+        <Alert tone="info">
+          Coming in late? Your shift&apos;s grace minutes already cover the start of the shift, so apply only for the
+          time after grace. For example, with a 9:30 shift and 20 min grace, arriving at 10:00 needs permission from
+          9:50 to 10:00 (10 min), not 9:30 to 10:00. The full time you request is taken from your monthly allowance.
+        </Alert>
 
         <div className="grid grid-cols-2 gap-4">
           <div>

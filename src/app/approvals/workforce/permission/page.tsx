@@ -62,6 +62,17 @@ function formatWallClockTime(iso: string): string {
   return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
 }
 
+// Hours are stored as decimal hours (0.5 = 30 min); show them as h/min so
+// "0.50" isn't misread as 50 minutes.
+function formatDuration(hours: number | string): string {
+  const total = Math.round(Number(hours) * 60);
+  if (!Number.isFinite(total)) return '—';
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
 function usePermissionQueue(scope: 'manager' | 'hr' | 'actioned', employeeId: number | null) {
   const [records, setRecords] = useState<PermissionRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -139,7 +150,7 @@ function PermissionQueueSection({
     // Only the HR stage reports the allowance overshoot; the manager stage
     // just advances the request, so there is nothing to warn about there.
     if (data.exceedsAllowance) {
-      toast.warning(`Approved — this pushes the employee ${Number(data.excessHours).toFixed(2)}h over their monthly free allowance. Handle the excess as an LOP adjustment.`);
+      toast.warning(`Approved — this pushes the employee ${formatDuration(data.excessHours)} over their monthly free allowance. Handle the excess as an LOP adjustment.`);
     } else {
       toast.success('Permission approved.');
     }
@@ -151,7 +162,7 @@ function PermissionQueueSection({
     { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString() },
     { key: 'from', label: 'From', render: (r) => formatWallClockTime(r.fromTime) },
     { key: 'to', label: 'To', render: (r) => formatWallClockTime(r.toTime) },
-    { key: 'hours', label: 'Hours', render: (r) => Number(r.hours).toFixed(2) },
+    { key: 'hours', label: 'Hours', render: (r) => formatDuration(r.hours) },
     { key: 'reason', label: 'Reason', render: (r) => r.reason ?? '—' },
   ];
 
@@ -251,7 +262,7 @@ function PermissionHistorySection({ highlightKey }: { highlightKey?: number }) {
     { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString() },
     { key: 'from', label: 'From', render: (r) => formatWallClockTime(r.fromTime) },
     { key: 'to', label: 'To', render: (r) => formatWallClockTime(r.toTime) },
-    { key: 'hours', label: 'Hours', render: (r) => Number(r.hours).toFixed(2) },
+    { key: 'hours', label: 'Hours', render: (r) => formatDuration(r.hours) },
     {
       key: 'status',
       label: 'Status',
