@@ -17,7 +17,28 @@ import { CalendarClock, Eye, Mail, Send, Users, UserRound } from 'lucide-react';
 import {
   Alert, Button, Checkbox, InlineSelect, MultiSelect, OverlayModal, PageHeader, SectionCard, StatusBadge, useToast,
 } from '@/components/ui';
-import TimeSelect from '@/components/ui/TimeSelect';
+/**
+ * Plain time box (type or pick). The shared clock-dial TimeSelect opens a
+ * popup that the next card paints over (each .card is its own stacking
+ * layer), hiding its OK button — so the time could never be confirmed here.
+ */
+function TimeInput({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  return (
+    <div>
+      <input
+        type="time"
+        step={60}
+        className="form-control h-9 w-full text-sm tabular-nums"
+        value={value}
+        onChange={(e) => { if (/^\d{2}:\d{2}$/.test(e.target.value)) onChange(e.target.value); }}
+        aria-label={label}
+      />
+      {/^\d{2}:\d{2}$/.test(value) && (
+        <span className="mt-0.5 block text-[11px]" style={{ color: 'var(--text-muted)' }}>{fmt12(value)} IST</span>
+      )}
+    </div>
+  );
+}
 
 type Kind = 'EMP_DAILY' | 'HR_DAILY' | 'WEEKLY';
 
@@ -283,7 +304,7 @@ export default function AttendanceMailPage() {
         >
           <div className={`space-y-3 ${s.employeeDailyEnabled ? '' : 'opacity-60'}`}>
             <div className="grid grid-cols-2 gap-3">
-              <div><Label>Send at</Label><TimeSelect value={s.employeeDailyTime} onChange={(v) => set('employeeDailyTime', v)} /></div>
+              <div><Label>Send at</Label><TimeInput value={s.employeeDailyTime} onChange={(v) => set('employeeDailyTime', v)} label="Employee mail send time" /></div>
               <div>
                 <Label>Report for</Label>
                 <InlineSelect fullWidth value={s.employeeDailyFor} options={FOR_OPTIONS} onChange={(v) => set('employeeDailyFor', v)} ariaLabel="Employee mail reports" />
@@ -320,7 +341,7 @@ export default function AttendanceMailPage() {
         >
           <div className={`space-y-3 ${s.hrDailyEnabled ? '' : 'opacity-60'}`}>
             <div className="grid grid-cols-2 gap-3">
-              <div><Label>Send at</Label><TimeSelect value={s.hrDailyTime} onChange={(v) => set('hrDailyTime', v)} /></div>
+              <div><Label>Send at</Label><TimeInput value={s.hrDailyTime} onChange={(v) => set('hrDailyTime', v)} label="HR summary send time" /></div>
               <div>
                 <Label>Report for</Label>
                 <InlineSelect fullWidth value={s.hrDailyFor} options={FOR_OPTIONS} onChange={(v) => set('hrDailyFor', v)} ariaLabel="HR summary reports" />
@@ -390,7 +411,7 @@ export default function AttendanceMailPage() {
                 />
               </div>
             </div>
-            <div><Label>Send at</Label><TimeSelect value={s.weeklyTime} onChange={(v) => set('weeklyTime', v)} /></div>
+            <div><Label>Send at</Label><TimeInput value={s.weeklyTime} onChange={(v) => set('weeklyTime', v)} label="Weekly report send time" /></div>
             <div className="flex flex-col items-start gap-2">
               <Label>Send to</Label>
               <Checkbox checked={s.weeklyToEmployees} onChange={(v) => set('weeklyToEmployees', v)} label="Each employee (their own week)" />
@@ -450,6 +471,22 @@ export default function AttendanceMailPage() {
           </div>
         )}
       </SectionCard>
+
+      {dirty && (
+        <div
+          className="fixed bottom-4 left-4 right-4 z-40 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 shadow-lg md:left-auto md:max-w-xl"
+          style={{ borderColor: 'var(--primary)', background: 'var(--bg-card)' }}
+          role="status"
+        >
+          <span className="text-sm" style={{ color: 'var(--text-primary)' }}>
+            You have unsaved changes — mails follow the saved schedule only.
+          </span>
+          <div className="flex gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setS(JSON.parse(saved))}>Discard</Button>
+            <Button variant="primary" size="sm" loading={saving} disabled={needsMigration} onClick={save}>Save schedule</Button>
+          </div>
+        </div>
+      )}
 
       <OverlayModal
         open={!!preview}
