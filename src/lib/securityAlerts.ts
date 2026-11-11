@@ -19,7 +19,7 @@ export async function securityAlert(subject: string, lines: string[]): Promise<v
   const to = recipients();
   if (to.length === 0) return;
   try {
-    await sendEmail({ to: to.join(','), subject: `[Suki HRMS security] ${subject}`, text: body, sensitive: true });
+    await sendEmail({ to: to.join(','), subject: `[HRMS security] ${subject}`, text: body, sensitive: true });
   } catch (err) {
     console.error('[security-alert] could not send alert email', err);
   }

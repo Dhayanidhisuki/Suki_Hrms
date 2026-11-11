@@ -96,6 +96,7 @@ export const MASTER_PATH_TO_GROUP: Record<string, MasterGroup> = {
   '/api/masters/interview-processes': 'definition',
   '/api/masters/document-types': 'definition',
   '/api/masters/email-templates': 'definition',
+  '/api/masters/mail-templates': 'definition',
   '/api/masters/offer-templates': 'definition',
   '/api/masters/appointment-templates': 'definition',
   '/api/masters/other-joining-doc-types': 'definition',

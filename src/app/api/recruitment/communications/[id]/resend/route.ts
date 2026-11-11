@@ -21,12 +21,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!(await isMailConfigured())) {
     error = MAIL_NOT_CONFIGURED;
   } else {
-    const finished = await brandedEmail(original.eventType, original.body);
+    // Re-sent in the candidate's company branding as it is today.
+    const candidate = original.candidateId
+      ? await prisma.candidate.findUnique({ where: { id: original.candidateId }, select: { companyId: true } })
+      : null;
+    const finished = await brandedEmail(original.eventType, original.body, candidate?.companyId ?? null);
     const res = await sendEmail({
       to: original.toEmail,
       replyTo: finished.replyTo,
       subject: original.subject,
-      text: finished.text,
+      text: finished.textWithFooter,
       html: finished.html,
       attachments: finished.inline,
     });

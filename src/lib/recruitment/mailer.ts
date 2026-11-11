@@ -17,7 +17,8 @@ import { prisma } from '@/lib/prisma';
 import { readStoredFile } from '@/lib/file-storage';
 import { sendEmail } from '@/lib/email/sendEmail';
 import { isMailConfigured } from '@/lib/email/mailTransport';
-import { EMAIL_BRAND, LOGO_CID, cleanEmailText, renderEmailHtml } from './email-layout';
+import { brandedMail, getMailBrand } from '@/lib/email/branding';
+import { cleanEmailText } from './email-layout';
 
 /* ---------------------------------------------------------------- events */
 
@@ -65,12 +66,12 @@ const ALIASES: Record<string, string[]> = {
 export const PLACEHOLDERS = [
   'CandidateName', 'ApplicationNo', 'Department', 'Designation', 'InterviewLevel', 'InterviewType',
   'InterviewDate', 'InterviewTime', 'InterviewerName', 'MeetingLink', 'InterviewMode', 'JoinLink', 'Venue', 'ModeNote', 'JoiningDate', 'OfferNo', 'InternId', 'InternshipPeriod', 'MentorName',
-  'CompanyName', 'HRContact',
+  'CompanyName', 'HRContact', 'SignatureName',
 ] as const;
 
 /* -------------------------------------------------------- default templates */
 
-const SIGN = '\n\nRegards,\nHR Team\n{{CompanyName}}';
+const SIGN = '\n\nRegards,\n{{SignatureName}}\n{{CompanyName}}';
 const POSITION = 'Position: {{Designation}}\nDepartment: {{Department}}';
 // Mode-aware rows: only one of Meeting Link / Venue has a value, and an empty row is dropped from the email.
 const PLACE_ROWS = 'Mode: {{InterviewMode}}\nMeeting Link: {{JoinLink}}\nVenue: {{Venue}}';
@@ -114,45 +115,36 @@ export function renderPlaceholders(text: string, vars: Record<string, string>): 
     .replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? '');
 }
 
-let companyCache: { name: string; at: number } | null = null;
-async function companyName(): Promise<string> {
-  if (companyCache && Date.now() - companyCache.at < 5 * 60_000) return companyCache.name;
-  const c = await prisma.company.findFirst({ orderBy: { id: 'asc' }, select: { name: true } });
-  companyCache = { name: c?.name ?? '', at: Date.now() };
-  return companyCache.name;
-}
-
-let logoCache: Buffer | null | undefined;
-async function emailLogo(): Promise<Buffer | null> {
-  if (logoCache === undefined) {
-    logoCache = await readFile(path.join(process.cwd(), 'public', 'suki-logo-email.png')).catch(() => null);
-  }
-  return logoCache;
-}
-
-/** Everything that makes a body into a finished email: clean text, the branded HTML, the inline logo, and where replies go. */
-export async function brandedEmail(event: string, body: string) {
+/**
+ * Everything that makes a body into a finished email, in the sending company's
+ * branding (Masters → Mail Templates): clean text (what is logged), the text
+ * part with the footer, the branded HTML, the inline logo, and where replies go.
+ */
+export async function brandedEmail(event: string, body: string, companyId?: number | null) {
   const text = cleanEmailText(body);
-  const logo = await emailLogo();
+  const mail = await brandedMail(companyId, { heading: event, body: text });
   return {
     text,
-    html: renderEmailHtml({ heading: event, body: text, companyName: await companyName(), hasLogo: Boolean(logo) }),
-    inline: logo ? [{ filename: 'suki-logo.png', content: logo, contentType: 'image/png', cid: LOGO_CID }] : [],
-    replyTo: EMAIL_BRAND.email,
+    textWithFooter: mail.text,
+    html: mail.html,
+    inline: mail.attachments,
+    replyTo: mail.replyTo,
   };
 }
 
 const fmtDate = (d: Date | string | null | undefined) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 
 /** Values for every placeholder that can be derived from a candidate; `extra` adds/overrides. */
-export async function buildVars(candidateId: number, extra: Record<string, string> = {}): Promise<{ vars: Record<string, string>; email: string | null; departmentId: number | null; designationId: number | null }> {
+export async function buildVars(candidateId: number, extra: Record<string, string> = {}): Promise<{ vars: Record<string, string>; email: string | null; departmentId: number | null; designationId: number | null; companyId: number | null }> {
   const c = await prisma.candidate.findUnique({
     where: { id: candidateId },
     select: {
-      email: true, firstName: true, lastName: true, applicationNo: true, departmentId: true, designationId: true,
+      email: true, firstName: true, lastName: true, applicationNo: true, departmentId: true, designationId: true, companyId: true,
       department: { select: { name: true } }, designation: { select: { name: true } },
     },
   });
+  // The candidate's own company — every company's mails carry its own name and contact.
+  const brand = await getMailBrand(c?.companyId ?? null);
   const vars: Record<string, string> = {
     CandidateName: c ? `${c.firstName} ${c.lastName}`.trim() : '',
     ApplicationNo: c?.applicationNo ?? '',
@@ -162,11 +154,12 @@ export async function buildVars(candidateId: number, extra: Record<string, strin
     InterviewMode: '', JoinLink: '', Venue: '', ModeNote: '',
     InternId: '', InternshipPeriod: '', MentorName: '',
     JoiningDate: '', OfferNo: '', OfferValidUntil: '', DocumentList: '',
-    CompanyName: await companyName(),
-    HRContact: EMAIL_BRAND.email,
+    CompanyName: brand.companyName,
+    HRContact: brand.replyTo ?? '',
+    SignatureName: brand.signatureName,
     ...extra,
   };
-  return { vars, email: c?.email ?? null, departmentId: c?.departmentId ?? null, designationId: c?.designationId ?? null };
+  return { vars, email: c?.email ?? null, departmentId: c?.departmentId ?? null, designationId: c?.designationId ?? null, companyId: brand.companyId };
 }
 
 export { fmtDate };
@@ -255,7 +248,7 @@ export async function sendRecruitmentEmail(input: SendRecruitmentEmailInput): Pr
     const subject = renderPlaceholders(source.subject, built.vars).slice(0, 500);
     const extra = await templateAttachment(template?.attachmentUrl);
     const bodyText = renderPlaceholders(source.body, built.vars) + (extra?.link ? `\n\nAttachment: ${extra.link}` : '');
-    const finished = await brandedEmail(input.event, bodyText);
+    const finished = await brandedEmail(input.event, bodyText, built.companyId);
     const body = finished.text;
 
     let status: 'Sent' | 'Failed' = 'Failed';
@@ -269,7 +262,7 @@ export async function sendRecruitmentEmail(input: SendRecruitmentEmailInput): Pr
         ...(template?.bccRecipients ? { bcc: template.bccRecipients } : {}),
         subject,
         replyTo: finished.replyTo,
-        text: body,
+        text: finished.textWithFooter,
         html: finished.html,
         attachments: [...(input.attachments ?? []), ...(extra?.file ? [extra.file] : []), ...finished.inline],
       });

@@ -306,6 +306,13 @@ export const navigation: NavModule[] = [
         ],
       },
       {
+        // Every mail the system sends, in each company's own branding.
+        label: "Communication",
+        items: [
+          { label: "Mail Templates", href: "/masters/mail-templates", ready: true },
+        ],
+      },
+      {
         label: "Workflow & System",
         items: [
           { label: "Approval Workflows", href: "/masters/approval-chain", ready: true, tabs: [

@@ -21,6 +21,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { randomBytes, createHash } from 'node:crypto';
 import { prisma } from '@/lib/prisma';
 import { sendEmail } from '@/lib/email/sendEmail';
+import { brandAttachments, getMailBrand } from '@/lib/email/branding';
+import { brandShell, buttonHtml, footerText, paragraphHtml } from '@/lib/email/layout';
 import { clientIp, hit } from '@/lib/rateLimit';
 import { appBaseUrl } from '@/lib/appBaseUrl';
 
@@ -58,7 +60,7 @@ export async function POST(request: NextRequest) {
 async function issueResetLink(email: string, baseUrl: string) {
   const user = await prisma.user.findFirst({
     where: { email, isActive: true, deletedAt: null },
-    select: { id: true, email: true },
+    select: { id: true, email: true, companyId: true },
   });
   if (!user) return;
 
@@ -75,11 +77,25 @@ async function issueResetLink(email: string, baseUrl: string) {
 
   const resetLink = `${baseUrl}/reset-password?token=${rawToken}`;
 
+  // The user's own company branding and name — no product or company name is fixed here.
+  const brand = await getMailBrand(user.companyId);
+  const account = brand.companyName ? `${brand.companyName} HRMS` : 'HRMS';
+  const intro = `We received a request to reset your ${account} password.`;
+  const outro = "If you didn't request this, you can ignore this email — your password won't change.";
+  const inner = [
+    paragraphHtml(intro, brand),
+    buttonHtml('Reset your password', resetLink, brand),
+    paragraphHtml(`The link is valid for 1 hour. If the button doesn't work, copy this address into your browser:\n${resetLink}`, brand),
+    paragraphHtml(outro, brand),
+  ].join('');
+  const footer = footerText(brand);
   await sendEmail({
     to: user.email,
-    subject: 'Reset your Suki HRMS password',
-    text: `We received a request to reset your Suki HRMS password.\n\nReset it here (valid for 1 hour): ${resetLink}\n\nIf you didn't request this, you can ignore this email — your password won't change.`,
-    html: `<p>We received a request to reset your Suki HRMS password.</p><p><a href="${resetLink}">Reset your password</a> (valid for 1 hour).</p><p>If you didn't request this, you can ignore this email — your password won't change.</p>`,
+    subject: `Reset your ${account} password`,
+    text: `${intro}\n\nReset it here (valid for 1 hour): ${resetLink}\n\n${outro}${footer ? `\n\n--\n${footer}` : ''}`,
+    html: brandShell(brand, 'Password Reset', inner),
+    attachments: brandAttachments(brand),
+    ...(brand.replyTo ? { replyTo: brand.replyTo } : {}),
     sensitive: true,
   });
 }

@@ -14,6 +14,7 @@
 import { prisma } from '@/lib/prisma';
 import { sendEmail } from '@/lib/email/sendEmail';
 import { isMailConfigured } from '@/lib/email/mailTransport';
+import { brandedMail } from '@/lib/email/branding';
 import { employeeEmail, userEmail } from './mailer';
 
 export const GENERAL_APPROVER_ROLES = ['HR Admin', 'Company Admin'];
@@ -68,7 +69,7 @@ export async function resolveApprovers(
 }
 
 /** Sends one mail per address (deduplicated); returns how many were handed to the mail provider. */
-async function mailAll(addresses: (string | null | undefined)[], subject: string, text: string): Promise<number> {
+async function mailAll(companyId: number | null, heading: string, addresses: (string | null | undefined)[], subject: string, text: string): Promise<number> {
   const unique = [...new Set(addresses.map((a) => a?.trim().toLowerCase()).filter((a): a is string => !!a))];
   if (!unique.length) return 0;
   if (!(await isMailConfigured())) {
@@ -76,11 +77,11 @@ async function mailAll(addresses: (string | null | undefined)[], subject: string
     return 0;
   }
   let sent = 0;
+  // The requisition's company branding (Masters → Mail Templates).
+  const mail = await brandedMail(companyId, { heading, body: text });
   for (const to of unique) {
     try {
-      const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">${text
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</div>`;
-      const res = await sendEmail({ to, subject, text, html });
+      const res = await sendEmail({ to, subject, text: mail.text, html: mail.html, attachments: mail.attachments, ...(mail.replyTo ? { replyTo: mail.replyTo } : {}) });
       if (res.ok) sent++;
       else console.error('[recruitment-approval-mail]', to, res.error);
     } catch (e) {
@@ -113,6 +114,8 @@ export async function notifyRequisitionAwaiting(
     const approvers = await resolveApprovers(step, { companyId: r.companyId, excludeUserId: r.raisedByUserId });
     const requester = await userEmail(r.raisedByUserId);
     await mailAll(
+      r.companyId,
+      'Approval Needed',
       approvers.people.map((p) => p.email),
       `Approval needed — ${r.requisitionNo} ${r.title}`,
       [
@@ -140,12 +143,14 @@ export async function notifyRequisitionDecided(requisitionId: number, outcome: '
   try {
     const r = await prisma.manpowerRequisition.findUnique({
       where: { id: requisitionId },
-      select: { requisitionNo: true, title: true, raisedByUserId: true },
+      select: { requisitionNo: true, title: true, raisedByUserId: true, companyId: true },
     });
     const to = await userEmail(r?.raisedByUserId);
     if (!r || !to) return;
     const base = (process.env.APP_BASE_URL ?? '').replace(/\/+$/, '');
     await mailAll(
+      r.companyId,
+      `Requisition ${outcome}`,
       [to],
       `${r.requisitionNo} ${outcome.toLowerCase()} — ${r.title}`,
       outcome === 'Approved'

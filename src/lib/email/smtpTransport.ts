@@ -7,6 +7,7 @@
 
 import type { NotificationTransport, TransportResult, DeliveryRow } from '@/lib/platform/notification/transport';
 import { getMailTransport, mailFrom } from './mailTransport';
+import { brandedMail, type InlineAttachment } from './branding';
 
 /** Strip markup to readable text (paragraph/line breaks kept). */
 function plainText(s: string): string {
@@ -17,6 +18,16 @@ function plainText(s: string): string {
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/** "LEAVE_APPROVED" → "Leave Approved", the heading in the mail header. */
+export function eventHeading(code: string): string {
+  return code
+    .toLowerCase()
+    .split('_')
+    .filter(Boolean)
+    .map((w) => (w === 'wf' ? 'Workflow' : w === 'fnf' ? 'F&F' : w === 'ot' ? 'OT' : w[0].toUpperCase() + w.slice(1)))
+    .join(' ');
 }
 
 export const smtpTransport: NotificationTransport = {
@@ -30,6 +41,8 @@ export const smtpTransport: NotificationTransport = {
       }
       let text = d.renderedBody ?? '';
       let html: string | undefined;
+      let attachments: InlineAttachment[] = [];
+      let replyTo: string | undefined;
 
       // Visitor-pass events get the branded layout, built from the live pass.
       if (d.eventCode.startsWith('VISITOR_PASS_') && d.sourceEntityType === 'VISITOR_PASS' && d.sourceEntityId) {
@@ -41,21 +54,32 @@ export const smtpTransport: NotificationTransport = {
           passId: Number(d.sourceEntityId),
           greetingLine,
         }).catch(() => null);
-        if (mail) { html = mail.html; text = mail.text; }
+        if (mail) { html = mail.html; text = mail.text; attachments = mail.attachments; replyTo = mail.replyTo; }
       }
-      // Any other template stored with markup: send it as HTML rather than as
-      // text with the tags showing, keeping a stripped copy for text clients.
-      if (!html && /<\/?(p|br|div|table|ul|ol|li|strong|b|h[1-6])\b/i.test(text)) {
-        html = text;
-        text = plainText(text);
+      // Every other event: the company's branded layout (logo, colours, footer
+      // from Masters → Mail Templates) around the template's body. A body
+      // stored with markup goes in as HTML; plain text is laid out.
+      if (!html) {
+        const hasMarkup = /<\/?(p|br|div|table|ul|ol|li|strong|b|h[1-6])\b/i.test(text);
+        const heading = eventHeading(d.eventCode);
+        const mail = await brandedMail(
+          d.companyId,
+          hasMarkup ? { heading, html: text, text: plainText(text) } : { heading, body: text },
+        );
+        html = mail.html;
+        text = mail.text;
+        attachments = mail.attachments;
+        replyTo = mail.replyTo;
       }
 
       const info = await transporter.sendMail({
         from: await mailFrom(),
         to,
+        ...(replyTo ? { replyTo } : {}),
         subject: d.renderedSubject ?? d.eventCode,
         text,
         ...(html ? { html } : {}),
+        ...(attachments.length ? { attachments } : {}),
       });
       return { ok: true, gatewayMessageId: String(info.messageId ?? '') };
     } catch (err) {

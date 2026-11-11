@@ -172,11 +172,18 @@ export async function POST(request: NextRequest) {
     `"TOTAL","",${s.total},${s.visitors},${s.foodCoupons}`,
   ];
   const { sendEmail } = await import('@/lib/email/sendEmail');
+  const { brandedMail } = await import('@/lib/email/branding');
+  const mail = await brandedMail(scope.companyId, {
+    heading: 'Visitor Food Coupons',
+    body: `Visitor pass & food-coupon summary for ${label}.\n\nTotal passes: ${s.total}\nVisitors: ${s.visitors}\nFood coupons: ${s.foodCoupons}\n\nPer-party breakup attached as CSV — use it for food-amount deduction against the supplier/customer.`,
+  });
   const result = await sendEmail({
     to: emails.join(','),
     subject: `Visitor food coupons — ${label}`,
-    text: `Visitor pass & food-coupon summary for ${label}.\n\nTotal passes: ${s.total}\nVisitors: ${s.visitors}\nFood coupons: ${s.foodCoupons}\n\nPer-party breakup attached as CSV — use it for food-amount deduction against the supplier/customer.`,
-    attachments: [{ filename: `visitor-food-${period}-${anchor.toISOString().slice(0, 10)}.csv`, content: Buffer.from(lines.join('\n'), 'utf8'), contentType: 'text/csv' }],
+    text: mail.text,
+    html: mail.html,
+    ...(mail.replyTo ? { replyTo: mail.replyTo } : {}),
+    attachments: [{ filename: `visitor-food-${period}-${anchor.toISOString().slice(0, 10)}.csv`, content: Buffer.from(lines.join('\n'), 'utf8'), contentType: 'text/csv' }, ...mail.attachments],
   });
   if (!result.ok) {
     return NextResponse.json({ error: `Mail failed: ${result.error}` }, { status: 502 });

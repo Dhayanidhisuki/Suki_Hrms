@@ -11,6 +11,8 @@
 
 import { prisma } from '@/lib/prisma';
 import { visitorMailHtml } from '@/lib/visitor-mail';
+import { brandAttachments, getMailBrand, type InlineAttachment } from '@/lib/email/branding';
+import { footerText } from '@/lib/email/layout';
 
 type Action = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 type Tone = 'success' | 'danger' | 'warning' | 'neutral';
@@ -56,7 +58,7 @@ export async function buildVisitorPassNotificationMail(opts: {
   passId: number;
   /** First line of the rendered body, e.g. "Dear Roshini," — reused as the greeting. */
   greetingLine?: string;
-}): Promise<{ html: string; text: string } | null> {
+}): Promise<{ html: string; text: string; attachments: InlineAttachment[]; replyTo?: string } | null> {
   const action = opts.eventCode.replace('VISITOR_PASS_', '') as Action;
   const copy = COPY[action];
   if (!copy) return null;
@@ -65,7 +67,6 @@ export async function buildVisitorPassNotificationMail(opts: {
     where: { id: opts.passId, companyId: opts.companyId },
     include: {
       personToMeet: { select: { firstName: true, lastName: true } },
-      company: { select: { name: true } },
     },
   });
   if (!pass) return null;
@@ -74,7 +75,8 @@ export async function buildVisitorPassNotificationMail(opts: {
     : null;
 
   const host = `${pass.personToMeet.firstName} ${pass.personToMeet.lastName}`.trim();
-  const companyName = pass.company?.name ?? 'Suki HRMS';
+  const brand = await getMailBrand(opts.companyId);
+  const companyName = brand.companyName;
   const rows = [
     { label: 'Visitor', value: pass.visitorName },
     { label: 'Pass No', value: pass.gatePassNo },
@@ -90,8 +92,7 @@ export async function buildVisitorPassNotificationMail(opts: {
   const path = action === 'SUBMITTED' ? '/approvals/visitor/pass' : '/ess/visitor-request';
   const greeting = (opts.greetingLine ?? '').trim() || 'Hello,';
 
-  const html = visitorMailHtml({
-    companyName,
+  const html = visitorMailHtml(brand, {
     heading: copy.heading,
     greeting,
     intro: copy.intro,
@@ -110,6 +111,7 @@ export async function buildVisitorPassNotificationMail(opts: {
     base ? `${copy.cta}: ${base}${path}` : copy.footer,
     '',
     `Regards,\n${companyName}`,
-  ].join('\n');
-  return { html, text };
+    footerText(brand) ? `\n--\n${footerText(brand)}` : '',
+  ].join('\n').trim();
+  return { html, text, attachments: brandAttachments(brand), ...(brand.replyTo ? { replyTo: brand.replyTo } : {}) };
 }

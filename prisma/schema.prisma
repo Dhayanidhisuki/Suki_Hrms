@@ -9735,6 +9735,37 @@ model BankMailDispatch {
   @@map("BankMailDispatch")
 }
 
+// The look of every outgoing email, per company: the logo in the header, the
+// accent colours, the signature and the footer lines. Set in Masters → Mail
+// Templates. Every field is optional — an empty one falls back to the Company
+// record (name, address, phone, email, logo), and a line with nothing in it
+// is left out of the mail. Nothing about any company is hard-coded in the
+// mail layout (src/lib/email/layout.ts).
+model MailBranding {
+  id               Int      @id @default(autoincrement())
+  companyId        Int      @unique
+  // Mail header logo (PNG/JPG). Null → the company logo, else the company name as text.
+  logoFilePath     String?  @db.NVarChar(500)
+  showLogo         Boolean  @default(true)
+  accentColor      String?  @db.NVarChar(9) // header rule, buttons — "#1D91FF"
+  headingColor     String?  @db.NVarChar(9) // heading, table labels — "#0B1A55"
+  signatureName    String?  @db.NVarChar(100) // "HR Team"
+  replyTo          String?  @db.NVarChar(200)
+  footerName       String?  @db.NVarChar(150) // legal name; null → Company.name
+  footerAddress    String?  @db.NVarChar(500) // null → Company address lines
+  footerPhone      String?  @db.NVarChar(30)
+  footerEmail      String?  @db.NVarChar(120)
+  footerWebsite    String?  @db.NVarChar(120)
+  footerCin        String?  @db.NVarChar(40)
+  footerNote       String?  @db.NVarChar(300) // e.g. "This is an automated message — please do not reply."
+  showFooter       Boolean  @default(true)
+  updatedByUserId  Int?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("MailBranding")
+}
+
 model MailSettings {
   id                   Int       @id @default(autoincrement())
   companyId            Int       @unique
