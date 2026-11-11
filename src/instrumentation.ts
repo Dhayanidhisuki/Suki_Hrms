@@ -52,4 +52,9 @@ export async function register() {
   // it) runs by itself — HR only needs the manual button for a catch-up.
   const { startLeaveCreditScheduler } = await import('./lib/leaveCreditScheduler');
   startLeaveCreditScheduler();
+
+  // Daily / weekly attendance mails at the times HR sets on Workforce →
+  // Attendance → Attendance Mail (ATTENDANCE_MAIL_SCHEDULER=off to disable).
+  const { startAttendanceMailScheduler } = await import('./lib/attendanceMail/scheduler');
+  startAttendanceMailScheduler();
 }

@@ -471,6 +471,8 @@ export const navigation: NavModule[] = [
           { label: "Field Tracking", href: "/workforce/attendance/field-tracking", ready: true },
           // Face photos each in-app punch selfie is compared with; HR reviews what employees send (needs workforce.face.manage).
           { label: "Face Enrollment", href: "/workforce/attendance/face-enrollment", ready: true },
+          // When the daily employee mail, HR/admin summary and weekly report go out (workforce.attendance.view / .edit).
+          { label: "Attendance Mail", href: "/workforce/attendance/mail-schedule", ready: true },
         ],
       },
       {

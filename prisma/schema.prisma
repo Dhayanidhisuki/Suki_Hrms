@@ -9821,3 +9821,64 @@ model MailSettings {
 
   @@map("MailSettings")
 }
+
+// Workforce → Attendance → Attendance Mail: when the automatic attendance
+// mails go out for a company, set by HR on that page (no backend constant).
+// One row per company; no row = every mail off. Times are IST "HH:mm";
+// day lists are comma-separated weekday numbers, 0 = Sunday … 6 = Saturday.
+model AttendanceMailSchedule {
+  id                   Int      @id @default(autoincrement())
+  companyId            Int      @unique
+  // Each employee's own day: punch in/out, worked, OT payable, LOM.
+  employeeDailyEnabled Boolean  @default(false)
+  employeeDailyTime    String   @default("21:15") @db.NVarChar(5)
+  employeeDailyFor     String   @default("TODAY") @db.NVarChar(10) // TODAY | YESTERDAY
+  employeeDailyDays    String   @default("1,2,3,4,5,6") @db.NVarChar(20)
+  // No employee mail for a day that is their weekly off or a holiday (unless they punched).
+  skipNonWorkingDays   Boolean  @default(true)
+  // Present / absent / mispunch / leave counts and lists for HR and admin.
+  hrDailyEnabled       Boolean  @default(false)
+  hrDailyTime          String   @default("10:30") @db.NVarChar(5)
+  hrDailyFor           String   @default("TODAY") @db.NVarChar(10) // TODAY | YESTERDAY
+  hrDailyDays          String   @default("1,2,3,4,5,6") @db.NVarChar(20)
+  hrRoleIds            String?  @db.NVarChar(500) // Role.id list: every active user with the role
+  hrExtraEmails        String?  @db.NVarChar(1000) // comma-separated
+  hrAttachExcel        Boolean  @default(true)
+  // Weekly report.
+  weeklyEnabled        Boolean  @default(false)
+  weekStartDay         Int      @default(1) // 1 = Monday to Sunday, 0 = Sunday to Saturday
+  weeklySendDay        Int      @default(6) // on the week's first day it covers the week just ended
+  weeklyTime           String   @default("18:00") @db.NVarChar(5)
+  weeklyToEmployees    Boolean  @default(true)
+  weeklyToHr           Boolean  @default(true) // same recipients as the HR daily summary
+  weeklyToManagers     Boolean  @default(false) // each reporting manager gets their own team
+  updatedByUserId      Int?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@map("AttendanceMailSchedule")
+}
+
+// One row per attendance-mail run. The unique runKey is how a scheduled run
+// claims its slot, so a mail never goes twice for the same day, across
+// restarts and across server instances. Test sends use a TEST-<epoch> key.
+model AttendanceMailLog {
+  id           Int       @id @default(autoincrement())
+  companyId    Int
+  kind         String    @db.NVarChar(12) // EMP_DAILY | HR_DAILY | WEEKLY
+  runKey       String    @db.NVarChar(40) // send date "YYYY-MM-DD", or TEST-<epoch ms>
+  reportFrom   DateTime  @db.Date
+  reportTo     DateTime  @db.Date
+  status       String    @default("RUNNING") @db.NVarChar(12) // RUNNING | SENT | PARTIAL | FAILED
+  sentCount    Int       @default(0)
+  failedCount  Int       @default(0)
+  noEmailCount Int       @default(0)
+  error        String?   @db.NVarChar(500)
+  isTest       Boolean   @default(false)
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+
+  @@unique([companyId, kind, runKey])
+  @@index([companyId, startedAt])
+  @@map("AttendanceMailLog")
+}
