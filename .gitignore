@@ -89,3 +89,6 @@ db-export-*/
 /Suki-Increment-*.xlsx
 /employee_summary-*
 /nul
+
+# SUKI letter design PDFs: sample personal data (Aadhaar, PAN) — upload them, never commit
+/sample-templates/recruitment-letters/suki-designs/

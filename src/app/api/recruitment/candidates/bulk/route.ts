@@ -168,7 +168,20 @@ export async function POST(request: NextRequest) {
       sourceChannelId: source?.id,
       referenceComments: raw.comments || null,
     });
-    if (!parsed.success) for (const issue of parsed.error.issues) errors.push(issue.message || firstIssue(parsed.error));
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        // The validator's own wording ("Invalid input: expected number…") names no column — say which one, with its value.
+        const field = String(issue.path[0] ?? '') as keyof typeof raw;
+        const header = APPLICANT_COLUMNS.find((c) => c.key === field)?.header.replace(/\s*\*$/, '');
+        const generic = !issue.message || /^invalid (input|option)|^expected /i.test(issue.message);
+        if (generic && header) {
+          const value = raw[field] ?? '';
+          errors.push(value ? `${header} "${value}" is not valid${issue.code === 'invalid_type' && /number/i.test(issue.message) ? ' — enter a number' : ''}` : `${header} is required`);
+        } else {
+          errors.push(issue.message || firstIssue(parsed.error));
+        }
+      }
+    }
 
     if (parsed.success) {
       const d = parsed.data;

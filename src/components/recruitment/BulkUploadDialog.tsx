@@ -11,7 +11,7 @@ import { useState } from 'react';
 import * as XLSX from 'xlsx';
 import { Alert, Button, Checkbox, OverlayModal, StatusBadge, useToast } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
-import { APPLICANT_COLUMNS, readApplicantRows, type RawApplicantRow } from '@/lib/recruitment/applicant-bulk';
+import { APPLICANT_COLUMNS, normaliseHeaderRow, readApplicantRows, type RawApplicantRow } from '@/lib/recruitment/applicant-bulk';
 import { hintStyle } from './formStyles';
 
 interface RowResult { row: number; ok: boolean; errors: string[]; applicationNo?: string }
@@ -30,6 +30,7 @@ export default function BulkUploadDialog({ open, onClose, onImported }: { open: 
     setRows([]);
     setReport(null);
     setSendEmail(false);
+    setShow('all');
   };
   const close = () => { reset(); onClose(); };
 
@@ -94,13 +95,23 @@ export default function BulkUploadDialog({ open, onClose, onImported }: { open: 
   const failed = report?.results.filter((r) => !r.ok) ?? [];
   const imported = report && !report.dryRun;
 
+  // Every uploaded row with its result, so HR sees who will be added and why the others are rejected.
+  const resultByRow = new Map((report?.results ?? []).map((r) => [r.row, r]));
+  const preview = rows.map((raw) => {
+    const v = normaliseHeaderRow(raw);
+    const rowNo = Number(raw.__row);
+    return { rowNo, v, result: resultByRow.get(rowNo) };
+  });
+  const [show, setShow] = useState<'all' | 'ok' | 'rejected'>('all');
+  const shown = preview.filter((p) => show === 'all' || (show === 'ok' ? p.result?.ok : p.result && !p.result.ok));
+
   return (
     <OverlayModal
       open={open}
       title="Bulk Upload Applicants"
       subtitle="Add many applicants at once from an Excel file."
       onClose={close}
-      size="lg"
+      size="5xl"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button type="button" onClick={() => { window.location.href = '/api/recruitment/candidates/bulk'; }} className="text-sm font-medium hover:underline" style={{ color: 'var(--primary)' }}>Download template</button>
@@ -149,24 +160,93 @@ export default function BulkUploadDialog({ open, onClose, onImported }: { open: 
           </div>
         )}
 
-        {report && failed.length > 0 && (
-          <div className="max-h-60 overflow-y-auto rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
-            <table className="w-full text-sm">
-              <thead>
-                <tr style={{ color: 'var(--text-muted)' }}>
-                  <th className="w-16 px-3 py-2 text-left font-medium">Row</th>
-                  <th className="px-3 py-2 text-left font-medium">Problem</th>
-                </tr>
-              </thead>
-              <tbody>
-                {failed.map((r) => (
-                  <tr key={r.row} className="border-t" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
-                    <td className="px-3 py-2 align-top">{r.row}</td>
-                    <td className="px-3 py-2">{r.errors.join('; ')}</td>
+        {report && preview.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Show rows">
+              {([
+                ['all', `All ${preview.length}`],
+                ['ok', `${imported ? 'Added' : 'Ready'} ${report.ok}`],
+                ['rejected', `Rejected ${report.failed}`],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={show === key}
+                  onClick={() => setShow(key)}
+                  className="rounded-full border px-3 py-1 text-xs font-medium transition"
+                  style={
+                    show === key
+                      ? { backgroundColor: 'var(--primary)', borderColor: 'var(--primary)', color: '#fff' }
+                      : { borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="max-h-[45vh] overflow-auto rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
+              <table className="w-full min-w-[760px] text-sm">
+                <thead className="sticky top-0" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                  <tr style={{ color: 'var(--text-muted)' }}>
+                    <th className="w-14 px-3 py-2 text-left font-medium">Row</th>
+                    <th className="px-3 py-2 text-left font-medium">Name</th>
+                    <th className="px-3 py-2 text-left font-medium">Status</th>
+                    <th className="min-w-[220px] px-3 py-2 text-left font-medium">Reason</th>
+                    <th className="px-3 py-2 text-left font-medium">Mobile</th>
+                    <th className="px-3 py-2 text-left font-medium">Email</th>
+                    <th className="px-3 py-2 text-left font-medium">Type</th>
+                    <th className="px-3 py-2 text-left font-medium">Job Opening</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {shown.map(({ rowNo, v, result }) => {
+                    const rejected = result && !result.ok;
+                    return (
+                      <tr
+                        key={rowNo}
+                        className="border-t align-top"
+                        style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)', backgroundColor: rejected ? 'var(--color-danger-bg, rgba(220,38,38,0.05))' : undefined }}
+                      >
+                        <td className="px-3 py-2">{rowNo}</td>
+                        <td className="px-3 py-2 font-medium">{[v.title, v.firstName, v.lastName].filter(Boolean).join(' ') || '—'}</td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          {!result ? (
+                            <StatusBadge tone="neutral">—</StatusBadge>
+                          ) : rejected ? (
+                            <StatusBadge tone="danger" dot>Rejected</StatusBadge>
+                          ) : imported && result.applicationNo ? (
+                            <StatusBadge tone="success" dot>Added · {result.applicationNo}</StatusBadge>
+                          ) : (
+                            <StatusBadge tone="success" dot>{imported ? 'Added' : 'Ready'}</StatusBadge>
+                          )}
+                        </td>
+                        <td className="px-3 py-2" style={{ color: rejected ? 'var(--color-danger)' : 'var(--text-muted)' }}>
+                          {rejected ? (
+                            <ul className="list-disc space-y-0.5 pl-4">
+                              {result.errors.map((e, i) => <li key={i}>{e}</li>)}
+                            </ul>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="px-3 py-2">{v.mobile || '—'}</td>
+                        <td className="px-3 py-2 break-all">{v.email || '—'}</td>
+                        <td className="px-3 py-2">{v.experienceType || '—'}</td>
+                        <td className="px-3 py-2">{v.jobOpening || [v.designation, v.department].filter(Boolean).join(', ') || '—'}</td>
+                      </tr>
+                    );
+                  })}
+                  {shown.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="px-3 py-6 text-center" style={hintStyle}>
+                        {show === 'rejected' ? 'No rejected rows.' : 'No rows to import.'}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 

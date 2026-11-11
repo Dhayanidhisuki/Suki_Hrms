@@ -23,6 +23,7 @@ import {
   type TemplateFields,
 } from '@/lib/document-placeholder-sources';
 import type { LetterFields } from './generate-letter';
+import { sukiPresetFields } from './suki-letter-presets';
 
 export const formatLetterDate = (d: Date) => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
 
@@ -32,6 +33,9 @@ export const formatLetterDate = (d: Date) => d.toLocaleDateString('en-IN', { day
  */
 export async function detectTemplateFields(bytes: Uint8Array): Promise<TemplateFields> {
   const scan = await scanTemplate(bytes);
+  // A SUKI design with sample data printed in: its own field map, no marking by hand.
+  const preset = sukiPresetFields(scan);
+  if (preset) return { v: 1, fields: preset.fields };
   const tables = detectTableFields(scan);
   const cellKeys = new Set(tables.flatMap((t) => t.cellKeys));
   const fields: TemplateField[] = placeholdersIn(scan).map((p) =>
