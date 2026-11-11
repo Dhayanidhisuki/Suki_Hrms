@@ -344,7 +344,6 @@ export const navigation: NavModule[] = [
       {
         label: "Hiring",
         items: [
-          { label: "Hiring Requests", short: "Requests", href: "/recruitment/requisitions", ready: true },
           { label: "Job Openings", href: "/recruitment/job-postings", ready: true },
           { label: "Internship", href: "/recruitment/internship", ready: true },
         ],
@@ -462,6 +461,8 @@ export const navigation: NavModule[] = [
           ] },
           // On-duty GPS route, km travelled and Day 360 for field staff (needs workforce.tracking.view).
           { label: "Field Tracking", href: "/workforce/attendance/field-tracking", ready: true },
+          // Face photos each in-app punch selfie is compared with; HR reviews what employees send (needs workforce.face.manage).
+          { label: "Face Enrollment", href: "/workforce/attendance/face-enrollment", ready: true },
         ],
       },
       {
@@ -702,7 +703,6 @@ export const navigation: NavModule[] = [
       {
         label: "Recruitment",
         items: [
-          { label: "Hiring Approval", short: "Hiring", href: "/approvals/recruitment/hiring", ready: true },
           { label: "Interview Override Approval", short: "Override", href: "/approvals/recruitment/interview-override", ready: true },
           { label: "Final Selection Approval", short: "Selection", href: "/approvals/recruitment/final-selection", ready: true },
           { label: "Offer Approval", short: "Offer", href: "/approvals/recruitment/offer", ready: true },

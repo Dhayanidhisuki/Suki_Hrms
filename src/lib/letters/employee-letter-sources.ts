@@ -51,7 +51,15 @@ function employerCost(components: RevisionComponent[], ctx: PfContext) {
   return { actual: round2(actual), pfEmployer, esiEmployer };
 }
 
-const formatAadhaar = (v: string | null) => {
+/** Address parts → "No. 17/184, Main Road, Thiruvallur, Tamil Nadu - 602001" (blank parts and stray commas dropped). */
+export const oneLineAddress = (parts: (string | null | undefined)[]) =>
+  parts
+    .flatMap((p) => (p ?? '').split(/[\r\n]+/))
+    .map((p) => p.trim().replace(/^,+|,+$/g, '').trim())
+    .filter(Boolean)
+    .join(', ');
+
+export const formatAadhaar = (v: string | null | undefined) => {
   const digits = v?.replace(/\D/g, '') ?? '';
   return digits.length === 12 ? digits.replace(/(\d{4})(?=\d)/g, '$1 ') : (v ?? '');
 };
@@ -78,7 +86,7 @@ export async function employeeLetterSources(
         fatherName: true,
         personalDetails: { select: { gender: true } },
         contactDetails: true,
-        kyc: { select: { aadhaarNumberEnc: true } },
+        kyc: { select: { aadhaarNumberEnc: true, panNumberEnc: true } },
         jobInfos: { where: { effectiveTo: null }, take: 1, select: { pfApplicable: true, esiApplicable: true, bonusApplicable: true, pfRestrictionAmount: true } },
       },
     }),
@@ -114,7 +122,9 @@ export async function employeeLetterSources(
     // No country column — every address in the master is Indian.
     out['person.country'] = addr.line1 || addr.city || addr.state ? 'India' : '';
     out['person.phone'] = (usePresent ? c.presentMobile : null) ?? c.permanentMobile ?? c.presentMobile ?? '';
+    out['person.address'] = oneLineAddress([addr.line1, addr.line2, addr.city, [addr.state, addr.pin].filter(Boolean).join(' - ')]);
   }
+  out['person.fatherName'] = emp.fatherName ?? '';
   out['person.aadhaar'] = formatAadhaar(tryDecryptField(emp.kyc?.aadhaarNumberEnc));
   out['person.fatherName'] = emp.fatherName ?? '';
   // Pronouns for designs written as "He has resigned …"; unknown gender keeps both.
@@ -126,6 +136,7 @@ export async function employeeLetterSources(
   out['person.hisHer'] = female ? 'her' : male ? 'his' : 'his/her';
   out['person.himHer'] = female ? 'her' : male ? 'him' : 'him/her';
   out['person.sonDaughter'] = female ? 'daughter' : male ? 'son' : 'son/daughter';
+  out['person.pan'] = (tryDecryptField(emp.kyc?.panNumberEnc) ?? '').toUpperCase();
   if (opts.joinDate) out['person.completedYears'] = String(wholeYearsBetween(opts.joinDate, opts.asOf ?? new Date()));
 
   const [current, previous] = revisions;

@@ -53,7 +53,7 @@ export const SKIP_MODELS: ReadonlySet<string> = new Set([
   'AnnouncementRead', 'ShiftChangeNotification',
   'MonthlyAttendanceSummary', 'AttendanceSourceDay', 'AttendanceSyncRun', 'BiometricSyncRun',
   'BiometricAttendanceImport', 'LocationPing', 'PayrollLineComponent',
-  'PasswordResetToken', 'CandidatePortalToken', 'EmployeeFaceTemplate', 'ChatMessage',
+  'PasswordResetToken', 'CandidatePortalToken', 'EmployeeFaceTemplate', 'EmployeeFaceSample', 'ChatMessage',
   'EmployeeIdSequence', 'JobDescriptionSequence', 'LetterNumberSequence', 'RecruitmentApplicationSequence',
 ]);
 

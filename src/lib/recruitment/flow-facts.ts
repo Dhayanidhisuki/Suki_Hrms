@@ -11,6 +11,13 @@ import { recruitmentRole } from './access';
 import { CAN } from './access-rules';
 import { getActor } from './interview-rules';
 import { listPendingApprovals } from './pending-approvals';
+import { OPEN_INTERNSHIP_STATUSES, candidateEmploymentTypes, internshipLetterDocs, isInternType } from './internship-track';
+
+const firstByCandidate = <T extends { candidateId: number }>(rows: T[]) => {
+  const m = new Map<number, T>();
+  for (const r of rows) if (!m.has(r.candidateId)) m.set(r.candidateId, r);
+  return m;
+};
 
 export interface FlowCandidate {
   id: number;
@@ -36,7 +43,7 @@ export async function loadFlows(candidates: FlowCandidate[]): Promise<Map<number
   if (candidates.length === 0) return out;
   const ids = candidates.map((c) => c.id);
 
-  const [schedules, offers, appointments, joinings, pendingChecklist, calls, docTypes, docs, allLevels, processes] = await Promise.all([
+  const [schedules, offers, appointments, joinings, pendingChecklist, calls, docTypes, docs, allLevels, processes, postingRows, internships, internLetters] = await Promise.all([
     prisma.interviewSchedule.findMany({
       where: { candidateId: { in: ids }, status: { not: 'Cancelled' } },
       select: {
@@ -63,7 +70,13 @@ export async function loadFlows(candidates: FlowCandidate[]): Promise<Map<number
         levels: { orderBy: { sequence: 'asc' }, select: { interviewLevelId: true, mandatory: true, interviewLevel: { select: { levelName: true } } } },
       },
     }),
+    // Internship track: the Job Opening's employment type, the internship record and its letters.
+    prisma.candidate.findMany({ where: { id: { in: ids } }, select: { id: true, jobPostingId: true } }),
+    prisma.internship.findMany({ where: { candidateId: { in: ids } }, orderBy: { id: 'desc' }, select: { id: true, candidateId: true, internId: true, status: true } }),
+    internshipLetterDocs(ids),
   ]);
+  const employmentTypes = await candidateEmploymentTypes(postingRows);
+  const internshipMap = firstByCandidate(internships);
 
   const firstBy = <T extends { candidateId: number }>(rows: T[]) => {
     const m = new Map<number, T>();
@@ -116,8 +129,14 @@ export async function loadFlows(candidates: FlowCandidate[]): Promise<Map<number
     }
 
     const offer = offerMap.get(c.id) ?? null;
+    const internship = internshipMap.get(c.id) ?? null;
+    const appliedAsIntern = isInternType(employmentTypes.get(c.id));
+    const internTrack =
+      internship?.status !== 'Converted' && (appliedAsIntern || (internship != null && OPEN_INTERNSHIP_STATUSES.includes(internship.status)));
+    const letters = internLetters.get(c.id);
     const records = docMap.get(c.id) ?? [];
-    const gateFor = (stage: 'BEFORE_OFFER' | 'BEFORE_JOINING') => toDocFacts(gateFromRecords(docTypes, records, c, offer?.employmentType ?? null, stage));
+    const gateFor = (stage: 'BEFORE_OFFER' | 'BEFORE_JOINING') =>
+      toDocFacts(gateFromRecords(docTypes, records, c, offer?.employmentType ?? (internTrack ? (employmentTypes.get(c.id) ?? 'Intern') : null), stage));
     const joining = joiningMap.get(c.id) ?? null;
     const appt = apptMap.get(c.id) ?? null;
 
@@ -145,6 +164,16 @@ export async function loadFlows(candidates: FlowCandidate[]): Promise<Map<number
         checklistPending: checklistCount.get(c.id) ?? 0,
         docsBeforeOffer: gateFor('BEFORE_OFFER'),
         docsBeforeJoining: gateFor('BEFORE_JOINING'),
+        intern: {
+          track: internTrack,
+          internship: internship && {
+            id: internship.id,
+            internId: internship.internId,
+            status: internship.status,
+            acceptanceIssued: !!letters?.acceptance,
+            completionIssued: !!letters?.completion,
+          },
+        },
       }),
     );
   }

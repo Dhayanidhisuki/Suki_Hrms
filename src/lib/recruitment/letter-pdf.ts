@@ -19,6 +19,8 @@ import { activePlaceholderTemplate } from '@/lib/letters/letter-template-fill';
 import { readStoredFile } from '@/lib/file-storage';
 import { renderPlaceholders } from '@/lib/recruitment/mailer';
 import { formatLetterDate } from '@/lib/letters/letter-template-fill';
+import { candidateLetterSources, longDate } from './letter-sources';
+import { LETTER_TYPE_OF, type InternshipLetterKind } from './internship-track';
 
 export interface RenderedLetter {
   pdfUrl: string;
@@ -38,6 +40,24 @@ export function formatCtcText(amount: { toString(): string } | number | string |
   const n = Number(typeof amount === 'object' ? amount.toString() : amount);
   if (!Number.isFinite(n) || n <= 0) return undefined;
   return `Rs ${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(n)} / Annum`;
+}
+
+/**
+ * The candidate's particulars from buildLetterFields (father's name, Aadhaar,
+ * mobile, one-line address — from the joining form or candidate details) plus
+ * the recruitment-letter values. A recruitment value that came out blank never
+ * wipes a particular that is filled.
+ */
+export function withCandidateParticulars(particulars: Record<string, string> | undefined, recruitment: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = { ...(particulars ?? {}) };
+  for (const [k, v] of Object.entries(recruitment)) if (v !== '' || !out[k]) out[k] = v;
+  return out;
+}
+
+/** The offered annual CTC (CTC, else the proposed salary) as a number, or null. */
+function annualCtcOf(offer: { ctc: { toString(): string } | null; proposedSalary: { toString(): string } | null }): number | null {
+  const n = Number((offer.ctc ?? offer.proposedSalary)?.toString());
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 /** How long a new offer stays open. */
@@ -61,14 +81,26 @@ async function scope(request: NextRequest) {
  * machines, uploads folder not synced). Say so plainly rather than failing
  * deep inside the renderer with "File not found".
  */
+const NAME_SOURCES = new Set(['person.name', 'person.titledName', 'person.titledNameUpper']);
+
 async function assertTemplateFileAvailable(companyId: number, letterType: LetterType) {
   const template = await activePlaceholderTemplate(companyId, letterType);
   if (!template) return; // built-in layout, nothing to check
+  const label = letterType.replace('_', ' ').toLowerCase();
   try {
     await readStoredFile(template.row.filePath);
   } catch {
     throw new LetterPdfError(
-      `The ${letterType.replace('_', ' ').toLowerCase()} template is registered but its PDF file is missing on this server (uploads/${template.row.filePath}). Re-upload it under Admin → Document Templates, or deactivate it to use the built-in layout.`,
+      `The ${label} template is registered but its PDF file is missing on this server (uploads/${template.row.filePath}). Re-upload it under Admin → Document Templates, or deactivate it to use the built-in layout.`,
+      409,
+    );
+  }
+  // A sample letter uploaded as the template keeps its sample candidate's name
+  // unless that text is marked as a field — every candidate would get the
+  // sample person's letter. Refuse rather than issue a wrong letter.
+  if (!template.fields.some((f) => NAME_SOURCES.has(f.source))) {
+    throw new LetterPdfError(
+      `The active ${label} template ("${template.row.fileName}") has no field for the candidate's name, so every letter would print the sample name from the PDF. In Admin → Document Templates, open this template's fields and mark the sample name (and the other candidate details) — or upload a template that uses {{CandidateName}}.`,
       409,
     );
   }
@@ -127,6 +159,7 @@ export async function renderOfferLetterPdf(offerId: number, request: NextRequest
   });
   if (!built.ok) throw new LetterPdfError(built.error, built.status);
 
+  const terms = await offerTerms(offer);
   const issued = await issueHrLetter({
     companyId,
     letterType: 'OFFER_LETTER',
@@ -134,11 +167,19 @@ export async function renderOfferLetterPdf(offerId: number, request: NextRequest
     referenceNo: offer.offerNo,
     fields: {
       ...built.fields,
-      sourceValues: { ...built.fields.sourceValues, ...offerCtcSources(offer.ctc ?? offer.proposedSalary) },
       // The offer's own joining date anchors the letter date / year.
       effectiveDate: offer.joiningDate ?? undefined,
-      ...(await offerTerms(offer)),
+      ...terms,
       purpose: offer.employmentType ? `${offer.employmentType} employment` : undefined,
+      sourceValues: {
+        ...withCandidateParticulars(built.fields.sourceValues, await candidateLetterSources({
+          companyId,
+          candidateId: offer.candidateId,
+          joinDate: offer.joiningDate,
+          offer: { annualCtc: annualCtcOf(offer), reportingManager: terms.reportingManager, probationMonths: offer.probationMonths },
+        })),
+        ...offerCtcSources(offer.ctc ?? offer.proposedSalary),
+      },
     },
     actor,
   });
@@ -182,6 +223,70 @@ async function appointmentTemplateBody(
   });
 }
 
+/**
+ * Issue an intern's acceptance letter or completion certificate from the
+ * internship record (Admin → Document Templates INTERNSHIP_ACCEPTANCE /
+ * INTERNSHIP_COMPLETION, else the built-in layout), filed against the candidate.
+ */
+export async function renderInternshipLetterPdf(
+  internshipId: number,
+  kind: InternshipLetterKind,
+  request: NextRequest,
+): Promise<RenderedLetter & { pdf: Uint8Array; candidateId: number }> {
+  const internship = await prisma.internship.findUnique({
+    where: { id: internshipId },
+    include: { department: { select: { name: true } }, mentor: { select: { firstName: true, lastName: true } } },
+  });
+  if (!internship) throw new LetterPdfError('Internship not found', 404);
+  const letterType = LETTER_TYPE_OF[kind];
+  const { companyId, actor } = await scope(request);
+  await assertTemplateFileAvailable(companyId, letterType);
+  const period = `${longDate(internship.trainingStart)} to ${longDate(internship.trainingEnd)}`;
+  const built = await buildLetterFields(companyId, {
+    letterType,
+    candidateId: internship.candidateId,
+    joinDate: internship.trainingStart,
+    effectiveDate: kind === 'completion' ? internship.trainingEnd : internship.trainingStart,
+    internshipPeriod: period,
+  });
+  if (!built.ok) throw new LetterPdfError(built.error, built.status);
+
+  const issued = await issueHrLetter({
+    companyId,
+    letterType,
+    candidateId: internship.candidateId,
+    ownerEntityType: 'CANDIDATE',
+    fields: {
+      ...built.fields,
+      department: internship.department?.name ?? built.fields.department,
+      reportingManager: internship.mentor ? `${internship.mentor.firstName} ${internship.mentor.lastName}`.trim() : undefined,
+      purpose: `Internship ${internship.internId}`,
+      sourceValues: withCandidateParticulars(built.fields.sourceValues, await candidateLetterSources({
+        companyId,
+        candidateId: internship.candidateId,
+        internship: {
+          college: internship.college,
+          regNo: internship.regNo,
+          course: internship.course,
+          trainingStart: internship.trainingStart,
+          trainingEnd: internship.trainingEnd,
+        },
+      })),
+    },
+    actor,
+  });
+  if (!issued.platformDocumentId) {
+    throw new LetterPdfError('The PDF was rendered but could not be filed in the Document Module', 500);
+  }
+  return {
+    pdfUrl: documentDownloadUrl(issued.platformDocumentId),
+    platformDocumentId: issued.platformDocumentId,
+    referenceNo: issued.referenceNo,
+    pdf: issued.pdf,
+    candidateId: internship.candidateId,
+  };
+}
+
 /** Render (or re-render) the PDF for an appointment order row and store its link. */
 export async function renderAppointmentOrderPdf(apptId: number, request: NextRequest): Promise<RenderedLetter> {
   const appt = await prisma.appointmentOrder.findUnique({
@@ -202,11 +307,20 @@ export async function renderAppointmentOrderPdf(apptId: number, request: NextReq
   });
   if (!built.ok) throw new LetterPdfError(built.error, built.status);
 
+  const terms = offer ? await offerTerms(offer) : null;
   const fields: LetterFields = {
     ...built.fields,
-    sourceValues: { ...built.fields.sourceValues, ...offerCtcSources(offer?.ctc ?? offer?.proposedSalary) },
-    ...(offer ? await offerTerms(offer) : {}),
+    ...(terms ?? {}),
     purpose: offer?.employmentType ? `${offer.employmentType} employment` : undefined,
+    sourceValues: {
+      ...withCandidateParticulars(built.fields.sourceValues, await candidateLetterSources({
+        companyId,
+        candidateId: appt.candidateId,
+        joinDate: offer?.joiningDate,
+        offer: { annualCtc: offer ? annualCtcOf(offer) : null, reportingManager: terms?.reportingManager, probationMonths: offer?.probationMonths },
+      })),
+      ...offerCtcSources(offer?.ctc ?? offer?.proposedSalary),
+    },
   };
   const issued = await issueHrLetter({
     companyId,

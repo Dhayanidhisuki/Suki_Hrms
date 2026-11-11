@@ -24,6 +24,7 @@ import {
   type TemplateFields,
 } from '@/lib/document-placeholder-sources';
 import type { LetterFields } from './generate-letter';
+import { sukiPresetFields } from './suki-letter-presets';
 
 export const formatLetterDate = (d: Date) => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
 
@@ -33,6 +34,9 @@ export const formatLetterDate = (d: Date) => d.toLocaleDateString('en-IN', { day
  */
 export async function detectTemplateFields(bytes: Uint8Array, docType?: string): Promise<TemplateFields> {
   const scan = await scanTemplate(bytes);
+  // A SUKI design with sample data printed in: its own field map, no marking by hand.
+  const preset = sukiPresetFields(scan);
+  if (preset) return { v: 1, fields: preset.fields };
   // The F&F statement uses the payslip's ghost-row convention for its own tables.
   const tableSource: Record<string, string> = docType === 'FNF_STATEMENT' ? { 'payslip.earnings': 'fnf.earnings', 'payslip.deductions': 'fnf.deductions' } : {};
   const tables = detectTableFields(scan).map((t) => ({ ...t, field: { ...t.field, source: tableSource[t.field.source] ?? t.field.source } }));
@@ -249,6 +253,8 @@ export async function prefillValues(
     'letter.body': opts.body ?? '',
     ...letter.sourceValues,
   };
+  // {{Father Name}} auto-maps to the payslip's source (same alias); in a letter it is the person's father.
+  bySource['payslip.father'] ||= bySource['person.fatherName'] ?? '';
   const out: Record<string, string> = {};
   for (const f of fields) {
     if (f.source === LOGO_SOURCE) continue;

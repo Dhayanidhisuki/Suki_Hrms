@@ -13,7 +13,7 @@
 export type PlaceholderSource = {
   code: string;
   label: string;
-  group: 'Company' | 'Person' | 'Letter' | 'Salary' | 'Payslip' | 'F&F' | 'No Due' | 'Pass' | 'Bank letter' | 'Incentive' | 'Other';
+  group: 'Company' | 'Person' | 'Letter' | 'Recruitment' | 'Salary' | 'Payslip' | 'F&F' | 'No Due' | 'Pass' | 'Bank letter' | 'Incentive' | 'Other';
   /** Normalised placeholder labels that map here automatically. */
   aliases: string[];
 };
@@ -35,7 +35,11 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'person.designation', label: 'Designation', group: 'Person', aliases: ['designation', 'position', 'role', 'job title'] },
   { code: 'person.department', label: 'Department', group: 'Person', aliases: ['department', 'dept'] },
   { code: 'person.joinDate', label: 'Date of joining', group: 'Person', aliases: ['date of joining', 'joining date', 'doj', 'join date', 'start date'] },
-  // Employee letters only (Contact Details / KYC / Job Info) — blank for applicants and candidates.
+  // Employee letters (Contact Details / KYC / Job Info) and recruitment candidates (candidate
+  // details / joining form) — blank for legacy applicants.
+  { code: 'person.fatherName', label: "Father's name", group: 'Person', aliases: ['son of', 's o', 'd o', 'father or guardian', 'guardian name', 'employee father name', 'candidate father name', 'father name', 'fathers name', 'father s name', 'father'] },
+  { code: 'person.address', label: 'Address (one line)', group: 'Person', aliases: ['employee address', 'candidate address', 'full address', 'residential address', 'home address', 'person address'] },
+  { code: 'person.pan', label: 'PAN no', group: 'Person', aliases: ['pan', 'pan no', 'pan number', 'pan card', 'pan card no'] },
   { code: 'person.addressLine1', label: 'Address line 1', group: 'Person', aliases: ['employee address line1', 'employee address line 1', 'address line1', 'address line 1'] },
   { code: 'person.addressLine2', label: 'Address line 2', group: 'Person', aliases: ['employee address line2', 'employee address line 2', 'address line2', 'address line 2'] },
   { code: 'person.city', label: 'City', group: 'Person', aliases: ['employee city', 'city'] },
@@ -44,10 +48,9 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'person.postalCode', label: 'Postal code', group: 'Person', aliases: ['employee postal code', 'postal code', 'pincode', 'pin code', 'zip code'] },
   { code: 'person.phone', label: 'Mobile', group: 'Person', aliases: ['employee phone', 'employee mobile', 'mobile', 'mobile no', 'mobile number'] },
   { code: 'person.aadhaar', label: 'Aadhaar no', group: 'Person', aliases: ['aadhaar number', 'aadhaar no', 'aadhaar', 'aadhar number', 'aadhar no', 'aadhar'] },
-  { code: 'person.fatherName', label: "Father's name", group: 'Person', aliases: ['father name', 'fathers name', 'father s name', 'son of', 'father'] },
   { code: 'person.heShe', label: 'He / She', group: 'Person', aliases: ['he she', 'he/she'] },
   { code: 'person.heSheLower', label: 'he / she (lower case)', group: 'Person', aliases: [] },
-  { code: 'person.hisHer', label: 'his / her', group: 'Person', aliases: ['his her', 'his/her'] },
+  { code: 'person.hisHer', label: 'his / her', group: 'Person', aliases: ['his her', 'his/her', 'pronoun'] },
   { code: 'person.himHer', label: 'him / her', group: 'Person', aliases: ['him her', 'him/her'] },
   { code: 'person.sonDaughter', label: 'son / daughter', group: 'Person', aliases: ['son daughter', 'son/daughter'] },
   { code: 'person.email', label: 'Email', group: 'Person', aliases: ['employee email', 'candidate email', 'email', 'email id'] },
@@ -76,6 +79,31 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'letter.workLocation', label: 'Work location / site', group: 'Letter', aliases: ['work location', 'place of work', 'place of posting', 'site', 'posting location'] },
   { code: 'letter.validUntil', label: 'Offer valid until', group: 'Letter', aliases: ['offer valid until', 'valid until', 'offer validity', 'offer expiry', 'offer expiry date', 'valid till'] },
   { code: 'letter.body', label: 'Letter text (standard wording)', group: 'Letter', aliases: ['body', 'letter body', 'content'] },
+
+  // Recruitment letters (offer / appointment / internship) — filled from the candidate,
+  // the offer and the internship record (src/lib/recruitment/letter-sources.ts).
+  { code: 'person.titledName', label: 'Name with title (Mr. / Ms.)', group: 'Recruitment', aliases: ['titled name', 'name with title', 'salutation name'] },
+  { code: 'person.titledNameUpper', label: 'Name with title, capitals', group: 'Recruitment', aliases: ['titled name upper', 'name with title upper'] },
+  { code: 'person.joinDateNumeric', label: 'Date of joining (dd/mm/yyyy)', group: 'Recruitment', aliases: ['joining date numeric', 'doj numeric'] },
+  { code: 'offer.joinBySentence', label: 'Offer: "join us on or before …" sentence', group: 'Recruitment', aliases: [] },
+  { code: 'offer.salaryTable', label: 'Offer: salary breakup table (rows)', group: 'Recruitment', aliases: [] },
+  { code: 'offer.monthlyCtc', label: 'Offer: monthly CTC', group: 'Recruitment', aliases: ['monthly ctc'] },
+  { code: 'offer.annualCtc', label: 'Offer: annual CTC', group: 'Recruitment', aliases: ['annual ctc amount'] },
+  { code: 'offer.monthlyGrossPlain', label: 'Offer: monthly gross (digits only)', group: 'Recruitment', aliases: [] },
+  { code: 'offer.annualCtcPlain', label: 'Offer: annual CTC (digits only)', group: 'Recruitment', aliases: [] },
+  { code: 'offer.rolesTitle', label: 'Offer: roles heading (designation)', group: 'Recruitment', aliases: [] },
+  ...Array.from({ length: 10 }, (_, i) => ({ code: `offer.role${i + 1}`, label: `Offer: roles & responsibilities line ${i + 1}`, group: 'Recruitment' as const, aliases: [] })),
+  { code: 'offer.reportingToText', label: 'Offer: "reporting to …" text', group: 'Recruitment', aliases: [] },
+  { code: 'offer.probationWords', label: 'Offer: probation in words (Six Months)', group: 'Recruitment', aliases: [] },
+  { code: 'intern.college', label: 'Intern: college', group: 'Recruitment', aliases: ['college', 'college name', 'institution'] },
+  { code: 'intern.collegeLine1', label: 'Intern: college (line 1)', group: 'Recruitment', aliases: [] },
+  { code: 'intern.collegeLine2', label: 'Intern: college place (line 2)', group: 'Recruitment', aliases: [] },
+  { code: 'intern.regNoText', label: 'Intern: ", Reg No. …" text', group: 'Recruitment', aliases: [] },
+  { code: 'intern.course', label: 'Intern: course', group: 'Recruitment', aliases: ['course', 'course name'] },
+  { code: 'intern.startLong', label: 'Intern: start date (10th January 2026)', group: 'Recruitment', aliases: ['internship start', 'training start'] },
+  { code: 'intern.endLong', label: 'Intern: end date (10th April 2026)', group: 'Recruitment', aliases: ['internship end', 'training end'] },
+  { code: 'intern.startNumeric', label: 'Intern: start date (dd-mm-yyyy)', group: 'Recruitment', aliases: [] },
+  { code: 'intern.endNumeric', label: 'Intern: end date (dd-mm-yyyy)', group: 'Recruitment', aliases: [] },
 
   // The employee's current Salary Details revision + CTC-only components, worked out
   // the way the CTC tab does (employer PF from Masters > PF Rates). Employee letters only.
@@ -244,7 +272,7 @@ const DOC_GROUPS: Record<string, Group[]> = {
   VISITOR_PASS: ['Company', 'Pass'],
   GATE_PASS: ['Company', 'Pass'],
   INCENTIVE_REGISTER: ['Company', 'Incentive'],
-  ...Object.fromEntries(LETTER_DOCS.map((d) => [d, ['Company', 'Person', 'Letter', 'Salary'] as Group[]])),
+  ...Object.fromEntries(LETTER_DOCS.map((d) => [d, ['Company', 'Person', 'Letter', 'Recruitment', 'Salary'] as Group[]])),
 };
 /** Words that mean a different field on a particular document (checked before the general aliases). */
 const LETTER_ALIASES: Record<string, string> = {

@@ -18,6 +18,7 @@ export type FlowStageKey =
   | 'offer'
   | 'joining'
   | 'employee'
+  | 'internship'
   | 'closed';
 
 export type FlowTone = 'info' | 'warning' | 'success' | 'neutral';
@@ -32,20 +33,30 @@ export const FLOW_STAGES: readonly { key: FlowStageKey; label: string; short: st
   { key: 'offer', label: 'Offer', short: 'Offer', tone: 'success' },
   { key: 'joining', label: 'Joining', short: 'Join', tone: 'success' },
   { key: 'employee', label: 'Employee', short: 'Employee', tone: 'success' },
+  { key: 'internship', label: 'Internship', short: 'Intern', tone: 'success' },
   { key: 'closed', label: 'Closed', short: 'Closed', tone: 'neutral' },
 ];
 
-/** The stepper: every stage except the Closed bucket. */
-export const FLOW_STEPS = FLOW_STAGES.filter((s) => s.key !== 'closed');
+/** The stepper of a full-time hire: every stage except the internship and the Closed bucket. */
+export const FLOW_STEPS = FLOW_STAGES.filter((s) => s.key !== 'closed' && s.key !== 'internship');
+
+const INTERN_STEP_KEYS: FlowStageKey[] = ['applied', 'screening', 'interview', 'evaluation', 'documents', 'internship'];
+/** The stepper of an intern: the same rounds and documents, then the internship itself. */
+export const INTERN_FLOW_STEPS = INTERN_STEP_KEYS.map((k) => FLOW_STAGES.find((s) => s.key === k)!);
+
+export function flowSteps(track: 'employee' | 'intern' | undefined) {
+  return track === 'intern' ? INTERN_FLOW_STEPS : FLOW_STEPS;
+}
 
 export function flowStage(key: string) {
   return FLOW_STAGES.find((s) => s.key === key) ?? FLOW_STAGES[0];
 }
 
 /** Stages before `key`, for the stepper's completed list. */
-export function completedFlowStages(key: FlowStageKey): string[] {
-  const i = FLOW_STEPS.findIndex((s) => s.key === key);
-  return i < 0 ? [] : FLOW_STEPS.slice(0, i).map((s) => s.key);
+export function completedFlowStages(key: FlowStageKey, track?: 'employee' | 'intern'): string[] {
+  const steps = flowSteps(track);
+  const i = steps.findIndex((s) => s.key === key);
+  return i < 0 ? [] : steps.slice(0, i).map((s) => s.key);
 }
 
 export type ActionOwner = 'hr' | 'interviewer' | 'approver';
@@ -74,6 +85,15 @@ export interface CandidateFlow {
   canAct: boolean;
   /** The approval waiting behind an approver action, so the viewer can be matched against it. */
   approval: { entityType: 'Selection' | 'InterviewOverride' | 'Joining'; entityId: number } | null;
+  /** Full-time hire, or intern (applied for an internship and not converted). */
+  track: 'employee' | 'intern';
+}
+
+export interface InternFacts {
+  /** Applied for an internship (Job Opening type Intern) or holds an open internship. */
+  track: boolean;
+  /** The latest internship record, if any. */
+  internship: { id: number; internId: string; status: string; acceptanceIssued: boolean; completionIssued: boolean } | null;
 }
 
 export interface DocStageFacts {
@@ -108,9 +128,12 @@ export interface FlowFacts {
   checklistPending: number;
   docsBeforeOffer: DocStageFacts;
   docsBeforeJoining: DocStageFacts;
+  /** Absent = not an intern. */
+  intern?: InternFacts;
 }
 
 const A = '/recruitment/applicants';
+const N = '/recruitment/internship';
 const I = '/recruitment/interviews';
 const S = '/recruitment/offer-joining';
 
@@ -148,13 +171,49 @@ const flow = (stage: FlowStageKey, statusText: string, action: FlowAction | null
   closed: false,
   canAct: false,
   approval: null,
+  track: 'employee',
   ...extra,
 });
 
+/** The internship part of an intern's flow, once the internship record exists. */
+function internshipFlow(id: number, it: NonNullable<InternFacts['internship']>): CandidateFlow {
+  const hr = (label: string, extra: Record<string, string> = {}): FlowAction => ({ label, href: `${N}?${new URLSearchParams({ candidateId: String(id), ...extra })}`, owner: 'hr' });
+  const intern = { track: 'intern' as const };
+  switch (it.status) {
+    case 'Terminated':
+    case 'Closed':
+      return flow('closed', `Internship ${it.status.toLowerCase()} — ${it.internId}`, null, { closed: true, ...intern });
+    case 'Completed':
+      return it.completionIssued
+        ? flow('internship', 'Internship completed', null, { done: true, note: 'To hire this intern, open the internship and choose Convert to Employee.', ...intern })
+        : flow('internship', 'Internship completed — certificate not issued', hr('Issue Completion Certificate'), intern);
+    case 'Active':
+      return flow('internship', `Internship in progress — ${it.internId}`, hr('Mark Completed'), intern);
+    case 'Accepted':
+      return it.acceptanceIssued
+        ? flow('internship', 'Acceptance letter issued', hr('Start Internship'), intern)
+        : flow('internship', 'Internship accepted — letter not issued', hr('Issue Acceptance Letter'), intern);
+    default:
+      return flow('internship', `Internship created — ${it.internId}`, hr('Issue Acceptance Letter'), intern);
+  }
+}
+
 export function computeFlow(f: FlowFacts): CandidateFlow {
+  const out = computeFlowInner(f);
+  if (f.intern?.track) out.track = 'intern';
+  return out;
+}
+
+function computeFlowInner(f: FlowFacts): CandidateFlow {
   const id = f.candidateId;
   const s = f.statusCode ?? 'NEW';
   const hr = (label: string, href: string): FlowAction => ({ label, href, owner: 'hr' });
+  const internTrack = !!f.intern?.track;
+  // Interns get an internship where everyone else gets a selection proposal.
+  const select = (statusText: string, extra: Partial<CandidateFlow> = {}) =>
+    internTrack
+      ? flow('internship', statusText, hr('Create Internship', `${N}?${new URLSearchParams({ candidateId: String(id), new: '1' })}`), extra)
+      : flow('selection', statusText, hr('Propose Selection', q(S, 'selection', id)), extra);
 
   // ── Finished ──
   if (f.converted || s === 'EMPLOYEE_CREATED') {
@@ -163,6 +222,10 @@ export function computeFlow(f: FlowFacts): CandidateFlow {
 
   // ── Closed ──
   if (s in TERMINAL) return flow('closed', TERMINAL[s], null, { closed: true });
+
+  // ── Internship (interns, once the record exists) ──
+  const internship = f.intern?.internship;
+  if (internTrack && internship && internship.status !== 'Converted') return internshipFlow(id, internship);
 
   // ── Joining ──
   if (f.joining) {
@@ -230,7 +293,7 @@ export function computeFlow(f: FlowFacts): CandidateFlow {
     if (!f.docsBeforeOffer.ok) {
       return flow('documents', 'Before-offer documents pending', hr('Verify Documents', q(S, 'documents', id)), { note: docNote(f.docsBeforeOffer) });
     }
-    return flow('selection', 'Documents verified', hr('Propose Selection', q(S, 'selection', id)));
+    return select('Documents verified');
   }
 
   // ── Interview ──
@@ -242,7 +305,7 @@ export function computeFlow(f: FlowFacts): CandidateFlow {
     }
     // Every level is passed but the status never moved on.
     if (!f.docsBeforeOffer.ok) return flow('documents', 'Interviews complete', hr('Verify Documents', q(S, 'documents', id)), { note: docNote(f.docsBeforeOffer) });
-    return flow('selection', 'Interviews complete', hr('Propose Selection', q(S, 'selection', id)));
+    return select('Interviews complete');
   }
 
   // ── Later statuses with no record behind them (old data) ──

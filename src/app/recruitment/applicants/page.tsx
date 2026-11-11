@@ -8,7 +8,6 @@ import PipelineTab from '@/components/recruitment/PipelineTab';
 import Candidate360Tab from '@/components/recruitment/Candidate360Tab';
 import CallInterviewTab from '@/components/recruitment/CallInterviewTab';
 import FollowUpsTab from '@/components/recruitment/FollowUpsTab';
-import LegacyApplicantsTab from '@/components/recruitment/LegacyApplicantsTab';
 
 /**
  * Recruitment > Applicants — the candidate pipeline, screening calls, follow-ups
@@ -23,7 +22,6 @@ function ApplicantsPageContent() {
     overview: <PipelineTab />,
     screening: <CallInterviewTab />,
     'follow-ups': <FollowUpsTab />,
-    register: <LegacyApplicantsTab />,
     'candidate-360': <Candidate360Tab />,
   };
 

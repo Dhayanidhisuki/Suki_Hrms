@@ -12,6 +12,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { isInternType, isOnInternTrack } from '@/lib/recruitment/internship-track';
 import { prisma } from '@/lib/prisma';
 import { finalSelectionSchema } from '@/lib/validations/recruitment';
 import { allocateOfferNo } from '@/lib/recruitment/offer-sequence';
@@ -119,6 +120,14 @@ export async function POST(request: NextRequest) {
 
   const typeProblem = await employeeTypeProblem(parsed.data.employmentType);
   if (typeProblem) return NextResponse.json({ error: typeProblem }, { status: 400 });
+
+  // An intern gets an internship, not an offer — until a completed internship is converted.
+  if (isInternType(parsed.data.employmentType) || (await isOnInternTrack(candidate))) {
+    return NextResponse.json(
+      { error: `${candidate.firstName} ${candidate.lastName} is on the internship track. Create the internship under Recruitment → Internship; to hire them full-time, convert the completed internship first.` },
+      { status: 409 },
+    );
+  }
 
   if (parsed.data.unitId) {
     const companyId = Number(request.headers.get('x-company-id')) || undefined;

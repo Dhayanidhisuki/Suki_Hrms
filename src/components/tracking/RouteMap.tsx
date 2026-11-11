@@ -38,9 +38,15 @@ export default function RouteMap({ route = [], start, end, stops = [], visits = 
       if (cancelled || !el.current) return;
       if (!map.current) {
         map.current = L.map(el.current, { zoomControl: true, attributionControl: true }).setView([20.59, 78.96], 5);
-        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        // OpenStreetMap's tile usage policy requires a valid Referer on every
+        // tile request, or it serves an "Access blocked" (403) tile. The site
+        // sends no referrer to other sites (Referrer-Policy: same-origin in
+        // next.config.ts — reset/portal tokens in a URL must never leak), so
+        // the map tiles alone send this site's bare origin: no path, no query.
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
           maxZoom: 19,
-          attribution: "&copy; OpenStreetMap contributors",
+          referrerPolicy: "origin",
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
         }).addTo(map.current);
       }
       layer.current?.remove();

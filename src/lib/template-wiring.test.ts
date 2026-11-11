@@ -165,7 +165,8 @@ describe('document-aware auto-mapping', () => {
   });
 
   it('keeps a field manual when the document has no such data', () => {
-    expect(autoSourceFor('College', 'INTERNSHIP_COMPLETION')).toBe('manual');
+    expect(autoSourceFor('College', 'INTERNSHIP_COMPLETION')).toBe('intern.college'); // the internship record
+    expect(autoSourceFor('College', 'PAYSLIP')).toBe('manual');
     expect(autoSourceFor('uanNumber', 'PROMOTION')).toBe('manual');
   });
 });

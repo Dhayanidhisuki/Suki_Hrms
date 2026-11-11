@@ -102,6 +102,17 @@ function probationLength(months: number | undefined): string {
   return words[n] ?? `${n} months`;
 }
 
+/**
+ * Document Module type code a letter is filed under. A type serves one owner kind,
+ * so a letter filed against the other kind (an intern's completion certificate
+ * against the candidate) gets its own code — at most 30 characters.
+ */
+export function letterDocumentTypeCode(letterType: LetterType, ownerEntityType: 'CANDIDATE' | 'EMPLOYEE'): string {
+  if (ownerEntityType === SPECS[letterType].owner) return letterType;
+  if (letterType === 'INTERNSHIP_COMPLETION') return 'INTERN_COMPLETION_CANDIDATE';
+  return `${letterType}_${ownerEntityType === 'CANDIDATE' ? 'CAND' : 'EMP'}`.slice(0, 30);
+}
+
 export async function allocateLetterRef(companyId: number, letterType: LetterType, year: number): Promise<string> {
   const spec = SPECS[letterType];
   const seq = await prisma.letterNumberSequence.upsert({
@@ -325,6 +336,8 @@ export async function issueHrLetter(input: {
    * layout and in an uploaded template's {{Letter Body}} field.
    */
   customBody?: string;
+  /** File the letter against this owner instead of the letter type's usual one. */
+  ownerEntityType?: 'CANDIDATE' | 'EMPLOYEE';
 }): Promise<{ id: number; referenceNo: string; platformDocumentId: number | null; pdf: Uint8Array }> {
   const spec = SPECS[input.letterType];
   const year = (input.fields.effectiveDate ?? new Date()).getUTCFullYear();
@@ -363,13 +376,16 @@ export async function issueHrLetter(input: {
   }
   const bytes = Buffer.from(pdf);
 
-  const ownerEntityType = spec.owner;
+  // An intern's completion certificate is filed against the candidate: the intern is not an employee.
+  const ownerEntityType = input.ownerEntityType ?? spec.owner;
   const ownerEntityId = ownerEntityType === 'CANDIDATE' ? (input.applicantId ?? input.candidateId) : input.employeeId;
   if (!ownerEntityId) {
     throw new Error(`${input.letterType} requires a ${ownerEntityType.toLowerCase()} id`);
   }
 
-  await ensureDocumentType(input.companyId, input.letterType, {
+  // A document type serves one owner kind, so a letter filed against the other kind has its own type.
+  const documentTypeCode = letterDocumentTypeCode(input.letterType, ownerEntityType);
+  await ensureDocumentType(input.companyId, documentTypeCode, {
     name: spec.title,
     category: spec.category,
     businessCategory: spec.businessCategory,
@@ -383,7 +399,7 @@ export async function issueHrLetter(input: {
 
   const indexed = await indexGeneratedPdf({
     companyId: input.companyId,
-    documentTypeCode: input.letterType,
+    documentTypeCode,
     ownerEntityType,
     ownerEntityId,
     fileName: `${input.letterType}-${referenceNo.replace(/\//g, '-')}.pdf`,
@@ -395,7 +411,7 @@ export async function issueHrLetter(input: {
   // has no file to download and nothing new shows in the employee's ESS.
   const stored =
     indexed ??
-    (await findStoredGeneratedPdf({ companyId: input.companyId, documentTypeCode: input.letterType, ownerEntityType, ownerEntityId, bytes }));
+    (await findStoredGeneratedPdf({ companyId: input.companyId, documentTypeCode, ownerEntityType, ownerEntityId, bytes }));
   const platformDocumentId = indexed?.id ?? stored?.id ?? null;
 
   // A caller-supplied reference re-issues the same letter (regenerate after a

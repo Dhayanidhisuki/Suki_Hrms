@@ -16,6 +16,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { PageHeader, Spinner, Alert, Button } from '@/components/ui';
 import AttendancePunchCard from '@/components/ess/AttendancePunchCard';
+import FacePhotosNotice from '@/components/ess/FacePhotosNotice';
 import { fetchCurrentUser } from '@/lib/currentUser';
 
 export default function AttendancePunchPage() {
@@ -43,7 +44,10 @@ export default function AttendancePunchPage() {
           <Link href="/ess/attendance" className="font-semibold underline">My Attendance</Link> to view your punch record.
         </Alert>
       ) : (
-        <AttendancePunchCard />
+        <div className="flex flex-col items-center gap-4">
+          <AttendancePunchCard />
+          <FacePhotosNotice />
+        </div>
       )}
 
       <div className="flex justify-center">

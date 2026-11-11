@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { LETTER_TYPES, type LetterFields } from './generate-letter';
-import { employeeLetterSources } from './employee-letter-sources';
+import { employeeLetterSources, formatAadhaar, oneLineAddress } from './employee-letter-sources';
 
 export const letterInputSchema = z.object({
   letterType: z.enum(LETTER_TYPES),
@@ -85,20 +85,34 @@ export async function buildLetterFields(
     // company is the issuing company (letterhead, numbering, document store).
     const cand = await prisma.candidate.findFirst({
       where: { id: input.candidateId, deletedAt: null },
-      include: { department: { select: { name: true } }, designation: { select: { name: true } } },
+      include: {
+        department: { select: { name: true } },
+        designation: { select: { name: true } },
+        detail: { select: { communicationAddress: true, permanentAddress: true } },
+        joiningForm: { select: { fatherName: true, communicationAddress: true, permanentAddress: true, mobile: true } },
+      },
     });
     if (!cand) return { ok: false, status: 404, error: 'Candidate not found' };
     personName = `${cand.title ? `${cand.title} ` : ''}${cand.firstName} ${cand.lastName}`.trim();
     employeeCode = cand.applicationNo;
     designation = cand.designation?.name ?? undefined;
     department = cand.department?.name ?? undefined;
-    // No postal address is captured for a candidate — the letter's address block gets
-    // their current location and contact details instead of printing blank.
+    // Template values (address, Aadhaar, father's name) from the candidate's
+    // details and joining form, so an uploaded offer / appointment template
+    // prints the candidate's own particulars. No PAN is held for candidates.
+    const jf = cand.joiningForm;
+    const address =
+      jf?.communicationAddress || cand.detail?.communicationAddress || jf?.permanentAddress || cand.detail?.permanentAddress || '';
+    const addressLines = address.split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean);
     sourceValues = {
-      'person.addressLine1': cand.currentLocation ?? '',
-      'person.addressLine2': [cand.mobile, cand.email].filter(Boolean).join(' | '),
-      'person.phone': cand.mobile ?? '',
+      'person.fatherName': jf?.fatherName ?? '',
+      'person.aadhaar': formatAadhaar(cand.aadhaar),
+      'person.phone': jf?.mobile || cand.mobile || '',
       'person.email': cand.email ?? '',
+      'person.address': oneLineAddress([address]),
+      'person.addressLine1': addressLines[0] ?? '',
+      // No address on file yet (before the joining form): contact details instead of a blank block.
+      'person.addressLine2': addressLines.length ? addressLines.slice(1).join(', ') : [cand.mobile, cand.email].filter(Boolean).join(' | '),
     };
   } else {
     return { ok: false, status: 400, error: 'employeeId, applicantId or candidateId is required' };
