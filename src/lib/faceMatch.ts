@@ -26,7 +26,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { prisma } from './prisma';
-import { bestMatch, shouldLearn, MAX_AUTO_SAMPLES, type RefFace } from './faceScoring';
+import { bestMatch, punchRejection, shouldLearn, MAX_AUTO_SAMPLES, type RefFace } from './faceScoring';
 
 export type PhotoCheck = 'match' | 'mismatch' | 'noface' | 'multiple' | 'spoof' | 'noprofile' | 'error';
 
@@ -333,3 +333,21 @@ export const PHOTO_CHECK_LABEL: Record<string, string> = {
   noprofile: 'No face photos or usable profile photo to compare with',
   error: 'Photo could not be checked',
 };
+
+/** Punches are refused on a failed face check unless FACE_PUNCH_ENFORCE=off (then HR only sees a warning). */
+export function punchEnforced(): boolean {
+  return (process.env.FACE_PUNCH_ENFORCE ?? '').trim().toLowerCase() !== 'off';
+}
+
+/**
+ * Checked BEFORE a punch is saved: the message to refuse it with, or null to
+ * accept it. Only the account holder may punch — see punchRejection for what
+ * is refused and what is let through.
+ */
+export async function punchPhotoRejection(employeeId: number, photoDataUrl: string): Promise<string | null> {
+  if (!punchEnforced()) return null;
+  const { check, score, matched } = await comparePunch(employeeId, photoDataUrl);
+  const refusal = punchRejection({ check, matched });
+  if (refusal) console.warn(`[face-check] punch refused for employee ${employeeId}: ${check}${score != null ? ` (score ${score}, closest ${matched})` : ''}`);
+  return refusal;
+}

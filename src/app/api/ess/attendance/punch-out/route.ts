@@ -13,7 +13,7 @@ import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { Prisma } from '@prisma/client';
 import { isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight, checkPunchGeofence, validatePunchBody } from '@/lib/attendancePunch';
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
-import { checkStoredPunchPhoto } from '@/lib/faceMatch';
+import { checkStoredPunchPhoto, punchPhotoRejection } from '@/lib/faceMatch';
 import { refreshMonthlySummary, resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
 
 export async function POST(request: NextRequest) {
@@ -54,6 +54,11 @@ export async function POST(request: NextRequest) {
   const wall = istWallClock(now);
   const today = utcMidnight(wall);
 
+  // Only the account holder may punch: a different person, no face, several faces or a photo of a
+  // photo is refused here, before anything is saved (FACE_PUNCH_ENFORCE=off makes it warn-only).
+  const refused = await punchPhotoRejection(employeeId, photo);
+  if (refused) return NextResponse.json({ error: refused }, { status: 403 });
+
   // First in, last out: the day keeps the earliest check-in and the latest check-out. Every punch-out
   // therefore replaces this source's previous out time (the merge also compares it with the biometric and
   // app outs). A single conditional updateMany keeps two simultaneous punches from interleaving.
@@ -89,7 +94,7 @@ export async function POST(request: NextRequest) {
   });
   await refreshMonthlySummary(employeeId, today.getUTCFullYear(), today.getUTCMonth() + 1);
 
-  // Compare the selfie with the profile photo after the response is sent (never blocks the punch).
+  // Record the check result on the day (and learn from a strong match) after the response is sent.
   after(() => checkStoredPunchPhoto(employeeId, today, 'out').catch(() => {}));
 
   return NextResponse.json({ data: { outTime: now } }, { status: 200 });

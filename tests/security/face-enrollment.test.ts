@@ -1,6 +1,6 @@
 // Face enrollment scoring rules (pure — no database, no face model). Lives in this no-DB suite so CI runs it.
 import { describe, expect, it } from 'vitest';
-import { bestMatch, galleryAgreement, selfUploadRule, setConsistency, shouldLearn } from '@/lib/faceScoring';
+import { bestMatch, galleryAgreement, punchRejection, selfUploadRule, setConsistency, shouldLearn } from '@/lib/faceScoring';
 
 // Toy embeddings: cosine similarity of 2-D unit vectors at an angle.
 const v = (deg: number) => [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
@@ -72,5 +72,24 @@ describe('shouldLearn', () => {
   it('skips weak matches and near-copies', () => {
     expect(shouldLearn({ matchedPose: 'left', score: 0.7, learnThreshold: 0.8 })).toBe(false);
     expect(shouldLearn({ matchedPose: 'left', score: 0.99, learnThreshold: 0.8 })).toBe(false);
+  });
+});
+
+describe('punchRejection', () => {
+  it('refuses a different person measured against enrolled photos', () => {
+    expect(punchRejection({ check: 'mismatch', matched: 'down' })).toMatch(/^Different person/);
+    expect(punchRejection({ check: 'mismatch', matched: 'auto' })).toMatch(/^Different person/);
+  });
+  it('refuses no face, several faces and a photo of a photo', () => {
+    for (const check of ['noface', 'multiple', 'spoof']) expect(punchRejection({ check, matched: null })).toBeTruthy();
+  });
+  it('accepts the account holder', () => {
+    expect(punchRejection({ check: 'match', matched: 'front' })).toBeNull();
+  });
+  it('never locks anyone out on what could not be verified', () => {
+    expect(punchRejection({ check: 'noprofile', matched: null })).toBeNull();
+    expect(punchRejection({ check: 'error', matched: null })).toBeNull();
+    // Profile-photo fallback (no enrolled photos) stays a warning for HR.
+    expect(punchRejection({ check: 'mismatch', matched: 'profile' })).toBeNull();
   });
 });

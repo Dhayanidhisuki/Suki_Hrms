@@ -94,3 +94,31 @@ export function shouldLearn(input: { matchedPose: string | null; score: number |
 
 /** Most recent-punch photos kept per active set; older ones are dropped. */
 export const MAX_AUTO_SAMPLES = 10;
+
+/**
+ * Should a punch be refused because of its selfie? Returns what the employee
+ * is told, or null to let the punch through.
+ *
+ * Refused: a different person (measured against ENROLLED face photos), no
+ * face, more than one face, or a photo of a photo / screen. Let through:
+ * anything that could not be verified (no photos to compare with, the model
+ * failed) and a mismatch against only the profile photo — profile photos are
+ * often old or ID-style, so that fallback stays a warning for HR rather than
+ * locking the real employee out.
+ */
+export function punchRejection(input: { check: string; matched: string | null }): string | null {
+  switch (input.check) {
+    case 'mismatch':
+      return input.matched === 'profile'
+        ? null
+        : 'Different person — this face does not match the face photos of this account. Only the account holder can punch.';
+    case 'noface':
+      return 'No face found in the photo. Face the camera in good light and try again.';
+    case 'multiple':
+      return 'More than one face in the photo. Only you should be in the picture — try again.';
+    case 'spoof':
+      return 'This looks like a photo of a photo or a screen. Punch with your own face in front of the camera.';
+    default:
+      return null;
+  }
+}

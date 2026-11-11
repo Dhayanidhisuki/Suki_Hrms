@@ -19,7 +19,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { SOURCE_LABEL, fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight, checkPunchGeofence, validatePunchBody } from '@/lib/attendancePunch';
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
-import { checkStoredPunchPhoto } from '@/lib/faceMatch';
+import { checkStoredPunchPhoto, punchPhotoRejection } from '@/lib/faceMatch';
 import { refreshMonthlySummary, resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
 
 export async function POST(request: NextRequest) {
@@ -74,6 +74,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Only the account holder may punch: a different person, no face, several faces or a photo of a
+  // photo is refused here, before anything is saved (FACE_PUNCH_ENFORCE=off makes it warn-only).
+  const refused = await punchPhotoRejection(employeeId, photo);
+  if (refused) return NextResponse.json({ error: refused }, { status: 403 });
+
   // Atomic: the (employeeId, date, source) unique constraint is the lock —
   // a plain create() either wins outright or fails with P2002, so two
   // concurrent punch-ins (double-tap, retried request, two tabs) can never
@@ -116,8 +121,8 @@ export async function POST(request: NextRequest) {
   });
   await refreshMonthlySummary(employeeId, today.getUTCFullYear(), today.getUTCMonth() + 1);
 
-  // Compare the selfie with the profile photo after the response is sent —
-  // it never slows or blocks the punch; HR sees the result on Daily Attendance.
+  // Record the check result on the day (and learn from a strong match) after the
+  // response is sent; HR sees it on Daily Attendance.
   after(() => checkStoredPunchPhoto(employeeId, today, 'in').catch(() => {}));
 
   return NextResponse.json({ data: { inTime: now } }, { status: 201 });
