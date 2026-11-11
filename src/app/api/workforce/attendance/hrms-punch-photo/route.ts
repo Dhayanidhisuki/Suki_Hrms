@@ -10,6 +10,10 @@
  *
  * Same permission as the daily attendance view itself — this is HR/Admin
  * audit evidence, not a general-purpose photo endpoint.
+ *
+ * Also returns facePhoto: the straight photo from the employee's face setup
+ * (the in-use set), so HR can compare the punch selfie with the person the
+ * account belongs to. Null when the employee has no face setup.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
@@ -36,10 +40,14 @@ export async function GET(request: NextRequest) {
   const employee = await findEmployeeInCompany(employeeId, scope.companyId);
   if (!employee) return NextResponse.json({ error: 'Employee not found' }, { status: 404 });
 
-  const row = await prisma.attendanceSourceDay.findUnique({
+  const [row, enrollment] = await Promise.all([prisma.attendanceSourceDay.findUnique({
     where: { employeeId_date_source: { employeeId, date, source: 'hrms' } },
     select: { inTime: true, outTime: true, inPhoto: true, outPhoto: true, inPhotoCheck: true, inPhotoScore: true, inPhotoMatch: true, outPhotoCheck: true, outPhotoScore: true, outPhotoMatch: true },
-  });
+  }), prisma.faceEnrollment.findFirst({
+    where: { employeeId, status: 'approved' },
+    orderBy: { reviewedAt: 'desc' },
+    select: { samples: { where: { pose: 'front' }, select: { photo: true }, take: 1 } },
+  })]);
 
   return NextResponse.json({
     inTime: row?.inTime ?? null,
@@ -52,5 +60,6 @@ export async function GET(request: NextRequest) {
     outPhotoCheck: row?.outPhotoCheck ?? null,
     outPhotoScore: row?.outPhotoScore ?? null,
     outPhotoMatch: row?.outPhotoMatch ?? null,
+    facePhoto: enrollment?.samples[0]?.photo ?? null,
   });
 }

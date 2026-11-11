@@ -76,7 +76,7 @@ interface AttendanceRow {
   outSource: string | null;
   /** Feed that wrote the row ('biometric' | 'app' | 'manual' …). */
   source?: string | null;
-  /** Web punch selfie vs profile photo: match | mismatch | noface | multiple | spoof | noprofile | error. */
+  /** Web punch selfie vs face photos: match | mismatch | noface | multiple | spoof | small | noprofile | error. */
   inPhotoCheck?: string | null;
   inPhotoScore?: number | null;
   outPhotoCheck?: string | null;
@@ -281,6 +281,7 @@ const PHOTO_WARNINGS: Record<string, string> = {
   noface: 'No face found in the punch photo',
   multiple: 'More than one face in the punch photo',
   spoof: 'Punch photo looks like a photo of a photo or a screen',
+  small: 'Face too small in the punch photo to check',
 };
 
 function PhotoWarning({ check, score, onView }: { check?: string | null; score?: number | null; onView: () => void }) {
@@ -303,7 +304,12 @@ function PhotoCheckNote({ check, score, matched }: { check?: string | null; scor
     : matched === 'profile' ? 'compared with the profile photo — no face photos enrolled yet'
     : `closest: ${(POSE_LABEL[matched] ?? matched).toLowerCase()} photo`;
   return (
-    <div className="text-center">
+    <div className="flex flex-col items-center gap-1 text-center">
+      {warn && (
+        <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
+          <CircleX className="h-3 w-3" /> Invalid photo
+        </span>
+      )}
       <p className="text-xs font-medium" style={{ color: warn ? 'var(--color-warning-text)' : 'var(--text-muted)' }}>
         {label}{score != null ? ` · similarity ${Math.round(score * 100)}%` : ''}
       </p>
@@ -416,7 +422,7 @@ export default function DailyAttendancePage() {
   // list response never has to carry base64 photos for every row.
   const [photoRow, setPhotoRow] = useState<AttendanceRow | null>(null);
   const [photoLoading, setPhotoLoading] = useState(false);
-  const [photoResult, setPhotoResult] = useState<{ inPhoto: string | null; outPhoto: string | null; inPhotoMatch: string | null; outPhotoMatch: string | null } | null>(null);
+  const [photoResult, setPhotoResult] = useState<{ inPhoto: string | null; outPhoto: string | null; inPhotoMatch: string | null; outPhotoMatch: string | null; facePhoto: string | null } | null>(null);
 
   const fetchHrmsPhotos = useCallback(async (row: AttendanceRow) => {
     setPhotoRow(row);
@@ -425,7 +431,7 @@ export default function DailyAttendancePage() {
     try {
       const res = await fetch(`/api/workforce/attendance/hrms-punch-photo?employeeId=${row.employeeId}&date=${row.date.slice(0, 10)}`);
       const json = await res.json();
-      if (res.ok) setPhotoResult({ inPhoto: json.inPhoto, outPhoto: json.outPhoto, inPhotoMatch: json.inPhotoMatch ?? null, outPhotoMatch: json.outPhotoMatch ?? null });
+      if (res.ok) setPhotoResult({ inPhoto: json.inPhoto, outPhoto: json.outPhoto, inPhotoMatch: json.inPhotoMatch ?? null, outPhotoMatch: json.outPhotoMatch ?? null, facePhoto: json.facePhoto ?? null });
     } finally {
       setPhotoLoading(false);
     }
@@ -1568,20 +1574,29 @@ export default function DailyAttendancePage() {
         onClose={() => { setPhotoRow(null); setPhotoResult(null); }}
         title="HRMS punch — camera check"
         subtitle={photoRow ? `${empId(photoRow.employee)} — ${photoRow.employee.firstName} ${photoRow.employee.lastName} · ${isoDateLabel(photoRow.date)}` : undefined}
-        size="md"
+        size={photoResult?.facePhoto ? 'lg' : 'md'}
       >
         {photoLoading || !photoResult ? (
           <p className="py-6 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</p>
         ) : !photoResult.inPhoto && !photoResult.outPhoto ? (
           <p className="py-6 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>No camera check on file for this punch.</p>
         ) : (
-          <div className="grid grid-cols-2 gap-4 py-2">
+          <div className={`grid gap-4 py-2 ${photoResult.facePhoto ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2'}`}>
+            {photoResult.facePhoto && (
+              // The account holder, from face setup — what the punch photos are matched against.
+              <div className="col-span-2 flex flex-col items-center gap-2 sm:col-span-1">
+                <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Face setup</p>
+                <p className="text-center text-xs" style={{ color: 'var(--text-muted)' }}>Original photo of {photoRow?.employee.firstName ?? 'the employee'}</p>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={photoResult.facePhoto} alt="Face setup photo" className="w-full max-w-[220px] rounded-lg border object-cover" style={{ borderColor: 'var(--border-main)' }} />
+              </div>
+            )}
             <div className="flex flex-col items-center gap-2">
               <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Punch In</p>
               <PhotoCheckNote check={photoRow?.inPhotoCheck} score={photoRow?.inPhotoScore} matched={photoResult.inPhotoMatch} />
               {photoResult.inPhoto ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={photoResult.inPhoto} alt="Punch in camera check" className="w-full rounded-lg border object-cover" style={{ borderColor: 'var(--border-main)' }} />
+                <img src={photoResult.inPhoto} alt="Punch in camera check" className="w-full rounded-lg border-2 object-cover" style={{ borderColor: photoRow?.inPhotoCheck && PHOTO_WARNINGS[photoRow.inPhotoCheck] ? 'var(--color-danger)' : 'var(--border-main)' }} />
               ) : (
                 <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Not captured</p>
               )}
@@ -1591,7 +1606,7 @@ export default function DailyAttendancePage() {
               <PhotoCheckNote check={photoRow?.outPhotoCheck} score={photoRow?.outPhotoScore} matched={photoResult.outPhotoMatch} />
               {photoResult.outPhoto ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={photoResult.outPhoto} alt="Punch out camera check" className="w-full rounded-lg border object-cover" style={{ borderColor: 'var(--border-main)' }} />
+                <img src={photoResult.outPhoto} alt="Punch out camera check" className="w-full rounded-lg border-2 object-cover" style={{ borderColor: photoRow?.outPhotoCheck && PHOTO_WARNINGS[photoRow.outPhotoCheck] ? 'var(--color-danger)' : 'var(--border-main)' }} />
               ) : (
                 <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Not captured</p>
               )}

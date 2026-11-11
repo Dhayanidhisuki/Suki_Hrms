@@ -44,6 +44,22 @@ export function bestMatch(face: number[], refs: readonly RefFace[], sim: Similar
 }
 
 /**
+ * Poses that decide WHO is in a punch selfie: the straight photo and learned
+ * recent punches. Punch selfies are taken looking straight at the camera, and
+ * side / up / down views resemble other people far more easily — on Suki
+ * (11 Nov 2026) a different person scored 62% against the "turned left" photo
+ * but only 48% against the straight one, while the account holder's own
+ * punches scored 57–68% against the straight photo.
+ */
+export const IDENTITY_POSES: readonly string[] = ['front', 'auto'];
+
+/** bestMatch against the identity poses only (all photos when a set has none of them). */
+export function identityMatch(face: number[], refs: readonly RefFace[], sim: Similarity): { score: number; pose: string } | null {
+  const identity = refs.filter((r) => IDENTITY_POSES.includes(r.pose));
+  return bestMatch(face, identity.length ? identity : refs, sim);
+}
+
+/**
  * Are all photos of one set the same person? For each photo, its best match
  * with any other photo of the set; the lowest of those. A side view only has
  * to resemble one other photo (usually the straight one), not every photo.
@@ -118,6 +134,8 @@ export function punchRejection(input: { check: string; matched: string | null })
       return 'More than one face in the photo. Only you should be in the picture — try again.';
     case 'spoof':
       return 'This looks like a photo of a photo or a screen. Punch with your own face in front of the camera.';
+    case 'small':
+      return 'Your face is too small in the photo to check. Move closer to the camera and try again.';
     default:
       return null;
   }
