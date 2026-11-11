@@ -18,6 +18,7 @@ import {
   MANUAL_SOURCE,
   autoSourceFor,
   parseTemplateFields,
+  manualFallbackValue,
   placeholderKey,
   type TemplateField,
   type TemplateFields,
@@ -30,15 +31,17 @@ export const formatLetterDate = (d: Date) => d.toLocaleDateString('en-IN', { day
  * First-time field list of an upload: its {{placeholders}}, auto-mapped, plus
  * the logo when an image sits in the top quarter of page 1.
  */
-export async function detectTemplateFields(bytes: Uint8Array): Promise<TemplateFields> {
+export async function detectTemplateFields(bytes: Uint8Array, docType?: string): Promise<TemplateFields> {
   const scan = await scanTemplate(bytes);
-  const tables = detectTableFields(scan);
+  // The F&F statement uses the payslip's ghost-row convention for its own tables.
+  const tableSource: Record<string, string> = docType === 'FNF_STATEMENT' ? { 'payslip.earnings': 'fnf.earnings', 'payslip.deductions': 'fnf.deductions' } : {};
+  const tables = detectTableFields(scan).map((t) => ({ ...t, field: { ...t.field, source: tableSource[t.field.source] ?? t.field.source } }));
   const cellKeys = new Set(tables.flatMap((t) => t.cellKeys));
   const fields: TemplateField[] = placeholdersIn(scan).map((p) =>
     cellKeys.has(p.key)
       ? // A ghost-row cell ({{earn_N_name}} …): blanked at fill time; the table field below draws the real rows over it.
         { key: p.key, label: p.label, source: FIXED_SOURCE, fixed: '', editable: false, hidden: true }
-      : { key: p.key, label: p.label, source: autoSourceFor(p.label), editable: true }
+      : { key: p.key, label: p.label, source: autoSourceFor(p.label, docType), editable: true }
   );
   fields.push(...tables.map((t) => t.field));
   const top = scan.pages[0]?.height ?? 0;
@@ -66,8 +69,30 @@ const TABLES: { group: 'earn' | 'ded'; key: string; label: string; source: strin
   { group: 'ded', key: 'deductions_table', label: 'Deductions table (rows)', source: 'payslip.deductions', cols: { name: 0, label: 0, amount: 1, amt: 1, pay: 1, paid: 1, earned: 1, fixed: 1, actual: 1 }, aligns: ['left', 'right'] },
 ];
 
+/**
+ * Performance Incentive Register rows, same ghost-row idea: one design row of
+ * {{inc_N_<column>}} cells — column by name (code, name, net …) or by number
+ * 1–22 in the built-in register's order (performanceIncentivePdf.ts COLS).
+ */
+const INCENTIVE_CELL_RE = /^\{\{\s*(?:inc|incentive)[_\s-]*(?:n|\d+)[_\s-]+(\w+?)\s*\}\}$/i;
+const INCENTIVE_COL_NAMES: string[][] = [
+  ['sno', 'slno', 'sl'], ['code', 'empid', 'empcode', 'id'], ['name', 'empname', 'employee'], ['month', 'monthyr', 'monthyear'],
+  ['department', 'dept'], ['designation', 'desig'], ['doj', 'joindate', 'dateofjoining'], ['category', 'cat'],
+  ['ctc', 'fi', 'incfi', 'pmsincfi'], ['caldays', 'days', 'calendardays'], ['lop', 'lopdays'], ['paydays', 'paiddays', 'present'],
+  ['earning', 'incearning', 'pmsincearning'], ['percent', 'pct', 'pmspercent'], ['incent', 'incentive', 'pmsincent'],
+  ['esi', 'empesi', 'esiemployee'], ['employer', 'employeresi', 'esiemployer'], ['net', 'final', 'pmsnet', 'amount'],
+  ['account', 'accountno', 'bankaccount', 'acno'], ['ifsc', 'bankifsc'], ['bank', 'bankname'], ['remarks', 'remark'],
+];
+const INCENTIVE_COLS: Record<string, number> = Object.fromEntries([
+  ...INCENTIVE_COL_NAMES.flatMap((names, i) => names.map((n) => [n, i] as const)),
+  ...INCENTIVE_COL_NAMES.map((_, i) => [String(i + 1), i] as const),
+]);
+const INCENTIVE_ALIGNS: ('left' | 'right')[] = INCENTIVE_COL_NAMES.map((_, i) => (i >= 8 && i <= 17 ? 'right' : 'left'));
+
 export function detectTableFields(scan: TemplateScan): { field: TemplateField; cellKeys: string[] }[] {
   const out: { field: TemplateField; cellKeys: string[] }[] = [];
+  const incentive = detectIncentiveTable(scan);
+  if (incentive) out.push(incentive);
   for (const t of TABLES) {
     // (page, baseline) → cells by column
     const rows = new Map<string, { page: number; y: number; cells: (string | undefined)[] }>();
@@ -101,18 +126,51 @@ export function detectTableFields(scan: TemplateScan): { field: TemplateField; c
   return out;
 }
 
-/** Field list of an upload; detected and stored on the row the first time. */
-export async function templateFieldsOf(row: { id: number; filePath: string; fieldsJson: string | null }): Promise<TemplateFields> {
-  const saved = parseTemplateFields(row.fieldsJson);
-  if (saved) return saved;
-  let fields: TemplateFields = { v: 1, fields: [] };
-  try {
-    fields = await detectTemplateFields(new Uint8Array(await readStoredFile(row.filePath)));
-  } catch (err) {
-    // unreadable file — no fields, built-in layout (logged: a silent empty map looks like "the template isn't read")
-    console.error(`[document-template] could not read the fields of template #${row.id} (${row.filePath})`, err);
+function detectIncentiveTable(scan: TemplateScan): { field: TemplateField; cellKeys: string[] } | null {
+  const rows: { page: number; y: number; cells: (string | undefined)[] }[] = [];
+  const cellKeys = new Set<string>();
+  for (const line of scan.lines) {
+    const m = line.text.trim().match(INCENTIVE_CELL_RE);
+    if (!m) continue;
+    const col = INCENTIVE_COLS[m[1].toLowerCase().replace(/_/g, '')];
+    if (col === undefined) continue;
+    cellKeys.add(placeholderKey(line.text.trim().replace(/^\{\{\s*|\s*\}\}$/g, '')));
+    let row = rows.find((r) => r.page === line.page && Math.abs(r.y - line.y) < Math.max(2, line.size * 0.5));
+    if (!row) {
+      row = { page: line.page, y: line.y, cells: [] };
+      rows.push(row);
+    }
+    if (!row.cells[col]) row.cells[col] = line.id;
   }
-  await prisma.documentTemplateFile.update({ where: { id: row.id }, data: { fieldsJson: JSON.stringify(fields) } }).catch(() => {});
+  const slots = rows
+    .sort((a, b) => a.page - b.page || b.y - a.y)
+    .map((r) => Array.from({ length: INCENTIVE_COL_NAMES.length }, (_, c) => r.cells[c] ?? ''))
+    .filter((r) => r.filter(Boolean).length >= 2);
+  if (!slots.length) return null;
+  return {
+    field: { key: 'incentive_table', label: 'Incentive table (rows)', source: 'incentive.rows', editable: false, table: { rows: slots, aligns: INCENTIVE_ALIGNS } },
+    cellKeys: [...cellKeys],
+  };
+}
+
+/** Field list of an upload; detected and stored on the row the first time. */
+export async function templateFieldsOf(row: { id: number; filePath: string; fieldsJson: string | null; docType?: string }): Promise<TemplateFields> {
+  const saved = parseTemplateFields(row.fieldsJson);
+  // An empty saved list is re-detected: it is what an upload whose file was
+  // missing at first read used to get stored, which then hid the template for good.
+  if (saved && saved.fields.length) return saved;
+  let fields: TemplateFields;
+  try {
+    fields = await detectTemplateFields(new Uint8Array(await readStoredFile(row.filePath)), row.docType);
+  } catch (err) {
+    // Unreadable file — built-in layout for now, but nothing is stored, so the
+    // fields are detected once the file is back (logged: a silent empty map looks like "the template isn't read").
+    console.error(`[document-template] could not read the fields of template #${row.id} (${row.filePath})`, err);
+    return saved ?? { v: 1, fields: [] };
+  }
+  if (fields.fields.length || !saved) {
+    await prisma.documentTemplateFile.update({ where: { id: row.id }, data: { fieldsJson: JSON.stringify(fields) } }).catch(() => {});
+  }
   return fields;
 }
 
@@ -166,6 +224,8 @@ export async function prefillValues(
     'person.designation': letter.designation ?? '',
     'person.department': letter.department ?? '',
     'person.joinDate': d(letter.joinDate),
+    'person.joinMonth': letter.joinDate ? letter.joinDate.toLocaleDateString('en-IN', { month: 'long', timeZone: 'UTC' }) : '',
+    'person.joinYear': letter.joinDate ? String(letter.joinDate.getUTCFullYear()) : '',
     'letter.ref': opts.referenceNo ?? '',
     'letter.date': formatLetterDate(new Date()),
     'letter.effectiveDate': d(letter.effectiveDate),
@@ -193,7 +253,8 @@ export async function prefillValues(
   for (const f of fields) {
     if (f.source === LOGO_SOURCE) continue;
     if (f.source === FIXED_SOURCE) out[f.key] = f.fixed ?? '';
-    else if (f.source === MANUAL_SOURCE) out[f.key] = '';
+    // Still editable on the letter screen — this only prefills what HRMS already knows.
+    else if (f.source === MANUAL_SOURCE) out[f.key] = manualFallbackValue(f, bySource) ?? '';
     else out[f.key] = bySource[f.source] ?? '';
   }
   return out;

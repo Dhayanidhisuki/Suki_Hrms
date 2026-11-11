@@ -84,7 +84,7 @@ export const DOC_TEMPLATE_TYPES: DocTemplateTypeDef[] = [
     label: 'Performance Incentive Report',
     group: 'PAYROLL',
     guide:
-      'Upload a landscape skeleton with company branding at the top and footer at the bottom. The incentive register table is generated across the page.',
+      'Upload your landscape register design with {{placeholders}} (Incentive Month, Report Scope, Total Employees, Total PMS Net) and one sample employee row written as {{inc_N_code}} {{inc_N_name}} {{inc_N_net}} … — a column by name (sno, code, name, month, department, designation, doj, category, ctc, caldays, lop, paydays, earning, percent, incent, esi, employer, net, account, ifsc, bank, remarks) or by number {{inc_N_1}} … {{inc_N_22}}. Each employee prints in that row\'s cells, continuing past the design\'s rows. Without that row the built-in register prints.',
   },
   {
     code: 'BANK_LETTER',
@@ -115,19 +115,9 @@ export const DOC_TEMPLATE_TYPES: DocTemplateTypeDef[] = [
     guide:
       'Upload the gate pass skeleton with branding and security-copy framing. Visitor, vehicle and item details are drawn on top.',
   },
-  {
-    code: 'EMPLOYEE_DOSSIER',
-    label: 'Employee Dossier',
-    group: 'PASSES_REPORTS',
-    guide:
-      'Upload a cover/letterhead skeleton. Employee profile sections are generated below it.',
-  },
-  {
-    code: 'JD_SAMPLE',
-    label: 'JD Sample Document',
-    group: 'PASSES_REPORTS',
-    guide: LETTER_GUIDE,
-  },
+  // EMPLOYEE_DOSSIER and JD_SAMPLE were listed here but no generator reads
+  // them (the dossier prints from the browser; JD has no PDF), so an upload
+  // did nothing. Add them back together with a generator that fills them.
 ];
 
 const CODE_SET = new Set(DOC_TEMPLATE_TYPES.map((t) => t.code));

@@ -14,6 +14,7 @@
 import path from 'path';
 import { readFile } from 'fs/promises';
 import { prisma } from '@/lib/prisma';
+import { readStoredFile } from '@/lib/file-storage';
 import { sendEmail } from '@/lib/email/sendEmail';
 import { isMailConfigured } from '@/lib/email/mailTransport';
 import { EMAIL_BRAND, LOGO_CID, cleanEmailText, renderEmailHtml } from './email-layout';
@@ -179,6 +180,41 @@ async function findTemplate(event: string, departmentId: number | null, designat
   return rows.map((t) => ({ t, s: score(t) })).filter((x) => x.s >= 0).sort((a, b) => b.s - a.s)[0]?.t ?? null;
 }
 
+/* ---------------------------------------------------------------- template attachment */
+
+const ATTACHMENT_TYPES: Record<string, string> = {
+  '.pdf': 'application/pdf', '.doc': 'application/msword', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.txt': 'text/plain',
+};
+
+/**
+ * The Email Template master's "Attachment (URL)". A file stored by this app
+ * (/api/uploads/… or uploads/…) or under public/ is attached; a web link is
+ * added to the mail as a line instead — the server does not fetch outside URLs.
+ * A file that can't be read is skipped (logged), so the mail still goes.
+ */
+export async function templateAttachment(
+  url: string | null | undefined,
+): Promise<{ file?: { filename: string; content: Buffer; contentType?: string }; link?: string } | null> {
+  const raw = url?.trim();
+  if (!raw) return null;
+  if (/^https?:\/\//i.test(raw)) return { link: raw };
+  const clean = raw.split(/[?#]/)[0];
+  const filename = path.basename(clean) || 'attachment';
+  const contentType = ATTACHMENT_TYPES[path.extname(filename).toLowerCase()];
+  try {
+    const stored = clean.match(/^\/?(?:api\/)?uploads\/(.+)$/);
+    if (stored) return { file: { filename, content: await readStoredFile(decodeURIComponent(stored[1])), contentType } };
+    const publicRoot = path.join(process.cwd(), 'public');
+    const full = path.resolve(publicRoot, '.' + path.posix.normalize('/' + decodeURIComponent(clean)));
+    if (!full.startsWith(publicRoot + path.sep)) return null;
+    return { file: { filename, content: await readFile(full), contentType } };
+  } catch (err) {
+    console.error('[recruitment-mail] template attachment could not be read:', raw, err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
 /* ---------------------------------------------------------------- sending */
 
 export interface SendRecruitmentEmailInput {
@@ -209,7 +245,9 @@ export async function sendRecruitmentEmail(input: SendRecruitmentEmailInput): Pr
     if (!source) return { status: 'Skipped', error: `No template for "${input.event}"` };
 
     const subject = renderPlaceholders(source.subject, built.vars).slice(0, 500);
-    const finished = await brandedEmail(input.event, renderPlaceholders(source.body, built.vars));
+    const extra = await templateAttachment(template?.attachmentUrl);
+    const bodyText = renderPlaceholders(source.body, built.vars) + (extra?.link ? `\n\nAttachment: ${extra.link}` : '');
+    const finished = await brandedEmail(input.event, bodyText);
     const body = finished.text;
 
     let status: 'Sent' | 'Failed' = 'Failed';
@@ -225,7 +263,7 @@ export async function sendRecruitmentEmail(input: SendRecruitmentEmailInput): Pr
         replyTo: finished.replyTo,
         text: body,
         html: finished.html,
-        attachments: [...(input.attachments ?? []), ...finished.inline],
+        attachments: [...(input.attachments ?? []), ...(extra?.file ? [extra.file] : []), ...finished.inline],
       });
       if (res.ok) status = 'Sent';
       else error = res.error;
@@ -241,7 +279,7 @@ export async function sendRecruitmentEmail(input: SendRecruitmentEmailInput): Pr
         body,
         status,
         errorMessage: error ? error.slice(0, 500) : null,
-        attachmentName: input.attachments?.[0]?.filename?.slice(0, 200) ?? null,
+        attachmentName: (input.attachments?.[0]?.filename ?? extra?.file?.filename)?.slice(0, 200) ?? null,
         triggeredBy: input.triggeredBy ?? 'Auto',
         createdById: input.createdById ?? null,
         sentAt: new Date(),

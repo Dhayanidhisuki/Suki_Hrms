@@ -463,6 +463,8 @@ export const offerLetterStatusSchema = z.object({
 export const appointmentOrderCreateSchema = z.object({
   candidateId: z.coerce.number().int().positive(),
   offerLetterId: optionalNumber(z.coerce.number().int().positive()),
+  /** Appointment Template master row whose body the letter uses; none = the built-in letter text. */
+  appointmentTemplateId: optionalNumber(z.coerce.number().int().positive()),
 });
 
 export const appointmentStatusSchema = z.object({

@@ -47,6 +47,7 @@ export async function GET(request: NextRequest) {
       year,
       month,
       scope: isSingle ? 'employee' : 'overall',
+      companyId: scope.companyId,
     });
     return new NextResponse(Buffer.from(pdfBytes), {
       headers: {

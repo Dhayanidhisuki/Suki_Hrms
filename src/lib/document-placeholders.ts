@@ -474,11 +474,24 @@ type Token = { start: number; end: number; field: TemplateField };
 
 /** Where each field sits on a line: {{placeholders}} plus marked sample text. */
 function tokensOf(line: TextLine, fields: TemplateField[]): Token[] {
-  const byKey = new Map(fields.map((f) => [f.key, f]));
+  // A placeholder can be split into several fields (field.placeholder + lineIds / nth);
+  // the most specific field that applies to this line and occurrence wins.
+  const byPlaceholder = new Map<string, TemplateField[]>();
+  for (const f of fields) {
+    const k = f.placeholder ?? f.key;
+    byPlaceholder.set(k, [...(byPlaceholder.get(k) ?? []), f]);
+  }
+  const specificity = (f: TemplateField) => (f.lineIds ? 2 : 0) + (f.nth ? 1 : 0);
   const tokens: Token[] = [];
+  const seen = new Map<string, number>();
   for (const m of line.text.matchAll(PLACEHOLDER_RE)) {
-    const f = byKey.get(placeholderKey(m[1]));
-    if (f && (!f.lineIds || f.lineIds.includes(line.id))) tokens.push({ start: m.index!, end: m.index! + m[0].length, field: f });
+    const k = placeholderKey(m[1]);
+    const n = (seen.get(k) ?? 0) + 1;
+    seen.set(k, n);
+    const f = (byPlaceholder.get(k) ?? [])
+      .filter((c) => (!c.lineIds || c.lineIds.includes(line.id)) && (!c.nth || c.nth === n))
+      .sort((a, b) => specificity(b) - specificity(a))[0];
+    if (f) tokens.push({ start: m.index!, end: m.index! + m[0].length, field: f });
   }
   // Longer sample texts first, so "… Pvt Ltd" wins over a shorter text it contains.
   const texts = fields
@@ -487,11 +500,13 @@ function tokensOf(line: TextLine, fields: TemplateField[]): Token[] {
     .sort((a, b) => b.m.length - a.m.length);
   for (const { f, m } of texts) {
     let from = 0;
+    let n = 0;
     for (;;) {
       const at = line.text.indexOf(m, from);
       if (at < 0) break;
       const end = at + m.length;
-      if (!tokens.some((t) => at < t.end && end > t.start)) tokens.push({ start: at, end, field: f });
+      n++;
+      if ((!f.nth || f.nth === n) && !tokens.some((t) => at < t.end && end > t.start)) tokens.push({ start: at, end, field: f });
       from = end;
     }
   }
@@ -641,8 +656,26 @@ export async function fillTemplatePdf(
     const raster = scan.rasters[line.page];
     const pageHeight = scan.pages[line.page].height;
     const g = line.glyphs;
+    // A line can join two columns of the design ("{{amount}}   ✓ Id & Address Proof"):
+    // the cover and the reprint stop at the first column gap after the last value,
+    // so the other column stays the design's own text.
+    let stop = g.length;
+    {
+      // The gap is measured between visible characters (the scan may fill it with spaces).
+      let lastEnd = g[tokens[tokens.length - 1].end - 1].end;
+      let lastIdx = tokens[tokens.length - 1].end;
+      for (let i = tokens[tokens.length - 1].end; i < g.length; i++) {
+        if (!g[i].ch.trim()) continue;
+        if (g[i].x - lastEnd > line.size * 1.5) {
+          stop = lastIdx;
+          break;
+        }
+        lastEnd = g[i].end;
+        lastIdx = i + 1;
+      }
+    }
     const startX = g[tokens[0].start].x;
-    const endX = g[g.length - 1].end;
+    const endX = g[stop - 1].end;
     const before = g[tokens[0].start - 1];
     const coverX = before && before.ch === ' ' ? (before.x + before.end) / 2 : startX - 0.6;
     const yBottom = line.y - line.size * 0.32;
@@ -665,10 +698,13 @@ export async function fillTemplatePdf(
     for (const t of tokens) {
       if (t.start > cursor) pushText(cursor, t.start);
       if (t.field.source === LOGO_SOURCE) runs.push({ logo: true });
-      else runs.push({ text: values[t.field.key] ?? '', bold: t.field.bold ?? g[t.start].bold, serif: g[t.start].serif, color: t.field.color });
+      else {
+        const v = values[t.field.key] ?? '';
+        runs.push({ text: v ? `${t.field.prefix ?? ''}${v}${t.field.suffix ?? ''}` : '', bold: t.field.bold ?? g[t.start].bold, serif: g[t.start].serif, color: t.field.color });
+      }
       cursor = t.end;
     }
-    if (cursor < g.length) pushText(cursor, g.length);
+    if (cursor < stop) pushText(cursor, stop);
 
     page.drawRectangle({ x: coverX, y: yBottom, width: endX - coverX + 0.8, height: yTop - yBottom, color: toRgb(bg) });
 
@@ -681,12 +717,13 @@ export async function fillTemplatePdf(
     const advance = (r: { font: PDFFont }, text: string, size: number) => r.font.widthOfTextAtSize(text, size);
     const widthAt = (size: number) =>
       prepared.reduce((sum, r, i) => sum + ('logo' in r ? (logoImage ? logoW + 4 : 0) : advance(r, texts[i], size)), 0);
-    const room = Math.max(scan.pages[line.page].width - RIGHT_MARGIN, endX) - startX;
+    // Up to the next column when the line joins two, else to the page margin.
+    const room = (stop < g.length ? Math.max(g[stop].x - 4, endX) : Math.max(scan.pages[line.page].width - RIGHT_MARGIN, endX)) - startX;
     let size = line.size;
     while (size > 5 && widthAt(size) > room) size -= 0.25;
 
     // A value alone on its line (a table cell) can keep the original's right edge / centre.
-    const only = tokens.length === 1 && tokens[0].start === 0 && tokens[0].end === g.length ? tokens[0].field.align : undefined;
+    const only = tokens.length === 1 && tokens[0].start === 0 && tokens[0].end === stop ? tokens[0].field.align : undefined;
     const drawn = widthAt(size);
     let x = only === 'right' ? endX - drawn : only === 'center' ? (startX + endX) / 2 - drawn / 2 : startX;
     for (let i = 0; i < prepared.length; i++) {
@@ -738,7 +775,8 @@ export async function fillTemplatePdf(
       let size = Math.min(p.line.size, sizeCap);
       while (size > 5 && font.widthOfTextAtSize(clean, size) > Math.max(max, 20)) size -= 0.25;
       const w = font.widthOfTextAtSize(clean, size);
-      page.drawText(clean, { x: right ? p.x1 - w : p.x0, y, size, font, color: header ? rgb(0.1, 0.1, 0.12) : toRgb(p.fg) });
+      // field.color: the design's sample cells can be grey placeholders — values print in this colour instead.
+      page.drawText(clean, { x: right ? p.x1 - w : p.x0, y, size, font, color: header ? rgb(0.1, 0.1, 0.12) : toRgb(f.color ?? p.fg) });
     };
 
     // Fit mode: more rows than the design has, and a known table box — redraw the rows

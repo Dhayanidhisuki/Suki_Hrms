@@ -70,7 +70,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const body = await request.json().catch(() => null);
 
   if (body?.reset === true) {
-    const fresh = await detectTemplateFields(new Uint8Array(await readStoredFile(found.row.filePath)));
+    const fresh = await detectTemplateFields(new Uint8Array(await readStoredFile(found.row.filePath)), found.row.docType);
     await prisma.documentTemplateFile.update({ where: { id: found.row.id }, data: { fieldsJson: JSON.stringify(fresh) } });
     return NextResponse.json({ fields: fresh.fields });
   }

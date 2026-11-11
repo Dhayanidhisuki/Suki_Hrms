@@ -17,6 +17,8 @@ import { issueHrLetter, type LetterFields, type LetterType } from '@/lib/letters
 import { buildLetterFields } from '@/lib/letters/letter-input';
 import { activePlaceholderTemplate } from '@/lib/letters/letter-template-fill';
 import { readStoredFile } from '@/lib/file-storage';
+import { renderPlaceholders } from '@/lib/recruitment/mailer';
+import { formatLetterDate } from '@/lib/letters/letter-template-fill';
 
 export interface RenderedLetter {
   pdfUrl: string;
@@ -72,6 +74,14 @@ async function assertTemplateFileAvailable(companyId: number, letterType: Letter
   }
 }
 
+/** The offer's CTC as the Salary sources (annual and ÷12) — a candidate has no Salary Details yet. */
+function offerCtcSources(amount: { toString(): string } | number | null | undefined): Record<string, string> {
+  const n = amount == null ? NaN : Number(typeof amount === 'object' ? amount.toString() : amount);
+  if (!Number.isFinite(n) || n <= 0) return {};
+  const money = (v: number) => v.toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  return { 'salary.annualCtc': money(n), 'salary.monthlyCtc': money(Math.round(n / 12)), 'salary.currency': 'Rs. ' };
+}
+
 /** The offer's own terms as letter fields — manager, unit (or an older offer's site), probation, employment type, validity. */
 async function offerTerms(offer: {
   employmentType: string | null;
@@ -124,6 +134,7 @@ export async function renderOfferLetterPdf(offerId: number, request: NextRequest
     referenceNo: offer.offerNo,
     fields: {
       ...built.fields,
+      sourceValues: { ...built.fields.sourceValues, ...offerCtcSources(offer.ctc ?? offer.proposedSalary) },
       // The offer's own joining date anchors the letter date / year.
       effectiveDate: offer.joiningDate ?? undefined,
       ...(await offerTerms(offer)),
@@ -140,11 +151,42 @@ export async function renderOfferLetterPdf(offerId: number, request: NextRequest
   return { pdfUrl, platformDocumentId: issued.platformDocumentId, referenceNo: issued.referenceNo };
 }
 
+/**
+ * The order's Appointment Template (Masters → Appointment Templates) body with
+ * its {Placeholders} filled, or undefined → the built-in appointment text.
+ * Accepts {Name} and {{Name}}; unknown placeholders print empty.
+ */
+async function appointmentTemplateBody(
+  templateId: number | null,
+  vars: { apptNo: string; offerNo?: string | null; fields: LetterFields },
+): Promise<string | undefined> {
+  if (!templateId) return undefined;
+  const tpl = await prisma.appointmentTemplate.findFirst({ where: { id: templateId, deletedAt: null }, select: { body: true } });
+  if (!tpl?.body?.trim()) return undefined;
+  const f = vars.fields;
+  const date = (d: Date | null | undefined) => (d ? formatLetterDate(d) : '');
+  return renderPlaceholders(tpl.body, {
+    CandidateName: f.personName ?? '',
+    CompanyName: f.companyName ?? '',
+    Designation: f.designation ?? '',
+    Department: f.department ?? '',
+    JoiningDate: date(f.joinDate ?? f.effectiveDate),
+    CTC: f.ctcText ?? '',
+    EmploymentType: f.employmentType ?? '',
+    ProbationMonths: f.probationMonths == null ? '' : String(f.probationMonths),
+    ReportingManager: f.reportingManager ?? '',
+    WorkLocation: f.workLocation ?? '',
+    OfferNo: vars.offerNo ?? '',
+    AppointmentNo: vars.apptNo,
+    Date: formatLetterDate(new Date()),
+  });
+}
+
 /** Render (or re-render) the PDF for an appointment order row and store its link. */
 export async function renderAppointmentOrderPdf(apptId: number, request: NextRequest): Promise<RenderedLetter> {
   const appt = await prisma.appointmentOrder.findUnique({
     where: { id: apptId },
-    include: { offerLetter: { select: { ctc: true, proposedSalary: true, joiningDate: true, employmentType: true, probationMonths: true, reportingManagerId: true, locationId: true, unitId: true, validUntil: true } } },
+    include: { offerLetter: { select: { offerNo: true, ctc: true, proposedSalary: true, joiningDate: true, employmentType: true, probationMonths: true, reportingManagerId: true, locationId: true, unitId: true, validUntil: true } } },
   });
   if (!appt) throw new LetterPdfError('Appointment order not found', 404);
 
@@ -160,16 +202,19 @@ export async function renderAppointmentOrderPdf(apptId: number, request: NextReq
   });
   if (!built.ok) throw new LetterPdfError(built.error, built.status);
 
+  const fields: LetterFields = {
+    ...built.fields,
+    sourceValues: { ...built.fields.sourceValues, ...offerCtcSources(offer?.ctc ?? offer?.proposedSalary) },
+    ...(offer ? await offerTerms(offer) : {}),
+    purpose: offer?.employmentType ? `${offer.employmentType} employment` : undefined,
+  };
   const issued = await issueHrLetter({
     companyId,
     letterType: 'APPOINTMENT_LETTER',
     candidateId: appt.candidateId,
     referenceNo: appt.apptNo,
-    fields: {
-      ...built.fields,
-      ...(offer ? await offerTerms(offer) : {}),
-      purpose: offer?.employmentType ? `${offer.employmentType} employment` : undefined,
-    },
+    fields,
+    customBody: await appointmentTemplateBody(appt.appointmentTemplateId, { apptNo: appt.apptNo, offerNo: offer?.offerNo, fields }),
     actor,
   });
 

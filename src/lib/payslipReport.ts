@@ -260,9 +260,12 @@ export async function getPayslipData(companyId: number, year: number, month: num
         { leaveMaster: { name: { in: ['Earned Leave', 'Casual Leave'] } } },
       ],
     },
-    include: { leaveMaster: { select: { code: true } } },
+    include: { leaveMaster: { select: { code: true, name: true } } },
   });
-  const leaveBalances = balances.map((b) => ({ label: b.leaveMaster.code.toUpperCase(), days: Number(b.closingBalance) }));
+  // Matched by name too (a company may code them LT-001 / LT-002) — the payslip prints CL / EL.
+  const shortCode = (m: { code: string; name: string }) =>
+    m.name === 'Casual Leave' ? 'CL' : m.name === 'Earned Leave' ? 'EL' : m.code.toUpperCase();
+  const leaveBalances = balances.map((b) => ({ label: shortCode(b.leaveMaster), days: Number(b.closingBalance) }));
 
   return {
     companyId,

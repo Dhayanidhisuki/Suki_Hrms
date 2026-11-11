@@ -75,6 +75,8 @@ export async function employeeLetterSources(
       where: { id: employeeId },
       select: {
         companyId: true,
+        fatherName: true,
+        personalDetails: { select: { gender: true } },
         contactDetails: true,
         kyc: { select: { aadhaarNumberEnc: true } },
         jobInfos: { where: { effectiveTo: null }, take: 1, select: { pfApplicable: true, esiApplicable: true, bonusApplicable: true, pfRestrictionAmount: true } },
@@ -114,6 +116,16 @@ export async function employeeLetterSources(
     out['person.phone'] = (usePresent ? c.presentMobile : null) ?? c.permanentMobile ?? c.presentMobile ?? '';
   }
   out['person.aadhaar'] = formatAadhaar(tryDecryptField(emp.kyc?.aadhaarNumberEnc));
+  out['person.fatherName'] = emp.fatherName ?? '';
+  // Pronouns for designs written as "He has resigned …"; unknown gender keeps both.
+  const g = (emp.personalDetails?.gender ?? '').trim().toLowerCase();
+  const female = g === 'female' || g === 'f';
+  const male = g === 'male' || g === 'm';
+  out['person.heShe'] = female ? 'She' : male ? 'He' : 'He/She';
+  out['person.heSheLower'] = female ? 'she' : male ? 'he' : 'he/she';
+  out['person.hisHer'] = female ? 'her' : male ? 'his' : 'his/her';
+  out['person.himHer'] = female ? 'her' : male ? 'him' : 'him/her';
+  out['person.sonDaughter'] = female ? 'daughter' : male ? 'son' : 'son/daughter';
   if (opts.joinDate) out['person.completedYears'] = String(wholeYearsBetween(opts.joinDate, opts.asOf ?? new Date()));
 
   const [current, previous] = revisions;

@@ -13,7 +13,7 @@ import { readStoredFile } from '@/lib/file-storage';
 import { loadCompanyProfile } from '@/lib/company-profile';
 import { resolveDocumentTemplate } from '@/lib/document-templates';
 import { fillTemplatePdf, type LogoInput } from '@/lib/document-placeholders';
-import { FIXED_SOURCE, LOGO_SOURCE } from '@/lib/document-placeholder-sources';
+import { FIXED_SOURCE, LOGO_SOURCE, MANUAL_SOURCE, manualFallbackValue } from '@/lib/document-placeholder-sources';
 import { loadCompanyLogo, templateFieldsOf } from '@/lib/letters/letter-template-fill';
 
 export async function fillDocumentTemplate(
@@ -24,6 +24,8 @@ export async function fillDocumentTemplate(
     tables?: Record<string, string[][]>;
     images?: Record<string, LogoInput | null>;
     meta?: { anchor?: Date | null; title?: string };
+    /** Only fill when the template has a field for this source (e.g. the row table) — else the built-in layout is the better document. */
+    requireSource?: string;
   } = {}
 ): Promise<Uint8Array | null> {
   try {
@@ -32,6 +34,7 @@ export async function fillDocumentTemplate(
     const { fields } = await templateFieldsOf(row);
     // Needs something to fill besides the logo, or the built-in layout is the better document.
     if (!fields.some((f) => f.source !== LOGO_SOURCE)) return null;
+    if (opts.requireSource && !fields.some((f) => f.source === opts.requireSource)) return null;
 
     const profile = await loadCompanyProfile(companyId);
     const bySource: Record<string, string> = {
@@ -47,6 +50,8 @@ export async function fillDocumentTemplate(
       if (f.source === LOGO_SOURCE) continue;
       if (f.table) values[f.key] = JSON.stringify(opts.tables?.[f.source] ?? []);
       else if (f.source === FIXED_SOURCE) values[f.key] = f.fixed ?? '';
+      // No typing step here, so a "Type at download" field the data can answer is filled from it.
+      else if (f.source === MANUAL_SOURCE) values[f.key] = manualFallbackValue(f, bySource) ?? '';
       else values[f.key] = bySource[f.source] ?? '';
     }
     const bytes = new Uint8Array(await readStoredFile(row.filePath));

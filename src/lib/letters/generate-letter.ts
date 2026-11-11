@@ -117,6 +117,8 @@ export async function generateLetterPdf(
   referenceNo: string,
   fields: LetterFields,
   letterType?: LetterType,
+  /** The letter's own text (e.g. an Appointment Template master body), greeting included — replaces the built-in "Dear …" + body. */
+  customBody?: string,
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   // Anchored to the letter's own effective/join date so re-issuing the same
@@ -139,10 +141,13 @@ export async function generateLetterPdf(
     date: formatDate(fields.effectiveDate ?? new Date()),
   });
 
-  page.drawText(`Dear ${fields.personName},`, { x: M.left, y, size: 11, font: chrome.font, color: INK });
-  y -= 24;
+  const custom = customBody?.trim() ? customBody.replace(/\r\n/g, '\n').split('\n') : null;
+  if (!custom) {
+    page.drawText(`Dear ${fields.personName},`, { x: M.left, y, size: 11, font: chrome.font, color: INK });
+    y -= 24;
+  }
 
-  for (const line of letterBody(title, fields, letterType)) {
+  for (const line of custom ?? letterBody(title, fields, letterType)) {
     if (!line) {
       y -= 10;
       continue;
@@ -314,6 +319,12 @@ export async function issueHrLetter(input: {
    * and the letter must print and file under the same number.
    */
   referenceNo?: string;
+  /**
+   * The letter text from a template master (recruitment Appointment Template),
+   * placeholders already filled. Replaces the built-in body — in the built-in
+   * layout and in an uploaded template's {{Letter Body}} field.
+   */
+  customBody?: string;
 }): Promise<{ id: number; referenceNo: string; platformDocumentId: number | null; pdf: Uint8Array }> {
   const spec = SPECS[input.letterType];
   const year = (input.fields.effectiveDate ?? new Date()).getUTCFullYear();
@@ -339,7 +350,7 @@ export async function issueHrLetter(input: {
       fields: template.fields,
       prefill: await prefillValues(input.companyId, template.fields, fields, {
         referenceNo,
-        body: letterBody(spec.title, fields, input.letterType).join('\n'),
+        body: input.customBody?.trim() ? input.customBody : letterBody(spec.title, fields, input.letterType).join('\n'),
       }),
       edited: input.templateEdits?.values ?? {},
       logo: input.templateEdits?.logo ?? (await loadCompanyLogo(input.companyId)),
@@ -348,7 +359,7 @@ export async function issueHrLetter(input: {
     pdf = rendered.pdf;
     valuesJson = JSON.stringify({ templateFileId: template.row.id, values: rendered.values });
   } else {
-    pdf = await generateLetterPdf(spec.title, referenceNo, fields, input.letterType);
+    pdf = await generateLetterPdf(spec.title, referenceNo, fields, input.letterType, input.customBody);
   }
   const bytes = Buffer.from(pdf);
 

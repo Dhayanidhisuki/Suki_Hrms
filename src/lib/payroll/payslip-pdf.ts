@@ -303,6 +303,9 @@ function payslipSourceValues(d: PayslipData, lomMinutes = 0): Record<string, str
     // reference template does), so a prefixed value came out as "Rs. Rs. …".
     'payslip.net': money(d.netSalary),
     'payslip.netWords': amountInWordsInr(d.netSalary),
+    // A design with a CL cell and an EL cell of its own: just the days.
+    'payslip.clBalance': (() => { const b = d.leaveBalances.find((x) => x.label === 'CL'); return b ? days(b.days) : '-'; })(),
+    'payslip.elBalance': (() => { const b = d.leaveBalances.find((x) => x.label === 'EL'); return b ? days(b.days) : '-'; })(),
     'payslip.leave1': leaveCells[0] || '-',
     'payslip.leave2': leaveCells[1] || '',
   };

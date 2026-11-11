@@ -9,6 +9,7 @@
 
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import type { PerformanceIncentiveRow } from './performanceIncentiveReport';
+import { fillDocumentTemplate } from '@/lib/document-template-fill';
 
 const MONTH_NAMES = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -67,8 +68,29 @@ function fmt(row: PerformanceIncentiveRow, key: string, idx: number): string {
 
 export async function generatePerformanceIncentivePdf(
   rows: PerformanceIncentiveRow[],
-  meta: { companyName: string; year: number; month: number; scope: 'employee' | 'overall' }
+  meta: { companyName: string; year: number; month: number; scope: 'employee' | 'overall'; companyId?: number }
 ): Promise<Uint8Array> {
+  // The company's own register design with fields (Admin → Document Templates), filled.
+  if (meta.companyId) {
+    const totalNet = rows.reduce((sum, r) => sum + r.finalAmount, 0);
+    const filled = await fillDocumentTemplate(
+      meta.companyId,
+      'INCENTIVE_REGISTER',
+      {
+        'incentive.month': `${MONTH_NAMES[meta.month]} ${meta.year}`,
+        'incentive.scope': meta.scope === 'employee' ? 'Employee-wise' : 'Overall',
+        'incentive.count': String(rows.length),
+        'incentive.total': totalNet.toFixed(2),
+      },
+      {
+        tables: { 'incentive.rows': rows.map((row, idx) => COLS.map((c) => fmt(row, c.key as string, idx))) },
+        meta: { title: `PMS Incentives Register — ${MONTH_NAMES[meta.month]} ${meta.year}` },
+        // A register without its employee rows is worse than the built-in one.
+        requireSource: 'incentive.rows',
+      }
+    );
+    if (filled) return filled;
+  }
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);

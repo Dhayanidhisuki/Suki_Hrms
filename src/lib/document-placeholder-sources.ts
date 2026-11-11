@@ -13,7 +13,7 @@
 export type PlaceholderSource = {
   code: string;
   label: string;
-  group: 'Company' | 'Person' | 'Letter' | 'Salary' | 'Payslip' | 'F&F' | 'No Due' | 'Pass' | 'Bank letter' | 'Other';
+  group: 'Company' | 'Person' | 'Letter' | 'Salary' | 'Payslip' | 'F&F' | 'No Due' | 'Pass' | 'Bank letter' | 'Incentive' | 'Other';
   /** Normalised placeholder labels that map here automatically. */
   aliases: string[];
 };
@@ -44,6 +44,15 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'person.postalCode', label: 'Postal code', group: 'Person', aliases: ['employee postal code', 'postal code', 'pincode', 'pin code', 'zip code'] },
   { code: 'person.phone', label: 'Mobile', group: 'Person', aliases: ['employee phone', 'employee mobile', 'mobile', 'mobile no', 'mobile number'] },
   { code: 'person.aadhaar', label: 'Aadhaar no', group: 'Person', aliases: ['aadhaar number', 'aadhaar no', 'aadhaar', 'aadhar number', 'aadhar no', 'aadhar'] },
+  { code: 'person.fatherName', label: "Father's name", group: 'Person', aliases: ['father name', 'fathers name', 'father s name', 'son of', 'father'] },
+  { code: 'person.heShe', label: 'He / She', group: 'Person', aliases: ['he she', 'he/she'] },
+  { code: 'person.heSheLower', label: 'he / she (lower case)', group: 'Person', aliases: [] },
+  { code: 'person.hisHer', label: 'his / her', group: 'Person', aliases: ['his her', 'his/her'] },
+  { code: 'person.himHer', label: 'him / her', group: 'Person', aliases: ['him her', 'him/her'] },
+  { code: 'person.sonDaughter', label: 'son / daughter', group: 'Person', aliases: ['son daughter', 'son/daughter'] },
+  { code: 'person.email', label: 'Email', group: 'Person', aliases: ['employee email', 'candidate email', 'email', 'email id'] },
+  { code: 'person.joinMonth', label: 'Joining month (e.g. December)', group: 'Person', aliases: ['joining month', 'join month'] },
+  { code: 'person.joinYear', label: 'Joining year', group: 'Person', aliases: ['joining year', 'join year'] },
   { code: 'person.completedYears', label: 'Completed years of service', group: 'Person', aliases: ['completed years', 'years of service', 'service years', 'years completed'] },
 
   { code: 'letter.ref', label: 'Reference no (set on download)', group: 'Letter', aliases: ['reference no', 'ref no', 'reference number', 'ref', 'reference', 'letter no'] },
@@ -120,8 +129,10 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'payslip.dedTotal', label: 'Total deductions', group: 'Payslip', aliases: ['total deductions', 'total deduction', 'deductions total', 'total ded', 'deduction total'] },
   { code: 'payslip.net', label: 'Net salary', group: 'Payslip', aliases: ['net salary', 'net pay', 'net', 'net payable', 'net amount', 'take home', 'net salary rs'] },
   { code: 'payslip.netWords', label: 'Net salary in words', group: 'Payslip', aliases: ['net salary words', 'net salary in words', 'net pay words', 'net pay in words', 'amount in words', 'net in words', 'in words', 'rupees in words', 'salary in words'] },
-  { code: 'payslip.leave1', label: 'Leave balances — first cell', group: 'Payslip', aliases: ['cl balance', 'cl', 'leave 1', 'leave balance 1', 'leave in credit 1', 'leave credit 1', 'casual leave balance'] },
-  { code: 'payslip.leave2', label: 'Leave balances — second cell', group: 'Payslip', aliases: ['el balance', 'el', 'leave 2', 'leave balance 2', 'leave in credit 2', 'leave credit 2', 'earned leave balance'] },
+  { code: 'payslip.clBalance', label: 'CL balance (days)', group: 'Payslip', aliases: ['cl balance', 'cl', 'casual leave balance', 'cl days'] },
+  { code: 'payslip.elBalance', label: 'EL balance (days)', group: 'Payslip', aliases: ['el balance', 'el', 'earned leave balance', 'el days'] },
+  { code: 'payslip.leave1', label: 'Leave balances — first cell', group: 'Payslip', aliases: ['leave 1', 'leave balance 1', 'leave in credit 1', 'leave credit 1'] },
+  { code: 'payslip.leave2', label: 'Leave balances — second cell', group: 'Payslip', aliases: ['leave 2', 'leave balance 2', 'leave in credit 2', 'leave credit 2'] },
   { code: 'fnf.date', label: 'F&F date', group: 'F&F', aliases: ['settlement date', 'fnf date', 'f f date'] },
   { code: 'fnf.resignationDate', label: 'Resignation date', group: 'F&F', aliases: ['resignation date'] },
   { code: 'fnf.joinDate', label: 'Date of joining', group: 'F&F', aliases: [] },
@@ -136,7 +147,7 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'fnf.gratuityPeriod', label: 'Gratuity period', group: 'F&F', aliases: ['gratuity eligibility period', 'gratuity period'] },
   { code: 'fnf.gratuityAmount', label: 'Gratuity amount', group: 'F&F', aliases: ['gratuity amount'] },
   { code: 'fnf.gratuityStatus', label: 'Gratuity status / remark', group: 'F&F', aliases: ['gratuity status', 'gratuity remark'] },
-  { code: 'fnf.incentiveActual', label: 'Incentive (actual)', group: 'F&F', aliases: ['incentive actual'] },
+  { code: 'fnf.incentiveActual', label: 'Incentive (actual)', group: 'F&F', aliases: ['incentive actual', 'incentive period'] },
   { code: 'fnf.incentiveEarned', label: 'Incentive (earned)', group: 'F&F', aliases: ['incentive amount', 'incentive earned'] },
   { code: 'fnf.incentiveStatus', label: 'Incentive status / remark', group: 'F&F', aliases: ['incentive status', 'incentive remark'] },
   { code: 'fnf.bonusPeriod', label: 'Bonus period', group: 'F&F', aliases: ['bonus period'] },
@@ -154,6 +165,10 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'fnf.paymentStatus', label: 'Payment status', group: 'F&F', aliases: ['payment status', 'net payable status'] },
   { code: 'fnf.netWords', label: 'Net payable in words', group: 'F&F', aliases: ['net payable words', 'net payable in words'] },
   { code: 'fnf.ackDate', label: 'Acknowledgement date', group: 'F&F', aliases: ['acknowledgement date', 'acknowledgment date'] },
+  { code: 'fnf.preparedBy', label: 'Prepared by', group: 'F&F', aliases: ['prepared by'] },
+  { code: 'fnf.verifiedBy', label: 'Verified by (finance)', group: 'F&F', aliases: ['verified by', 'finance verified by'] },
+  { code: 'fnf.approval1', label: 'Approval 1 (manager / HOD)', group: 'F&F', aliases: ['approval1', 'approval 1', 'first approval', 'manager approval'] },
+  { code: 'fnf.approval2', label: 'Approval 2 (HR)', group: 'F&F', aliases: ['approval2', 'approval 2', 'second approval', 'hr approval'] },
   { code: 'nodue.ref', label: 'Reference no', group: 'No Due', aliases: ['certificate reference', 'certificate ref', 'certificate no', 'no due ref'] },
   { code: 'nodue.date', label: 'Date', group: 'No Due', aliases: ['certificate date', 'no due date'] },
   { code: 'nodue.joinDate', label: 'Date of joining', group: 'No Due', aliases: [] },
@@ -201,12 +216,64 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'bank.total', label: 'Total amount', group: 'Bank letter', aliases: [] },
   { code: 'bank.employees', label: 'Employee table', group: 'Bank letter', aliases: [] },
   { code: 'bank.count', label: 'Total row label', group: 'Bank letter', aliases: [] },
+  { code: 'incentive.month', label: 'Incentive month', group: 'Incentive', aliases: ['incentive month', 'report month'] },
+  { code: 'incentive.scope', label: 'Report scope', group: 'Incentive', aliases: ['report scope', 'scope'] },
+  { code: 'incentive.count', label: 'Total employees', group: 'Incentive', aliases: ['total employees', 'employee count'] },
+  { code: 'incentive.total', label: 'Total PMS net', group: 'Incentive', aliases: ['total pms net', 'pms net total', 'total net'] },
+  { code: 'incentive.rows', label: 'Incentive table', group: 'Incentive', aliases: [] },
   { code: FIXED_SOURCE, label: 'Fixed text (set here)', group: 'Other', aliases: [] },
   { code: MANUAL_SOURCE, label: 'Type at download', group: 'Other', aliases: [] },
 ];
 
 const SOURCE_BY_CODE = new Map(PLACEHOLDER_SOURCES.map((s) => [s.code, s]));
-const SOURCE_BY_ALIAS = new Map(PLACEHOLDER_SOURCES.flatMap((s) => s.aliases.map((a) => [a, s.code] as const)));
+/** alias → every source that answers to it, in catalogue order (an alias like "email" fits a person and a company). */
+const SOURCES_BY_ALIAS = new Map<string, string[]>();
+for (const s of PLACEHOLDER_SOURCES) for (const a of s.aliases) SOURCES_BY_ALIAS.set(a, [...(SOURCES_BY_ALIAS.get(a) ?? []), s.code]);
+
+const LETTER_DOCS = [
+  'OFFER_LETTER', 'APPOINTMENT_LETTER', 'WARNING_LETTER', 'SHOW_CAUSE', 'SERVICE_LETTER', 'BONAFIDE', 'COMPANY_RELIEVING',
+  'CONFIRMATION', 'PROMOTION', 'DESIGNATION_CHANGE', 'INTERNAL_TRANSFER', 'INTERNSHIP_ACCEPTANCE', 'INTERNSHIP_COMPLETION', 'INCREMENT_LETTER',
+];
+type Group = PlaceholderSource['group'];
+/** The source groups each document's generator fills — an upload is auto-mapped only within them. */
+const DOC_GROUPS: Record<string, Group[]> = {
+  PAYSLIP: ['Company', 'Person', 'Payslip'],
+  FNF_STATEMENT: ['Company', 'Person', 'F&F'],
+  NO_DUE_FORM: ['Company', 'Person', 'No Due'],
+  BANK_LETTER: ['Company', 'Bank letter'],
+  VISITOR_PASS: ['Company', 'Pass'],
+  GATE_PASS: ['Company', 'Pass'],
+  INCENTIVE_REGISTER: ['Company', 'Incentive'],
+  ...Object.fromEntries(LETTER_DOCS.map((d) => [d, ['Company', 'Person', 'Letter', 'Salary'] as Group[]])),
+};
+/** Words that mean a different field on a particular document (checked before the general aliases). */
+const LETTER_ALIASES: Record<string, string> = {
+  'certificate reference': 'letter.ref', 'certificate ref': 'letter.ref', 'reference': 'letter.ref',
+  'generated date': 'letter.date', 'generated': 'letter.date', 'employee id': 'person.code', 'emp id': 'person.code',
+  'location': 'letter.workLocation', 'employee type': 'letter.employmentType', 'month': 'letter.absencePeriod',
+};
+const DOC_ALIASES: Record<string, Record<string, string>> = {
+  ...Object.fromEntries(LETTER_DOCS.map((d) => [d, LETTER_ALIASES])),
+  FNF_STATEMENT: {
+    'month': 'fnf.month', 'working days': 'fnf.totalDays', 'total days': 'fnf.totalDays', 'pay days': 'fnf.paidDays', 'paid days': 'fnf.paidDays',
+    'fixed gross': 'fnf.earnTotalActual', 'gross earnings': 'fnf.earnTotalEarned', 'actual deductions': 'fnf.dedTotalActual',
+    'total deductions': 'fnf.dedTotalEarned', 'actual net salary': 'fnf.netActual', 'net salary': 'fnf.netEarned',
+    'net payable': 'fnf.netAmount', 'date of joining': 'fnf.joinDate', 'earnings table': 'fnf.earnings', 'deductions table': 'fnf.deductions',
+  },
+  NO_DUE_FORM: { 'last working day': 'nodue.lastDay', 'date of joining': 'nodue.joinDate' },
+  BANK_LETTER: {
+    'generated date': 'bank.date', 'date': 'bank.date', 'bank name': 'bank.name', 'branch name': 'bank.branch', 'branch': 'bank.branch',
+    'month': 'bank.month', 'total amount': 'bank.total', 'total': 'bank.total',
+  },
+  ...Object.fromEntries(['VISITOR_PASS', 'GATE_PASS'].map((d) => [d, {
+    'employee name': 'pass.visitorName', 'name': 'pass.visitorName', 'visitor name': 'pass.visitorName', 'mobile number': 'pass.mobile', 'mobile': 'pass.mobile',
+    'type': 'pass.visitorType', 'visitor type': 'pass.visitorType', 'party': 'pass.party', 'email': 'pass.email', 'address': 'pass.address',
+    'purpose': 'pass.purpose', 'pass no': 'pass.no', 'gate pass no': 'pass.no', 'pass type': 'pass.type', 'status': 'pass.status',
+    'date': 'pass.date', 'no of person': 'pass.persons', 'no of persons': 'pass.persons', 'food required': 'pass.food',
+    'food category': 'pass.foodCategory', 'food type': 'pass.foodType', 'gadgets': 'pass.gadgets', 'employee code': 'pass.host', 'host': 'pass.host',
+    'person to meet': 'pass.host', 'to meet': 'pass.host', 'check in': 'pass.checkIn', 'check out': 'pass.checkOut', 'qr token': 'pass.qrToken',
+  }])),
+};
 
 export const sourceLabel = (code: string) => SOURCE_BY_CODE.get(code)?.label ?? code;
 export const isKnownSource = (code: string) => SOURCE_BY_CODE.has(code);
@@ -224,7 +291,55 @@ export const normaliseLabel = (label: string) =>
 /** Stable key for a placeholder label: "Employee Name" → "employee_name". */
 export const placeholderKey = (label: string) => normaliseLabel(label).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 
-export const autoSourceFor = (label: string) => SOURCE_BY_ALIAS.get(normaliseLabel(label)) ?? MANUAL_SOURCE;
+/**
+ * The source a placeholder label maps to. With the document type, only sources
+ * that document's generator fills are considered (and its own words first), so
+ * {{Generated Date}} on a letter is the letter date, not the payslip date.
+ */
+export function autoSourceFor(label: string, docType?: string): string {
+  const norm = normaliseLabel(label).replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim();
+  const keys = [normaliseLabel(label), norm];
+  if (docType) {
+    for (const k of keys) {
+      const own = DOC_ALIASES[docType]?.[k];
+      if (own) return own;
+    }
+    const groups = DOC_GROUPS[docType];
+    for (const k of keys) {
+      // The document's own fields first, then person, then company ("father name" on a payslip is the payslip's father name).
+      const rank = (code: string) => { const g = SOURCE_BY_CODE.get(code)!.group; return g === 'Company' ? 2 : g === 'Person' ? 1 : 0; };
+      const hit = (SOURCES_BY_ALIAS.get(k) ?? []).filter((code) => !groups || groups.includes(SOURCE_BY_CODE.get(code)!.group)).sort((a, b) => rank(a) - rank(b))[0];
+      if (hit) return hit;
+    }
+    return MANUAL_SOURCE;
+  }
+  for (const k of keys) {
+    const hit = SOURCES_BY_ALIAS.get(k)?.[0];
+    if (hit) return hit;
+  }
+  return MANUAL_SOURCE;
+}
+
+/** Every source a label could mean (used where the document's own data decides). */
+const sourcesFor = (label: string) => {
+  const norm = normaliseLabel(label).replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim();
+  return [...new Set([...(SOURCES_BY_ALIAS.get(normaliseLabel(label)) ?? []), ...(SOURCES_BY_ALIAS.get(norm) ?? [])])];
+};
+
+/**
+ * Value for a field still set to "Type at download" whose label names a data
+ * source this document supplies (e.g. {{salaryStatus}} → Salary status).
+ * Templates mapped before those sources existed kept the manual setting, and
+ * a document filled without a typing step (F&F, No Due …) printed it blank.
+ * undefined → nothing known, keep it manual.
+ */
+export function manualFallbackValue(field: { label: string; key: string }, bySource: Record<string, string>): string | undefined {
+  for (const name of [field.label, field.key]) {
+    const hit = sourcesFor(name).find((code) => Object.prototype.hasOwnProperty.call(bySource, code));
+    if (hit) return bySource[hit];
+  }
+  return undefined;
+}
 
 /** One placeholder in a template and how it is filled (DocumentTemplateFile.fieldsJson). */
 export type TemplateField = {
@@ -239,6 +354,18 @@ export type TemplateField = {
   alsoMatch?: string[];
   /** Only replace on these text lines (TemplateScan line ids) — for sample text that also appears elsewhere. */
   lineIds?: string[];
+  /**
+   * The {{placeholder}} this field fills, as placeholderKey() gives it, when it is
+   * not the field's own key — so one placeholder used for different values in a
+   * design ({{Amount}} for the monthly and the annual figure) can be split into
+   * several fields by lineIds / nth.
+   */
+  placeholder?: string;
+  /** Only the nth (1-based) occurrence of the placeholder / sample text on a line. */
+  nth?: number;
+  /** Printed around a non-empty value ("to " + manager + "."); nothing is printed for an empty value. */
+  prefix?: string;
+  suffix?: string;
   /** Not shown in the letter screen (a fixed correction, e.g. "Page 2 of 4"). */
   hidden?: boolean;
   /** For a value alone on its line (a table cell): keep the right edge or centre of the original. */
@@ -306,6 +433,10 @@ export function parseTemplateFields(raw: unknown): TemplateFields | null {
           ...(typeof f.match === 'string' && f.match ? { match: f.match } : {}),
           ...(Array.isArray(f.alsoMatch) && f.alsoMatch.length ? { alsoMatch: f.alsoMatch.filter((m) => typeof m === 'string' && m).slice(0, 10) } : {}),
           ...(Array.isArray(f.lineIds) && f.lineIds.length ? { lineIds: f.lineIds.filter((m) => typeof m === 'string' && m).slice(0, 40) } : {}),
+          ...(typeof f.placeholder === 'string' && f.placeholder ? { placeholder: f.placeholder } : {}),
+          ...(Number.isInteger(f.nth) && (f.nth as number) > 0 ? { nth: f.nth } : {}),
+          ...(typeof f.prefix === 'string' && f.prefix ? { prefix: f.prefix.slice(0, 200) } : {}),
+          ...(typeof f.suffix === 'string' && f.suffix ? { suffix: f.suffix.slice(0, 200) } : {}),
           ...(f.hidden === true ? { hidden: true } : {}),
           ...(f.align === 'right' || f.align === 'center' ? { align: f.align } : {}),
           ...(typeof f.bold === 'boolean' ? { bold: f.bold } : {}),

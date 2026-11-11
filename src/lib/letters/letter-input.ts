@@ -51,6 +51,7 @@ export async function buildLetterFields(
   let employeeCode: string | undefined;
   let designation: string | undefined;
   let department: string | undefined;
+  let reportingManager: string | undefined;
   let joinDate = input.joinDate;
   let sourceValues: Record<string, string> | undefined;
 
@@ -63,6 +64,7 @@ export async function buildLetterFields(
           take: 1,
           include: { designation: true, department: true },
         },
+        reportingManager: { select: { firstName: true, lastName: true } },
       },
     });
     if (!emp) return { ok: false, status: 404, error: 'Employee not found' };
@@ -70,6 +72,7 @@ export async function buildLetterFields(
     employeeCode = emp.oldEmployeeCode ?? undefined;
     designation = emp.jobInfos[0]?.designation?.name;
     department = emp.jobInfos[0]?.department?.name;
+    if (emp.reportingManager) reportingManager = `${emp.reportingManager.firstName} ${emp.reportingManager.lastName ?? ''}`.trim();
     joinDate = joinDate ?? emp.jobInfos[0]?.joinDate ?? undefined;
     sourceValues = await employeeLetterSources(emp.id, { joinDate, asOf: input.effectiveDate });
   } else if (input.applicantId) {
@@ -89,6 +92,14 @@ export async function buildLetterFields(
     employeeCode = cand.applicationNo;
     designation = cand.designation?.name ?? undefined;
     department = cand.department?.name ?? undefined;
+    // No postal address is captured for a candidate — the letter's address block gets
+    // their current location and contact details instead of printing blank.
+    sourceValues = {
+      'person.addressLine1': cand.currentLocation ?? '',
+      'person.addressLine2': [cand.mobile, cand.email].filter(Boolean).join(' | '),
+      'person.phone': cand.mobile ?? '',
+      'person.email': cand.email ?? '',
+    };
   } else {
     return { ok: false, status: 400, error: 'employeeId, applicantId or candidateId is required' };
   }
@@ -115,6 +126,7 @@ export async function buildLetterFields(
       previousDepartment: input.previousDepartment,
       transferLocation: input.transferLocation,
       internshipPeriod: input.internshipPeriod,
+      reportingManager,
       sourceValues,
     },
   };

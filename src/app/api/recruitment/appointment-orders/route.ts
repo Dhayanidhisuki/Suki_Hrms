@@ -44,8 +44,8 @@ const include = {
   offerLetter: { select: { id: true, offerNo: true, proposedSalary: true } },
 } as const;
 
-function createOrder(candidateId: number, offerLetterId: number, apptNo: string) {
-  return prisma.appointmentOrder.create({ data: { candidateId, apptNo, offerLetterId, status: 'Draft' }, include });
+function createOrder(candidateId: number, offerLetterId: number, apptNo: string, appointmentTemplateId: number | null) {
+  return prisma.appointmentOrder.create({ data: { candidateId, apptNo, offerLetterId, appointmentTemplateId, status: 'Draft' }, include });
 }
 
 export async function GET(request: NextRequest) {
@@ -110,13 +110,19 @@ export async function POST(request: NextRequest) {
   const docProblem = gateMessage(gate);
   if (docProblem) return NextResponse.json({ error: docProblem }, { status: 409 });
 
+  const appointmentTemplateId = parsed.data.appointmentTemplateId ?? null;
+  if (appointmentTemplateId) {
+    const tpl = await prisma.appointmentTemplate.findFirst({ where: { id: appointmentTemplateId, isActive: true, deletedAt: null }, select: { id: true } });
+    if (!tpl) return NextResponse.json({ error: 'That appointment template is inactive or was removed — pick another.' }, { status: 409 });
+  }
+
   // The number is allocated, then claimed by the unique apptNo — retry if two orders race for it.
   let record: Awaited<ReturnType<typeof createOrder>> | null = null;
   let apptNo = '';
   for (let attempt = 0; attempt < 5 && !record; attempt += 1) {
     apptNo = await allocateApptNo();
     try {
-      record = await createOrder(candidate.id, offer.id, apptNo);
+      record = await createOrder(candidate.id, offer.id, apptNo, appointmentTemplateId);
     } catch (e) {
       if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
     }

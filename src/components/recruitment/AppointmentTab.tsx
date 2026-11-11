@@ -17,6 +17,8 @@ import { useRecruitmentAccess } from './useRecruitmentAccess';
 
 interface OfferOption { id: number; offerNo: string; status?: string; candidate: { id?: number; firstName: string; lastName: string } }
 
+interface ApptTemplateOption { id: number; templateName: string; isActive?: boolean }
+
 interface ApptRow {
   id: number;
   apptNo: string;
@@ -55,7 +57,8 @@ export default function AppointmentTab() {
   const [offers, setOffers] = useState<OfferOption[]>([]);
   const [formOpen, setFormOpen] = useState(false);
   useEffect(() => { if (preselect) setFormOpen(true); }, [preselect]);
-  const [form, setForm] = useState({ candidateId: preselect, offerLetterId: '' });
+  const [form, setForm] = useState({ candidateId: preselect, offerLetterId: '', appointmentTemplateId: '' });
+  const [templates, setTemplates] = useState<ApptTemplateOption[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [pdfBusy, setPdfBusy] = useState<number | null>(null);
   const [statusBusy, setStatusBusy] = useState<number | null>(null);
@@ -75,6 +78,10 @@ export default function AppointmentTab() {
 
   useEffect(() => {
     fetchRecords();
+    fetch('/api/masters/appointment-templates?limit=50')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setTemplates(((j?.data ?? []) as ApptTemplateOption[]).filter((t) => t.isActive !== false)))
+      .catch(() => setTemplates([]));
     fetch('/api/recruitment/offer-letters?limit=50')
       .then((r) => r.json())
       .then((j) => {
@@ -97,6 +104,7 @@ export default function AppointmentTab() {
     try {
       const payload: Record<string, unknown> = { candidateId: Number(form.candidateId) };
       if (form.offerLetterId) payload.offerLetterId = Number(form.offerLetterId);
+      if (form.appointmentTemplateId) payload.appointmentTemplateId = Number(form.appointmentTemplateId);
       const res = await fetch('/api/recruitment/appointment-orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -105,7 +113,7 @@ export default function AppointmentTab() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Failed to generate');
       setFormOpen(false);
-      setForm({ candidateId: '', offerLetterId: '' });
+      setForm({ candidateId: '', offerLetterId: '', appointmentTemplateId: '' });
       if (json.pdfError) {
         toast.error(`Joining letter ${json.apptNo} created, but the PDF failed: ${json.pdfError}. Use “Generate PDF” on the row to retry.`);
       } else {
@@ -252,12 +260,24 @@ export default function AppointmentTab() {
             <div className="space-y-4 p-5">
               <div>
                 <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Candidate *</label>
-                <CandidateChooser value={form.candidateId} onChange={(id) => setForm({ candidateId: id, offerLetterId: '' })} />
+                <CandidateChooser value={form.candidateId} onChange={(id) => setForm((f) => ({ ...f, candidateId: id, offerLetterId: '' }))} />
               </div>
               {form.candidateId && (
                 <div>
                   <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Linked Offer Letter</label>
                   <SearchableSelect value={form.offerLetterId} options={offerOptions} onChange={(v) => setForm({ ...form, offerLetterId: String(v) })} placeholder="Select offer (optional)" />
+                </div>
+              )}
+              {templates.length > 0 && (
+                <div>
+                  <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Appointment Template</label>
+                  <SearchableSelect
+                    value={form.appointmentTemplateId}
+                    options={templates.map((t) => ({ label: t.templateName, value: t.id }))}
+                    onChange={(v) => setForm({ ...form, appointmentTemplateId: v ? String(v) : '' })}
+                    placeholder="Built-in letter text (optional)"
+                  />
+                  <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>The template&apos;s body becomes the letter text. Leave empty for the standard wording.</p>
                 </div>
               )}
             </div>

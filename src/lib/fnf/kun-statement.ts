@@ -57,7 +57,42 @@ export type KunFnfStatement = {
   netPayable: number;
   netStatus: string;
   amountInWords: string;
+  /** Sign-off block: who did each settlement step, "Name (dd-mm-yyyy)"; blank when the step hasn't happened. */
+  preparedBy?: string;
+  verifiedBy?: string;
+  /** Manager / HOD approval. */
+  approval1?: string;
+  /** HR approval. */
+  approval2?: string;
 };
+
+/** "Name (dd-mm-yyyy)" for each settlement step's user — the linked employee's name, else the login email. */
+async function signOffs(s: {
+  calculatedByUserId: number | null; calculatedAt: Date | null;
+  submittedByUserId: number | null; submittedAt: Date | null;
+  financeVerifiedByUserId: number | null; financeVerifiedAt: Date | null;
+  managerApprovedByUserId: number | null; managerApprovedAt: Date | null;
+  approvedByUserId: number | null; approvedAt: Date | null;
+}): Promise<Pick<KunFnfStatement, 'preparedBy' | 'verifiedBy' | 'approval1' | 'approval2'>> {
+  const ids = [s.calculatedByUserId, s.submittedByUserId, s.financeVerifiedByUserId, s.managerApprovedByUserId, s.approvedByUserId].filter((v): v is number => v != null);
+  const users = ids.length
+    ? await prisma.user.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, email: true, employee: { select: { firstName: true, lastName: true } } } })
+    : [];
+  const name = new Map(users.map((u) => [u.id, u.employee ? `${u.employee.firstName} ${u.employee.lastName ?? ''}`.trim() : u.email]));
+  const who = (id: number | null, at: Date | null) => {
+    const n = id != null ? name.get(id) : undefined;
+    if (!n) return '';
+    if (!at) return n;
+    const d = at.toISOString().slice(0, 10).split('-').reverse().join('-');
+    return `${n} (${d})`;
+  };
+  return {
+    preparedBy: s.calculatedByUserId != null ? who(s.calculatedByUserId, s.calculatedAt) : who(s.submittedByUserId, s.submittedAt),
+    verifiedBy: who(s.financeVerifiedByUserId, s.financeVerifiedAt),
+    approval1: who(s.managerApprovedByUserId, s.managerApprovedAt),
+    approval2: who(s.approvedByUserId, s.approvedAt),
+  };
+}
 
 const EARNING_ORDER = [
   'Basic Salary',
@@ -275,5 +310,6 @@ export async function loadKunFnfStatement(settlementId: number): Promise<KunFnfS
     netPayable,
     netStatus: netPayable !== 0 ? 'YET TO BE PAID' : '',
     amountInWords: amountInWordsInr(netPayable),
+    ...(await signOffs(s)),
   };
 }

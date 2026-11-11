@@ -90,6 +90,10 @@ export async function renderFnfStatementPdf(stmt: KunFnfStatement): Promise<Uint
         'fnf.incentiveStatus': stmt.incentiveRemark,
         'fnf.netWords': stmt.amountInWords,
         'fnf.ackDate': '',
+        'fnf.preparedBy': stmt.preparedBy ?? '',
+        'fnf.verifiedBy': stmt.verifiedBy ?? '',
+        'fnf.approval1': stmt.approval1 ?? '',
+        'fnf.approval2': stmt.approval2 ?? '',
       },
       {
         tables: { 'fnf.earnings': rows(stmt.earnings), 'fnf.deductions': rows(stmt.deductions) },
