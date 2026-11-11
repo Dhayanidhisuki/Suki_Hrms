@@ -14,7 +14,7 @@
 import { prisma } from '@/lib/prisma';
 import { sendEmail } from '@/lib/email/sendEmail';
 import { isMailConfigured } from '@/lib/email/mailTransport';
-import { brandedMail } from '@/lib/email/branding';
+import { renderSystemMail } from '@/lib/email/mail-template';
 import { employeeEmail, userEmail } from './mailer';
 
 export const GENERAL_APPROVER_ROLES = ['HR Admin', 'Company Admin'];
@@ -69,19 +69,23 @@ export async function resolveApprovers(
 }
 
 /** Sends one mail per address (deduplicated); returns how many were handed to the mail provider. */
-async function mailAll(companyId: number | null, heading: string, addresses: (string | null | undefined)[], subject: string, text: string): Promise<number> {
+async function mailAll(companyId: number | null, code: string, vars: Record<string, string>, addresses: (string | null | undefined)[]): Promise<number> {
   const unique = [...new Set(addresses.map((a) => a?.trim().toLowerCase()).filter((a): a is string => !!a))];
   if (!unique.length) return 0;
+  // The company's wording and branding (Masters → Mail Templates); null = switched off.
+  const mail = await renderSystemMail(companyId, code, vars);
+  if (!mail) return 0;
   if (!(await isMailConfigured())) {
-    console.warn(`[recruitment-approval-mail] mail not configured — not sent: ${subject} → ${unique.join(', ')}`);
+    console.warn(`[recruitment-approval-mail] mail not configured — not sent: ${mail.subject} → ${unique.join(', ')}`);
     return 0;
   }
   let sent = 0;
-  // The requisition's company branding (Masters → Mail Templates).
-  const mail = await brandedMail(companyId, { heading, body: text });
   for (const to of unique) {
     try {
-      const res = await sendEmail({ to, subject, text: mail.text, html: mail.html, attachments: mail.attachments, ...(mail.replyTo ? { replyTo: mail.replyTo } : {}) });
+      const res = await sendEmail({
+        to, subject: mail.subject, text: mail.text, html: mail.html, attachments: mail.attachments,
+        ...(mail.replyTo ? { replyTo: mail.replyTo } : {}), ...(mail.cc ? { cc: mail.cc } : {}), ...(mail.bcc ? { bcc: mail.bcc } : {}),
+      });
       if (res.ok) sent++;
       else console.error('[recruitment-approval-mail]', to, res.error);
     } catch (e) {
@@ -113,24 +117,11 @@ export async function notifyRequisitionAwaiting(
     if (!r) return null;
     const approvers = await resolveApprovers(step, { companyId: r.companyId, excludeUserId: r.raisedByUserId });
     const requester = await userEmail(r.raisedByUserId);
-    await mailAll(
-      r.companyId,
-      'Approval Needed',
-      approvers.people.map((p) => p.email),
-      `Approval needed — ${r.requisitionNo} ${r.title}`,
-      [
-        `A manpower requisition is waiting for your approval (level ${step.approvalLevel} of ${totalLevels}).`,
-        '',
-        `Requisition: ${r.requisitionNo} — ${r.title}`,
-        `Department: ${r.department.name}`,
-        `Designation: ${r.designation.name}`,
-        `Vacancies: ${r.vacancies}`,
-        ...(r.justification ? [`Justification: ${r.justification}`] : []),
-        ...(requester ? [`Raised by: ${requester}`] : []),
-        '',
-        `Review it here: ${queueLink()}`,
-      ].join('\n'),
-    );
+    await mailAll(r.companyId, 'REQ_APPROVAL_NEEDED', {
+      RequisitionNo: r.requisitionNo, Title: r.title, Department: r.department.name, Designation: r.designation.name,
+      Vacancies: String(r.vacancies), Justification: r.justification ?? '', RaisedBy: requester ?? '',
+      Level: String(step.approvalLevel), TotalLevels: String(totalLevels), Link: queueLink(),
+    }, approvers.people.map((p) => p.email));
     return approvers;
   } catch (e) {
     console.error('[recruitment-approval-mail] awaiting', e);
@@ -148,20 +139,9 @@ export async function notifyRequisitionDecided(requisitionId: number, outcome: '
     const to = await userEmail(r?.raisedByUserId);
     if (!r || !to) return;
     const base = (process.env.APP_BASE_URL ?? '').replace(/\/+$/, '');
-    await mailAll(
-      r.companyId,
-      `Requisition ${outcome}`,
-      [to],
-      `${r.requisitionNo} ${outcome.toLowerCase()} — ${r.title}`,
-      outcome === 'Approved'
-        ? [`Your manpower requisition ${r.requisitionNo} (${r.title}) has been approved.`, '', `HR can now create the job opening: ${base}/recruitment/requisitions`].join('\n')
-        : [
-            `Your manpower requisition ${r.requisitionNo} (${r.title}) was rejected.`,
-            ...(remarks?.trim() ? ['', `Reason: ${remarks.trim()}`] : []),
-            '',
-            `You can edit it and submit it again: ${base}/recruitment/requisitions`,
-          ].join('\n'),
-    );
+    await mailAll(r.companyId, outcome === 'Approved' ? 'REQ_APPROVED' : 'REQ_REJECTED', {
+      RequisitionNo: r.requisitionNo, Title: r.title, Reason: remarks?.trim() ?? '', Link: `${base}/recruitment/requisitions`,
+    }, [to]);
   } catch (e) {
     console.error('[recruitment-approval-mail] decided', e);
   }

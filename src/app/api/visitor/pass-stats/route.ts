@@ -172,17 +172,22 @@ export async function POST(request: NextRequest) {
     `"TOTAL","",${s.total},${s.visitors},${s.foodCoupons}`,
   ];
   const { sendEmail } = await import('@/lib/email/sendEmail');
-  const { brandedMail } = await import('@/lib/email/branding');
-  const mail = await brandedMail(scope.companyId, {
-    heading: 'Visitor Food Coupons',
-    body: `Visitor pass & food-coupon summary for ${label}.\n\nTotal passes: ${s.total}\nVisitors: ${s.visitors}\nFood coupons: ${s.foodCoupons}\n\nPer-party breakup attached as CSV — use it for food-amount deduction against the supplier/customer.`,
+  const { renderSystemMail } = await import('@/lib/email/mail-template');
+  // The company's wording for this mail (Masters → Mail Templates); null = switched off.
+  const mail = await renderSystemMail(scope.companyId, 'VISITOR_FOOD_SUMMARY', {
+    Period: label, TotalPasses: String(s.total), Visitors: String(s.visitors), FoodCoupons: String(s.foodCoupons),
   });
+  if (!mail) {
+    return NextResponse.json({ error: 'The food-coupon summary mail is switched off in Masters → Mail Templates' }, { status: 400 });
+  }
   const result = await sendEmail({
     to: emails.join(','),
-    subject: `Visitor food coupons — ${label}`,
+    subject: mail.subject,
     text: mail.text,
     html: mail.html,
     ...(mail.replyTo ? { replyTo: mail.replyTo } : {}),
+    ...(mail.cc ? { cc: mail.cc } : {}),
+    ...(mail.bcc ? { bcc: mail.bcc } : {}),
     attachments: [{ filename: `visitor-food-${period}-${anchor.toISOString().slice(0, 10)}.csv`, content: Buffer.from(lines.join('\n'), 'utf8'), contentType: 'text/csv' }, ...mail.attachments],
   });
   if (!result.ok) {

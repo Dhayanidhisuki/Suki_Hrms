@@ -88,7 +88,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // checkout-reminder mails already take. The mail carries the QR as an
   // inline image so the visitor can present it at the gate.
   // What happened to the visitor's mail, so the screen can say so instead of failing silently.
-  let mailStatus: 'sent' | 'no_email' | 'not_configured' | 'failed' = updated.email ? 'sent' : 'no_email';
+  let mailStatus: 'sent' | 'no_email' | 'not_configured' | 'failed' | 'switched_off' = updated.email ? 'sent' : 'no_email';
   if (updated.email) {
     try {
       const { isMailConfigured } = await import('@/lib/email/mailConfig');
@@ -96,11 +96,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const { sendEmail } = await import('@/lib/email/sendEmail');
       const QRCode = (await import('qrcode')).default;
       const qrPng = await QRCode.toBuffer(updated.qrToken, { width: 320, margin: 2 });
-      const { visitorMailHtml, foodLine } = await import('@/lib/visitor-mail');
-      const { brandAttachments, getMailBrand } = await import('@/lib/email/branding');
-      const { footerText } = await import('@/lib/email/layout');
-      const brand = await getMailBrand(updated.companyId);
-      const companyName = brand.companyName;
+      const { foodLine } = await import('@/lib/visitor-mail');
+      const { renderSystemMail } = await import('@/lib/email/mail-template');
       const host = `${pass.personToMeet.firstName} ${pass.personToMeet.lastName}`;
       const date = updated.visitDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
       const valid = `${updated.validFrom.toLocaleString('en-IN')} to ${updated.validTo.toLocaleString('en-IN')}`;
@@ -115,21 +112,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         ['Food', food],
         ['Valid', valid],
       ];
-      const result = await sendEmail({
+      // The company's wording for this mail (Masters → Mail Templates); null = switched off.
+      const mail = await renderSystemMail(updated.companyId, 'VISITOR_QR_PASS',
+        { VisitorName: updated.visitorName, PassNo: updated.gatePassNo, HostName: host, VisitDate: date, Gate: gate.name },
+        { qr: { src: 'cid:qr', text: updated.qrToken }, details: details.map(([label, value]) => ({ label, value })) });
+      const result = !mail ? { ok: true as const } : await sendEmail({
         to: updated.email,
-        subject: `Your visit is approved — ${updated.gatePassNo}`,
-        ...(brand.replyTo ? { replyTo: brand.replyTo } : {}),
-        text: `Dear ${updated.visitorName},\n\nYour visit has been approved. Present the attached QR pass at the gate.\n\n${details.map(([k, v]) => `${k.padEnd(8)}: ${v}`).join('\n')}\nQR Code : ${updated.qrToken}\n\nRegards,\n${companyName}${footerText(brand) ? `\n\n--\n${footerText(brand)}` : ''}`,
-        html: visitorMailHtml(brand, {
-          heading: 'Visit Approved',
-          greeting: `Dear ${updated.visitorName},`,
-          intro: 'your visit has been approved. Present the QR below at the gate — it allows one check-in and one check-out.',
-          qrCid: 'qr',
-          rows: details.map(([label, value]) => ({ label, value })),
-          footer: 'Check out at the gate when you leave — the same QR closes the visit.',
-        }),
-        attachments: [{ filename: 'qr.png', content: qrPng, contentType: 'image/png', cid: 'qr' }, ...brandAttachments(brand)],
+        subject: mail.subject,
+        ...(mail.replyTo ? { replyTo: mail.replyTo } : {}),
+        ...(mail.cc ? { cc: mail.cc } : {}),
+        ...(mail.bcc ? { bcc: mail.bcc } : {}),
+        text: mail.text,
+        html: mail.html,
+        attachments: [{ filename: 'qr.png', content: qrPng, contentType: 'image/png', cid: 'qr' }, ...mail.attachments],
       });
+      if (!mail) mailStatus = 'switched_off';
       if (!result.ok) {
         mailStatus = 'failed';
         console.error('[visitor-qr] send failed for pass', updated.id, result.error);

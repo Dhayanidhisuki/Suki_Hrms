@@ -87,32 +87,31 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const { generateVisitorMiniPassPdf } = await import('@/lib/visitor-pdf');
       const { sendEmail } = await import('@/lib/email/sendEmail');
       const pdf = await generateVisitorMiniPassPdf({ ...updated, company: pass.company, personToMeet: pass.personToMeet });
-      const { visitorMailHtml, foodLine } = await import('@/lib/visitor-mail');
-      const { brandAttachments, getMailBrand } = await import('@/lib/email/branding');
-      const { footerText } = await import('@/lib/email/layout');
-      const brand = await getMailBrand(updated.companyId);
-      const companyName = brand.companyName;
+      const { foodLine } = await import('@/lib/visitor-mail');
+      const { renderSystemMail } = await import('@/lib/email/mail-template');
       const food = foodLine(updated.foodRequired, updated.foodCategory, updated.foodType);
       const rows = [
         { label: 'Pass', value: updated.gatePassNo },
         { label: 'Valid till', value: updated.validTo.toLocaleString('en-IN') },
         { label: 'Food', value: food },
       ];
-      await sendEmail({
-        to: updated.email,
-        subject: `Your visitor pass — ${updated.gatePassNo}`,
-        ...(brand.replyTo ? { replyTo: brand.replyTo } : {}),
-        text: `Dear ${updated.visitorName},\n\nYou have been checked in. Your visitor pass is attached — show it at reception. Remember to check out at the gate when you leave.\n\nPass: ${updated.gatePassNo}\nValid till: ${updated.validTo.toLocaleString('en-IN')}\nFood: ${food}\n\nRegards,\n${companyName}${footerText(brand) ? `\n\n--\n${footerText(brand)}` : ''}`,
-        html: visitorMailHtml(brand, {
-          heading: 'You are checked in',
-          greeting: `Dear ${updated.visitorName},`,
-          intro: 'welcome — your visitor pass is attached as a PDF badge. Show it at reception and remember to check out at the gate when you leave.',
-          rows,
-          footer: 'Your pass badge is attached. The QR from your approval mail closes the visit at check-out.',
-        }),
-        attachments: [{ filename: `visitor-pass-${updated.gatePassNo.replace(/\//g, '-')}.pdf`, content: Buffer.from(pdf), contentType: 'application/pdf' }, ...brandAttachments(brand)],
-      });
-      logVisitorAudit(scope.companyId, 'VISITOR', updated.id, 'PASS_EMAILED', userId, `Mini pass mailed to ${updated.email}`);
+      // The company's wording for this mail (Masters → Mail Templates); null = switched off.
+      const mail = await renderSystemMail(updated.companyId, 'VISITOR_CHECKIN_PASS',
+        { VisitorName: updated.visitorName, PassNo: updated.gatePassNo, HostName: `${pass.personToMeet.firstName} ${pass.personToMeet.lastName}`.trim() },
+        { details: rows });
+      if (mail) {
+        await sendEmail({
+          to: updated.email,
+          subject: mail.subject,
+          ...(mail.replyTo ? { replyTo: mail.replyTo } : {}),
+          ...(mail.cc ? { cc: mail.cc } : {}),
+          ...(mail.bcc ? { bcc: mail.bcc } : {}),
+          text: mail.text,
+          html: mail.html,
+          attachments: [{ filename: `visitor-pass-${updated.gatePassNo.replace(/\//g, '-')}.pdf`, content: Buffer.from(pdf), contentType: 'application/pdf' }, ...mail.attachments],
+        });
+        logVisitorAudit(scope.companyId, 'VISITOR', updated.id, 'PASS_EMAILED', userId, `Mini pass mailed to ${updated.email}`);
+      }
     } catch (err) {
       console.error('[visitor-mini-pass] email failed for pass', updated.id, err);
     }

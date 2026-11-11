@@ -289,10 +289,11 @@ export const navigation: NavModule[] = [
             { label: "Checklist Master", short: "Checklist", href: "/masters/checklist-master" },
             { label: "BGV Steps", href: "/masters/bgv-steps" },
           ] },
-          { label: "Recruitment Templates", href: "/masters/email-templates", ready: true, tabs: [
-            { label: "Email Templates", short: "Email", href: "/masters/email-templates" },
-            { label: "Offer Letter Templates", short: "Offer Letter", href: "/masters/offer-templates" },
-          ] },
+          // Recruitment email wording moved to Communication → Mail Templates
+          // (one place for every mail). The old Email Templates page stays
+          // reachable by URL and its saved wording is still used until the
+          // company saves its own on the new page.
+          { label: "Offer Letter Templates", href: "/masters/offer-templates", ready: true },
         ],
       },
       {

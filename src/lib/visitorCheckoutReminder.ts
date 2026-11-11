@@ -7,7 +7,7 @@
 
 import { prisma } from '@/lib/prisma';
 import { sendEmail } from '@/lib/email/sendEmail';
-import { brandedMail } from '@/lib/email/branding';
+import { renderSystemMail } from '@/lib/email/mail-template';
 import { logVisitorAudit } from '@/lib/visitor-audit';
 
 const INTERVAL_MS = 5 * 60 * 1000; // 5 min — reminder windows are tight
@@ -70,17 +70,20 @@ export async function runCheckoutReminderScan(): Promise<{ reminded: number }> {
     });
     if (claimed.count === 0) continue;
 
-    const mail = await brandedMail(pass.companyId, {
-      heading: 'Check-out Reminder',
-      body: `Dear ${pass.visitorName},\n\nYour visit's planned check-out time is ${pass.plannedOutTime}. Please show your QR pass at the security gate to check out.\n\nPass: ${pass.gatePassNo}\nCheck out by: ${pass.plannedOutTime}`,
+    // The company's wording for this mail (Masters → Mail Templates); null = switched off.
+    const mail = await renderSystemMail(pass.companyId, 'VISITOR_CHECKOUT_REMINDER', {
+      VisitorName: pass.visitorName, PassNo: pass.gatePassNo, CheckOutTime: pass.plannedOutTime ?? '',
     });
+    if (!mail) continue;
     await sendEmail({
       to: pass.email!,
-      subject: `Reminder — please check out by ${pass.plannedOutTime} (${pass.gatePassNo})`,
+      subject: mail.subject,
       text: mail.text,
       html: mail.html,
       attachments: mail.attachments,
       ...(mail.replyTo ? { replyTo: mail.replyTo } : {}),
+      ...(mail.cc ? { cc: mail.cc } : {}),
+      ...(mail.bcc ? { bcc: mail.bcc } : {}),
     }).then((r) => {
       if (!r.ok) console.error('[visitor-reminder] send failed for pass', pass.id, r.error);
     });

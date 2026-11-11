@@ -7,7 +7,9 @@
 
 import type { NotificationTransport, TransportResult, DeliveryRow } from '@/lib/platform/notification/transport';
 import { getMailTransport, mailFrom } from './mailTransport';
+import { prisma } from '@/lib/prisma';
 import { brandedMail, type InlineAttachment } from './branding';
+import { resolveCopy } from './copy-recipients';
 
 /** Strip markup to readable text (paragraph/line breaks kept). */
 function plainText(s: string): string {
@@ -18,6 +20,15 @@ function plainText(s: string): string {
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/** Is this the first email delivery of its event instance? */
+async function firstEmailOfEvent(d: DeliveryRow): Promise<boolean> {
+  if (!d.correlationId) return true;
+  const first = await prisma.notificationDelivery
+    .findFirst({ where: { companyId: d.companyId, correlationId: d.correlationId, channel: 'EMAIL' }, orderBy: { id: 'asc' }, select: { id: true } })
+    .catch(() => null);
+  return !first || first.id === d.id;
 }
 
 /** "LEAVE_APPROVED" → "Leave Approved", the heading in the mail header. */
@@ -43,6 +54,9 @@ export const smtpTransport: NotificationTransport = {
       let html: string | undefined;
       let attachments: InlineAttachment[] = [];
       let replyTo: string | undefined;
+      let subject = d.renderedSubject ?? d.eventCode;
+      let cc: string | undefined;
+      let bcc: string | undefined;
 
       // Visitor-pass events get the branded layout, built from the live pass.
       if (d.eventCode.startsWith('VISITOR_PASS_') && d.sourceEntityType === 'VISITOR_PASS' && d.sourceEntityId) {
@@ -54,14 +68,21 @@ export const smtpTransport: NotificationTransport = {
           passId: Number(d.sourceEntityId),
           greetingLine,
         }).catch(() => null);
-        if (mail) { html = mail.html; text = mail.text; attachments = mail.attachments; replyTo = mail.replyTo; }
+        if (mail) { html = mail.html; text = mail.text; attachments = mail.attachments; replyTo = mail.replyTo; subject = mail.subject; cc = mail.cc; bcc = mail.bcc; }
       }
       // Every other event: the company's branded layout (logo, colours, footer
-      // from Masters → Mail Templates) around the template's body. A body
-      // stored with markup goes in as HTML; plain text is laid out.
+      // from Masters → Mail Templates) around the template's body, with the
+      // heading and CC / BCC the company set for this event.
+      // A body stored with markup goes in as HTML; plain text is laid out.
       if (!html) {
         const hasMarkup = /<\/?(p|br|div|table|ul|ol|li|strong|b|h[1-6])\b/i.test(text);
-        const heading = eventHeading(d.eventCode);
+        const extra = await prisma.mailTemplate
+          .findUnique({
+            where: { companyId_triggerCode: { companyId: d.companyId, triggerCode: d.eventCode } },
+            select: { heading: true, cc: true, bcc: true, ccEmployeeIds: true, bccEmployeeIds: true },
+          })
+          .catch(() => null);
+        const heading = extra?.heading.trim() || eventHeading(d.eventCode);
         const mail = await brandedMail(
           d.companyId,
           hasMarkup ? { heading, html: text, text: plainText(text) } : { heading, body: text },
@@ -70,13 +91,25 @@ export const smtpTransport: NotificationTransport = {
         text = mail.text;
         attachments = mail.attachments;
         replyTo = mail.replyTo;
+        if (extra) {
+          cc = await resolveCopy(d.companyId, extra.cc, extra.ccEmployeeIds);
+          bcc = await resolveCopy(d.companyId, extra.bcc, extra.bccEmployeeIds);
+        }
+      }
+      // One event goes out as one delivery per person; the CC / BCC copy rides
+      // on the first of them only, so a CC'd person gets one copy, not one per recipient.
+      if ((cc || bcc) && !(await firstEmailOfEvent(d))) {
+        cc = undefined;
+        bcc = undefined;
       }
 
       const info = await transporter.sendMail({
         from: await mailFrom(),
         to,
         ...(replyTo ? { replyTo } : {}),
-        subject: d.renderedSubject ?? d.eventCode,
+        ...(cc ? { cc } : {}),
+        ...(bcc ? { bcc } : {}),
+        subject,
         text,
         ...(html ? { html } : {}),
         ...(attachments.length ? { attachments } : {}),

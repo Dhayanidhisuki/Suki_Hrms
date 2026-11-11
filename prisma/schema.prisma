@@ -9766,6 +9766,36 @@ model MailBranding {
   @@map("MailBranding")
 }
 
+// A company's own wording for one system mail trigger (recruitment, visitor,
+// password reset, requisition approvals — the catalog in
+// src/lib/email/mail-catalog.ts). No row → the catalog's ready-made wording.
+// Platform notification events keep their wording in NotificationTemplate;
+// both are edited on the same page, Masters → Mail Templates. For an event a
+// row holds only its heading and CC / BCC (subject and body stay empty).
+// `body` is plain text with {{Placeholders}} and the catalog's locked
+// [[BLOCK]] tokens (details table, QR, buttons), which must stay in.
+model MailTemplate {
+  id              Int      @id @default(autoincrement())
+  companyId       Int
+  triggerCode     String   @db.NVarChar(60)
+  isEnabled       Boolean  @default(true)
+  subject         String   @db.NVarChar(300)
+  heading         String   @db.NVarChar(120)
+  body            String   @db.NVarChar(Max)
+  cc              String?  @db.NVarChar(500)
+  bcc             String?  @db.NVarChar(500)
+  // Employees copied in, by id ("12,40"): their official email is read when
+  // the mail is sent, so a changed address is always the current one.
+  ccEmployeeIds   String?  @db.NVarChar(500)
+  bccEmployeeIds  String?  @db.NVarChar(500)
+  updatedByUserId Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([companyId, triggerCode])
+  @@map("MailTemplate")
+}
+
 model MailSettings {
   id                   Int       @id @default(autoincrement())
   companyId            Int       @unique

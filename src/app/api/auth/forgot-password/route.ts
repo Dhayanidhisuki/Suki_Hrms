@@ -21,8 +21,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { randomBytes, createHash } from 'node:crypto';
 import { prisma } from '@/lib/prisma';
 import { sendEmail } from '@/lib/email/sendEmail';
-import { brandAttachments, getMailBrand } from '@/lib/email/branding';
-import { brandShell, buttonHtml, footerText, paragraphHtml } from '@/lib/email/layout';
+import { renderSystemMail } from '@/lib/email/mail-template';
 import { clientIp, hit } from '@/lib/rateLimit';
 import { appBaseUrl } from '@/lib/appBaseUrl';
 
@@ -77,25 +76,19 @@ async function issueResetLink(email: string, baseUrl: string) {
 
   const resetLink = `${baseUrl}/reset-password?token=${rawToken}`;
 
-  // The user's own company branding and name — no product or company name is fixed here.
-  const brand = await getMailBrand(user.companyId);
-  const account = brand.companyName ? `${brand.companyName} HRMS` : 'HRMS';
-  const intro = `We received a request to reset your ${account} password.`;
-  const outro = "If you didn't request this, you can ignore this email — your password won't change.";
-  const inner = [
-    paragraphHtml(intro, brand),
-    buttonHtml('Reset your password', resetLink, brand),
-    paragraphHtml(`The link is valid for 1 hour. If the button doesn't work, copy this address into your browser:\n${resetLink}`, brand),
-    paragraphHtml(outro, brand),
-  ].join('');
-  const footer = footerText(brand);
+  // The user's own company wording and branding (Masters → Mail Templates).
+  // This mail can't be switched off — users would be locked out.
+  const mail = await renderSystemMail(user.companyId, 'AUTH_PASSWORD_RESET', { UserEmail: user.email }, {
+    button: { label: 'Reset your password', url: resetLink },
+  });
+  if (!mail) return;
   await sendEmail({
     to: user.email,
-    subject: `Reset your ${account} password`,
-    text: `${intro}\n\nReset it here (valid for 1 hour): ${resetLink}\n\n${outro}${footer ? `\n\n--\n${footer}` : ''}`,
-    html: brandShell(brand, 'Password Reset', inner),
-    attachments: brandAttachments(brand),
-    ...(brand.replyTo ? { replyTo: brand.replyTo } : {}),
+    subject: mail.subject,
+    text: mail.text,
+    html: mail.html,
+    attachments: mail.attachments,
+    ...(mail.replyTo ? { replyTo: mail.replyTo } : {}),
     sensitive: true,
   });
 }

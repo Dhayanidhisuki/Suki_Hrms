@@ -22,6 +22,8 @@ import { createInAppRow } from './inapp';
 import { render, type RenderContext } from './render';
 import { employeeNamespace, loadEmployeeInfo, resolveRecipients, type EmployeeInfo, type ResolvedRecipient } from './recipients';
 import { selectTemplate } from './templates';
+import { getMailBrand } from '@/lib/email/branding';
+import { registerMissingEvent } from './event-registry';
 
 export { dispatchPending } from './dispatcher';
 
@@ -31,7 +33,12 @@ export type Channel = (typeof CHANNELS)[number];
 /** Default validity window (§14.3 Expired): 72 hours from queuedAt. */
 export const DEFAULT_VALIDITY_HOURS = 72;
 
-export const SUPPORT_EMAIL = () => process.env.HRMS_SUPPORT_EMAIL || 'hr@kunaero.in';
+/**
+ * Server-wide fallback only. Each company's own address — its reply-to from
+ * Masters → Mail Templates, else its Company Profile email — is passed in as
+ * `supportEmail`; no company's address is written into the code.
+ */
+export const SUPPORT_EMAIL = () => process.env.HRMS_SUPPORT_EMAIL || '';
 
 /** Namespaces the service resolves itself; everything else must come from ctx.data. */
 export const SERVICE_NAMESPACES = ['Employee', 'Recipient', 'Requester', 'Company', 'System', 'Link'] as const;
@@ -47,9 +54,12 @@ export function buildRenderContext(input: {
   requester: EmployeeInfo | null;
   recipient: EmployeeInfo | null;
   ctx: PlatformEventContext;
+  /** The company's own support / HR address. */
+  supportEmail?: string | null;
 }): RenderContext {
   const data = input.ctx.data ?? {};
   const today = new Date();
+  const support = input.supportEmail || SUPPORT_EMAIL();
   return {
     ...data,
     Employee: { ...employeeNamespace(input.subject), ...(data.Employee ?? {}) },
@@ -59,10 +69,10 @@ export function buildRenderContext(input: {
       Id: input.company?.id,
       Code: input.company?.code,
       Name: input.company?.name,
-      HRContact: SUPPORT_EMAIL(),
+      HRContact: support,
       ...(data.Company ?? {}),
     },
-    System: { Today: today, Now: today, SupportEmail: SUPPORT_EMAIL(), ...(data.System ?? {}) },
+    System: { Today: today, Now: today, SupportEmail: support, ...(data.System ?? {}) },
     Link: { RequestDetail: input.ctx.linkPath ?? '', ...(data.Link ?? {}) },
   };
 }
@@ -129,8 +139,15 @@ export function renderForChannel(
 
 export async function notify(companyId: number, eventCode: string, ctx: PlatformEventContext): Promise<NotifyResult> {
   const event = await prisma.notificationEvent.findFirst({ where: { companyId, code: eventCode } });
-  if (!event || !event.isActive) {
-    console.warn(`[notification] event ${eventCode} is ${event ? 'inactive' : 'not registered'} for company ${companyId}; nothing sent`);
+  if (!event) {
+    // Register it (off, no wording) so it appears in Masters → Mail Templates
+    // for the company to write; nothing is sent this time.
+    await registerMissingEvent(companyId, eventCode).catch(() => null);
+    console.warn(`[notification] event ${eventCode} was not registered for company ${companyId}; registered it switched off — write it in Masters → Mail Templates`);
+    return { deliveryIds: [] };
+  }
+  if (!event.isActive) {
+    console.warn(`[notification] event ${eventCode} is inactive for company ${companyId}; nothing sent`);
     return { deliveryIds: [] };
   }
 
@@ -146,11 +163,13 @@ export async function notify(companyId: number, eventCode: string, ctx: Platform
   ];
   const recipients = await resolveRecipients(companyId, expressions, ctx, { allowPersonalEmail });
 
-  const [company, templates, people] = await Promise.all([
+  const [company, templates, people, brand] = await Promise.all([
     prisma.company.findUnique({ where: { id: companyId }, select: { id: true, code: true, name: true } }),
     prisma.notificationTemplate.findMany({ where: { companyId, eventCode, status: 'Active' } }),
     loadEmployeeInfo(companyId, [ctx.subjectEmpId, ctx.requesterEmpId].filter((n): n is number => typeof n === 'number'), { allowPersonalEmail }),
+    getMailBrand(companyId).catch(() => null),
   ]);
+  const supportEmail = brand?.replyTo ?? null;
   const subject = ctx.subjectEmpId ? people.get(ctx.subjectEmpId) ?? null : null;
   const requester = ctx.requesterEmpId ? people.get(ctx.requesterEmpId) ?? null : null;
 
@@ -174,7 +193,7 @@ export async function notify(companyId: number, eventCode: string, ctx: Platform
   };
 
   for (const r of recipients) {
-    const renderCtx = buildRenderContext({ company, subject, requester, recipient: r.info, ctx });
+    const renderCtx = buildRenderContext({ company, subject, requester, recipient: r.info, ctx, supportEmail });
     for (const channel of channels) {
       const address = addressFor(r, channel);
       if (address.skip) continue;

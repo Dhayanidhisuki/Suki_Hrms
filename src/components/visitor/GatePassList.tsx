@@ -337,6 +337,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
       if (mail === 'not_configured') toast.warning('Pass approved, but no email was sent: the mail server is not set up (Admin → Email Configuration).');
       else if (mail === 'failed') toast.warning('Pass approved, but the email to the visitor could not be sent.');
       else if (mail === 'no_email') toast.warning('Pass approved. The visitor has no email address, so no pass was mailed.');
+      else if (mail === 'switched_off') toast.warning('Pass approved. The QR pass mail is switched off in Masters → Mail Templates, so nothing was mailed.');
     }
     fetchPasses();
   };

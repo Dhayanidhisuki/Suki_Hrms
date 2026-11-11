@@ -16,6 +16,7 @@ import { resolveDocumentActor } from '@/lib/platform/document/actor';
 import { archiveRunPayslips } from '@/lib/payroll/payslip-pdf';
 import { markLapsedLeavePayPaid } from '@/lib/lapsedLeavePay';
 import { safeErrorMessage } from '@/lib/safeError';
+import { notify } from '@/lib/platform/notification/service';
 
 export async function POST(
   request: NextRequest,
@@ -75,5 +76,30 @@ export async function POST(
     console.error('[payroll/lock] payslip archival failed', err);
   }
 
+  // Tell each employee their payslip is ready (event PAYSLIP_PUBLISHED). Its
+  // wording, and whether it goes out at all, is set by the company in
+  // Masters → Mail Templates. Sent in the background — never holds up the lock.
+  void notifyPayslipsPublished(scope.companyId, runId, run.year, run.month);
+
   return NextResponse.json({ ...updated, attendanceFrozen: frozen.count, lapsedLeavePayPaid: lapsePaid, payslips, payslipError });
+}
+
+async function notifyPayslipsPublished(companyId: number, runId: number, year: number, month: number) {
+  try {
+    const period = new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const lines = await prisma.payrollLine.findMany({ where: { payrollRunId: runId }, select: { employeeId: true } });
+    for (const employeeId of new Set(lines.map((l) => l.employeeId))) {
+      await notify(companyId, 'PAYSLIP_PUBLISHED', {
+        moduleCode: 'PAYR',
+        subjectEmpId: employeeId,
+        sourceEntityType: 'PAYROLL_RUN',
+        sourceEntityId: runId,
+        correlationId: `payslip-${runId}-${employeeId}`,
+        linkPath: '/ess/payslip',
+        data: { Request: { Period: period } },
+      }).catch((err) => console.error('[payroll/lock] payslip notice failed for employee', employeeId, err));
+    }
+  } catch (err) {
+    console.error('[payroll/lock] payslip notices failed', err);
+  }
 }
