@@ -23,6 +23,7 @@ import { clearCurrentUser } from '@/lib/currentUser';
 import { clearRememberedFilters, markTabSignedIn } from '@/lib/sessionClient';
 import GradientWaves from '@/components/ui/GradientWaves';
 import { HrIllustration } from './HrIllustration';
+import OnDutyLocationSender from '@/components/tracking/OnDutyLocationSender';
 
 const BLUE = '#1d6fbf';
 const INK = '#1f2a37';
@@ -99,6 +100,8 @@ export default function LoginPage() {
       style={{ background: 'linear-gradient(180deg, #020617 0%, #06244a 55%, #0b3a75 100%)' }}
     >
       <LoginBackdrop />
+      {/* Still punched in after an idle sign-out: keep the on-duty route going (location pass only). */}
+      <OnDutyLocationSender />
 
       {/* ── Sign-in card ─────────────────────────────────────────── */}
       <section className="login-card-in login-card-ring relative z-10 grid max-h-[calc(100dvh-2rem)] w-full max-w-[520px] overflow-hidden rounded-[28px] bg-white shadow-[0_40px_100px_-24px_rgba(2,12,40,0.75),0_0_0_1px_rgba(255,255,255,0.08)] md:h-[min(calc(100dvh-4rem),820px)] md:max-w-[1360px] md:grid-cols-[1.05fr_1fr] lg:w-[71vw]">

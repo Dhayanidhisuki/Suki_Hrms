@@ -125,6 +125,11 @@ async function loadUserState(userId: number): Promise<UserState> {
   return state;
 }
 
+/** The cached account state the session check uses — also re-checked on every location-pass use (locationPass.ts). */
+export async function accountState(userId: number) {
+  return loadUserState(userId);
+}
+
 export type SessionCheck = { ok: true } | { ok: false; reason: string };
 
 /** Pure decision, separated out so it can be unit-tested without a database. */

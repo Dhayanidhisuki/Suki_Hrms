@@ -45,6 +45,7 @@ const PUBLIC_API = [
   '/api/auth/seed-superadmin', // gated by SUPERADMIN_SETUP_TOKEN
   '/api/auth/health', // 404 in production
   '/api/portal', // candidate portal — its own random token
+  '/api/ess/location/pass', // on-duty location pass — its own narrow token (src/lib/locationPass.ts)
 ];
 
 /** Headers only this proxy may set. Anything a client sends under these names is dropped. */

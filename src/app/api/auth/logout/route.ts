@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyTokenNode } from '@/lib/jwt';
 import { SESSION_COOKIE, revokeAllSessions, sessionCookieOptions } from '@/lib/session';
 import { auditAuth } from '@/lib/audit/authAudit';
+import { LOCATION_PASS_COOKIE, locationPassCookieOptions } from '@/lib/locationPass';
 
 export async function POST(request: NextRequest) {
   // ?scope=browser — idle timeout or a reopened tab: clear this browser's
@@ -28,5 +29,10 @@ export async function POST(request: NextRequest) {
 
   const response = NextResponse.json({ message: 'Logged out' });
   response.cookies.set(SESSION_COOKIE, '', { ...sessionCookieOptions(request.url), maxAge: 0 });
+  // The Sign Out button also ends on-duty location sharing from this browser. An idle
+  // sign-out (scope=browser) keeps the location pass: it can only add location points.
+  if (!browserOnly) {
+    response.cookies.set(LOCATION_PASS_COOKIE, '', { ...locationPassCookieOptions(sessionCookieOptions(request.url).secure), maxAge: 0 });
+  }
   return response;
 }

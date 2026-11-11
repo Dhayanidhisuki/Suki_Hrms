@@ -36,7 +36,7 @@ const CHECK = new RegExp([
 ].join('|'));
 
 const PUBLIC_PREFIXES = ['/api/auth/login', '/api/auth/logout', '/api/auth/forgot-password', '/api/auth/reset-password',
-  '/api/auth/seed-superadmin', '/api/auth/health', '/api/portal', '/api/[...path]'];
+  '/api/auth/seed-superadmin', '/api/auth/health', '/api/portal', '/api/ess/location/pass', '/api/[...path]'];
 
 function routes(): string[] {
   const out: string[] = [];
@@ -119,6 +119,6 @@ describe('API route coverage', () => {
     const block = proxy.slice(proxy.indexOf('const PUBLIC_API = ['), proxy.indexOf('];', proxy.indexOf('const PUBLIC_API = [')));
     const listed = [...block.matchAll(/'(\/api\/[^']+)'/g)].map((m) => m[1]).sort();
     expect(listed).toEqual(['/api/auth/forgot-password', '/api/auth/health', '/api/auth/login', '/api/auth/logout',
-      '/api/auth/reset-password', '/api/auth/seed-superadmin', '/api/portal']);
+      '/api/auth/reset-password', '/api/auth/seed-superadmin', '/api/ess/location/pass', '/api/portal']);
   });
 });
