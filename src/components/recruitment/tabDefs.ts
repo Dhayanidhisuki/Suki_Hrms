@@ -34,7 +34,6 @@ export const APPLICANT_TABS = [
   { key: 'overview', label: 'Overview', summary: 'Every candidate, their stage and the one next action. Add applicants here.' },
   { key: 'screening', label: 'Screening Calls', summary: 'Who to call next, and the outcome of each call.' },
   { key: 'follow-ups', label: 'Follow-ups', summary: 'Optional reminders on candidates: overdue, today and upcoming.' },
-  { key: 'register', label: 'Old Applicant Register', summary: 'The simple register that predates this pipeline, kept for records entered there.' },
   { key: 'candidate-360', label: 'Candidate 360°', summary: 'Everything about one candidate in one place.' },
 ] as const satisfies readonly RecruitmentTabDef[];
 
@@ -42,7 +41,9 @@ export const APPLICANT_TAB_ALIASES: Record<string, string> = {
   pipeline: 'overview',
   'new-applicant': 'overview',
   'call-interview': 'screening',
-  'applicant-list': 'register',
+  // The old applicant register tab was removed; its links land on Overview.
+  register: 'overview',
+  'applicant-list': 'overview',
 };
 
 export type ApplicantTabKey = (typeof APPLICANT_TABS)[number]['key'];

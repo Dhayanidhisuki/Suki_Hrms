@@ -18,7 +18,7 @@ const EVENTS = [
 const LANGUAGES = [{ label: 'English', value: 'en' }, { label: 'Hindi', value: 'hi' }, { label: 'Tamil', value: 'ta' }];
 
 const PLACEHOLDERS =
-  '{{CandidateName}} {{ApplicationNo}} {{Department}} {{Designation}} {{InterviewLevel}} {{InterviewType}} {{InterviewDate}} {{InterviewTime}} {{InterviewerName}} {{MeetingLink}} {{JoiningDate}} {{OfferNo}} {{CompanyName}} {{HRContact}}';
+  '{{CandidateName}} {{ApplicationNo}} {{Department}} {{Designation}} {{InterviewLevel}} {{InterviewType}} {{InterviewDate}} {{InterviewTime}} {{InterviewerName}} {{MeetingLink}} {{InterviewMode}} {{JoinLink}} {{Venue}} {{ModeNote}} {{JoiningDate}} {{OfferNo}} {{CompanyName}} {{HRContact}}';
 
 const fields = (lk: LookupMap): FieldDef[] => [
   { name: 'templateCode', label: 'Template Code', type: 'text', required: true, placeholder: 'e.g. EML-INT-INV', maxLength: 20 },

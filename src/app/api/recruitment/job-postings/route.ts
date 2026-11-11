@@ -9,6 +9,7 @@ import { checkMasterPermission } from '@/lib/rbac-masters';
 import { z } from 'zod';
 import { allocateJobCode } from '@/lib/recruitment/requisition-sequence';
 import { getCompanyId } from '@/lib/companyScope';
+import { employeeTypeProblem } from '@/lib/recruitment/employee-types';
 
 const postingInclude = {
   department: { select: { id: true, name: true, code: true } },
@@ -61,18 +62,31 @@ export async function GET(request: NextRequest) {
   });
 }
 
+const optNum = z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number().min(0).optional());
+
 const openingSchema = z.object({
-  requisitionId: z.coerce.number().int().positive(),
+  requisitionId: z.coerce.number().int().positive().optional().nullable(),
   jdId: z.coerce.number().int().positive().optional().nullable(),
   title: z.string().trim().min(1).max(200).optional(),
   closingDate: z.coerce.date().optional().nullable(),
+  // A job posted directly (no requisition) carries its own details.
+  departmentId: z.coerce.number().int().positive().optional().nullable(),
+  designationId: z.coerce.number().int().positive().optional().nullable(),
+  employmentType: z.string().trim().max(30).optional().nullable(),
+  vacancies: z.coerce.number().int().min(1).max(9999).optional(),
+  locationId: z.coerce.number().int().positive().optional().nullable(),
+  minExperienceYears: optNum,
+  maxExperienceYears: optNum,
+  minSalary: optNum,
+  maxSalary: optNum,
 });
 
 /**
- * Create a Job Opening from an APPROVED Manpower Requisition (BRD §2: Manpower
- * Requisition → Approval → Job Opening). Department, designation, vacancies,
- * location, employment type, salary and experience come from the requisition;
- * the opening gets its own Job ID (JOB/YYYY/NNNN).
+ * Create a Job Opening — posted directly with its own department, designation,
+ * employee type (Intern for an internship), vacancies, location, experience and
+ * salary; or, when `requisitionId` is given, from an APPROVED Manpower
+ * Requisition, which supplies those details. Either way the opening gets its
+ * own Job ID (JOB/YYYY/NNNN).
  */
 export async function POST(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -85,12 +99,14 @@ export async function POST(request: NextRequest) {
 
   const parsed = openingSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: 'A job opening is created from an approved Manpower Requisition — choose one.', details: parsed.error.flatten() }, { status: 400 });
+    return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
+  const d = parsed.data;
+  if (!d.requisitionId) return postDirect(d, companyId, createdByUserId);
 
   const req = await prisma.manpowerRequisition.findFirst({
     // Security audit 2026-11-07 (H6): company-scoped.
-    where: { id: parsed.data.requisitionId, deletedAt: null, OR: [{ companyId }, { companyId: null }] },
+    where: { id: d.requisitionId, deletedAt: null, OR: [{ companyId }, { companyId: null }] },
     include: { jobOpenings: { where: { deletedAt: null }, select: { id: true } } },
   });
   if (!req) return NextResponse.json({ error: 'Requisition not found' }, { status: 404 });
@@ -134,6 +150,55 @@ export async function POST(request: NextRequest) {
     });
     await tx.manpowerRequisition.update({ where: { id: req.id }, data: { status: 'Opened' } });
     return created;
+  });
+  return NextResponse.json(record, { status: 201 });
+}
+
+/** A job posted directly — no requisition. */
+async function postDirect(d: z.infer<typeof openingSchema>, companyId: number, createdByUserId: number | null) {
+  const problems: string[] = [];
+  if (!d.title) problems.push('Enter the job title.');
+  if (!d.departmentId) problems.push('Choose the department.');
+  if (!d.designationId) problems.push('Choose the designation.');
+  if (!d.employmentType) problems.push('Choose the employee type.');
+  if (d.minSalary != null && d.maxSalary != null && d.minSalary > d.maxSalary) problems.push('Minimum salary is more than the maximum.');
+  if (d.minExperienceYears != null && d.maxExperienceYears != null && d.minExperienceYears > d.maxExperienceYears) problems.push('Minimum experience is more than the maximum.');
+  if (problems.length) return NextResponse.json({ error: problems.join(' ') }, { status: 400 });
+
+  const typeProblem = await employeeTypeProblem(d.employmentType!);
+  if (typeProblem) return NextResponse.json({ error: typeProblem }, { status: 400 });
+  const [dept, desig] = await Promise.all([
+    prisma.department.findFirst({ where: { id: d.departmentId! }, select: { id: true } }),
+    prisma.designation.findFirst({ where: { id: d.designationId! }, select: { id: true } }),
+  ]);
+  if (!dept) return NextResponse.json({ error: 'Department not found' }, { status: 400 });
+  if (!desig) return NextResponse.json({ error: 'Designation not found' }, { status: 400 });
+  if (d.jdId) {
+    const jd = await prisma.jobDescription.findFirst({ where: { id: d.jdId, deletedAt: null, status: 'Active' }, select: { id: true } });
+    if (!jd) return NextResponse.json({ error: 'Attach only an Active JD from JD Master' }, { status: 400 });
+  }
+
+  const jobCode = await allocateJobCode();
+  const record = await prisma.jobPosting.create({
+    data: {
+      title: d.title!,
+      departmentId: d.departmentId!,
+      designationId: d.designationId!,
+      jdId: d.jdId ?? null,
+      vacancies: d.vacancies ?? 1,
+      employmentType: d.employmentType!,
+      minExperienceYears: d.minExperienceYears ?? null,
+      maxExperienceYears: d.maxExperienceYears ?? null,
+      minSalary: d.minSalary ?? null,
+      maxSalary: d.maxSalary ?? null,
+      locationId: d.locationId ?? null,
+      closingDate: d.closingDate ?? null,
+      jobCode,
+      status: 'Open',
+      createdByUserId,
+      companyId,
+    },
+    include: postingInclude,
   });
   return NextResponse.json(record, { status: 201 });
 }

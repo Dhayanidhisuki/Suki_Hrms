@@ -13,7 +13,7 @@
 export type PlaceholderSource = {
   code: string;
   label: string;
-  group: 'Company' | 'Person' | 'Letter' | 'Salary' | 'Payslip' | 'F&F' | 'No Due' | 'Pass' | 'Bank letter' | 'Other';
+  group: 'Company' | 'Person' | 'Letter' | 'Recruitment' | 'Salary' | 'Payslip' | 'F&F' | 'No Due' | 'Pass' | 'Bank letter' | 'Other';
   /** Normalised placeholder labels that map here automatically. */
   aliases: string[];
 };
@@ -67,6 +67,32 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'letter.workLocation', label: 'Work location / site', group: 'Letter', aliases: ['work location', 'place of work', 'place of posting', 'site', 'posting location'] },
   { code: 'letter.validUntil', label: 'Offer valid until', group: 'Letter', aliases: ['offer valid until', 'valid until', 'offer validity', 'offer expiry', 'offer expiry date', 'valid till'] },
   { code: 'letter.body', label: 'Letter text (standard wording)', group: 'Letter', aliases: ['body', 'letter body', 'content'] },
+
+  // Recruitment letters (offer / appointment / internship) — filled from the candidate,
+  // the offer and the internship record (src/lib/recruitment/letter-sources.ts).
+  { code: 'person.titledName', label: 'Name with title (Mr. / Ms.)', group: 'Recruitment', aliases: ['titled name', 'name with title', 'salutation name'] },
+  { code: 'person.titledNameUpper', label: 'Name with title, capitals', group: 'Recruitment', aliases: ['titled name upper', 'name with title upper'] },
+  { code: 'person.hisHer', label: 'his / her', group: 'Recruitment', aliases: ['his her', 'pronoun'] },
+  { code: 'person.joinDateNumeric', label: 'Date of joining (dd/mm/yyyy)', group: 'Recruitment', aliases: ['joining date numeric', 'doj numeric'] },
+  { code: 'offer.joinBySentence', label: 'Offer: "join us on or before …" sentence', group: 'Recruitment', aliases: [] },
+  { code: 'offer.salaryTable', label: 'Offer: salary breakup table (rows)', group: 'Recruitment', aliases: [] },
+  { code: 'offer.monthlyCtc', label: 'Offer: monthly CTC', group: 'Recruitment', aliases: ['monthly ctc'] },
+  { code: 'offer.annualCtc', label: 'Offer: annual CTC', group: 'Recruitment', aliases: ['annual ctc amount'] },
+  { code: 'offer.monthlyGrossPlain', label: 'Offer: monthly gross (digits only)', group: 'Recruitment', aliases: [] },
+  { code: 'offer.annualCtcPlain', label: 'Offer: annual CTC (digits only)', group: 'Recruitment', aliases: [] },
+  { code: 'offer.rolesTitle', label: 'Offer: roles heading (designation)', group: 'Recruitment', aliases: [] },
+  ...Array.from({ length: 10 }, (_, i) => ({ code: `offer.role${i + 1}`, label: `Offer: roles & responsibilities line ${i + 1}`, group: 'Recruitment' as const, aliases: [] })),
+  { code: 'offer.reportingToText', label: 'Offer: "reporting to …" text', group: 'Recruitment', aliases: [] },
+  { code: 'offer.probationWords', label: 'Offer: probation in words (Six Months)', group: 'Recruitment', aliases: [] },
+  { code: 'intern.college', label: 'Intern: college', group: 'Recruitment', aliases: ['college', 'college name', 'institution'] },
+  { code: 'intern.collegeLine1', label: 'Intern: college (line 1)', group: 'Recruitment', aliases: [] },
+  { code: 'intern.collegeLine2', label: 'Intern: college place (line 2)', group: 'Recruitment', aliases: [] },
+  { code: 'intern.regNoText', label: 'Intern: ", Reg No. …" text', group: 'Recruitment', aliases: [] },
+  { code: 'intern.course', label: 'Intern: course', group: 'Recruitment', aliases: ['course', 'course name'] },
+  { code: 'intern.startLong', label: 'Intern: start date (10th January 2026)', group: 'Recruitment', aliases: ['internship start', 'training start'] },
+  { code: 'intern.endLong', label: 'Intern: end date (10th April 2026)', group: 'Recruitment', aliases: ['internship end', 'training end'] },
+  { code: 'intern.startNumeric', label: 'Intern: start date (dd-mm-yyyy)', group: 'Recruitment', aliases: [] },
+  { code: 'intern.endNumeric', label: 'Intern: end date (dd-mm-yyyy)', group: 'Recruitment', aliases: [] },
 
   // The employee's current Salary Details revision + CTC-only components, worked out
   // the way the CTC tab does (employer PF from Masters > PF Rates). Employee letters only.

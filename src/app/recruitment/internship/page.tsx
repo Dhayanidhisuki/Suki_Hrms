@@ -1,8 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, useConfirm, useToast, type BadgeTone, type Column } from '@/components/ui';
+import ActionChip from '@/components/recruitment/ActionChip';
+import LetterPdfActions from '@/components/recruitment/LetterPdfActions';
 import { formatDate } from '@/lib/format-date';
 import { empId } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -25,6 +29,10 @@ interface InternshipRow {
   policy: { id: number; policyName: string } | null;
   status: string;
   createdAt: string;
+  /** Status moves HR may make by hand from here. */
+  nextStatuses: string[];
+  acceptanceLetterUrl: string | null;
+  completionLetterUrl: string | null;
 }
 
 interface EmployeeOption {
@@ -70,16 +78,91 @@ const INTERNSHIP_FILTERS: FilterDef<InternshipRow>[] = [
 const labelClass = 'mb-1 block text-xs font-medium';
 
 export default function InternshipPage() {
+  return (
+    <Suspense fallback={null}>
+      <InternshipPageInner />
+    </Suspense>
+  );
+}
+
+function InternshipPageInner() {
   const toast = useToast();
+  const { confirm } = useConfirm();
+  const searchParams = useSearchParams();
+  // From the pipeline: ?candidateId=… shows that candidate's internship; &new=1 opens the form for them.
+  const candidateParam = searchParams.get('candidateId') ?? '';
+  const openNew = searchParams.get('new') === '1';
   const [records, setRecords] = useState<InternshipRow[]>([]);
-  const tabs = useStatusTabs(records, getInternshipStatus, { statuses: STATUS_OPTIONS, tones: INTERNSHIP_TONES });
+  const [onlyCandidate, setOnlyCandidate] = useState(candidateParam);
+  const shown = onlyCandidate ? records.filter((r) => String(r.candidate.id) === onlyCandidate) : records;
+  const tabs = useStatusTabs(shown, getInternshipStatus, { statuses: STATUS_OPTIONS, tones: INTERNSHIP_TONES });
   const f = useTableFilters(tabs.filtered, INTERNSHIP_FILTERS);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = usePersistedState('search', '');
-  const [modalOpen, setModalOpen] = useState(false);
-  const [statusEdit, setStatusEdit] = useState<{ id: number; status: string } | null>(null);
+  const [modalOpen, setModalOpen] = useState(openNew && !!candidateParam);
+  const [statusEdit, setStatusEdit] = useState<{ id: number; status: string; options: string[] } | null>(null);
   const [statusRemarks, setStatusRemarks] = useState('');
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
+
+  const setStatus = async (row: InternshipRow, status: string, remarks?: string) => {
+    setBusyId(row.id);
+    try {
+      const res = await fetch(`/api/recruitment/internships/${row.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status, remarks: remarks || undefined }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Could not update the internship');
+      toast.success(status === 'Converted' ? `${row.internId} converted — continue with Selection and Offer` : `${row.internId} is now ${status}`);
+      await fetchData();
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update the internship');
+      return false;
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const issueLetter = async (row: InternshipRow, kind: 'acceptance' | 'completion') => {
+    const what = kind === 'acceptance' ? 'acceptance letter' : 'completion certificate';
+    const name = `${row.candidate.firstName} ${row.candidate.lastName}`.trim();
+    const again = kind === 'acceptance' ? row.acceptanceLetterUrl : row.completionLetterUrl;
+    const ok = await confirm({
+      title: again ? `Issue the ${what} again?` : `Issue the ${what}?`,
+      message: `${name} (${row.internId}) gets the ${what} as a PDF by email${kind === 'acceptance' && row.status === 'Applied' ? ', and the internship becomes Accepted' : ''}.${again ? ' A new letter number is used.' : ''}`,
+      confirmLabel: 'Issue & Email',
+    });
+    if (!ok) return;
+    setBusyId(row.id);
+    try {
+      const res = await fetch(`/api/recruitment/internships/${row.id}/letter`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? `Could not issue the ${what}`);
+      if (json.email?.status === 'Sent') toast.success(`${json.referenceNo} issued and emailed to ${name}`);
+      else toast.info(`${json.referenceNo} issued. Email not sent${json.email?.error ? `: ${json.email.error}` : ''}`);
+      await fetchData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `Could not issue the ${what}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const convert = async (row: InternshipRow) => {
+    const ok = await confirm({
+      title: 'Convert to employee?',
+      message: `${row.candidate.firstName} ${row.candidate.lastName} leaves the internship track and continues with Selection → Offer → Joining as a full-time hire.`,
+      confirmLabel: 'Convert',
+    });
+    if (ok) await setStatus(row, 'Converted');
+  };
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -145,6 +228,30 @@ export default function InternshipPage() {
         </StatusBadge>
       ),
     },
+    {
+      key: 'nextStep',
+      label: 'Next Step',
+      render: (row) => {
+        const busy = busyId === row.id;
+        if ((row.status === 'Applied' || row.status === 'Accepted') && !row.acceptanceLetterUrl) {
+          return <ActionChip tone="warning" disabled={busy} onClick={() => void issueLetter(row, 'acceptance')}>Issue Acceptance Letter</ActionChip>;
+        }
+        if (row.status === 'Accepted') return <ActionChip tone="info" disabled={busy} onClick={() => void setStatus(row, 'Active')}>Start Internship</ActionChip>;
+        if (row.status === 'Active') return <ActionChip tone="info" disabled={busy} onClick={() => void setStatus(row, 'Completed')}>Mark Completed</ActionChip>;
+        if (row.status === 'Completed' && !row.completionLetterUrl) {
+          return <ActionChip tone="warning" disabled={busy} onClick={() => void issueLetter(row, 'completion')}>Issue Certificate</ActionChip>;
+        }
+        if (row.status === 'Completed') return <ActionChip tone="success" disabled={busy} onClick={() => void convert(row)}>Convert to Employee</ActionChip>;
+        if (row.status === 'Converted') {
+          return (
+            <Link href={`/recruitment/offer-joining?tab=selection&candidateId=${row.candidate.id}`} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+              Propose Selection →
+            </Link>
+          );
+        }
+        return <span style={{ color: 'var(--text-muted)' }}>—</span>;
+      },
+    },
   ];
 
   return (
@@ -152,13 +259,21 @@ export default function InternshipPage() {
       <PageHeader
         eyebrow="Recruitment"
         title="Internship"
-        description="Intern lifecycle — acceptance letter, completion certificate, conversion to employee (BRD §6.2)."
+        description="Interns who cleared the interview rounds and documents: acceptance letter → internship → completion certificate, and conversion to a full-time hire."
         actions={
           <Button type="button" variant="primary" onClick={() => setModalOpen(true)}>
             + New Internship
           </Button>
         }
       />
+      {onlyCandidate && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}>
+          Showing one candidate&apos;s internship.
+          <button type="button" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }} onClick={() => setOnlyCandidate('')}>
+            Show all
+          </button>
+        </div>
+      )}
       <StatusFilterTabs tabs={tabs} className="mb-0" />
       <DataTable
         variant="card"
@@ -168,21 +283,34 @@ export default function InternshipPage() {
         searchValue={search}
         onSearchChange={(v) => setSearch(v)}
         filters={f.controls}
-        onDelete={(row) => setDeleteId(row.id)}
+        onDelete={(row) => {
+          if (row.status !== 'Applied') {
+            toast.info(`An internship that is ${row.status} cannot be deleted — set it to Closed instead.`);
+            return;
+          }
+          setDeleteId(row.id);
+        }}
         renderRowActions={(row) => (
-          <button
-            type="button"
-            onClick={() => { setStatusEdit({ id: row.id, status: row.status }); setStatusRemarks(''); }}
-            className="text-xs font-medium hover:underline"
-            style={{ color: 'var(--primary)' }}
-          >
-            Status
-          </button>
+          <div className="flex items-center gap-1">
+            <LetterPdfActions pdfUrl={row.acceptanceLetterUrl} title={`Internship Acceptance Letter — ${row.internId}`} onGenerate={() => issueLetter(row, 'acceptance')} canGenerate={false} />
+            <LetterPdfActions pdfUrl={row.completionLetterUrl} title={`Internship Completion Certificate — ${row.internId}`} onGenerate={() => issueLetter(row, 'completion')} canGenerate={false} />
+            {row.nextStatuses.length > 0 && (
+              <button
+                type="button"
+                onClick={() => { setStatusEdit({ id: row.id, status: '', options: row.nextStatuses }); setStatusRemarks(''); }}
+                className="text-xs font-medium hover:underline"
+                style={{ color: 'var(--primary)' }}
+              >
+                Status
+              </button>
+            )}
+          </div>
         )}
-        emptyMessage={tabs.value ? `No ${tabs.value} internships.` : 'No internships yet.'}
+        emptyMessage={tabs.value ? `No ${tabs.value} internships.` : 'No internships yet. Interns who clear their interviews and documents show "Create Internship" in the pipeline.'}
       />
       {modalOpen && (
         <CreateInternshipModal
+          initialCandidateId={openNew ? candidateParam : ''}
           onClose={() => setModalOpen(false)}
           onSaved={() => { setModalOpen(false); fetchData(); }}
         />
@@ -204,13 +332,14 @@ export default function InternshipPage() {
                 variant="primary"
                 disabled={!statusEdit.status}
                 onClick={async () => {
-                  await fetch(`/api/recruitment/internships/${statusEdit.id}`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: statusEdit.status, remarks: statusRemarks }),
-                  });
-                  setStatusEdit(null);
-                  fetchData();
+                  const row = records.find((r) => r.id === statusEdit.id);
+                  if (!row) return;
+                  if (statusEdit.status === 'Converted') {
+                    setStatusEdit(null);
+                    await convert(row);
+                    return;
+                  }
+                  if (await setStatus(row, statusEdit.status, statusRemarks)) setStatusEdit(null);
                 }}
               >
                 Update
@@ -225,7 +354,7 @@ export default function InternshipPage() {
               </label>
               <SearchableSelect
                 value={statusEdit.status}
-                options={STATUS_OPTIONS.map((s) => ({ label: s, value: s }))}
+                options={statusEdit.options.map((s) => ({ label: s, value: s }))}
                 onChange={(v) => {
                   if (v !== '') setStatusEdit({ ...statusEdit, status: String(v) });
                 }}
@@ -252,7 +381,8 @@ export default function InternshipPage() {
         isOpen={deleteId !== null}
         onConfirm={async () => {
           if (!deleteId) return;
-          await fetch(`/api/recruitment/internships/${deleteId}`, { method: 'DELETE' });
+          const res = await fetch(`/api/recruitment/internships/${deleteId}`, { method: 'DELETE' });
+          if (!res.ok) toast.error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Could not delete');
           fetchData();
         }}
         onClose={() => setDeleteId(null)}
@@ -261,8 +391,8 @@ export default function InternshipPage() {
   );
 }
 
-function CreateInternshipModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [candidateId, setCandidateId] = useState('');
+function CreateInternshipModal({ initialCandidateId, onClose, onSaved }: { initialCandidateId: string; onClose: () => void; onSaved: () => void }) {
+  const [candidateId, setCandidateId] = useState(initialCandidateId);
   const [college, setCollege] = useState('');
   const [regNo, setRegNo] = useState('');
   const [course, setCourse] = useState('');

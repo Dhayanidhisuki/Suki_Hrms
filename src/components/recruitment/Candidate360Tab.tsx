@@ -19,7 +19,7 @@ import { AddFollowUpDialog } from './FollowUpDialog';
 import NextActionCell from './NextActionCell';
 import { useRecruitmentAccess } from './useRecruitmentAccess';
 import { MANUAL_STAGES } from '@/lib/recruitment/status-flow';
-import { FLOW_STEPS, completedFlowStages, flowStage, type CandidateFlow } from '@/lib/recruitment/flow';
+import { completedFlowStages, flowStage, flowSteps, type CandidateFlow } from '@/lib/recruitment/flow';
 
 interface Candidate360 extends ApplicantInitial {
   flow: CandidateFlow | null;
@@ -290,9 +290,9 @@ function Candidate360Inner() {
             </div>
           ) : (
             <Stepper
-              steps={FLOW_STEPS.map((g) => ({ key: g.key, label: g.label, short: g.short }))}
+              steps={flowSteps(flow?.track).map((g) => ({ key: g.key, label: g.label, short: g.short }))}
               activeKey={stage.key}
-              completedKeys={done ? FLOW_STEPS.map((g) => g.key) : completedFlowStages(stage.key)}
+              completedKeys={done ? flowSteps(flow?.track).map((g) => g.key) : completedFlowStages(stage.key, flow?.track)}
             />
           )}
         </div>

@@ -25,6 +25,23 @@ const loadSchedule = (scheduleId: number) =>
   });
 type LoadedSchedule = NonNullable<Awaited<ReturnType<typeof loadSchedule>>>;
 
+/** Online → the meeting link; In-person → the venue; Phone → a call. Each email row only shows when it has a value. */
+export function modeVars(mode: string, locationOrLink: string | null): Record<string, string> {
+  const where = (locationOrLink ?? '').trim();
+  const online = /online|video|virtual/i.test(mode);
+  const phone = /phone|call/i.test(mode);
+  return {
+    InterviewMode: online ? 'Online (video call)' : phone ? 'Phone call' : 'In person',
+    JoinLink: online ? where : '',
+    Venue: !online && !phone ? where : '',
+    ModeNote: online
+      ? 'Please join using the meeting link a few minutes before the start time, from a quiet place with a working camera and microphone.'
+      : phone
+        ? 'You will receive a call on your registered mobile number at the scheduled time.'
+        : 'Please carry a photo ID and reach the venue 10 minutes before the start time.',
+  };
+}
+
 const scheduleVars = (s: LoadedSchedule) => ({
   InterviewLevel: s.interviewLevel.levelName,
   InterviewType: s.interviewType.typeName,
@@ -32,6 +49,7 @@ const scheduleVars = (s: LoadedSchedule) => ({
   InterviewTime: `${s.startTime}${s.endTime ? ` – ${s.endTime}` : ''}`,
   InterviewerName: `${s.interviewer.firstName} ${s.interviewer.lastName}`.trim(),
   MeetingLink: s.locationOrLink ?? (s.mode === 'Phone' ? 'By phone' : ''),
+  ...modeVars(s.mode, s.locationOrLink),
 });
 
 const NOTICE: Record<InterviewerNotice, { code: string; title: (who: string) => string }> = {

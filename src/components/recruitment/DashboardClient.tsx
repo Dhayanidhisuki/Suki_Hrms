@@ -11,8 +11,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CalendarClock, Users } from 'lucide-react';
 import { KPICard, KPIGrid, SectionCard, DataTable, StatusBadge, statusTone, type Column } from '@/components/ui';
-import { FLOW_STEPS, flowStage, type CandidateFlow } from '@/lib/recruitment/flow';
+import { FLOW_STAGES, flowStage, type CandidateFlow } from '@/lib/recruitment/flow';
 import NextActionCell from './NextActionCell';
+
+// Every live stage, the internship included (interns sit there instead of offer / joining).
+const FLOW_STEPS = FLOW_STAGES.filter((s) => s.key !== 'closed');
 
 interface StatsData {
   pipeline: { openPostings: number };

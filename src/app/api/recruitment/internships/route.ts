@@ -8,6 +8,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { internshipSchema } from '@/lib/validations/recruitment';
 import { getCompanyId } from '@/lib/companyScope';
+import { OPEN_INTERNSHIP_STATUSES, allowedNextStatuses, internshipLetterDocs } from '@/lib/recruitment/internship-track';
+import { documentDownloadUrl } from '@/lib/recruitment/letter-pdf';
 
 const INTERN_SEQ_KEY = 'internship';
 
@@ -52,7 +54,19 @@ export async function GET(request: NextRequest) {
     orderBy: { createdAt: 'desc' },
     include,
   });
-  return NextResponse.json({ data: records });
+  // The acceptance letter / completion certificate already issued, for download and the next step.
+  const letters = await internshipLetterDocs([...new Set(records.map((r) => r.candidateId))]);
+  return NextResponse.json({
+    data: records.map((r) => {
+      const l = letters.get(r.candidateId);
+      return {
+        ...r,
+        nextStatuses: allowedNextStatuses(r.status),
+        acceptanceLetterUrl: l?.acceptance ? documentDownloadUrl(l.acceptance.documentId) : null,
+        completionLetterUrl: l?.completion ? documentDownloadUrl(l.completion.documentId) : null,
+      };
+    }),
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -68,6 +82,16 @@ export async function POST(request: NextRequest) {
 
   const candidate = await prisma.candidate.findFirst({ where: { id: parsed.data.candidateId, deletedAt: null, OR: [{ companyId }, { companyId: null }] } });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
+  if (parsed.data.trainingEnd <= parsed.data.trainingStart) {
+    return NextResponse.json({ error: 'The internship must end after it starts' }, { status: 400 });
+  }
+  const open = await prisma.internship.findFirst({
+    where: { candidateId: candidate.id, status: { in: OPEN_INTERNSHIP_STATUSES } },
+    select: { internId: true, status: true },
+  });
+  if (open) {
+    return NextResponse.json({ error: `${candidate.firstName} ${candidate.lastName} already has internship ${open.internId} (${open.status}).` }, { status: 409 });
+  }
 
   const internId = await allocateInternId();
 
@@ -78,7 +102,7 @@ export async function POST(request: NextRequest) {
       college: parsed.data.college ?? null,
       regNo: parsed.data.regNo ?? null,
       course: parsed.data.course ?? null,
-      departmentId: parsed.data.departmentId ?? null,
+      departmentId: parsed.data.departmentId ?? candidate.departmentId ?? null,
       mentorId: parsed.data.mentorId ?? null,
       trainingStart: parsed.data.trainingStart,
       trainingEnd: parsed.data.trainingEnd,

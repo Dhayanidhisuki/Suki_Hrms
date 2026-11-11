@@ -10,6 +10,9 @@ import { usePersistedState } from '@/hooks/usePersistedState';
 import { Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import DateInput from '@/components/ui/DateInput';
+import { useEmployeeTypes } from '@/components/recruitment/useEmployeeTypes';
+import { useDepartmentDesignations } from '@/components/recruitment/useDepartmentDesignations';
 
 interface JdOption {
   id: number;
@@ -26,7 +29,12 @@ interface JobPosting {
   title: string;
   status: string;
   createdAt: string;
+  employmentType: string | null;
+  vacancies: number;
+  department: { id: number; name: string } | null;
+  designation: { id: number; name: string } | null;
   jobDescription: { id: number; jdCode: string; title: string } | null;
+  _count?: { candidates: number };
 }
 
 const labelClass = 'mb-1 block text-xs font-medium';
@@ -83,7 +91,20 @@ export default function JobPostingsPage() {
   const columns: Column<JobPosting>[] = [
     { key: 'jobCode', label: 'Job ID', render: (row) => row.jobCode ?? '—' },
     { key: 'title', label: 'Title', className: 'font-medium' },
-    { key: 'requisition', label: 'Requisition', render: (row) => row.requisition?.requisitionNo ?? '—' },
+    { key: 'department', label: 'Department', render: (row) => row.department?.name ?? '—' },
+    { key: 'designation', label: 'Designation', render: (row) => row.designation?.name ?? '—' },
+    {
+      key: 'employmentType',
+      label: 'Employee Type',
+      render: (row) =>
+        row.employmentType ? (
+          <StatusBadge tone={/\bintern/i.test(row.employmentType) ? 'accent' : 'neutral'}>{row.employmentType}</StatusBadge>
+        ) : (
+          '—'
+        ),
+    },
+    { key: 'vacancies', label: 'Openings', render: (row) => row.vacancies ?? '—' },
+    { key: 'applicants', label: 'Applicants', render: (row) => row._count?.candidates ?? 0 },
     {
       key: 'jd',
       label: 'Attached JD',
@@ -98,10 +119,10 @@ export default function JobPostingsPage() {
       <PageHeader
         eyebrow="Recruitment"
         title="Job Openings"
-        description="Openings are created from an approved Manpower Requisition. Attach a JD so it shows up in JD Master usage and reverse links."
+        description="Post a job directly. Choose Employee Type Intern for an internship — its applicants follow the internship flow."
         actions={
           <Button type="button" variant="primary" onClick={() => setModalOpen(true)}>
-            + Create from Requisition
+            + Post a Job
           </Button>
         }
       />
@@ -155,47 +176,74 @@ export default function JobPostingsPage() {
   );
 }
 
-interface ApprovedRequisition {
-  id: number;
-  requisitionNo: string;
-  title: string;
-  vacancies: number;
-  jdId: number | null;
-  department: { name: string };
-  designation: { name: string };
-  jobOpenings: { id: number }[];
-}
+type Option = { label: string; value: string | number };
+const toOptions = (j: unknown): Option[] =>
+  (Array.isArray(j) ? j : ((j as { data?: unknown[] } | null)?.data ?? [])).map((r) => {
+    const row = r as { id: number; name: string; city?: string | null };
+    return { value: row.id, label: row.city ? `${row.name} (${row.city})` : row.name };
+  });
 
+/** Post a job directly: its own department, designation, employee type (Intern for an internship) and details. */
 function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [requisitionId, setRequisitionId] = useState<string | number | ''>('');
-  const [jdId, setJdId] = useState<string | number | ''>('');
-  const [requisitions, setRequisitions] = useState<ApprovedRequisition[]>([]);
+  const [form, setForm] = useState({
+    title: '',
+    departmentId: '' as string | number | '',
+    designationId: '' as string | number | '',
+    employmentType: '' as string | number | '',
+    vacancies: '1',
+    locationId: '' as string | number | '',
+    minExperienceYears: '',
+    maxExperienceYears: '',
+    minSalary: '',
+    maxSalary: '',
+    closingDate: '',
+    jdId: '' as string | number | '',
+  });
+  const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
+  const [departments, setDepartments] = useState<Option[]>([]);
+  const [sites, setSites] = useState<Option[]>([]);
+  const desig = useDepartmentDesignations(form.departmentId);
+  const employeeTypes = useEmployeeTypes();
   const [jds, setJds] = useState<JdOption[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const toast = useToast();
 
   useEffect(() => {
-    fetch('/api/recruitment/requisitions?status=Approved&limit=100')
-      .then((r) => r.json())
-      .then((json: { data?: ApprovedRequisition[] }) => setRequisitions((json.data ?? []).filter((r) => r.jobOpenings.length === 0)));
+    fetch('/api/org-options?table=Department').then((r) => (r.ok ? r.json() : [])).then((j) => setDepartments(toOptions(j)));
+    fetch('/api/masters/sites?limit=500').then((r) => (r.ok ? r.json() : [])).then((j) => setSites(toOptions(j)));
     fetch('/api/masters/jd-master?status=Active&limit=100')
       .then((r) => r.json())
       .then((json: { data?: JdOption[] }) => setJds(json.data ?? []));
   }, []);
 
-  const picked = requisitions.find((r) => String(r.id) === String(requisitionId));
+  const isIntern = /\bintern(ship)?\b/i.test(String(form.employmentType));
 
   const submit = async () => {
-    if (!requisitionId) {
-      toast.error('Choose an approved requisition');
+    const missing = [!form.title.trim() && 'job title', !form.departmentId && 'department', !form.designationId && 'designation', !form.employmentType && 'employee type'].filter(Boolean);
+    if (missing.length) {
+      toast.error(`Enter the ${missing.join(', ')}`);
       return;
     }
     setSubmitting(true);
     try {
+      const num = (v: string) => (v.trim() === '' ? undefined : Number(v));
       const res = await fetch('/api/recruitment/job-postings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requisitionId: Number(requisitionId), ...(jdId ? { jdId: Number(jdId) } : {}) }),
+        body: JSON.stringify({
+          title: form.title.trim(),
+          departmentId: Number(form.departmentId),
+          designationId: Number(form.designationId),
+          employmentType: String(form.employmentType),
+          vacancies: num(form.vacancies) ?? 1,
+          locationId: form.locationId ? Number(form.locationId) : undefined,
+          minExperienceYears: num(form.minExperienceYears),
+          maxExperienceYears: num(form.maxExperienceYears),
+          minSalary: num(form.minSalary),
+          maxSalary: num(form.maxSalary),
+          closingDate: form.closingDate || undefined,
+          jdId: form.jdId ? Number(form.jdId) : undefined,
+        }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Save failed');
@@ -210,9 +258,9 @@ function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved
   return (
     <OverlayModal
       open
-      title="Create Job Opening"
+      title="Post a Job"
       onClose={onClose}
-      size="md"
+      size="lg"
       footer={
         <div className="flex w-full justify-end gap-2">
           <Button type="button" onClick={onClose}>
@@ -227,38 +275,74 @@ function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved
       <div className="space-y-4 pb-2">
         <div>
           <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
-            Approved Requisition <span style={{ color: 'var(--color-danger)' }}>*</span>
+            Job Title <span style={{ color: 'var(--color-danger)' }}>*</span>
           </label>
-          <SearchableSelect
-            value={requisitionId}
-            options={requisitions.map((r) => ({
-              label: `${r.requisitionNo} — ${r.title} (${r.designation.name}, ${r.department.name}) · ${r.vacancies} vacanc${r.vacancies === 1 ? 'y' : 'ies'}`,
-              value: r.id,
-            }))}
-            onChange={(v) => {
-              setRequisitionId(v);
-              const r = requisitions.find((x) => String(x.id) === String(v));
-              if (r?.jdId) setJdId(r.jdId);
-            }}
-            placeholder="Search approved requisitions"
-          />
-          {requisitions.length === 0 && (
-            <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-              No approved requisition is waiting for a job opening. Raise one under Hiring → Manpower Requisition.
-            </p>
-          )}
-          {picked && (
-            <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-              Department, designation, vacancies, location and salary range are copied from the requisition.
-            </p>
-          )}
+          <input className="form-control" value={form.title} maxLength={200} placeholder="e.g. Software Developer Intern" onChange={(e) => set({ title: e.target.value })} />
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+              Department <span style={{ color: 'var(--color-danger)' }}>*</span>
+            </label>
+            <SearchableSelect value={form.departmentId} options={departments} onChange={(v) => set({ departmentId: v, designationId: '' })} placeholder="Select department" />
+          </div>
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+              Designation <span style={{ color: 'var(--color-danger)' }}>*</span>
+            </label>
+            <SearchableSelect value={form.designationId} options={desig.options} onChange={(v) => set({ designationId: v })} placeholder="Select designation" />
+            {desig.narrowed && (
+              <button type="button" className="mt-1 text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }} onClick={() => desig.setShowAll(true)}>
+                Show all designations
+              </button>
+            )}
+          </div>
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+              Employee Type <span style={{ color: 'var(--color-danger)' }}>*</span>
+            </label>
+            <SearchableSelect value={form.employmentType} options={employeeTypes} onChange={(v) => set({ employmentType: v })} placeholder="Select employee type" />
+            {isIntern && (
+              <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                Internship opening — applicants follow the internship flow after their interviews and documents.
+              </p>
+            )}
+          </div>
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Number of Openings</label>
+            <input type="number" min={1} className="form-control" value={form.vacancies} onChange={(e) => set({ vacancies: e.target.value })} />
+          </div>
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Location</label>
+            <SearchableSelect value={form.locationId} options={[{ label: 'None', value: '' }, ...sites]} onChange={(v) => set({ locationId: v })} placeholder="Select location" />
+          </div>
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Closing Date</label>
+            <DateInput className="form-control" value={form.closingDate} onChange={(e) => set({ closingDate: e.target.value })} />
+          </div>
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Experience (years)</label>
+            <div className="flex items-center gap-2">
+              <input type="number" min={0} step="0.5" className="form-control" placeholder="Min" value={form.minExperienceYears} onChange={(e) => set({ minExperienceYears: e.target.value })} />
+              <span style={{ color: 'var(--text-muted)' }}>–</span>
+              <input type="number" min={0} step="0.5" className="form-control" placeholder="Max" value={form.maxExperienceYears} onChange={(e) => set({ maxExperienceYears: e.target.value })} />
+            </div>
+          </div>
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>{isIntern ? 'Stipend / Salary (₹ per year)' : 'Salary (₹ per year)'}</label>
+            <div className="flex items-center gap-2">
+              <input type="number" min={0} className="form-control" placeholder="Min" value={form.minSalary} onChange={(e) => set({ minSalary: e.target.value })} />
+              <span style={{ color: 'var(--text-muted)' }}>–</span>
+              <input type="number" min={0} className="form-control" placeholder="Max" value={form.maxSalary} onChange={(e) => set({ maxSalary: e.target.value })} />
+            </div>
+          </div>
         </div>
         <div>
           <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
             Attach JD (Active only)
           </label>
           <SearchableSelect
-            value={jdId}
+            value={form.jdId}
             options={[
               { label: 'None', value: '' },
               ...jds.map((j) => ({
@@ -266,7 +350,7 @@ function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved
                 value: j.id,
               })),
             ]}
-            onChange={setJdId}
+            onChange={(v) => set({ jdId: v })}
             placeholder="Search Active JDs"
           />
         </div>

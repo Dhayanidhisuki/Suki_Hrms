@@ -162,7 +162,7 @@ export default function TemplateFieldsEditor({
     if (!res.ok) return toast.error(j.error ?? 'Could not read the PDF again');
     setFields(j.fields);
     setDirty(false);
-    toast.success('Read again — only {{placeholders}} and the logo are kept');
+    toast.success('Read again — fields detected from the PDF (a SUKI design is mapped in full)');
   };
 
   // Where each field sits on the page, for highlighting.

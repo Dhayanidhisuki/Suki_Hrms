@@ -734,7 +734,11 @@ export async function fillTemplatePdf(
       const font = await fontFor(header || p.line.glyphs[0].bold, p.line.glyphs[0].serif);
       const clean = printable(font, text);
       const right = f.table!.aligns?.[c] === 'right';
-      const max = (right ? p.x1 : colRight(c)) - p.x0;
+      // A right-aligned cell may grow leftwards into the free half of the gap before it
+      // (a wider amount than the sample's, e.g. "13,693" in a "5,602" slot, keeps its size).
+      const prev = proto.slice(0, c).reverse().find(Boolean);
+      const leftEdge = right && prev ? Math.min(p.x0, (prev.x1 + p.x0) / 2) : p.x0;
+      const max = (right ? p.x1 - leftEdge : colRight(c) - p.x0);
       let size = Math.min(p.line.size, sizeCap);
       while (size > 5 && font.widthOfTextAtSize(clean, size) > Math.max(max, 20)) size -= 0.25;
       const w = font.widthOfTextAtSize(clean, size);

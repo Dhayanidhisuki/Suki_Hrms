@@ -124,3 +124,42 @@ describe('computeFlow', () => {
     expect(f.note).toContain('no offer or joining record');
   });
 });
+
+describe('computeFlow — internship track', () => {
+  const intern = (internship: NonNullable<FlowFacts['intern']>['internship'] = null): FlowFacts['intern'] => ({ track: true, internship });
+  const record = (status: string, acceptanceIssued = false, completionIssued = false) => ({ id: 4, internId: 'INT-2026-0004', status, acceptanceIssued, completionIssued });
+
+  it('takes interns through the same interview rounds and documents', () => {
+    const f = run({ statusCode: 'INTERVIEW_LEVEL_1', intern: intern() });
+    expect(f.action?.label).toBe('Schedule Interview');
+    expect(f.track).toBe('intern');
+    expect(run({ statusCode: 'DOCUMENT_VERIFICATION', docsBeforeOffer: badDocs, intern: intern() }).action?.label).toBe('Verify Documents');
+  });
+
+  it('offers Create Internship where a full-time hire gets Propose Selection', () => {
+    const f = run({ statusCode: 'DOCUMENTS_VERIFIED', intern: intern() });
+    expect(f.stage).toBe('internship');
+    expect(f.action?.label).toBe('Create Internship');
+    expect(f.action?.href).toBe('/recruitment/internship?candidateId=7&new=1');
+    expect(run({ statusCode: 'INTERVIEW_LEVEL_2', nextLevel: null, intern: intern() }).action?.label).toBe('Create Internship');
+    expect(run({ statusCode: 'DOCUMENTS_VERIFIED' }).action?.label).toBe('Propose Selection');
+  });
+
+  it('walks the internship itself', () => {
+    const at = (r: ReturnType<typeof record>) => run({ statusCode: 'DOCUMENTS_VERIFIED', intern: intern(r) });
+    expect(at(record('Applied')).action?.label).toBe('Issue Acceptance Letter');
+    expect(at(record('Accepted', true)).action?.label).toBe('Start Internship');
+    expect(at(record('Active', true)).action?.label).toBe('Mark Completed');
+    expect(at(record('Completed', true)).action?.label).toBe('Issue Completion Certificate');
+    const done = at(record('Completed', true, true));
+    expect(done.done).toBe(true);
+    expect(done.action).toBeNull();
+    expect(at(record('Terminated', true)).closed).toBe(true);
+  });
+
+  it('a converted intern continues as a full-time hire', () => {
+    const f = run({ statusCode: 'DOCUMENTS_VERIFIED', intern: { track: false, internship: record('Converted', true, true) } });
+    expect(f.track).toBe('employee');
+    expect(f.action?.label).toBe('Propose Selection');
+  });
+});

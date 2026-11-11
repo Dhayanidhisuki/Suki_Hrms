@@ -13,6 +13,7 @@ vi.mock('@/lib/email/mailTransport', () => ({ isMailConfigured: vi.fn(), mailFro
 
 import { DEFAULT_TEMPLATES, EVT, renderPlaceholders } from './mailer';
 import { LOGO_CID, cleanEmailText, renderEmailHtml } from './email-layout';
+import { modeVars } from './interview-mail';
 
 const FULL = {
   CandidateName: 'Arun Kumar', ApplicationNo: 'APP-2026-0026', Designation: 'Senior Software Engineer', Department: 'Product Engineering',
@@ -66,6 +67,24 @@ describe('built-in wording', () => {
     expect(renderPlaceholders(t.subject, FULL)).not.toMatch(/\{|\}/);
   });
 
+  it('interview mail shows the meeting link when online and the venue otherwise', () => {
+    const render = (mode: string, where: string | null) =>
+      cleanEmailText(renderPlaceholders(DEFAULT_TEMPLATES[EVT.INTERVIEW_SCHEDULED].body, { ...FULL, ...modeVars(mode, where) }));
+    const online = render('Online', 'https://meet.google.com/abc-defg-hij');
+    expect(online).toContain('Meeting Link: https://meet.google.com/abc-defg-hij');
+    expect(online).toContain('Mode: Online (video call)');
+    expect(online).not.toContain('Venue:');
+    const inPerson = render('In-person', 'Chennai — Cabin 2');
+    expect(inPerson).toContain('Venue: Chennai — Cabin 2');
+    expect(inPerson).not.toContain('Meeting Link:');
+    expect(inPerson).toContain('photo ID');
+    const phone = render('Phone', null);
+    expect(phone).toContain('Mode: Phone call');
+    expect(phone).not.toMatch(/Meeting Link:|Venue:/);
+    const interviewer = cleanEmailText(renderPlaceholders(DEFAULT_TEMPLATES[EVT.INTERVIEWER_ASSIGNED].body, { ...FULL, ...modeVars('Online', 'https://meet.example/x') }));
+    expect(interviewer).toContain('Meeting Link: https://meet.example/x');
+  });
+
   it('writes preview files when asked', async () => {
     const dir = process.env.EMAIL_PREVIEW_DIR;
     if (!dir) return;
@@ -74,7 +93,9 @@ describe('built-in wording', () => {
     for (const [name, event, vars] of [
       ['offer-full', EVT.OFFER_LETTER, FULL],
       ['offer-test-one', EVT.OFFER_LETTER, { ...FULL, CandidateName: 'TEST One', Designation: '', Department: '' }],
-      ['interview', EVT.INTERVIEW_SCHEDULED, FULL],
+      ['interview', EVT.INTERVIEW_SCHEDULED, { ...FULL, ...modeVars('In-person', FULL.MeetingLink) }],
+      ['interview-online', EVT.INTERVIEW_SCHEDULED, { ...FULL, ...modeVars('Online', 'https://meet.google.com/abc-defg-hij') }],
+      ['interviewer-online', EVT.INTERVIEWER_ASSIGNED, { ...FULL, ...modeVars('Online', 'https://meet.google.com/abc-defg-hij') }],
     ] as const) {
       const body = renderPlaceholders(DEFAULT_TEMPLATES[event].body, vars);
       const html = renderEmailHtml({ heading: event, body, companyName: FULL.CompanyName, hasLogo: true }).replace(`cid:${LOGO_CID}`, `data:image/png;base64,${logo}`);
