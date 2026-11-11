@@ -31,17 +31,21 @@ export async function GET(
     return NextResponse.json({ error: 'Template not found' }, { status: 404 });
   }
 
+  let bytes: Buffer;
   try {
-    const bytes = await readStoredFile(row.filePath);
-    return new NextResponse(new Uint8Array(bytes), {
-      headers: {
-        'Content-Type': 'application/pdf',
-        'Content-Disposition': `inline; filename="${row.fileName.replace(/"/g, '')}"`,
-        'Content-Length': String(bytes.length),
-        'Cache-Control': 'no-store',
-      },
-    });
+    bytes = await readStoredFile(row.filePath);
   } catch {
     return NextResponse.json({ error: 'Stored file is missing' }, { status: 404 });
   }
+  // A header value must be Latin-1: a name like "Offer letter — A4.pdf" (em dash)
+  // threw here and was reported as a missing file. ASCII fallback + RFC 5987 UTF-8 name.
+  const asciiName = row.fileName.replace(/[^\x20-\x7e]+/g, '-').replace(/["\\]/g, '');
+  return new NextResponse(new Uint8Array(bytes), {
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(row.fileName)}`,
+      'Content-Length': String(bytes.length),
+      'Cache-Control': 'no-store',
+    },
+  });
 }
