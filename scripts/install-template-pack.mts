@@ -9,7 +9,12 @@
  *
  * The folder is the "HRMS TEMPLATE PDF NEW" export (2026-11-10): one PDF per
  * document, the appointment order as four one-page files (merged here, in
- * order). On --apply each PDF is stored under uploads/document-templates/<company>/
+ * order).
+ *
+ * ⚠ Run it where the app serves its uploads from. The database can be shared
+ * between machines (this Mac and hrms.sukierp.com both use suki_hrms) while
+ * each keeps its own uploads/ folder: installing on one machine makes versions
+ * active that the other cannot open. On --apply each PDF is stored under uploads/document-templates/<company>/
  * and becomes the active version of its document type (older versions stay,
  * inactive — re-activate one on the admin page to roll back).
  *
@@ -500,14 +505,11 @@ console.log(`\nInstalling for ${company.name} (#${companyId})…`);
 for (const { spec, bytes, fields } of built) {
   const fileName = spec.files.length > 1 ? 'appointment order (4 pages).pdf' : spec.files[0];
   const filePath = await saveUploadedFile(Buffer.from(bytes), `document-templates/${companyId}`, fileName);
-  // Someone uploaded a newer design for this document on the admin page: leave it active.
+  // Another version is active (uploaded on the admin page, or switched back there): leave it.
   const active = await prisma.documentTemplateFile.findFirst({ where: { companyId, docType: spec.docType, isActive: true }, orderBy: { versionNo: 'desc' } });
   if (active && active.description !== PACK && !force) {
-    const packed = await prisma.documentTemplateFile.findFirst({ where: { companyId, docType: spec.docType, description: PACK }, select: { versionNo: true } });
-    if (packed && active.versionNo > packed.versionNo) {
-      console.log(`  ${spec.docType.padEnd(22)} skipped — v${active.versionNo} "${active.fileName}" was uploaded after the pack (--force to replace it)`);
-      continue;
-    }
+    console.log(`  ${spec.docType.padEnd(22)} skipped — v${active.versionNo} "${active.fileName}" is active (--force to replace it)`);
+    continue;
   }
   // Re-running the pack updates its own active version instead of stacking new ones.
   const own = await prisma.documentTemplateFile.findFirst({ where: { companyId, docType: spec.docType, isActive: true, description: PACK }, orderBy: { versionNo: 'desc' } });
