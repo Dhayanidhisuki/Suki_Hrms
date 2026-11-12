@@ -8,7 +8,35 @@
 import type { FieldDef } from '@/components/ui';
 import { STATE_OPTIONS } from './indiaRegions';
 
-export type OptionList = { id: number; name: string; gradeId?: number | null }[];
+export type OptionList = {
+  id: number;
+  name: string;
+  gradeId?: number | null;
+  /** Shift masters carry their timing; shown in the Shift dropdown label. */
+  startTime?: string | null;
+  endTime?: string | null;
+  /** Rotation plans carry their weekly sequence; shown in the plan label. */
+  slots?: { sequenceOrder: number; shiftMaster?: { name: string } | null }[];
+}[];
+
+/** "Morning (06:00–14:00)" — so the Shift dropdown says when each shift runs. */
+function shiftOptions(list: OptionList) {
+  return list.map((s) => ({
+    label: s.startTime && s.endTime ? `${s.name.trim()} (${s.startTime}–${s.endTime})` : s.name.trim(),
+    value: s.id,
+  }));
+}
+
+/** "3 week: Morning → Afternoon → Night" — so the plan dropdown shows the weekly order. */
+function rotationPlanOptions(list: OptionList) {
+  return list.map((p) => {
+    const order = [...(p.slots ?? [])]
+      .sort((a, b) => a.sequenceOrder - b.sequenceOrder)
+      .map((s) => s.shiftMaster?.name?.trim())
+      .filter(Boolean);
+    return { label: order.length ? `${p.name.trim()}: ${order.join(' → ')}` : p.name.trim(), value: p.id };
+  });
+}
 
 /**
  * Levels belong to a Grade (Level.gradeId). Given the grade currently chosen
@@ -222,25 +250,38 @@ export function buildBasicFields(
       disabled: true,
       helpText: 'Set automatically when confirmation is approved — see Employees > Lifecycle > Confirmation',
     },
+    // One choice, then one picker: a fixed shift shows only "Shift"; a weekly
+    // rotation shows only "Rotation Plan". The hidden one keeps its value in
+    // the form, and the API already ignores the plan for a fixed shift.
     {
       name: 'shiftAssignmentType',
-      label: 'Shift Assignment',
+      label: 'Shift Type',
       type: 'select',
       defaultValue: 'GENERAL',
       options: [
-        { label: 'General Shift (fixed)', value: 'GENERAL' },
-        { label: 'Rotational Shift (cycles weekly)', value: 'ROTATIONAL' },
+        { label: 'Fixed shift (same shift every day)', value: 'GENERAL' },
+        { label: 'Weekly rotation (shift changes every week)', value: 'ROTATIONAL' },
       ],
-      helpText: 'General uses the Shift below every day. Rotational cycles through a Shift Rotation Plan’s weekly sequence instead.',
     },
-    { name: 'shiftMasterId', label: 'Shift', type: 'select', options: toOptions(opts.shiftMasters), helpText: 'Used when Shift Assignment is General.' },
-    {
-      name: 'shiftRotationPlanId',
-      label: 'Shift Rotation Plan',
-      type: 'select',
-      options: toOptions(opts.shiftRotationPlans),
-      helpText: 'Used when Shift Assignment is Rotational.',
-    },
+    ...(values?.shiftAssignmentType === 'ROTATIONAL'
+      ? [
+          {
+            name: 'shiftRotationPlanId',
+            label: 'Rotation Plan',
+            type: 'select' as const,
+            options: rotationPlanOptions(opts.shiftRotationPlans),
+            helpText: 'Each week the employee moves to the next shift in this order. Plans are set up in Masters › Shift Rotation Plans.',
+          },
+        ]
+      : [
+          {
+            name: 'shiftMasterId',
+            label: 'Shift',
+            type: 'select' as const,
+            options: shiftOptions(opts.shiftMasters),
+            helpText: 'The shift this employee works every day.',
+          },
+        ]),
   ];
 }
 

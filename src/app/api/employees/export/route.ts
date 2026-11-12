@@ -37,6 +37,9 @@ export async function GET(request: NextRequest) {
   const designationId = searchParams.get('designationId');
   const employeeTypeId = searchParams.get('employeeTypeId');
   const unitId = searchParams.get('unitId');
+  // Optional web-attendance site filter (same as GET /api/employees).
+  const siteIdRaw = Number(searchParams.get('siteId'));
+  const siteId = Number.isInteger(siteIdRaw) && siteIdRaw > 0 ? siteIdRaw : null;
 
   const jobInfoFilter =
     departmentId || designationId || employeeTypeId || unitId
@@ -60,6 +63,7 @@ export async function GET(request: NextRequest) {
     deletedAt: null,
     ...(status ? { status } : {}),
     ...(jobInfoFilter ? { jobInfos: jobInfoFilter } : {}),
+    ...(siteId ? { attendanceSites: { some: { siteId } } } : {}),
     ...(search
       ? {
           OR: [
@@ -144,6 +148,7 @@ export async function GET(request: NextRequest) {
     designationId && `Designation #${designationId}`,
     employeeTypeId && `Employee Type #${employeeTypeId}`,
     unitId && `Unit #${unitId}`,
+    siteId && `Site #${siteId}`,
   ].filter((f): f is string => Boolean(f));
 
   const buffer = await buildEmployeeExportWorkbook(rows, { generatedAt: new Date(), filters, kycFull });

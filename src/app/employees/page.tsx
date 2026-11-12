@@ -124,6 +124,8 @@ function EmployeeListPageInner() {
   const designationId = params.get('designationId') ?? '';
   const employeeTypeId = params.get('employeeTypeId') ?? '';
   const unitId = params.get('unitId') ?? '';
+  // Web-attendance site (Masters › Sites, mapped in Job Profile).
+  const siteId = params.get('siteId') ?? '';
   // Set by dashboard drill-down links only (no picker on this page).
   const shiftId = params.get('shiftId') ?? '';
   const status = params.get('status') ?? '';
@@ -162,6 +164,7 @@ function EmployeeListPageInner() {
   const [designations, setDesignations] = useState<Option[]>([]);
   const [employeeTypes, setEmployeeTypes] = useState<Option[]>([]);
   const [units, setUnits] = useState<Option[]>([]);
+  const [sites, setSites] = useState<Option[]>([]);
 
   // Filter option lists — loaded once (department-independent ones).
   useEffect(() => {
@@ -176,6 +179,11 @@ function EmployeeListPageInner() {
     load('Department', setDepartments);
     load('EmployeeType', setEmployeeTypes);
     load('Unit', setUnits);
+    // Sites come from Masters › Sites (same list the Job Profile picker uses).
+    fetch('/api/masters/sites?limit=500&status=active')
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((j: { data?: Option[] }) => setSites([...(j.data ?? [])].sort((a, b) => a.name.localeCompare(b.name))))
+      .catch(() => setSites([]));
   }, []);
 
   // Designation is dependent on Department (fetched from JobInfo, since
@@ -202,6 +210,7 @@ function EmployeeListPageInner() {
       if (designationId) p.set('designationId', designationId);
       if (employeeTypeId) p.set('employeeTypeId', employeeTypeId);
       if (unitId) p.set('unitId', unitId);
+      if (siteId) p.set('siteId', siteId);
       if (shiftId) p.set('shiftId', shiftId);
       if (status) p.set('status', status);
       if (sortBy) {
@@ -223,7 +232,7 @@ function EmployeeListPageInner() {
     } finally {
       if (seq === fetchSeqRef.current) setLoading(false);
     }
-  }, [search, departmentId, designationId, employeeTypeId, unitId, shiftId, status, sortBy, sortDir, page, toast, fetchSeqRef]);
+  }, [search, departmentId, designationId, employeeTypeId, unitId, siteId, shiftId, status, sortBy, sortDir, page, toast, fetchSeqRef]);
 
   useEffect(() => {
     fetchEmployees();
@@ -233,6 +242,7 @@ function EmployeeListPageInner() {
   const designationOptions = useMemo(() => designations.map((d) => ({ label: d.name, value: d.id })), [designations]);
   const typeOptions = useMemo(() => employeeTypes.map((t) => ({ label: t.name, value: t.id })), [employeeTypes]);
   const unitOptions = useMemo(() => units.map((u) => ({ label: u.name, value: u.id })), [units]);
+  const siteOptions = useMemo(() => sites.map((s) => ({ label: s.name, value: s.id })), [sites]);
 
   const exportQuery = useMemo(() => {
     const p = new URLSearchParams();
@@ -241,9 +251,10 @@ function EmployeeListPageInner() {
     if (designationId) p.set('designationId', designationId);
     if (employeeTypeId) p.set('employeeTypeId', employeeTypeId);
     if (unitId) p.set('unitId', unitId);
+    if (siteId) p.set('siteId', siteId);
     if (status) p.set('status', status);
     return p.toString();
-  }, [search, departmentId, designationId, employeeTypeId, unitId, status]);
+  }, [search, departmentId, designationId, employeeTypeId, unitId, siteId, status]);
   const exportHref = `/api/employees/export${exportQuery ? `?${exportQuery}` : ''}`;
 
   // Download in place — fetch the workbook and save it through a temporary
@@ -409,6 +420,14 @@ function EmployeeListPageInner() {
                   onChange={(v) => updateParams({ unitId: v || null, page: 1 })}
                 />
               </div>
+              <div className="min-w-[180px]">
+                <SearchableSelect
+                  value={siteId ? Number(siteId) : ''}
+                  options={siteOptions}
+                  placeholder="Site / Location"
+                  onChange={(v) => updateParams({ siteId: v || null, page: 1 })}
+                />
+              </div>
               <div className="min-w-[140px]">
                 <SearchableSelect
                   value={employeeTypeId ? Number(employeeTypeId) : ''}
@@ -417,12 +436,12 @@ function EmployeeListPageInner() {
                   onChange={(v) => updateParams({ employeeTypeId: v || null, page: 1 })}
                 />
               </div>
-              {[departmentId, designationId, unitId, employeeTypeId, status, search].filter(Boolean).length > 0 && (
+              {[departmentId, designationId, unitId, siteId, employeeTypeId, status, search].filter(Boolean).length > 0 && (
                 <ResetFiltersButton
-                  count={[departmentId, designationId, unitId, employeeTypeId, status, search].filter(Boolean).length}
+                  count={[departmentId, designationId, unitId, siteId, employeeTypeId, status, search].filter(Boolean).length}
                   onClick={() => {
                     setSearchInput('');
-                    updateParams({ departmentId: null, designationId: null, unitId: null, employeeTypeId: null, status: null, search: null, shiftId: null, page: 1 });
+                    updateParams({ departmentId: null, designationId: null, unitId: null, siteId: null, employeeTypeId: null, status: null, search: null, shiftId: null, page: 1 });
                   }}
                 />
               )}

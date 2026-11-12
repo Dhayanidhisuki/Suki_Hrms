@@ -70,6 +70,10 @@ export async function GET(request: NextRequest) {
   // Optional (dashboard drill-down links): current job's shift. Absent → no change.
   const shiftIdRaw = Number(searchParams.get('shiftId'));
   const shiftId = Number.isInteger(shiftIdRaw) && shiftIdRaw > 0 ? shiftIdRaw : null;
+  // Optional: web-attendance site (Masters › Sites, mapped in Job Profile).
+  // Absent → no change for existing callers.
+  const siteIdRaw = Number(searchParams.get('siteId'));
+  const siteId = Number.isInteger(siteIdRaw) && siteIdRaw > 0 ? siteIdRaw : null;
   const sortBy = searchParams.get('sortBy');
   const sortDir = searchParams.get('sortDir');
 
@@ -98,6 +102,7 @@ export async function GET(request: NextRequest) {
     deletedAt: null,
     ...(status ? { status } : {}),
     ...(jobInfoFilter ? { jobInfos: jobInfoFilter } : {}),
+    ...(siteId ? { attendanceSites: { some: { siteId } } } : {}),
     ...(search
       ? {
           OR: [
