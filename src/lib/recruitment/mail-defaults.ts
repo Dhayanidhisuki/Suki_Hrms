@@ -44,7 +44,7 @@ export const ALIASES: Record<string, string[]> = {
 /** Placeholders a template may use (BRD §6.2). */
 export const PLACEHOLDERS = [
   'CandidateName', 'ApplicationNo', 'Department', 'Designation', 'InterviewLevel', 'InterviewType',
-  'InterviewDate', 'InterviewTime', 'InterviewerName', 'MeetingLink', 'InterviewMode', 'JoinLink', 'Venue', 'ModeNote', 'JoiningDate', 'OfferNo', 'InternId', 'InternshipPeriod', 'MentorName',
+  'InterviewDate', 'InterviewTime', 'InterviewerName', 'MeetingLink', 'InterviewMode', 'JoinLink', 'Venue', 'ModeNote', 'JDNote', 'JoiningDate', 'OfferNo', 'InternId', 'InternshipPeriod', 'MentorName',
   'CompanyName', 'HRContact', 'SignatureName',
 ] as const;
 
@@ -61,8 +61,8 @@ const ROUND_BLOCK = `\n\nCandidate: {{CandidateName}}\nApplication No: {{Applica
 export const DEFAULT_TEMPLATES: Record<string, { subject: string; body: string }> = {
   [EVT.APPLICATION_RECEIVED]: { subject: 'Application received — {{CompanyName}}', body: `Dear {{CandidateName}},\n\nThank you for your interest in {{CompanyName}}. We have received your application and our team will contact you shortly.\n\nApplication No: {{ApplicationNo}}\n${POSITION}` + SIGN },
   [EVT.CALL_INVITATION]: { subject: 'Interview invitation — {{CompanyName}}', body: `Dear {{CandidateName}},\n\nThank you for speaking with us. We would like to take your application forward to the interview stage, and the schedule will follow shortly.\n\nApplication No: {{ApplicationNo}}\n${POSITION}` + SIGN },
-  [EVT.INTERVIEW_SCHEDULED]: { subject: 'Interview scheduled — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nYour interview has been scheduled. The details are below.' + INTERVIEW_BLOCK + SIGN },
-  [EVT.INTERVIEW_RESCHEDULED]: { subject: 'Interview rescheduled — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nYour interview has been rescheduled. The new details are below.' + INTERVIEW_BLOCK + SIGN },
+  [EVT.INTERVIEW_SCHEDULED]: { subject: 'Interview scheduled — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nYour interview has been scheduled. The details are below.' + INTERVIEW_BLOCK + '\n\n{{JDNote}}' + SIGN },
+  [EVT.INTERVIEW_RESCHEDULED]: { subject: 'Interview rescheduled — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nYour interview has been rescheduled. The new details are below.' + INTERVIEW_BLOCK + '\n\n{{JDNote}}' + SIGN },
   [EVT.INTERVIEW_REMINDER]: { subject: 'Reminder: your interview tomorrow — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nThis is a reminder of your interview tomorrow.' + INTERVIEW_BLOCK + SIGN },
   [EVT.INTERVIEWER_ASSIGNED]: { subject: 'Interview assigned — {{CandidateName}} ({{ApplicationNo}})', body: 'Dear {{InterviewerName}},\n\nYou have been assigned to take this interview.' + ROUND_BLOCK + '\n\nPlease submit your evaluation in the Recruitment module after the interview.' + SIGN },
   [EVT.INTERVIEWER_RESCHEDULED]: { subject: 'Interview rescheduled — {{CandidateName}} ({{ApplicationNo}})', body: 'Dear {{InterviewerName}},\n\nThis interview has been rescheduled. The new details are below.' + ROUND_BLOCK + SIGN },

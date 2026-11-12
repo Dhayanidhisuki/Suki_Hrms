@@ -1,18 +1,20 @@
 /**
  * Push to Employee — POST /api/recruitment/push-to-employee
  * BRD §5.17, §9. Converts a candidate to an Employee Master record.
- * Auto-generates the employee's reference code as the REF series (REF0001, REF0002 …) —
- * lib/employee/codePolicy.ts allocateSeriesCode; the prefix is a product default, not tenant data.
+ * The employee code continues the company's own series in Employee Master — the
+ * next number after the last code (DEMO037 → DEMO038), the same as Add Employee —
+ * via lib/employee/codePolicy.ts allocateEmployeeCode, unless HR types one.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { pushToEmployeeSchema } from '@/lib/validations/recruitment';
-import { allocateSeriesCode, noteManualCode } from '@/lib/employee/codePolicy';
+import { allocateEmployeeCode, noteManualCode } from '@/lib/employee/codePolicy';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 import { recruitmentRole } from '@/lib/recruitment/access';
 import { CAN } from '@/lib/recruitment/access-rules';
+import { employeeParticulars } from '@/lib/recruitment/employee-particulars';
 
 export async function POST(request: NextRequest) {
   const body = await request.json();
@@ -33,6 +35,7 @@ export async function POST(request: NextRequest) {
       department: true,
       designation: true,
       detail: true,
+      joiningForm: true,
       joining: { include: { offerLetter: true } },
     },
   });
@@ -75,7 +78,7 @@ export async function POST(request: NextRequest) {
     if (accepted) joining.offerLetter = accepted;
   }
 
-  // A typed code must be free. Otherwise the reference code is the next REF-series number,
+  // A typed code must be free. Otherwise the code is the next in the company's series,
   // allocated inside the transaction below so it is consumed only if the employee is created.
   const manualCode = parsed.data.employeeCode?.trim() || null;
   if (manualCode) {
@@ -107,9 +110,12 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // The candidate's particulars: their detail record, else the Joining Form HR filled in.
+  const p = employeeParticulars(candidate.detail, candidate.joiningForm);
+
   // Create Employee record with mapped fields
   const employee = await prisma.$transaction(async (tx) => {
-    const employeeCode = manualCode ?? (await allocateSeriesCode(companyId, undefined, tx));
+    const employeeCode = manualCode ?? (await allocateEmployeeCode(companyId, tx));
     if (manualCode) await noteManualCode(companyId, manualCode, tx);
     const emp = await tx.employee.create({
       data: {
@@ -118,6 +124,7 @@ export async function POST(request: NextRequest) {
         title: candidate.title,
         firstName: candidate.firstName,
         lastName: candidate.lastName,
+        fatherName: p.fatherName,
         status: 'active',
         reportingManagerId: joining.offerLetter?.reportingManagerId ?? null,
         isActive: true,
@@ -169,11 +176,11 @@ export async function POST(request: NextRequest) {
         employeeId: emp.id,
         personalEmail: candidate.email,
         dateOfBirth: candidate.dateOfBirth ?? null,
-        gender: candidate.detail?.gender ?? null,
-        bloodGroup: candidate.detail?.bloodGroup ?? null,
-        maritalStatus: candidate.detail?.maritalStatus ?? null,
-        nationality: candidate.detail?.nationality ?? null,
-        religion: candidate.detail?.religion ?? null,
+        gender: p.gender,
+        bloodGroup: p.bloodGroup,
+        maritalStatus: p.maritalStatus,
+        nationality: p.nationality,
+        religion: p.religion,
       },
     });
     jobInfoNotes.push('personal details (email, DOB, gender, etc.) carried over');
@@ -186,11 +193,11 @@ export async function POST(request: NextRequest) {
         employeeId: emp.id,
         permanentMobile: candidate.mobile,
         presentMobile: candidate.mobile,
-        permanentAddressLine1: candidate.detail?.permanentAddress?.slice(0, 200) ?? null,
-        presentAddressLine1: candidate.detail?.communicationAddress?.slice(0, 200) ?? null,
+        permanentAddressLine1: p.permanentAddress,
+        presentAddressLine1: p.communicationAddress,
       },
     });
-    if (candidate.detail?.permanentAddress || candidate.detail?.communicationAddress) {
+    if (p.permanentAddress || p.communicationAddress) {
       jobInfoNotes.push('address copied as free text — re-split into line1/city/state/pincode in Employee Master');
     }
 

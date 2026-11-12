@@ -75,7 +75,7 @@ export async function buildVars(candidateId: number, extra: Record<string, strin
     Department: c?.department?.name ?? '',
     Designation: c?.designation?.name ?? '',
     InterviewLevel: '', InterviewType: '', InterviewDate: '', InterviewTime: '', InterviewerName: '', MeetingLink: '',
-    InterviewMode: '', JoinLink: '', Venue: '', ModeNote: '',
+    InterviewMode: '', JoinLink: '', Venue: '', ModeNote: '', JDNote: '',
     InternId: '', InternshipPeriod: '', MentorName: '',
     JoiningDate: '', OfferNo: '', OfferValidUntil: '', DocumentList: '',
     CompanyName: brand.companyName,
@@ -150,6 +150,14 @@ export async function templateAttachment(
   }
 }
 
+/** Puts a paragraph just above the sign-off ("Regards," …), or at the end when there is none. */
+export function beforeSignOff(body: string, paragraph: string): string {
+  const signOffs = [...body.matchAll(/\n[ \t]*\n(?=[ \t]*(?:warm |best |kind )?(?:regards|thanks|thank you|sincerely|yours)\b)/gi)];
+  const last = signOffs.at(-1);
+  if (last?.index == null) return `${body.trimEnd()}\n\n${paragraph}`;
+  return `${body.slice(0, last.index).trimEnd()}\n\n${paragraph}${body.slice(last.index)}`;
+}
+
 /* ---------------------------------------------------------------- sending */
 
 export interface SendRecruitmentEmailInput {
@@ -191,7 +199,10 @@ export async function sendRecruitmentEmail(input: SendRecruitmentEmailInput): Pr
     const subject = renderPlaceholders(source.subject, built.vars).slice(0, 500);
     const heading = custom?.heading.trim() ? renderPlaceholders(custom.heading, built.vars) : input.event;
     const extra = await templateAttachment(template?.attachmentUrl);
-    const bodyText = renderPlaceholders(source.body, built.vars) + (extra?.link ? `\n\nAttachment: ${extra.link}` : '');
+    let bodyText = renderPlaceholders(source.body, built.vars) + (extra?.link ? `\n\nAttachment: ${extra.link}` : '');
+    // Wording saved before {{JDNote}} existed still tells the candidate why the JD is attached.
+    const jdNote = built.vars.JDNote?.trim();
+    if (jdNote && !/\{\{\s*JDNote\s*\}\}/.test(source.body)) bodyText = beforeSignOff(bodyText, jdNote);
     const finished = await brandedEmail(heading, bodyText, built.companyId);
     const body = finished.text;
     // CC / BCC: typed addresses plus the employees picked (their official email).

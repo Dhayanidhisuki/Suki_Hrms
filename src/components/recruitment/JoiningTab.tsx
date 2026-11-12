@@ -57,7 +57,19 @@ function JoiningInner({ selectedCandidate }: { selectedCandidate: string }) {
   const [submitting, setSubmitting] = useState(false);
   const [pushOpen, setPushOpen] = useState(false);
   const [employeeCode, setEmployeeCode] = useState('');
+  const [nextCode, setNextCode] = useState<string | null>(null);
   const [pushing, setPushing] = useState(false);
+
+  // The code the new employee will get: the next one in Employee Master's series.
+  useEffect(() => {
+    if (!pushOpen) return;
+    let live = true;
+    fetch('/api/masters/employee-code-policy')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { nextCode?: string } | null) => { if (live) setNextCode(j?.nextCode ?? null); })
+      .catch(() => { if (live) setNextCode(null); });
+    return () => { live = false; };
+  }, [pushOpen]);
 
   const fetchJoinings = useCallback(async () => {
     if (!selectedCandidate) { setJoinings([]); setChecklist([]); setFiles([]); return; }
@@ -335,11 +347,11 @@ function JoiningInner({ selectedCandidate }: { selectedCandidate: string }) {
             </div>
             <div className="space-y-4 p-5">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                This creates the employee record from this candidate. The reference code is given automatically (REF0001, REF0002 …) unless you enter one.
+                This creates the employee record from this candidate. The employee code continues Employee Master&apos;s series — the next number after the last code{nextCode ? <> (<strong style={{ color: 'var(--text-primary)' }}>{nextCode}</strong>)</> : ''} — unless you enter one.
               </p>
               <div>
-                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Reference ID (leave blank for auto)</label>
-                <input className={inputClass} style={inputStyle} value={employeeCode} onChange={(e) => setEmployeeCode(e.target.value)} placeholder="Auto-generated" />
+                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Employee code (leave blank for auto)</label>
+                <input className={inputClass} style={inputStyle} value={employeeCode} onChange={(e) => setEmployeeCode(e.target.value)} placeholder={nextCode ?? 'Auto-generated'} />
               </div>
             </div>
             <div className="flex justify-end gap-2 px-5 py-4 border-t" style={{ borderColor: 'var(--border-main)' }}>

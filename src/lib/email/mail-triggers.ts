@@ -20,9 +20,10 @@ import { selectTemplate } from '@/lib/platform/notification/templates';
 import { createTemplateVersion, validateTemplatePlaceholders } from '@/lib/platform/notification/http';
 import { legacyRecruitmentTemplate } from '@/lib/recruitment/mailer';
 import { EVT } from '@/lib/recruitment/mail-defaults';
+import { DOC_STAGES, applicableDocTypes, stageOfDoc } from '@/lib/recruitment/document-rules';
 import { brandedMail, getMailBrand, previewBrand, type MailBrand } from './branding';
 import {
-  BLOCK_LABELS, BRAND_PLACEHOLDERS, CATALOG, CATALOG_EVENT_CODES, GROUP_ORDER, catalogProblems, catalogTrigger, notificationGroup,
+  BLOCK_LABELS, BRAND_PLACEHOLDERS, CATALOG, CATALOG_EVENT_CODES, GROUP_ORDER, catalogProblems, catalogTrigger, notificationGroup, recruitmentCode,
   type CatalogTrigger, type LockedBlock,
 } from './mail-catalog';
 import { effectiveTemplate, renderWith, type BlockContent, type RenderedMail } from './mail-template';
@@ -421,6 +422,39 @@ async function sampleBlocks(t: CatalogTrigger, forInbox: boolean): Promise<{ blo
   return { blocks, qrPng };
 }
 
+const DOC_REUPLOAD_CODE = recruitmentCode('DOCUMENT_REUPLOAD');
+const NO_DOCS_SAMPLE = '• (No required documents yet — choose them in Masters → Document Types → Stage-wise)';
+
+/**
+ * The document list as the candidate would get it, read from the Stage-wise
+ * Documents master: the documents required for everyone at the first stage
+ * that has any (Before Offer Letter, else Before Joining Letter). A re-upload
+ * mail names one of them with a sample reason.
+ */
+async function sampleDocumentList(reupload: boolean): Promise<string> {
+  const types = await applicableDocTypes({ departmentId: null, designationId: null, experienceType: null });
+  const required = types.filter((t) => t.mandatory);
+  const due = DOC_STAGES.map((s) => required.filter((t) => stageOfDoc(t) === s)).find((l) => l.length > 0) ?? [];
+  if (reupload) {
+    const one = due[0] ?? types[0];
+    return one ? `• ${one.documentName} — the scan is not clear, please upload a sharper copy` : NO_DOCS_SAMPLE;
+  }
+  return due.length ? due.map((t) => `• ${t.documentName}`).join('\n') : NO_DOCS_SAMPLE;
+}
+
+/**
+ * Sample values for a catalog trigger's preview. Brand values (company name,
+ * signature, HR contact) are left out so the company's own branding fills
+ * them, and values a master owns are read from that master.
+ */
+async function liveSample(t: CatalogTrigger, draftText: string): Promise<Record<string, string>> {
+  const sample = Object.fromEntries(Object.entries(t.sample).filter(([k]) => !BRAND_PLACEHOLDERS.includes(k)));
+  if ('DocumentList' in sample && /\{\{\s*DocumentList\s*\}\}/.test(draftText)) {
+    sample.DocumentList = await sampleDocumentList(t.code === DOC_REUPLOAD_CODE);
+  }
+  return sample;
+}
+
 const SAMPLE_PERSON = { FullName: 'Arun Kumar', FirstName: 'Arun', Code: 'EMP-0042', Department: 'Production', Designation: 'Senior Engineer' };
 
 async function renderEventSample(companyId: number, brand: MailBrand, draft: TriggerInput) {
@@ -448,8 +482,8 @@ export async function previewTrigger(companyId: number, code: string, draft: Tri
   const view = opts.forInbox ? brand : ({ ...brand, ...previewBrand(brand) } as MailBrand);
   const t = catalogTrigger(code);
   if (t) {
-    const { blocks, qrPng } = await sampleBlocks(t, Boolean(opts.forInbox));
-    const mail = renderWith({ subject: draft.subject, heading: draft.heading || t.defaults.heading, body: draft.body, cc: draft.cc, bcc: draft.bcc }, view, t.sample, blocks);
+    const [{ blocks, qrPng }, sample] = await Promise.all([sampleBlocks(t, Boolean(opts.forInbox)), liveSample(t, `${draft.subject}\n${draft.heading ?? ''}\n${draft.body}`)]);
+    const mail = renderWith({ subject: draft.subject, heading: draft.heading || t.defaults.heading, body: draft.body, cc: draft.cc, bcc: draft.bcc }, view, sample, blocks);
     return { ...mail, ...(qrPng ? { qrPng } : {}) };
   }
   const ev = await prisma.notificationEvent.findFirst({ where: { companyId, code }, select: { code: true } });
