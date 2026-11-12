@@ -213,6 +213,34 @@ export function lateChargedAfterStayBack(lateMinutes: number, graceMinutes: numb
 }
 
 /**
+ * Minutes the punch-in came before the shift start (wall-clock, as stored).
+ * 08:22 on a 09:30 shift → 68. Arrivals more than 12 h before the start are
+ * treated as a different day's punch, not an early arrival.
+ */
+export function earlyArrivalMinutes(inTime: Date | string | null | undefined, shift: ShiftMasterLite | null | undefined): number {
+  if (!inTime || !shift) return 0;
+  const d = new Date(inTime);
+  if (Number.isNaN(d.getTime())) return 0;
+  const inMin = d.getUTCHours() * 60 + d.getUTCMinutes();
+  const early = parseShiftTime(shift.startTime) - inMin;
+  return early > 0 && early < 12 * 60 ? early : 0;
+}
+
+/**
+ * Early arrival covering an early exit (rule agreed 2026-11-12) — applied
+ * ONLY when the day's LOM is approved, never on its own: the approver sees it
+ * on the LOM approval queue and approving deducts the LOM less this credit.
+ * Minute for minute, and never more than the early-out (it never offsets
+ * lateness, and never creates OT). In 08:22, out 17:26 on 09:30–18:30 →
+ * early-out 64, came 68 early → credit 64, LOM 0.
+ */
+export function earlyInCreditMinutes(inTime: Date | string | null | undefined, earlyOutMinutes: number, shift: ShiftMasterLite | null | undefined): number {
+  const early = Math.max(0, earlyOutMinutes || 0);
+  if (!early) return 0;
+  return Math.min(early, earlyArrivalMinutes(inTime, shift));
+}
+
+/**
  * Given an ISO in-time, out-time, and the assigned shift master, compute the
  * raw attendance metrics: late minutes, early-out minutes, working minutes,
  * and raw OT minutes (before the OT plan threshold is applied).

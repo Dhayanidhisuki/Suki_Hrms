@@ -65,6 +65,10 @@ interface AttendanceRow {
   earlyOutMinutes: number;
   otMinutesCalculated: number;
   lomMinutes: number;
+  /** Part of the early-out covered by punching in before the shift start — taken off when the LOM is approved. */
+  earlyInCreditMinutes?: number;
+  lomApprovalStatus?: string | null;
+  lomApprovedMinutes?: number | null;
   otPayableMinutes: number;
   /** Job Info > Overtime allowed. OT is only calculated for eligible employees. */
   otEligible?: boolean;
@@ -87,6 +91,10 @@ interface AttendanceRow {
 
 /** Late-in shown everywhere on this page: after the shift grace (the edit form keeps the raw minutes). */
 const lateShown = (r: AttendanceRow) => r.lateAfterGraceMinutes ?? r.lateMinutes;
+
+/** LOM as payroll will take it: the approved minutes once decided (rejected = none), else the calculated figure. */
+const lomShown = (r: AttendanceRow) =>
+  r.lomApprovalStatus === 'approved' ? r.lomApprovedMinutes ?? r.lomMinutes : r.lomApprovalStatus === 'rejected' ? 0 : r.lomMinutes;
 
 /**
  * Statuses ambiguous enough to be worth a "why" lookup — Present/OnDuty/
@@ -838,7 +846,7 @@ export default function DailyAttendancePage() {
         options: [
           { value: 'late', label: 'Late', test: (r) => lateShown(r) > 0 },
           { value: 'early', label: 'Early Out', test: (r) => r.earlyOutMinutes > 0 },
-          { value: 'lom', label: 'LOM', test: (r) => r.lomMinutes > 0 },
+          { value: 'lom', label: 'LOM', test: (r) => lomShown(r) > 0 },
           { value: 'ot', label: 'OT', test: (r) => r.otMinutesCalculated > 0 || r.otPayableMinutes > 0 },
           { value: 'missing', label: 'Missing Punch', test: (r) => r.status === 'MissingPunch' || !r.inTime !== !r.outTime },
           { value: 'manual', label: 'Manual override', test: (r) => !!r.metricsManual },
@@ -1110,8 +1118,23 @@ export default function DailyAttendancePage() {
       render: (r) => (r.otEligible === false ? <NotOtEligible /> : <MinutesCell value={r.otPayableMinutes} color="var(--color-success)" />),
     },
     {
-      key: 'lomMinutes', label: 'LOM (min)', numeric: true, numericValue: (r) => r.lomMinutes,
-      render: (r) => <MinutesCell value={r.lomMinutes} color="var(--color-danger)" />,
+      key: 'lomMinutes', label: 'LOM (min)', numeric: true, numericValue: (r) => lomShown(r),
+      render: (r) => {
+        const decided = r.lomApprovalStatus === 'approved' || r.lomApprovalStatus === 'rejected';
+        const credit = r.earlyInCreditMinutes ?? 0;
+        return (
+          <div className="leading-tight">
+            <MinutesCell value={lomShown(r)} color="var(--color-danger)" />
+            {decided && r.lomMinutes > 0 ? (
+              <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{r.lomApprovalStatus === 'approved' ? 'approved' : 'waived'}</div>
+            ) : !decided && credit > 0 && r.lomMinutes > 0 ? (
+              <div className="text-[10px]" style={{ color: 'var(--color-success)' }} title="Came in before the shift start — these minutes come off when the LOM is approved">
+                −{credit} came early
+              </div>
+            ) : null}
+          </div>
+        );
+      },
     },
   ];
 

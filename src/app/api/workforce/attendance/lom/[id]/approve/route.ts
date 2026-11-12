@@ -3,7 +3,9 @@
  *   — approves a single LOM entry. The approved minutes default to the
  *     canonical LOM figure from computeLomMinutes: shift grace applied to
  *     late minutes only (never to early-out), then the company's daily LOM
- *     cap. Body may override with { approvedMinutes: number }.
+ *     cap, less the early-arrival credit (earlyInCreditMinutes: minutes
+ *     punched in before the shift start cover an early exit). Body may
+ *     override with { approvedMinutes: number }.
  *     RBAC-gated on workforce.ot.approve (HR/Admin).
  */
 
@@ -14,7 +16,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
-import { computeLomMinutes } from '@/lib/attendanceCalc';
+import { computeLomMinutes, earlyInCreditMinutes } from '@/lib/attendanceCalc';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
 import { getCompanyId } from '@/lib/companyScope';
 import { refuseSelfApproval } from '@/lib/selfApproval';
@@ -89,8 +91,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     lomConfig ? { graceMinutesExempt: lomConfig.graceMinutesExempt, dailyLomCap: lomConfig.dailyLomCap } : null,
     excusedMinutesFor(permissionExcused, record.employeeId, record.date),
     record.workingMinutes
-  );
-  const approvedMinutes = parsed.data.approvedMinutes ?? defaultApproved;
+  ) - earlyInCreditMinutes(record.inTime, record.earlyOutMinutes, record.shiftMaster);
+  // Came in before the shift start: approving credits those minutes against the early-out.
+  const approvedMinutes = parsed.data.approvedMinutes ?? Math.max(0, defaultApproved);
 
   const updated = await prisma.dailyAttendance.update({
     where: { id: attendanceId },

@@ -28,6 +28,12 @@ interface LomRow {
   /** Late-in after the shift grace (from the API). */
   lateAfterGraceMinutes?: number;
   earlyOutMinutes: number;
+  /** Minutes punched in before the shift start (from the API). */
+  earlyArrivalMinutes?: number;
+  /** Part of the early-out the early arrival covers — taken off when approved. */
+  earlyInCreditMinutes?: number;
+  inTime?: string | null;
+  outTime?: string | null;
   lomApprovedMinutes: number | null;
   lomApprovalStatus: string | null;
   employee: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
@@ -220,10 +226,32 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
     { key: 'lateMinutes', label: 'Late', render: (r) => <MinutesChip minutes={r.lateAfterGraceMinutes ?? r.lateMinutes} tone="warning" /> },
     { key: 'earlyOutMinutes', label: 'Early Out', render: (r) => <MinutesChip minutes={r.earlyOutMinutes} tone="danger" /> },
     {
+      key: 'earlyInCreditMinutes',
+      label: 'Came Early',
+      render: (r) =>
+        (r.earlyInCreditMinutes ?? 0) > 0 ? (
+          <div className="leading-tight" title="Punched in before the shift start — these minutes cover the early-out when approved">
+            <StatusBadge tone="success"><span className="tabular-nums">−{formatMinutes(r.earlyInCreditMinutes ?? 0)}</span></StatusBadge>
+            <div className="mt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>in {formatMinutes(r.earlyArrivalMinutes ?? 0)} early</div>
+          </div>
+        ) : (
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>
+        ),
+    },
+    {
       key: '_total',
-      label: 'Total',
+      label: status === 'pending' ? 'To Deduct' : 'Total',
       className: 'text-right',
-      render: (r) => <span className="font-semibold tabular-nums">{formatMinutes((r.lateAfterGraceMinutes ?? r.lateMinutes) + r.earlyOutMinutes)}</span>,
+      render: (r) => {
+        // Pending: what approving will deduct. Decided rows keep the raw total; the Approved column has the figure used.
+        const credit = status === 'pending' ? r.earlyInCreditMinutes ?? 0 : 0;
+        const total = Math.max(0, (r.lateAfterGraceMinutes ?? r.lateMinutes) + r.earlyOutMinutes - credit);
+        return total > 0 ? (
+          <span className="font-semibold tabular-nums">{formatMinutes(total)}</span>
+        ) : (
+          <span className="font-semibold tabular-nums" style={{ color: 'var(--color-success)' }}>0m</span>
+        );
+      },
     },
     ...(status === 'approved'
       ? [{
@@ -278,7 +306,7 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
 
       <ConfirmDialog
         title={`Bulk Approve ${selectedCount} LOM Entries`}
-        message={`Approve ${selectedCount} LOM entries? Approved minutes (late + early-out minus shift grace) will be deducted in payroll.`}
+        message={`Approve ${selectedCount} LOM entries? Approved minutes (late + early-out minus shift grace, less any time they came in early) will be deducted in payroll.`}
         confirmLabel="Approve All"
         tone="success"
         isOpen={bulkApproveOpen}

@@ -18,7 +18,7 @@ import { findLinkedLeaveDates, linkedLeaveMessage } from '@/lib/leave/leaveDays'
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshMonthlySummary, resolveEmployeeShiftConfig, resolveDailyShiftWithOverride } from '@/lib/biometricConversion';
 import { dailyAttendanceSchema } from '@/lib/validations/workforce';
-import { computeLomMinutes, computeOtPayableMinutes, computeAttendanceMetrics, parseShiftTime } from '@/lib/attendanceCalc';
+import { computeLomMinutes, computeOtPayableMinutes, computeAttendanceMetrics, parseShiftTime, earlyInCreditMinutes } from '@/lib/attendanceCalc';
 import { loadLateAfterGrace } from '@/lib/lateGrace';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
 import { buildWeeklyOffResolver, buildHolidayLookup, workedDayFlags } from '@/lib/weeklyOff';
@@ -223,11 +223,13 @@ export async function GET(request: NextRequest) {
       shift ? parseShiftTime(shift.endTime) : undefined
     );
     const otEligible = otEligibleByEmp.get(r.employeeId) ?? false;
+    // Came in before the shift start: covers the early-out once the LOM is approved.
+    const earlyInCredit = earlyInCreditMinutes(r.inTime, r.earlyOutMinutes, shift);
     const pc = photoCheckByEmp.get(r.employeeId);
     // lateMinutes stays raw for editing; the table shows this one.
     const lateAfterGraceMinutes = lateShown({ employeeId: r.employeeId, date: r.date, shiftMasterId: r.shiftMaster?.id ?? r.shiftMasterId, lateMinutes: r.lateMinutes });
     return {
-      ...rest, lomMinutes, lateAfterGraceMinutes, otPayableMinutes: otEligible ? otPayableMinutes : 0, otEligible, permissionExcusedMinutes,
+      ...rest, lomMinutes, earlyInCreditMinutes: earlyInCredit, lateAfterGraceMinutes, otPayableMinutes: otEligible ? otPayableMinutes : 0, otEligible, permissionExcusedMinutes,
       inPhotoCheck: pc?.inPhotoCheck ?? null, inPhotoScore: pc?.inPhotoScore ?? null,
       outPhotoCheck: pc?.outPhotoCheck ?? null, outPhotoScore: pc?.outPhotoScore ?? null,
     };
