@@ -759,6 +759,12 @@ export default function DailyAttendancePage() {
 
   const [statusFilter, setStatusFilter] = usePersistedState('status', '');
   const [search, setSearch] = usePersistedState('search', '');
+  // ?status= carries a dashboard KPI's own filter (__punchedIn, __absent, …) or an exact status.
+  useEffect(() => {
+    const st = new URLSearchParams(window.location.search).get('status');
+    if (st && /^[A-Za-z_]{1,24}$/.test(st)) setStatusFilter(st);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once on mount
+  }, []);
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -774,14 +780,29 @@ export default function DailyAttendancePage() {
   const lateCount = records.filter((r) => r.lateMinutes > 0).length;
   const lateMinutesTotal = records.reduce((a, r) => a + r.lateMinutes, 0);
 
+  /**
+   * Group filters a dashboard KPI links here with (?status=__punchedIn …) and
+   * this page's own KPI cards toggle — wider than one exact status.
+   */
+  const GROUP_FILTERS: Record<string, { label: string; test: (r: AttendanceRow) => boolean }> = useMemo(() => ({
+    __punchedIn: { label: 'Punched in', test: (r) => !!r.inTime },
+    __present: { label: 'Present', test: (r) => ['Present', 'HalfDay', 'OnDuty'].includes(r.status) && !(r.lateMinutes > 0) },
+    __late: { label: 'Late arrivals', test: (r) => r.lateMinutes > 0 },
+    __absent: { label: 'Absent / loss of pay', test: (r) => ['Absent', 'LOP'].includes(r.status) },
+    __leave: { label: 'On leave', test: (r) => ['Leave', 'Permission'].includes(r.status) },
+    __absentLeave: { label: 'Absent / on leave', test: (r) => ['Absent', 'LOP', 'Leave'].includes(r.status) },
+    __missingOut: { label: 'Missing out-punch', test: (r) => needsOutPunch(r) },
+  }), [needsOutPunch]);
+  const groupFilter = GROUP_FILTERS[statusFilter];
+
   const statusFilteredRecords = useMemo(() => {
     const q = search.trim().toLowerCase();
     return records.filter(
       (r) =>
-        (!statusFilter || (statusFilter === '__missingOut' ? needsOutPunch(r) : r.status === statusFilter)) &&
+        (!statusFilter || (groupFilter ? groupFilter.test(r) : r.status === statusFilter)) &&
         (!q || fullName(r.employee).toLowerCase().includes(q) || r.employee.employeeCode.toLowerCase().includes(q) || (r.employee.oldEmployeeCode ?? '').toLowerCase().includes(q))
     );
-  }, [records, statusFilter, search, needsOutPunch]);
+  }, [records, statusFilter, search, groupFilter]);
 
   // Dropdown filters compose with the status legend + search above: Department /
   // Designation / Employee Type come from the employee directory (rows carry only
@@ -1103,6 +1124,11 @@ export default function DailyAttendancePage() {
   }, [records, loading, date]);
 
   const filtering = !!statusFilter || !!search.trim() || tableFilters.activeCount > 0;
+  /** A KPI card's "Show them" / "Show all" toggle for one group filter. */
+  const toggleAction = (key: string) => ({
+    label: statusFilter === key ? 'Show all' : 'Show them',
+    onClick: () => setStatusFilter(statusFilter === key ? '' : key),
+  });
 
   const legendButton = (key: string, label: string, count: number, color?: string) => {
     const active = statusFilter === key || (key === '' && !statusFilter);
@@ -1195,6 +1221,26 @@ export default function DailyAttendancePage() {
         </div>
       )}
 
+      {groupFilter && (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm"
+          style={{ borderColor: 'var(--primary)', backgroundColor: 'var(--bg-card)', color: 'var(--text-secondary)' }}
+          role="status"
+        >
+          <span>Showing</span>
+          <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{groupFilter.label}</span>
+          <span>· {statusFilteredRecords.length} of {records.length} for {longDateLabel(date)}</span>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('')}
+            className="ml-auto cursor-pointer font-semibold hover:underline"
+            style={{ color: 'var(--primary)' }}
+          >
+            Show all statuses
+          </button>
+        </div>
+      )}
+
       {!loading && records.length > 0 && (
         <section aria-label="Day KPIs" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <KPICard
@@ -1211,14 +1257,7 @@ export default function DailyAttendancePage() {
             icon={<TriangleAlert />}
             highlight={missingOut.length > 0}
             subtitle={missingOut.length ? 'Hours & OT wait on it' : 'All punches complete'}
-            action={
-              missingOut.length
-                ? {
-                    label: statusFilter === '__missingOut' ? 'Show all' : 'Show them',
-                    onClick: () => setStatusFilter(statusFilter === '__missingOut' ? '' : '__missingOut'),
-                  }
-                : undefined
-            }
+            action={missingOut.length ? toggleAction('__missingOut') : undefined}
           />
           <KPICard
             label="Late arrivals"
@@ -1226,6 +1265,7 @@ export default function DailyAttendancePage() {
             tone="warning"
             icon={<Clock />}
             subtitle={lateCount ? `${lateMinutesTotal} min late in total` : 'Everyone on time'}
+            action={lateCount ? toggleAction('__late') : undefined}
           />
           <KPICard
             label="LOP + absent"
@@ -1233,6 +1273,7 @@ export default function DailyAttendancePage() {
             tone="danger"
             icon={<CircleX />}
             subtitle={`${statusCounts.LOP ?? 0} loss of pay · ${statusCounts.Absent ?? 0} absent`}
+            action={(statusCounts.LOP ?? 0) + (statusCounts.Absent ?? 0) ? toggleAction('__absent') : undefined}
           />
         </section>
       )}

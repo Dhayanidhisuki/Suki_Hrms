@@ -88,7 +88,8 @@ function resolveRange(params: URLSearchParams): { from: string; to: string } {
       return { from: `${ly}-${pad(m)}-01`, to: end < t ? end : t };
     }
   }
-  return { from: isoDate(new Date(today.getFullYear(), today.getMonth(), 1)), to: t };
+  // No date chosen → today. Users widen it (This week / This month / custom) when they need to.
+  return { from: t, to: t };
 }
 
 export function monthsInRange(from: string, to: string): Array<{ year: number; month: number }> {

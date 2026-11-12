@@ -144,6 +144,13 @@ export function HrOnePage({ filters }: { filters: DashboardFilters }) {
         fullPageLabel: 'Open Employees',
       }
     : null;
+  /** "Open Daily Attendance": the range's last day, the same org filters, and the KPI's own filter. */
+  const dailyHref = (status: string) => {
+    const q = new URLSearchParams(orgQuery(filters).replace('employeeId=', 'onlyEmployeeId='));
+    q.set('date', filters.to);
+    q.set('status', status);
+    return `/workforce/attendance/daily?${q}`;
+  };
   const punchRows = data.punchedInRange?.rows ?? null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the per-person list and the per-day fallback have different row shapes
   const punchedDrill: DrillState<any> | null = punchRows
@@ -155,7 +162,7 @@ export function HrOnePage({ filters }: { filters: DashboardFilters }) {
         groupLabel: (k, n) => `${k} · ${n} punched in`,
         columns: people([{ label: 'Department', value: (r) => r.department }, { label: 'In', value: (r) => r.inTime ?? '—' }, { label: 'Out', value: (r) => r.outTime ?? '—' }]),
         emptyMessage: 'Nobody matching the filters punched in during these dates.',
-        fullPageHref: `/workforce/attendance/daily?date=${filters.to}`,
+        fullPageHref: dailyHref('__punchedIn'),
         fullPageLabel: 'Open Daily Attendance',
       }
     : data.punchedInRange
@@ -170,7 +177,7 @@ export function HrOnePage({ filters }: { filters: DashboardFilters }) {
         groupLabel: (k, n) => `${k} · ${n} absent / on leave`,
         columns: people([{ label: 'Department', value: (r) => r.department }, { label: 'Status', value: (r) => statusText(r.status) }]),
         emptyMessage: 'Nobody matching the filters was absent or on leave in these dates.',
-        fullPageHref: `/workforce/attendance/daily?date=${filters.to}`,
+        fullPageHref: dailyHref('__absentLeave'),
         fullPageLabel: 'Open Daily Attendance',
       }
     : null;

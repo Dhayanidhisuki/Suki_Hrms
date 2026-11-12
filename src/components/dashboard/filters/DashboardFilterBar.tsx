@@ -272,9 +272,10 @@ export function DashboardFilterBar({
 
   const presets = datePresets();
   const preset = presets.find((p) => p.from === filters.from && p.to === filters.to)?.key ?? 'custom';
-  const dateActive = preset !== 'month';
+  // Today is the default range; anything else counts as an active filter.
+  const dateActive = preset !== 'today';
   const activeCount = activeOrgFilters(filters).length + (dateActive ? 1 : 0);
-  const thisMonth = presets.find((p) => p.key === 'month')!;
+  const todayPreset = presets.find((p) => p.key === 'today')!;
 
   return (
     <div
@@ -284,7 +285,7 @@ export function DashboardFilterBar({
       aria-label="Dashboard filters"
     >
       <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(22rem,1.7fr)_repeat(4,minmax(0,1fr))_auto]">
-        <Slot icon={CalendarDays} label={FILTER_LABEL.date} active={dateActive} onClear={() => setRange(thisMonth.from, thisMonth.to)}>
+        <Slot icon={CalendarDays} label={FILTER_LABEL.date} active={dateActive} onClear={() => setRange(todayPreset.from, todayPreset.to)}>
           <DateRangePicker from={filters.from} to={filters.to} presetKey={preset} presets={presets} onChange={setRange} />
         </Slot>
         <Slot icon={Building2} label={FILTER_LABEL.unit} active={!!filters.unit} onClear={() => setFilter('unit', '')}>
@@ -301,7 +302,7 @@ export function DashboardFilterBar({
         </Slot>
         <div className="flex items-center justify-end gap-2 sm:col-span-2 lg:col-span-3 xl:col-span-1" data-export-skip>
           {activeCount > 0 && (
-            <ResetFiltersButton onClick={reset} count={activeCount} title="Back to this month, all units, departments, shifts and employees" />
+            <ResetFiltersButton onClick={reset} count={activeCount} title="Back to today, all units, departments, shifts and employees" />
           )}
           {actions}
         </div>

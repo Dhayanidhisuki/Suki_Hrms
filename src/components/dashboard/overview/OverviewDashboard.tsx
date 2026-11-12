@@ -375,6 +375,17 @@ function OverviewDashboardInner() {
     if (filters.employee) q.set(empKey, filters.employee);
     return q;
   };
+  /**
+   * "Open Daily Attendance" from a KPI popup: the same unit / department /
+   * shift / employee, the range's last day (the page shows one day), and the
+   * KPI's own filter (status=__punchedIn …) so the page opens already narrowed.
+   */
+  const dailyHref = (status?: string) => {
+    const q = orgParams('onlyEmployeeId');
+    q.set('date', todayIso);
+    if (status) q.set('status', status);
+    return `/workforce/attendance/daily?${q}`;
+  };
   /** A global Unit / Department filter's name (the chart's pickers use names). */
   const orgName = (pick: 'unit' | 'department') => {
     const id = filters[pick];
@@ -462,7 +473,7 @@ function OverviewDashboardInner() {
           { label: 'Out', value: (r: PRow) => r.outTime ?? '—' },
         ],
         emptyMessage: 'Nobody matching the filters punched in during these dates.',
-        fullPageHref: `/workforce/attendance/daily?date=${todayIso}`,
+        fullPageHref: dailyHref('__punchedIn'),
         fullPageLabel: 'Open Daily Attendance',
       });
       return;
@@ -477,7 +488,7 @@ function OverviewDashboardInner() {
           { label: 'Punched In', value: (d: { date: string; count: number }) => d.count, align: 'right' as const },
         ],
         emptyMessage: 'Nobody matching the filters punched in during these dates.',
-        fullPageHref: `/workforce/attendance/daily?date=${todayIso}`,
+        fullPageHref: dailyHref('__punchedIn'),
         fullPageLabel: 'Open Daily Attendance',
       });
       return;
@@ -486,8 +497,6 @@ function OverviewDashboardInner() {
       employeeId: number; status: string; inTime: string | null; outTime: string | null; lateMinutes: number | null;
       employee?: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string | null } | null;
     };
-    const q = orgParams('onlyEmployeeId');
-    q.set('date', todayIso);
     // inTime/outTime are wall-clock values stored as UTC ("09:30" = 09:30 at the
     // workplace) — read them in UTC, as Daily Attendance does, or the browser's
     // timezone shifts them (IST showed 09:30 as 03:00 pm).
@@ -495,7 +504,7 @@ function OverviewDashboardInner() {
     const base = {
       title: 'Total Punched In',
       subtitle: `Employees with an in-punch on ${todayIso}`,
-      fullPageHref: `/workforce/attendance/daily?${q}`,
+      fullPageHref: dailyHref('__punchedIn'),
       fullPageLabel: 'Open Daily Attendance',
       emptyMessage: 'Nobody matching the filters has punched in today.',
     };
@@ -560,7 +569,7 @@ function OverviewDashboardInner() {
         { label: 'Status', value: (r: AR) => (key === 'late' ? `Late +${r.lateMinutes}m` : r.status === 'NoRecord' ? 'Absent (no punch)' : r.status) },
       ],
       emptyMessage: 'Nobody matching the filters in this status for these dates.',
-      fullPageHref: `/workforce/attendance/daily?date=${todayIso}`,
+      fullPageHref: dailyHref(({ present: '__present', late: '__late', leave: '__leave', absent: '__absent' } as Record<string, string>)[key]),
       fullPageLabel: 'Open Daily Attendance',
     });
   };
@@ -583,7 +592,7 @@ function OverviewDashboardInner() {
           { label: 'Status', value: (r: ARow) => statusText(r.status) },
         ],
         emptyMessage: 'Nobody matching the filters was absent or on leave in these dates.',
-        fullPageHref: `/workforce/attendance/daily?date=${todayIso}`,
+        fullPageHref: dailyHref('__absentLeave'),
         fullPageLabel: 'Open Daily Attendance',
       });
       return;
