@@ -27,6 +27,7 @@ import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime } from '@/li
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
 import { buildHolidayLookup, buildWeeklyOffResolver } from '@/lib/weeklyOff';
 import { istWallClock, utcMidnight } from '@/lib/attendancePunch';
+import { empId } from '@/lib/employeeId';
 
 export type DayCategory = 'PRESENT' | 'ABSENT' | 'LEAVE' | 'MISPUNCH' | 'WEEKLY_OFF' | 'HOLIDAY' | 'NOT_STARTED' | 'FUTURE';
 
@@ -137,7 +138,7 @@ export async function buildAttendanceRange(
       ...(opts.employeeIds ? { id: { in: opts.employeeIds } } : {}),
     },
     select: {
-      id: true, employeeCode: true, firstName: true, lastName: true, officeEmail: true, reportingManagerId: true,
+      id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true, officeEmail: true, reportingManagerId: true,
       jobInfos: {
         where: { effectiveTo: null },
         select: {
@@ -202,7 +203,8 @@ export async function buildAttendanceRange(
     const job = e.jobInfos[0];
     infos.push({
       id: e.id,
-      code: e.employeeCode,
+      // The Emp ID people know (biometric code, e.g. E120), as the Employees list shows it — not the Reference ID (EMP078).
+      code: empId(e),
       name: `${e.firstName} ${e.lastName}`.trim(),
       department: job?.department?.name ?? null,
       designation: job?.designation?.name ?? null,

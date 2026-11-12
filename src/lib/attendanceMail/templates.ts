@@ -86,7 +86,7 @@ export function employeeDailyMail(emp: EmpInfo, day: DayCell, month: Totals, sen
   const date = fmtDate(day.date);
   const inT = day.inTime ?? (day.category === 'MISPUNCH' ? 'missing' : '—');
   const outT = day.outTime ?? (day.category === 'MISPUNCH' ? 'missing' : '—');
-  let html = intro(`Dear ${esc(emp.name)}, here is your attendance for <b>${esc(date)}</b> (${esc(emp.code)}${emp.department ? ` · ${esc(emp.department)}` : ''}).`);
+  let html = intro(`Dear ${esc(emp.name)}, here is your attendance for <b>${esc(date)}</b> (Emp ID ${esc(emp.code)}${emp.department ? ` · ${esc(emp.department)}` : ''}).`);
   html += tiles([
     { label: 'Punch in', value: inT, color: day.inTime ? C.blue : C.red },
     { label: 'Punch out', value: outT, color: day.outTime ? C.blue : C.red },
