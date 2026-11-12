@@ -21,6 +21,7 @@ import { brandedMail, getMailBrand } from '@/lib/email/branding';
 import { cleanEmailText } from './email-layout';
 import { recruitmentCodeForEvent } from '@/lib/email/mail-catalog';
 import { resolveCopy } from '@/lib/email/copy-recipients';
+import { appBaseUrl } from '@/lib/appBaseUrl';
 
 /* ---------------------------------------------------------------- events */
 
@@ -65,6 +66,7 @@ export async function buildVars(candidateId: number, extra: Record<string, strin
     select: {
       email: true, firstName: true, lastName: true, applicationNo: true, departmentId: true, designationId: true, companyId: true,
       department: { select: { name: true } }, designation: { select: { name: true } },
+      convertedEmployee: { select: { employeeCode: true, oldEmployeeCode: true } },
     },
   });
   // The candidate's own company — every company's mails carry its own name and contact.
@@ -78,6 +80,9 @@ export async function buildVars(candidateId: number, extra: Record<string, strin
     InterviewMode: '', JoinLink: '', Venue: '', ModeNote: '', JDNote: '',
     InternId: '', InternshipPeriod: '', MentorName: '',
     JoiningDate: '', OfferNo: '', OfferValidUntil: '', DocumentList: '',
+    // Once converted: the Emp ID the company uses (its own code if set, else the system code) and the HRMS address.
+    EmployeeId: c?.convertedEmployee ? (c.convertedEmployee.oldEmployeeCode || c.convertedEmployee.employeeCode) : '',
+    HrmsLink: appBaseUrl() ?? '',
     CompanyName: brand.companyName,
     HRContact: brand.replyTo ?? '',
     SignatureName: brand.signatureName,

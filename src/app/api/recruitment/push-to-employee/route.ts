@@ -15,6 +15,7 @@ import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 import { recruitmentRole } from '@/lib/recruitment/access';
 import { CAN } from '@/lib/recruitment/access-rules';
 import { employeeParticulars } from '@/lib/recruitment/employee-particulars';
+import { EVT, fmtDate, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
 
 export async function POST(request: NextRequest) {
   const body = await request.json();
@@ -247,10 +248,26 @@ export async function POST(request: NextRequest) {
     remarks: `Employee ID ${employee.id}`,
   });
 
+  // The new employee's Emp ID and the HRMS link — to their official email, else their personal one.
+  // Sent in the background: the employee exists now, and a slow mail server must not keep HR
+  // waiting or undo anything. The outcome lands in the candidate's communication log (resendable).
+  const to = employee.officeEmail?.trim() || candidate.email?.trim() || null;
+  if (to) {
+    void sendRecruitmentEmail({
+      candidateId: candidate.id, event: EVT.EMPLOYEE_CREATED, to, triggeredBy: 'Auto',
+      vars: { JoiningDate: fmtDate(joining.actualJoiningDate ?? joining.joiningDate ?? new Date()) },
+      createdById: Number(request.headers.get('x-user-id')) || null,
+    }).catch((e) => console.error('[push-to-employee] Employee ID mail', candidate.id, e));
+  }
+  const email = to
+    ? { status: 'Queued' as const, to }
+    : { status: 'Skipped' as const, to: null, error: 'No official or personal email on file' };
+
   return NextResponse.json({
     message: 'Candidate converted to employee',
     employeeId: employee.id,
     employeeCode: employee.employeeCode,
     employee,
+    email,
   }, { status: 201 });
 }

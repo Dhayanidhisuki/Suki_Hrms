@@ -201,6 +201,10 @@ function JoiningInner({ selectedCandidate }: { selectedCandidate: string }) {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Failed');
       toast.success(`Employee created — ${json.employeeCode}`);
+      // The Emp ID mail goes in the background; its result is in the candidate's communication log.
+      const mail = json.email as { status?: string; to?: string | null; error?: string } | undefined;
+      if (mail?.status === 'Queued') toast.success(`Employee ID mail is on its way to ${mail.to}`);
+      else if (mail) toast.error(`Employee ID mail not sent${mail.error ? ` — ${mail.error}` : ''}`);
       setPushOpen(false);
       setEmployeeCode('');
       void fetchJoinings();
@@ -347,7 +351,7 @@ function JoiningInner({ selectedCandidate }: { selectedCandidate: string }) {
             </div>
             <div className="space-y-4 p-5">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                This creates the employee record from this candidate. The employee code continues Employee Master&apos;s series — the next number after the last code{nextCode ? <> (<strong style={{ color: 'var(--text-primary)' }}>{nextCode}</strong>)</> : ''} — unless you enter one.
+                This creates the employee record from this candidate. The employee code continues Employee Master&apos;s series — the next number after the last code{nextCode ? <> (<strong style={{ color: 'var(--text-primary)' }}>{nextCode}</strong>)</> : ''} — unless you enter one. The new employee is mailed their Employee ID and the HRMS link.
               </p>
               <div>
                 <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Employee code (leave blank for auto)</label>
