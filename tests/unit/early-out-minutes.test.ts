@@ -59,9 +59,9 @@ describe('night shift 22:00–06:00 — late / early / OT on the shift that star
     expect(r).toMatchObject({ lateMinutes: 90, earlyOutMinutes: 0, otMinutes: 30, workingMinutes: 510, status: 'Present' });
   });
 
-  it('in 00:30 (after midnight), out 06:30: 150 late, 0 early, 30 OT, 360 worked', () => {
+  it('in 00:30 (after midnight), out 06:30: 150 late, 0 early, 360 worked; the 30 after shift covers lateness, so no OT', () => {
     const r = deriveStatusAndMinutes(null, at(3, '00:30'), at(3, '06:30'), night, 0, null, true);
-    expect(r).toMatchObject({ lateMinutes: 150, earlyOutMinutes: 0, otMinutes: 30, workingMinutes: 360 });
+    expect(r).toMatchObject({ lateMinutes: 150, earlyOutMinutes: 0, otMinutes: 0, workingMinutes: 360 });
   });
 
   it('in 00:30, out 05:00: 150 late and 60 early', () => {

@@ -131,6 +131,41 @@ export function lateMadeUp(input: {
 }
 
 /**
+ * Partial make-up (rule agreed 2026-11-12): time stayed after the shift end
+ * first covers a late arrival, minute for minute, even when it doesn't cover
+ * all of it. True whenever there is lateness beyond grace to cover and the
+ * employee didn't leave early. Then:
+ *   - LOM charges only the late minutes NOT covered (computeLomMinutes);
+ *   - OT counts only time beyond the full shift, so the covering minutes are
+ *     never both excused from LOM and paid as OT.
+ * Fully made up (lateMadeUp) is the case where the covered part reaches all of it.
+ */
+export function lateOffsetByStayingBack(input: {
+  lateMinutes: number;
+  earlyOutMinutes: number;
+  shiftMinutes: number;
+  graceMinutes: number;
+}): boolean {
+  const late = input.lateMinutes || 0;
+  const grace = Math.max(0, input.graceMinutes || 0);
+  return late > grace && !((input.earlyOutMinutes || 0) > 0) && input.shiftMinutes > 0;
+}
+
+/**
+ * Late minutes (after grace) still charged once the stay-back time is
+ * credited: lateAfterGrace − minutes stayed after the shift end, never below 0.
+ * With no early-out, minutes stayed after the shift end = worked − (shift − raw late).
+ * Example 09:30–18:30 (540), grace 10: in 11:10, out 19:30 → raw late 100,
+ * after grace 90, worked 500, stayed 500 − (540 − 100) = 60 → 30 charged.
+ */
+export function lateChargedAfterStayBack(lateMinutes: number, graceMinutes: number, workedMinutes: number, shiftMinutes: number): number {
+  const late = Math.max(0, lateMinutes || 0);
+  const afterGrace = Math.max(0, late - Math.max(0, graceMinutes || 0));
+  const stayedAfter = Math.max(0, (workedMinutes || 0) - (shiftMinutes - late));
+  return Math.max(0, afterGrace - stayedAfter);
+}
+
+/**
  * Given an ISO in-time, out-time, and the assigned shift master, compute the
  * raw attendance metrics: late minutes, early-out minutes, working minutes,
  * and raw OT minutes (before the OT plan threshold is applied).
@@ -183,9 +218,10 @@ export function computeAttendanceMetrics(
   }
 
   const worked = Math.max(0, workingMinutes);
-  // Late arrival made up by staying late: only time beyond the full shift is OT.
+  // Late arrival (partly) made up by staying late: the stay-back time covers the
+  // lateness first, so only time beyond the full shift is OT.
   const shiftMinutes = shiftEnd - shiftStart;
-  if (lateMadeUp({ lateMinutes, earlyOutMinutes, workedMinutes: worked, shiftMinutes, graceMinutes: shift.graceMinutes })) {
+  if (lateOffsetByStayingBack({ lateMinutes, earlyOutMinutes, shiftMinutes, graceMinutes: shift.graceMinutes })) {
     otMinutesCalculated = Math.max(0, worked - shiftMinutes);
   }
 
@@ -198,8 +234,9 @@ export function computeAttendanceMetrics(
  * grace. Applies the daily LOM cap if configured.
  *
  *   lateAfterGrace = max(0, lateMinutes - shiftGrace)
- *   lateAfterGrace = 0 when the late arrival was made up by staying late
- *                    (lateMadeUp — needs workedMinutes and the shift)
+ *   lateAfterGrace -= minutes stayed after the shift end (partial make-up,
+ *                    lateChargedAfterStayBack — needs workedMinutes and the shift;
+ *                    no credit when the employee also left early)
  *   rawLom = lateAfterGrace + earlyOutMinutes
  *   afterPermission = max(0, rawLom - permissionExcusedMinutes)
  *   lomCapped = dailyCap > 0 ? min(afterPermission, dailyCap) : afterPermission
@@ -220,16 +257,17 @@ export function computeLomMinutes(
   shift: ShiftMasterLite | null,
   lomConfig: LomConfigLite | null,
   permissionExcusedMinutes = 0,
-  /** The day's worked minutes. When given (with a shift), a late arrival made up by staying late is not charged. */
+  /** The day's worked minutes. When given (with a shift), time stayed after the shift end is credited against the late minutes. */
   workedMinutes: number | null = null
 ): number {
   const shiftGrace = shift?.graceMinutes ?? lomConfig?.graceMinutesExempt ?? 0;
   let lateAfterGrace = Math.max(0, (lateMinutes || 0) - shiftGrace);
-  if (
-    shift && workedMinutes != null &&
-    lateMadeUp({ lateMinutes, earlyOutMinutes, workedMinutes, shiftMinutes: shiftLengthMinutes(shift), graceMinutes: shiftGrace })
-  ) {
-    lateAfterGrace = 0;
+  // Partial make-up: minutes stayed after the shift end cover the lateness minute for minute.
+  if (shift && workedMinutes != null) {
+    const shiftMinutes = shiftLengthMinutes(shift);
+    if (lateOffsetByStayingBack({ lateMinutes, earlyOutMinutes, shiftMinutes, graceMinutes: shiftGrace })) {
+      lateAfterGrace = lateChargedAfterStayBack(lateMinutes, shiftGrace, workedMinutes, shiftMinutes);
+    }
   }
   let lom = Math.max(0, lateAfterGrace + (earlyOutMinutes || 0) - Math.max(0, permissionExcusedMinutes || 0));
   const cap = lomConfig?.dailyLomCap;

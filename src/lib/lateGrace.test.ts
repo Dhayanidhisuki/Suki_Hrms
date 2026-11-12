@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { graceFor, lateAfterGrace } from './attendanceCalc';
+import { computeLomMinutes, graceFor, lateAfterGrace, lateChargedAfterStayBack } from './attendanceCalc';
 
 describe('late-in after grace', () => {
   it('takes the shift grace off the raw late minutes', () => {
@@ -19,5 +19,20 @@ describe('late-in after grace', () => {
     expect(graceFor({ graceMinutes: 0 }, { graceMinutesExempt: 15 })).toBe(0);
     expect(graceFor(null, { graceMinutesExempt: 15 })).toBe(15);
     expect(graceFor(null, null)).toBe(0);
+  });
+});
+
+describe('partial make-up (agreed 2026-11-12)', () => {
+  const shift = { startTime: '09:30', endTime: '18:30', graceMinutes: 10 };
+  it('E120 06 Nov: in 11:10, out 19:30 → late 90 after grace, stayed 60, LOM 30', () => {
+    expect(lateChargedAfterStayBack(100, 10, 500, 540)).toBe(30);
+    expect(computeLomMinutes(100, 0, shift, null, 0, 500)).toBe(30);
+  });
+  it('stayed back enough → LOM 0; left on time → full late', () => {
+    expect(computeLomMinutes(17, 0, shift, null, 0, 542)).toBe(0); // 02 Nov
+    expect(computeLomMinutes(100, 0, shift, null, 0, 440)).toBe(90); // out 18:30
+  });
+  it('no credit when the employee also left early', () => {
+    expect(computeLomMinutes(100, 20, shift, null, 0, 420)).toBe(110);
   });
 });

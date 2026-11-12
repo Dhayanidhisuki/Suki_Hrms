@@ -28,8 +28,8 @@ describe('employee not eligible for OT (Madubalan)', () => {
   it('late 65, stayed 58 ≥ 55 needed: LOM 0', () => {
     expect(day('10:35', '19:28', false)).toMatchObject({ late: 65, lom: 0, otRaw: null });
   });
-  it('late 65, stayed only 30: LOM stays 55', () => {
-    expect(day('10:35', '19:00', false)).toMatchObject({ late: 65, lom: 55 });
+  it('late 65, stayed only 30: partial make-up, LOM 25 (55 after grace − 30 stayed back)', () => {
+    expect(day('10:35', '19:00', false)).toMatchObject({ late: 65, lom: 25 });
   });
 });
 
@@ -43,8 +43,8 @@ describe('employee eligible for OT (Madhu), OT minimum 30, round-off 30', () => 
   it('late 60, out 20:10: LOM 0, OT raw 40, payable 30', () => {
     expect(day('10:30', '20:10', true)).toEqual({ late: 60, lom: 0, otRaw: 40, otPay: 30 });
   });
-  it('late 60, out 19:00 (not made up): LOM stays 50, OT stays clock time after shift end', () => {
-    expect(day('10:30', '19:00', true)).toEqual({ late: 60, lom: 50, otRaw: 30, otPay: 30 });
+  it('late 60, out 19:00 (partly made up): LOM 20 (50 − 30 stayed back), the 30 after shift covers lateness so no OT', () => {
+    expect(day('10:30', '19:00', true)).toEqual({ late: 60, lom: 20, otRaw: 0, otPay: 0 });
   });
 });
 
@@ -66,6 +66,6 @@ describe('lateMadeUp edges', () => {
   });
   it('manual entry (computeAttendanceMetrics) follows the same OT rule', () => {
     expect(computeAttendanceMetrics(at('10:30'), at('19:40'), shift)).toEqual({ lateMinutes: 60, earlyOutMinutes: 0, workingMinutes: 550, otMinutesCalculated: 10 });
-    expect(computeAttendanceMetrics(at('10:30'), at('19:00'), shift)).toEqual({ lateMinutes: 60, earlyOutMinutes: 0, workingMinutes: 510, otMinutesCalculated: 30 });
+    expect(computeAttendanceMetrics(at('10:30'), at('19:00'), shift)).toEqual({ lateMinutes: 60, earlyOutMinutes: 0, workingMinutes: 510, otMinutesCalculated: 0 });
   });
 });
