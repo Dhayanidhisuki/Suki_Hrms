@@ -26,6 +26,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { loadLateAfterGrace } from '@/lib/lateGrace';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { attendanceOverview } from '@/lib/attendanceOverview';
@@ -198,13 +199,15 @@ export async function GET(request: NextRequest) {
     // Late is a property of a present day, not a status of its own — the
     // gauge needs it as a separate slice, so it is counted separately and
     // subtracted from Present on the way out.
-    prisma.dailyAttendance.count({
+    // Late = still late after the shift grace (rows over 0 raw, filtered below).
+    prisma.dailyAttendance.findMany({
       where: {
         date: today,
         lateMinutes: { gt: 0 },
         status: { in: PRESENT_STATUSES },
         ...activeEmployeeScope,
       },
+      select: { lateMinutes: true, shiftMasterId: true },
     }),
     // Active employees with no DailyAttendance row for today at all.
     prisma.employee.count({
@@ -341,7 +344,7 @@ export async function GET(request: NextRequest) {
           ? prisma.dailyAttendance.findMany({
               where: { date: { gte: range.start, lte: range.end }, ...employeeScope },
               select: {
-                date: true, status: true, lateMinutes: true, inTime: true, outTime: true,
+                date: true, status: true, lateMinutes: true, shiftMasterId: true, inTime: true, outTime: true,
                 employee: {
                   select: {
                     id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
@@ -354,6 +357,12 @@ export async function GET(request: NextRequest) {
           : Promise.resolve([]),
       ])
     : [[], [], [], [], [], []];
+  // Late-in after the shift grace (same rule as LOM): today's late count and the range rows use it.
+  const lateShown = await loadLateAfterGrace(companyId, [
+    ...lateToday.map((r) => r.shiftMasterId),
+    ...rangeAbsentRows.map((r) => r.shiftMasterId),
+  ]);
+  const lateTodayCount = lateToday.filter((r) => lateShown(r.lateMinutes, r.shiftMasterId) > 0).length;
   const rangeDeptOf = new Map<number, string>();
   if (range && rangeAttendance.length) {
     const ids = [...new Set(rangeAttendance.map((r) => r.employeeId))];
@@ -689,7 +698,7 @@ export async function GET(request: NextRequest) {
     attendanceToday: {
       present,
       /** Present, but arrived after shift start. A subset of `present`. */
-      late: lateToday,
+      late: lateTodayCount,
       onLeave,
       absent,
       /** WeeklyOff + Holiday + MissingPunch + anything else. */
@@ -792,7 +801,7 @@ export async function GET(request: NextRequest) {
       ? rangeAbsentRows.map((r) => ({
           date: r.date.toISOString().slice(0, 10),
           status: r.status,
-          lateMinutes: r.lateMinutes ?? 0,
+          lateMinutes: lateShown(r.lateMinutes, r.shiftMasterId),
           inTime: r.inTime ? r.inTime.toISOString().slice(11, 16) : null,
           outTime: r.outTime ? r.outTime.toISOString().slice(11, 16) : null,
           employeeId: r.employee.id,

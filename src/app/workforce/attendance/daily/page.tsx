@@ -60,6 +60,8 @@ interface AttendanceRow {
   outTime: string | null;
   workingMinutes: number;
   lateMinutes: number;
+  /** Late-in to show: lateMinutes less the shift grace (from the API). */
+  lateAfterGraceMinutes?: number;
   earlyOutMinutes: number;
   otMinutesCalculated: number;
   lomMinutes: number;
@@ -82,6 +84,9 @@ interface AttendanceRow {
   employee: { id: number; employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
   shiftMaster: { id: number; code: string; name: string; startTime: string; endTime: string; graceMinutes: number } | null;
 }
+
+/** Late-in shown everywhere on this page: after the shift grace (the edit form keeps the raw minutes). */
+const lateShown = (r: AttendanceRow) => r.lateAfterGraceMinutes ?? r.lateMinutes;
 
 /**
  * Statuses ambiguous enough to be worth a "why" lookup — Present/OnDuty/
@@ -590,7 +595,7 @@ export default function DailyAttendancePage() {
     { name: 'inTime', label: 'In Time', type: 'time', helpText: 'e.g. 09:30' },
     { name: 'outTime', label: 'Out Time', type: 'time', helpText: 'e.g. 18:40' },
     { name: 'workingMinutes', label: 'Working Minutes', type: 'number', helpText: 'Auto-calculated from in/out + shift — type a value to override' },
-    { name: 'lateMinutes', label: 'Late Minutes', type: 'number', helpText: 'Auto-calculated from in/out + shift — type a value to override' },
+    { name: 'lateMinutes', label: 'Late Minutes', type: 'number', helpText: 'Minutes after shift start, before grace (grace is taken off in the table and in LOM). Auto-calculated from in/out + shift — type a value to override' },
     { name: 'earlyOutMinutes', label: 'Early-Out Minutes', type: 'number', helpText: 'Auto-calculated from in/out + shift — type a value to override' },
     { name: 'otMinutesCalculated', label: 'OT Minutes (raw)', type: 'number', helpText: 'Auto-calculated from in/out + shift — type a value to override' },
     { name: 'permissionMinutes', label: 'Permission (min)', type: 'number', helpText: 'Excused from LOM — approved requests fill this; edit to set the day\'s total manually' },
@@ -777,8 +782,8 @@ export default function DailyAttendancePage() {
   const barStatuses = [...presentStatuses, ...extraStatuses];
   const punchedIn = records.filter((r) => r.inTime).length;
   const missingOut = records.filter(needsOutPunch);
-  const lateCount = records.filter((r) => r.lateMinutes > 0).length;
-  const lateMinutesTotal = records.reduce((a, r) => a + r.lateMinutes, 0);
+  const lateCount = records.filter((r) => lateShown(r) > 0).length;
+  const lateMinutesTotal = records.reduce((a, r) => a + lateShown(r), 0);
 
   /**
    * Group filters a dashboard KPI links here with (?status=__punchedIn …) and
@@ -786,8 +791,8 @@ export default function DailyAttendancePage() {
    */
   const GROUP_FILTERS: Record<string, { label: string; test: (r: AttendanceRow) => boolean }> = useMemo(() => ({
     __punchedIn: { label: 'Punched in', test: (r) => !!r.inTime },
-    __present: { label: 'Present', test: (r) => ['Present', 'HalfDay', 'OnDuty'].includes(r.status) && !(r.lateMinutes > 0) },
-    __late: { label: 'Late arrivals', test: (r) => r.lateMinutes > 0 },
+    __present: { label: 'Present', test: (r) => ['Present', 'HalfDay', 'OnDuty'].includes(r.status) && !(lateShown(r) > 0) },
+    __late: { label: 'Late arrivals', test: (r) => lateShown(r) > 0 },
     __absent: { label: 'Absent / loss of pay', test: (r) => ['Absent', 'LOP'].includes(r.status) },
     __leave: { label: 'On leave', test: (r) => ['Leave', 'Permission'].includes(r.status) },
     __absentLeave: { label: 'Absent / on leave', test: (r) => ['Absent', 'LOP', 'Leave'].includes(r.status) },
@@ -825,7 +830,7 @@ export default function DailyAttendancePage() {
         key: 'exceptions',
         label: 'Exceptions',
         options: [
-          { value: 'late', label: 'Late', test: (r) => r.lateMinutes > 0 },
+          { value: 'late', label: 'Late', test: (r) => lateShown(r) > 0 },
           { value: 'early', label: 'Early Out', test: (r) => r.earlyOutMinutes > 0 },
           { value: 'lom', label: 'LOM', test: (r) => r.lomMinutes > 0 },
           { value: 'ot', label: 'OT', test: (r) => r.otMinutesCalculated > 0 || r.otPayableMinutes > 0 },
@@ -1079,8 +1084,8 @@ export default function DailyAttendancePage() {
     { key: 'workingMinutes', label: 'Work (min)', numeric: true },
     // Late / Early / Permission / OT / LOM — second cluster, set off by a divider.
     {
-      key: 'lateMinutes', label: 'Late (min)', numeric: true, className: CLUSTER_DIVIDER, numericValue: (r) => r.lateMinutes,
-      render: (r) => <MinutesCell value={r.lateMinutes} color="var(--color-warning)" />,
+      key: 'lateMinutes', label: 'Late (min)', numeric: true, className: CLUSTER_DIVIDER, numericValue: (r) => lateShown(r),
+      render: (r) => <MinutesCell value={lateShown(r)} color="var(--color-warning)" />,
     },
     {
       key: 'earlyOutMinutes', label: 'Early (min)', numeric: true, numericValue: (r) => r.earlyOutMinutes,

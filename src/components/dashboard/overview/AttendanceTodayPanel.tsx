@@ -198,7 +198,8 @@ export function AttendanceTodayPanel({
         return res.json();
       })
       .then((json) => {
-        const rows: DayRow[] = json.data ?? [];
+        // Late-in after the shift grace (the API's lateAfterGraceMinutes), as Daily Attendance shows it.
+        const rows: DayRow[] = (json.data ?? []).map((r: DayRow & { lateAfterGraceMinutes?: number }) => ({ ...r, lateMinutes: r.lateAfterGraceMinutes ?? r.lateMinutes }));
         cache.current.set(date, { summary: summarize(rows), rows });
         if (!cancelled) {
           setRemote(summarize(rows));

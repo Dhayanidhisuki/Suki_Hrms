@@ -18,9 +18,9 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Building2, Download, User } from 'lucide-react';
-import { SearchableSelect, useToast, StatusBadge, SummaryList, MiniBarChart, Tabs, Button, PreviewButton, EmptyState, attendanceStatusTone, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
+import { SearchableSelect, useToast, StatusBadge, MiniBarChart, Tabs, Button, PreviewButton, EmptyState, attendanceStatusTone, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
-import Icon from '@/components/layout/NavIcons';
+import Icon, { type IconName } from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import CompanyOverviewDashboard from './CompanyOverviewDashboard';
@@ -324,6 +324,90 @@ function CalendarView({ days, employeeId }: { days: DayRow[]; employeeId: number
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/* ───────────── Month summary cards (this page only) ─────────────
+ * Each card leads with one headline figure and a small visual, then the
+ * detail rows. Zero rows are muted so the real numbers stand out; problem
+ * figures (absent, LOP, missing punch, a working-time shortfall) are red.
+ */
+
+type SummaryRowTone = 'default' | BadgeTone;
+interface SummaryRowDef {
+  label: string;
+  value: string | number;
+  /** Colour of the leading dot (status rows). */
+  dot?: string;
+  /** Colours the value; 'danger' for problems. */
+  tone?: SummaryRowTone;
+  /** Muted when true (defaults to "value is 0 / 0:00"). */
+  muted?: boolean;
+  hint?: string;
+}
+
+const isZero = (v: string | number) => v === 0 || v === '0' || v === '0:00' || v === '0.00 h' || v === '0 / 0' || v === '0 / 0:00';
+
+function MonthSummaryCard({ title, icon, headline, headlineSub, visual, rows }: {
+  title: string;
+  icon: IconName;
+  headline: string | number;
+  headlineSub?: string;
+  visual?: React.ReactNode;
+  rows: SummaryRowDef[];
+}) {
+  return (
+    <section className="card flex flex-col overflow-hidden" aria-label={title}>
+      <header className="flex items-start justify-between gap-3 border-b px-4 pb-3 pt-3.5" style={{ borderColor: 'var(--border-main)' }}>
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            <Icon name={icon} size={14} />
+            {title}
+          </div>
+          <div className="mt-1 text-2xl font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{headline}</div>
+          {headlineSub && <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{headlineSub}</div>}
+        </div>
+      </header>
+      {visual && <div className="px-4 pt-3">{visual}</div>}
+      <dl className="flex-1 px-4 py-2">
+        {rows.map((r) => {
+          const muted = r.muted ?? isZero(r.value);
+          const fg = r.tone && r.tone !== 'default' && !muted ? toneColors(r.tone).fg : muted ? 'var(--text-muted)' : 'var(--text-primary)';
+          return (
+            <div key={r.label} className="flex items-center justify-between gap-3 border-b py-1.5 text-[13px] last:border-b-0" style={{ borderColor: 'var(--border-main)' }} title={r.hint}>
+              <dt className="flex min-w-0 items-center gap-2" style={{ color: muted ? 'var(--text-muted)' : 'var(--text-secondary)' }}>
+                {r.dot && <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: r.dot, opacity: muted ? 0.35 : 1 }} aria-hidden />}
+                <span className="truncate">{r.label}</span>
+              </dt>
+              <dd className="shrink-0 font-semibold tabular-nums" style={{ color: fg }}>{r.value}</dd>
+            </div>
+          );
+        })}
+      </dl>
+    </section>
+  );
+}
+
+/** A thin stacked bar: each segment's share of the total, with a legend-free title tooltip. */
+function SegmentBar({ parts }: { parts: Array<{ label: string; value: number; color: string }> }) {
+  const total = parts.reduce((a, p) => a + Math.max(0, p.value), 0);
+  if (!total) return <div className="h-2 rounded-full" style={{ backgroundColor: 'var(--bg-subtle)' }} />;
+  return (
+    <div className="flex h-2 gap-[2px] overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-subtle)' }} role="img" aria-label={parts.filter((p) => p.value > 0).map((p) => `${p.label} ${p.value}`).join(', ')}>
+      {parts.filter((p) => p.value > 0).map((p) => (
+        <i key={p.label} className="block h-full" style={{ flexGrow: p.value, backgroundColor: p.color }} title={`${p.label}: ${p.value}`} />
+      ))}
+    </div>
+  );
+}
+
+/** Used vs. available, e.g. working time against expected hours. */
+function ProgressBar({ value, max, color }: { value: number; max: number; color: string }) {
+  const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
+  return (
+    <div className="h-2 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+      <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} />
     </div>
   );
 }
@@ -956,71 +1040,133 @@ function OverviewInner() {
             </p>
           )}
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <SummaryList
-              title="Attendance"
-              rows={[
-                ['Present', s.presentDays],
-                ['Half day', s.halfDays],
-                ['On duty', s.onDutyDays],
-                ['Permission (status)', s.permissionDays],
-                ['Weekly off', s.weeklyOffDays],
-                ['Holiday', s.holidayDays],
-                ['Leave', s.leaveDays],
-                ['Absent', s.absentDays],
-                ['LOP', s.lopDays],
-                ['Missing punch', s.missingPunchDays],
-                ['Out before in ⚠', s.invalidPunchPairDays],
-              ]}
-            />
-            <SummaryList
-              title="Days"
-              rows={[
-                ['Total days', s.totalDays],
-                ['Paid days', s.paidDays],
-                ['LOP days', s.lopDays],
-                ['Biometric days', s.biometricDays],
-                ['App days', s.appDays],
-                ['HRMS days', s.hrmsDays],
-                ['Merged (multi-source) days', s.mergedDays],
-                ['Manual days', s.manualDays],
-                ['Month status', data.monthStatus],
-              ]}
-            />
-            <SummaryList
-              title="Timing"
-              rows={[
-                ['Late come', `${s.lateComeCount} / ${hm(s.lateComeMinutes)}`],
-                ['Early go', `${s.earlyGoCount} / ${hm(s.earlyGoMinutes)}`],
-                ['Shift time', hm(s.shiftMinutes)],
-                ['Working time', hm(s.workingMinutes)],
-                ['Expected working hours', hm(s.expectedWorkingMinutes)],
-                ['Difference', hm(s.workingMinutes - s.expectedWorkingMinutes)],
-              ]}
-            />
-            <SummaryList
-              title="Extra time"
-              rows={[
-                ['Pre extra time', hm(s.preExtraMinutes)],
-                ['Post extra time', hm(s.postExtraMinutes)],
-                ['Pre + post', hm(s.preExtraMinutes + s.postExtraMinutes)],
-                ['System OT', hm(s.otCalculatedMinutes)],
-                ['Approved OT', hm(s.otApprovedMinutes)],
-                ['Pending / rejected', `${s.otPendingCount} / ${s.otRejectedCount}`],
-              ]}
-            />
-            <SummaryList
-              title="Permission"
-              rows={[
-                ['Days with permission', s.permissionRequestDays],
-                ['Approved hours', `${s.permissionApprovedHours.toFixed(2)} h`],
-                ['Pending hours', `${s.permissionPendingHours.toFixed(2)} h`],
-                ['Free allowance', `${s.permissionFreeHours.toFixed(2)} h / month`],
-                ['Balance (free − approved − pending)', `${(s.permissionBalanceHours ?? Math.max(0, s.permissionFreeHours - s.permissionApprovedHours - s.permissionPendingHours)).toFixed(2)} h`],
-                ['Excess (over allowance)', `${s.permissionExcessHours.toFixed(2)} h`],
-              ]}
-            />
-          </div>
+          {(() => {
+            const C = {
+              present: toneColors('success').fg, half: toneColors('warning').fg, onDuty: toneColors('info').fg,
+              permission: toneColors('accent').fg, off: 'var(--text-muted)', holiday: '#8b5cf6',
+              leave: toneColors('info').fg, absent: toneColors('danger').fg, lop: '#b91c1c', missing: toneColors('warning').fg,
+            };
+            const balance = s.permissionBalanceHours ?? Math.max(0, s.permissionFreeHours - s.permissionApprovedHours - s.permissionPendingHours);
+            const diff = s.workingMinutes - s.expectedWorkingMinutes;
+            const usedPermission = s.permissionApprovedHours + s.permissionPendingHours;
+            return (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
+                <MonthSummaryCard
+                  title="Attendance"
+                  icon="attendance"
+                  headline={`${s.presentDays} present`}
+                  headlineSub={`${s.absentDays + s.lopDays} absent / LOP · ${s.missingPunchDays} missing punch`}
+                  visual={
+                    <SegmentBar
+                      parts={[
+                        { label: 'Present', value: s.presentDays, color: C.present },
+                        { label: 'Half day', value: s.halfDays, color: C.half },
+                        { label: 'On duty', value: s.onDutyDays, color: C.onDuty },
+                        { label: 'Permission', value: s.permissionDays, color: C.permission },
+                        { label: 'Leave', value: s.leaveDays, color: C.leave },
+                        { label: 'Weekly off', value: s.weeklyOffDays, color: C.off },
+                        { label: 'Holiday', value: s.holidayDays, color: C.holiday },
+                        { label: 'Absent', value: s.absentDays, color: C.absent },
+                        { label: 'LOP', value: s.lopDays, color: C.lop },
+                        { label: 'Missing punch', value: s.missingPunchDays, color: C.missing },
+                      ]}
+                    />
+                  }
+                  rows={[
+                    { label: 'Present', value: s.presentDays, dot: C.present },
+                    { label: 'Half day', value: s.halfDays, dot: C.half },
+                    { label: 'On duty', value: s.onDutyDays, dot: C.onDuty },
+                    { label: 'Permission (status)', value: s.permissionDays, dot: C.permission },
+                    { label: 'Weekly off', value: s.weeklyOffDays, dot: C.off },
+                    { label: 'Holiday', value: s.holidayDays, dot: C.holiday },
+                    { label: 'Leave', value: s.leaveDays, dot: C.leave },
+                    { label: 'Absent', value: s.absentDays, dot: C.absent, tone: 'danger' },
+                    { label: 'LOP', value: s.lopDays, dot: C.lop, tone: 'danger' },
+                    { label: 'Missing punch', value: s.missingPunchDays, dot: C.missing, tone: 'warning' },
+                    { label: 'Out before in', value: s.invalidPunchPairDays, tone: 'danger', hint: 'Out-punch earlier than the in-punch — needs correction' },
+                  ]}
+                />
+                <MonthSummaryCard
+                  title="Days"
+                  icon="calendar"
+                  headline={`${s.paidDays} / ${s.totalDays}`}
+                  headlineSub={`paid days · month ${String(data.monthStatus).toLowerCase()}`}
+                  visual={
+                    <SegmentBar
+                      parts={[
+                        { label: 'Biometric', value: s.biometricDays, color: toneColors('success').fg },
+                        { label: 'App', value: s.appDays, color: toneColors('info').fg },
+                        { label: 'HRMS', value: s.hrmsDays, color: toneColors('accent').fg },
+                        { label: 'Manual', value: s.manualDays, color: toneColors('warning').fg },
+                      ]}
+                    />
+                  }
+                  rows={[
+                    { label: 'Total days', value: s.totalDays },
+                    { label: 'Paid days', value: s.paidDays, tone: 'success' },
+                    { label: 'LOP days', value: s.lopDays, tone: 'danger' },
+                    { label: 'Biometric days', value: s.biometricDays, dot: toneColors('success').fg },
+                    { label: 'App days', value: s.appDays, dot: toneColors('info').fg },
+                    { label: 'HRMS days', value: s.hrmsDays, dot: toneColors('accent').fg },
+                    { label: 'Manual days', value: s.manualDays, dot: toneColors('warning').fg },
+                    { label: 'Merged (multi-source)', value: s.mergedDays },
+                    { label: 'Month status', value: String(data.monthStatus), muted: false },
+                  ]}
+                />
+                <MonthSummaryCard
+                  title="Timing"
+                  icon="clock"
+                  headline={hm(s.workingMinutes)}
+                  headlineSub={`worked of ${hm(s.expectedWorkingMinutes)} expected`}
+                  visual={<ProgressBar value={s.workingMinutes} max={s.expectedWorkingMinutes} color={diff < 0 ? toneColors('warning').fg : toneColors('success').fg} />}
+                  rows={[
+                    { label: 'Late come', value: s.lateComeCount ? `${s.lateComeCount} d · ${hm(s.lateComeMinutes)}` : 0, tone: 'warning', hint: 'After the shift grace' },
+                    { label: 'Early go', value: s.earlyGoCount ? `${s.earlyGoCount} d · ${hm(s.earlyGoMinutes)}` : 0, tone: 'warning' },
+                    { label: 'Shift time', value: hm(s.shiftMinutes) },
+                    { label: 'Working time', value: hm(s.workingMinutes) },
+                    { label: 'Expected hours', value: hm(s.expectedWorkingMinutes) },
+                    { label: 'Difference', value: `${diff > 0 ? '+' : ''}${hm(diff)}`, tone: diff < 0 ? 'danger' : 'success', muted: diff === 0 },
+                  ]}
+                />
+                <MonthSummaryCard
+                  title="Extra time"
+                  icon="star"
+                  headline={hm(s.preExtraMinutes + s.postExtraMinutes)}
+                  headlineSub={`before + after shift · ${hm(s.otApprovedMinutes)} OT approved`}
+                  visual={
+                    <SegmentBar
+                      parts={[
+                        { label: 'Before shift', value: s.preExtraMinutes, color: toneColors('info').fg },
+                        { label: 'After shift', value: s.postExtraMinutes, color: toneColors('accent').fg },
+                      ]}
+                    />
+                  }
+                  rows={[
+                    { label: 'Before shift', value: hm(s.preExtraMinutes), dot: toneColors('info').fg },
+                    { label: 'After shift', value: hm(s.postExtraMinutes), dot: toneColors('accent').fg },
+                    { label: 'System OT', value: hm(s.otCalculatedMinutes) },
+                    { label: 'Approved OT', value: hm(s.otApprovedMinutes), tone: 'success' },
+                    { label: 'Pending / rejected', value: `${s.otPendingCount} / ${s.otRejectedCount}`, tone: s.otPendingCount ? 'warning' : 'default' },
+                  ]}
+                />
+                <MonthSummaryCard
+                  title="Permission"
+                  icon="approval"
+                  headline={`${balance.toFixed(2)} h`}
+                  headlineSub={`left of ${s.permissionFreeHours.toFixed(2)} h free this month`}
+                  visual={<ProgressBar value={usedPermission} max={s.permissionFreeHours} color={s.permissionExcessHours > 0 ? toneColors('danger').fg : toneColors('accent').fg} />}
+                  rows={[
+                    { label: 'Days with permission', value: s.permissionRequestDays },
+                    { label: 'Approved', value: `${s.permissionApprovedHours.toFixed(2)} h`, tone: 'success' },
+                    { label: 'Pending', value: `${s.permissionPendingHours.toFixed(2)} h`, tone: 'warning' },
+                    { label: 'Free allowance', value: `${s.permissionFreeHours.toFixed(2)} h / month`, muted: false },
+                    { label: 'Balance', value: `${balance.toFixed(2)} h`, muted: false, hint: 'Free allowance − approved − pending' },
+                    { label: 'Excess (over allowance)', value: `${s.permissionExcessHours.toFixed(2)} h`, tone: 'danger' },
+                  ]}
+                />
+              </div>
+            );
+          })()}
         </>
       )}
     </div>

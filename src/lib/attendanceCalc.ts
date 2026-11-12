@@ -45,6 +45,25 @@ export function deriveAttendanceStatus(workingMinutes: number): PunchDerivedStat
 }
 
 /**
+ * The grace a day's late arrival is measured against — the same rule LOM
+ * uses (computeLomMinutes): the shift's grace, else the company's LOM
+ * "grace minutes exempt", else 0.
+ */
+export function graceFor(shift: { graceMinutes: number } | null | undefined, lomConfig: { graceMinutesExempt: number } | null | undefined): number {
+  return shift?.graceMinutes ?? lomConfig?.graceMinutesExempt ?? 0;
+}
+
+/**
+ * Late-in to SHOW: the stored late minutes (punch-in minus shift start) less
+ * the grace. 09:44 on a 09:30 shift with 10 min grace → 4 min; within grace
+ * → 0 (not late). Display only — the stored lateMinutes stays the raw figure,
+ * which LOM and payroll take grace off themselves.
+ */
+export function lateAfterGrace(lateMinutes: number | null | undefined, graceMinutes: number): number {
+  return Math.max(0, (lateMinutes || 0) - Math.max(0, graceMinutes || 0));
+}
+
+/**
  * Parse "HH:mm" into minutes from midnight.
  */
 export function parseShiftTime(t: string): number {

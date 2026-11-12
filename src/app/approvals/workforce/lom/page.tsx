@@ -25,6 +25,8 @@ interface LomRow {
   id: number;
   date: string;
   lateMinutes: number;
+  /** Late-in after the shift grace (from the API). */
+  lateAfterGraceMinutes?: number;
   earlyOutMinutes: number;
   lomApprovedMinutes: number | null;
   lomApprovalStatus: string | null;
@@ -215,13 +217,13 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
           <span style={{ color: 'var(--text-muted)' }}>—</span>
         ),
     },
-    { key: 'lateMinutes', label: 'Late', render: (r) => <MinutesChip minutes={r.lateMinutes} tone="warning" /> },
+    { key: 'lateMinutes', label: 'Late', render: (r) => <MinutesChip minutes={r.lateAfterGraceMinutes ?? r.lateMinutes} tone="warning" /> },
     { key: 'earlyOutMinutes', label: 'Early Out', render: (r) => <MinutesChip minutes={r.earlyOutMinutes} tone="danger" /> },
     {
       key: '_total',
       label: 'Total',
       className: 'text-right',
-      render: (r) => <span className="font-semibold tabular-nums">{formatMinutes(r.lateMinutes + r.earlyOutMinutes)}</span>,
+      render: (r) => <span className="font-semibold tabular-nums">{formatMinutes((r.lateAfterGraceMinutes ?? r.lateMinutes) + r.earlyOutMinutes)}</span>,
     },
     ...(status === 'approved'
       ? [{
@@ -327,7 +329,7 @@ export default function LomApprovalPage() {
 
   const kpi = useMemo(() => {
     const pending = rowsByStatus.pending;
-    const late = pending.reduce((a, r) => a + r.lateMinutes, 0);
+    const late = pending.reduce((a, r) => a + (r.lateAfterGraceMinutes ?? r.lateMinutes), 0);
     const early = pending.reduce((a, r) => a + r.earlyOutMinutes, 0);
     const approvedMin = rowsByStatus.approved.reduce((a, r) => a + (r.lomApprovedMinutes ?? 0), 0);
     return { pendingCount: pending.length, late, early, approvedMin, approvedCount: rowsByStatus.approved.length };

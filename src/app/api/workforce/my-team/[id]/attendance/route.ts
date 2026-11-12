@@ -9,6 +9,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { loadLateAfterGrace } from '@/lib/lateGrace';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -46,6 +47,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     where: { id: employeeId, deletedAt: null },
     select: {
       id: true,
+      companyId: true,
       oldEmployeeCode: true,
       firstName: true,
       lastName: true,
@@ -72,6 +74,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         workingMinutes: true,
         lateMinutes: true,
         earlyOutMinutes: true,
+        shiftMasterId: true,
         shiftMaster: { select: { code: true, name: true } },
       },
       orderBy: { date: 'asc' },
@@ -83,6 +86,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     }),
   ]);
 
+  // Late-in shown after the shift grace (same rule as LOM).
+  const lateShown = await loadLateAfterGrace(employee.companyId, days.map((d) => d.shiftMasterId));
+  const shownDays = days.map((d) => ({ ...d, lateMinutes: lateShown(d.lateMinutes, d.shiftMasterId) }));
+
   return NextResponse.json({
     employee: {
       id: employee.id,
@@ -93,7 +100,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     },
     year,
     month,
-    days,
+    days: shownDays,
     leaveByType: leaveBalances.map((b) => ({
       leaveMasterId: b.leaveMaster.id,
       name: b.leaveMaster.name,

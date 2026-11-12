@@ -18,7 +18,7 @@ import { findLinkedLeaveDates, linkedLeaveMessage } from '@/lib/leave/leaveDays'
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshMonthlySummary, resolveEmployeeShiftConfig, resolveDailyShiftWithOverride } from '@/lib/biometricConversion';
 import { dailyAttendanceSchema } from '@/lib/validations/workforce';
-import { computeLomMinutes, computeOtPayableMinutes, computeAttendanceMetrics, parseShiftTime } from '@/lib/attendanceCalc';
+import { computeLomMinutes, computeOtPayableMinutes, computeAttendanceMetrics, parseShiftTime, graceFor, lateAfterGrace } from '@/lib/attendanceCalc';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
 import { buildWeeklyOffResolver, buildHolidayLookup, workedDayFlags } from '@/lib/weeklyOff';
 import { istWallClock, utcMidnight } from '@/lib/attendancePunch';
@@ -216,8 +216,10 @@ export async function GET(request: NextRequest) {
     );
     const otEligible = otEligibleByEmp.get(r.employeeId) ?? false;
     const pc = photoCheckByEmp.get(r.employeeId);
+    // Late-in shown on screen: the stored (raw) late minus the shift grace. lateMinutes stays raw for editing.
+    const lateAfterGraceMinutes = lateAfterGrace(r.lateMinutes, graceFor(shift, lomConfig));
     return {
-      ...rest, lomMinutes, otPayableMinutes: otEligible ? otPayableMinutes : 0, otEligible, permissionExcusedMinutes,
+      ...rest, lomMinutes, lateAfterGraceMinutes, otPayableMinutes: otEligible ? otPayableMinutes : 0, otEligible, permissionExcusedMinutes,
       inPhotoCheck: pc?.inPhotoCheck ?? null, inPhotoScore: pc?.inPhotoScore ?? null,
       outPhotoCheck: pc?.outPhotoCheck ?? null, outPhotoScore: pc?.outPhotoScore ?? null,
     };

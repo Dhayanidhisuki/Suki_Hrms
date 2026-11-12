@@ -11,6 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { loadLateAfterGrace } from '@/lib/lateGrace';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId, listAllReports } from '@/lib/reportingManager';
 import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
@@ -99,6 +100,7 @@ export async function GET(request: NextRequest) {
     otMinutesCalculated: true,
     otMinutesApproved: true,
     otApprovalStatus: true,
+    shiftMasterId: true,
     shiftMaster: { select: { code: true, name: true } },
   } as const;
 
@@ -269,6 +271,9 @@ export async function GET(request: NextRequest) {
   const spanDays = (rows: { fromDate: Date; toDate: Date }[]) =>
     rows.reduce((acc, r) => acc + Math.max(0, Math.round((r.toDate.getTime() - r.fromDate.getTime()) / 86400000) + 1), 0);
 
+    // Late-in shown after the shift grace (same rule as LOM).
+    const lateShown = await loadLateAfterGrace(scope.companyId, [...monthDays.map((d) => d.shiftMasterId), today?.shiftMasterId]);
+
     return NextResponse.json({
       profile: {
         employeeCode: employee.employeeCode,
@@ -297,11 +302,11 @@ export async function GET(request: NextRequest) {
           : null,
         reportingManagerCode: employee.reportingManager?.employeeCode ?? null,
       },
-      today,
+      today: today ? { ...today, lateMinutes: lateShown(today.lateMinutes, today.shiftMasterId) } : today,
       month: {
         year,
         month,
-        days: monthDays.map((d) => ({ ...d, requestLabel: dayLabel.get(dKey(d.date)) ?? null })),
+        days: monthDays.map((d) => ({ ...d, lateMinutes: lateShown(d.lateMinutes, d.shiftMasterId), requestLabel: dayLabel.get(dKey(d.date)) ?? null })),
         summary: monthSummary,
       },
       leaveBalances: leaveBalances.map((b) => ({

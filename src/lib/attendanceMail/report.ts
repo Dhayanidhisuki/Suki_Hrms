@@ -23,7 +23,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
-import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime } from '@/lib/attendanceCalc';
+import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime, graceFor, lateAfterGrace } from '@/lib/attendanceCalc';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
 import { buildHolidayLookup, buildWeeklyOffResolver } from '@/lib/weeklyOff';
 import { istWallClock, utcMidnight } from '@/lib/attendancePunch';
@@ -51,6 +51,7 @@ export interface DayCell {
   inTime: string | null; // HH:mm (IST)
   outTime: string | null;
   workedMinutes: number;
+  /** Late-in after the shift grace. */
   lateMinutes: number;
   earlyOutMinutes: number;
   otPayableMinutes: number;
@@ -258,7 +259,8 @@ export async function buildAttendanceRange(
         inTime: hhmm(r?.inTime ?? null),
         outTime: hhmm(r?.outTime ?? null),
         workedMinutes: r?.workingMinutes ?? 0,
-        lateMinutes: r?.lateMinutes ?? 0,
+        // Late-in after the shift grace (same rule as LOM), as the screens show it.
+        lateMinutes: lateAfterGrace(r?.lateMinutes, graceFor(shift, lomLite)),
         earlyOutMinutes: r?.earlyOutMinutes ?? 0,
         otPayableMinutes: ot,
         lomMinutes: lom,

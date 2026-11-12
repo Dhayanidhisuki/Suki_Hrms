@@ -710,7 +710,8 @@ export function AttendanceOverviewChart({
             throw new Error(body.error ?? `Request failed (${res.status})`);
           }
           const json = await res.json();
-          return (json.data ?? []) as DailyApiRow[];
+          // Late-in after the shift grace, as Daily Attendance shows it.
+          return ((json.data ?? []) as Array<DailyApiRow & { lateAfterGraceMinutes?: number }>).map((r) => ({ ...r, lateMinutes: r.lateAfterGraceMinutes ?? r.lateMinutes }));
         })
       )
     )

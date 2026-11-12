@@ -519,8 +519,11 @@ function OverviewDashboardInner() {
     setDrill({ ...base, columns, rows: null, loading: true });
     fetch(`/api/workforce/attendance/daily?date=${todayIso}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((j: { data?: Row[] }) => {
-        const rows = (j.data ?? []).filter((r) => r.inTime && (!orgMatch || (!!r.employee && orgMatch(r.employee.employeeCode))));
+      .then((j: { data?: Array<Row & { lateAfterGraceMinutes?: number }> }) => {
+        const rows = (j.data ?? [])
+          .filter((r) => r.inTime && (!orgMatch || (!!r.employee && orgMatch(r.employee.employeeCode))))
+          // Late-in after the shift grace, as Daily Attendance shows it.
+          .map((r) => ({ ...r, lateMinutes: r.lateAfterGraceMinutes ?? r.lateMinutes }));
         setDrill({ ...base, columns, rows });
       })
       .catch((e) => setDrill({ ...base, columns, rows: [], error: e instanceof Error ? e.message : 'Could not load attendance' }));

@@ -25,7 +25,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveEmployeeShiftConfig, resolveDailyShift } from '@/lib/biometricConversion';
-import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime } from '@/lib/attendanceCalc';
+import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime, graceFor, lateAfterGrace } from '@/lib/attendanceCalc';
 import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
 
 const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -248,7 +248,8 @@ export async function GET(request: NextRequest) {
       shiftMinutes: rec || shiftStart !== null ? shift.standardMinutes : 0,
       shiftStartMinutes: shiftStart,
       workingMinutes: rec?.workingMinutes ?? 0,
-      lateMinutes: rec?.lateMinutes ?? 0,
+      // Late-in after the shift grace (same rule as LOM); the late count / minutes below follow it.
+      lateMinutes: lateAfterGrace(rec?.lateMinutes, graceFor(shiftMasterForCalc, lomCfg)),
       earlyOutMinutes: rec?.earlyOutMinutes ?? 0,
       preExtraMinutes,
       postExtraMinutes,

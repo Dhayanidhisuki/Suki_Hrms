@@ -15,6 +15,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { loadLateAfterGrace } from '@/lib/lateGrace';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
@@ -98,6 +99,9 @@ export async function GET(request: NextRequest) {
   });
   const summaryByEmp = new Map(summaries.map((s) => [s.employeeId, s]));
 
+  // Late-in shown after the shift grace (same rule as LOM).
+  const lateShown = await loadLateAfterGrace(scope.companyId, dailyRecords.map((d) => d.shiftMasterId));
+
   // ── Build per-employee rows ──
   const rows = employees.map((emp) => {
     const jobInfo = emp.jobInfos[0];
@@ -116,7 +120,7 @@ export async function GET(request: NextRequest) {
       outTime: d.outTime ? d.outTime.toISOString().slice(11, 19) : '—',
       workingMinutes: d.workingMinutes,
       workingHours: Number((d.workingMinutes / 60).toFixed(2)),
-      lateMinutes: d.lateMinutes,
+      lateMinutes: lateShown(d.lateMinutes, d.shiftMasterId),
       earlyOutMinutes: d.earlyOutMinutes,
       otMinutesCalculated: d.otMinutesCalculated,
       otMinutesApproved: d.otMinutesApproved ? Number(d.otMinutesApproved) : null,
@@ -146,7 +150,8 @@ export async function GET(request: NextRequest) {
         leaveDays: Number(summary.leaveDays),
         lopDays: Number(summary.lopDays),
         otMinutesTotal: summary.otMinutesTotal,
-        lateMinutesTotal: summary.lateMinutesTotal,
+        // After-grace late, summed from the days below (the stored total adds up raw late minutes).
+        lateMinutesTotal: dailyBreakdown.reduce((a, d) => a + d.lateMinutes, 0),
         earlyOutMinutesTotal: summary.earlyOutMinutesTotal,
         holidayWorkedDays: summary.holidayWorkedDays,
         permissionHours: Number(summary.permissionHours),

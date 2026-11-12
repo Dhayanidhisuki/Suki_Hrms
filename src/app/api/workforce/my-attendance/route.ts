@@ -7,6 +7,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { loadLateAfterGrace } from '@/lib/lateGrace';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 
@@ -50,6 +51,7 @@ export async function GET(request: NextRequest) {
         otApprovalStatus: true,
         lomApprovalStatus: true,
         lomApprovedMinutes: true,
+        shiftMasterId: true,
         shiftMaster: { select: { code: true, name: true } },
       },
       orderBy: { date: 'asc' },
@@ -83,12 +85,19 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // Late-in is shown after the shift grace (same rule as LOM).
+  const lateShown = await loadLateAfterGrace(scope.companyId, days.map((d) => d.shiftMasterId));
   const daysWithLeaveFlag = days.map((d) => {
     const applied = leaveByDate.get(d.date.toISOString().slice(0, 10));
+    const day = { ...d, lateMinutes: lateShown(d.lateMinutes, d.shiftMasterId) };
     return d.status === 'Present' && applied
-      ? { ...d, appliedLeave: applied }
-      : { ...d, appliedLeave: null };
+      ? { ...day, appliedLeave: applied }
+      : { ...day, appliedLeave: null };
   });
 
-  return NextResponse.json({ data: daysWithLeaveFlag, summary });
+  // The stored monthly total adds up raw late minutes; show the after-grace total instead, matching the days above.
+  const shownSummary = summary
+    ? { ...summary, lateMinutesTotal: daysWithLeaveFlag.reduce((a, d) => a + (d.lateMinutes || 0), 0) }
+    : summary;
+  return NextResponse.json({ data: daysWithLeaveFlag, summary: shownSummary });
 }
