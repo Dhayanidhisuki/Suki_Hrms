@@ -26,6 +26,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveEmployeeShiftConfig, resolveDailyShift } from '@/lib/biometricConversion';
 import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime, graceFor, lateShownMinutes } from '@/lib/attendanceCalc';
+import { effectivePermissionHours } from '@/lib/permissionUsage';
 import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
 
 const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -142,6 +143,7 @@ export async function GET(request: NextRequest) {
         fromTime: true,
         toTime: true,
         hours: true,
+        usedHours: true,
         reason: true,
         status: true,
       },
@@ -160,15 +162,18 @@ export async function GET(request: NextRequest) {
     const iso = p.date.toISOString().slice(0, 10);
     const entry = permissionByIso.get(iso) ?? { approvedHours: 0, pendingHours: 0, status: 'rejected', entries: [] };
     const hours = Number(p.hours);
+    // An approved request counts what the punches show was used; the rest went back to the allowance.
+    const used = effectivePermissionHours(p);
     if (p.status === 'approved') {
-      entry.approvedHours += hours;
+      entry.approvedHours += used;
       entry.status = 'approved';
     } else if (p.status === 'pending_manager' || p.status === 'pending_hr') {
       entry.pendingHours += hours;
       if (entry.status !== 'approved') entry.status = 'pending';
     }
+    const usedNote = p.status === 'approved' && p.usedHours != null && used < hours ? ` · used ${used.toFixed(2)} h, ${(hours - used).toFixed(2)} h given back` : '';
     entry.entries.push(
-      `${wallClock(p.fromTime)}–${wallClock(p.toTime)} · ${hours.toFixed(2)} h · ${p.status}${p.reason ? ` · ${p.reason}` : ''}`
+      `${wallClock(p.fromTime)}–${wallClock(p.toTime)} · ${hours.toFixed(2)} h · ${p.status}${usedNote}${p.reason ? ` · ${p.reason}` : ''}`
     );
     permissionByIso.set(iso, entry);
   }
@@ -182,7 +187,7 @@ export async function GET(request: NextRequest) {
   }
   const permissionApprovedHours = permissionRequests
     .filter((p) => p.status === 'approved')
-    .reduce((acc, p) => acc + Number(p.hours), 0);
+    .reduce((acc, p) => acc + effectivePermissionHours(p), 0);
   const permissionPendingHours = permissionRequests
     .filter((p) => p.status === 'pending_manager' || p.status === 'pending_hr')
     .reduce((acc, p) => acc + Number(p.hours), 0);

@@ -28,6 +28,7 @@ import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { chainStart, chainQueueStages } from '@/lib/approvalChainEngine';
 import { permissionRequestSchema } from '@/lib/validations/workforce';
 import { getFreeHoursPerMonth, getFreeHoursPerMonthForEmployee, isPermissionRequestAllowed } from '@/lib/permissionPolicy';
+import { effectivePermissionHours } from '@/lib/permissionUsage';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
@@ -64,7 +65,8 @@ export async function GET(request: NextRequest) {
     const thisMonth = data.filter(
       (r) => r.date >= monthStart && r.date < monthEnd && ['pending_manager', 'pending_hr', 'approved'].includes(r.status)
     );
-    const approvedHours = thisMonth.filter((r) => r.status === 'approved').reduce((sum, r) => sum + Number(r.hours), 0);
+    // Approved requests count what was actually used once the day's punches settled them (permissionUsage.ts).
+    const approvedHours = thisMonth.filter((r) => r.status === 'approved').reduce((sum, r) => sum + effectivePermissionHours(r), 0);
     const pendingHours = thisMonth.filter((r) => r.status !== 'approved').reduce((sum, r) => sum + Number(r.hours), 0);
     const usedHours = approvedHours + pendingHours;
 
@@ -198,10 +200,11 @@ export async function POST(request: NextRequest) {
         date: { gte: monthStart, lt: monthEnd },
         status: { in: ['pending_manager', 'pending_hr', 'approved'] },
       },
-      select: { hours: true },
+      select: { hours: true, usedHours: true },
     }),
   ]);
-  const usedHours = claimed.reduce((sum, r) => sum + Number(r.hours), 0);
+  // Settled approved requests hold only what was used; the rest is back in the balance.
+  const usedHours = claimed.reduce((sum, r) => sum + effectivePermissionHours(r), 0);
   const remainingHours = Math.round(Math.max(0, freeHoursPerMonth - usedHours) * 100) / 100;
   if (hours > remainingHours) {
     return NextResponse.json(

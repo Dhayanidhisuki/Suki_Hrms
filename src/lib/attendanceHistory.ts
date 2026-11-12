@@ -15,6 +15,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { chainStart } from './approvalChainEngine';
 import { compOffCandidateFor } from './compOffCandidate';
+import { settlePermissionUsage } from './permissionUsage';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -407,6 +408,8 @@ export async function upsertDailyAttendanceWithHistory(
         createdByUserId: actor.userId,
       },
     });
+    // The day's approved permission gives back what the punches show wasn't needed.
+    await settlePermissionUsage(db, employeeId, date);
     return { outcome: 'created' };
   }
 
@@ -454,5 +457,7 @@ export async function upsertDailyAttendanceWithHistory(
     },
   });
 
+  // A changed punch re-settles the day's approved permission.
+  await settlePermissionUsage(db, employeeId, date);
   return { outcome: 'updated' };
 }

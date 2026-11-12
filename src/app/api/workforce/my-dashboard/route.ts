@@ -12,6 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { loadLateAfterGrace } from '@/lib/lateGrace';
+import { effectivePermissionHours } from '@/lib/permissionUsage';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId, listAllReports } from '@/lib/reportingManager';
 import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
@@ -258,10 +259,11 @@ export async function GET(request: NextRequest) {
         date: { gte: permMonthStart, lt: permMonthEnd },
         status: { in: ['pending_manager', 'pending_hr', 'approved'] },
       },
-      select: { hours: true, status: true },
+      select: { hours: true, usedHours: true, status: true },
     }),
   ]);
-  const permApproved = permRequests.filter((r) => r.status === 'approved').reduce((s, r) => s + Number(r.hours), 0);
+  // Approved requests count only what was used once settled (permissionUsage.ts).
+  const permApproved = permRequests.filter((r) => r.status === 'approved').reduce((s, r) => s + effectivePermissionHours(r), 0);
   const permPending = permRequests.filter((r) => r.status !== 'approved').reduce((s, r) => s + Number(r.hours), 0);
   const permUsed = permApproved + permPending;
 

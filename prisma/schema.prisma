@@ -3678,6 +3678,15 @@ model PermissionRequest {
   exceedsAllowance Boolean @default(false)
   excessHours      Decimal @default(0) @db.Decimal(4, 2)
 
+  // Hours of this APPROVED request actually needed, worked out from the
+  // day's punches (src/lib/permissionUsage.ts, rule agreed 2026-11-12): a
+  // morning permission uses only the lateness beyond grace it covers, an
+  // evening one only the early exit it covers; the rest goes back to the
+  // monthly allowance. NULL = not settled yet (no punch, pending, mid-day
+  // permission) → the applied `hours` count in full.
+  usedHours        Decimal?  @db.Decimal(4, 2)
+  usageSettledAt   DateTime?
+
   appliedAt DateTime @default(now())
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

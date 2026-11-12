@@ -52,6 +52,7 @@ import { notifyLeaveConflict, type LeaveConflictNotice } from './ess/notifyReque
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from './weeklyOff';
 import type { BiometricAttendanceImport } from '@prisma/client';
 import { getFreeHoursPerMonthForEmployee } from './permissionPolicy';
+import { effectivePermissionHours } from './permissionUsage';
 import { appMergeEnabled, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
 import { parseShiftTime, HALF_DAY_THRESHOLD_MINUTES, lateOffsetByStayingBack } from './attendanceCalc';
 
@@ -628,8 +629,9 @@ export async function refreshMonthlySummary(employeeId: number, year: number, mo
 
   // Sum all approved permission hours for the month, then subtract the free
   // allowance to get excess hours. Convert excess to LOP days (8 hrs = 1 day).
+  // Settled requests count only the hours actually used (permissionUsage.ts).
   const totalPermissionHours = permissionRequests.reduce(
-    (sum, p) => sum + Number(p.hours), 0
+    (sum, p) => sum + effectivePermissionHours(p), 0
   );
   const excessHours = Math.max(0, totalPermissionHours - freeHoursPerMonth);
   const permissionLopDays = excessHours / 8; // 8 hours = 1 LOP day
