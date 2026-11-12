@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeLomMinutes, graceFor, lateAfterGrace, lateChargedAfterStayBack } from './attendanceCalc';
+import { computeLomMinutes, graceFor, lateAfterGrace, lateChargedAfterStayBack, lateShownMinutes, permissionOverlapWithLate } from './attendanceCalc';
 
 describe('late-in after grace', () => {
   it('takes the shift grace off the raw late minutes', () => {
@@ -34,5 +34,23 @@ describe('partial make-up (agreed 2026-11-12)', () => {
   });
   it('no credit when the employee also left early', () => {
     expect(computeLomMinutes(100, 20, shift, null, 0, 420)).toBe(110);
+  });
+});
+
+describe('late-in after approved permission', () => {
+  const start = 9 * 60 + 30; // 09:30 shift start
+  const morning = [{ from: 9 * 60 + 30, to: 10 * 60 }]; // 09:30–10:00
+  it('morning permission 09:30–10:00 covers the late window', () => {
+    expect(lateShownMinutes(30, 10, start, morning)).toBe(0); // in 10:00
+    expect(lateShownMinutes(40, 10, start, morning)).toBe(0); // in 10:10
+    expect(lateShownMinutes(45, 10, start, morning)).toBe(5); // in 10:15
+    expect(lateShownMinutes(70, 10, start, morning)).toBe(30); // in 10:40
+  });
+  it('evening permission does not hide morning lateness', () => {
+    expect(lateShownMinutes(30, 10, start, [{ from: 17 * 60 + 30, to: 18 * 60 + 30 }])).toBe(20);
+  });
+  it('only the overlap counts; no shift start → grace only', () => {
+    expect(permissionOverlapWithLate(start, 20, [{ from: 9 * 60 + 40, to: 10 * 60 + 30 }])).toBe(10);
+    expect(lateShownMinutes(30, 10, null, morning)).toBe(20);
   });
 });

@@ -25,7 +25,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveEmployeeShiftConfig, resolveDailyShift } from '@/lib/biometricConversion';
-import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime, graceFor, lateAfterGrace } from '@/lib/attendanceCalc';
+import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime, graceFor, lateShownMinutes } from '@/lib/attendanceCalc';
 import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
 
 const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -172,6 +172,14 @@ export async function GET(request: NextRequest) {
     );
     permissionByIso.set(iso, entry);
   }
+  // Approved permission windows per day (minutes from midnight), for late-in shown after permission.
+  const approvedWindowsByIso = new Map<string, Array<{ from: number; to: number }>>();
+  for (const p of permissionRequests) {
+    if (p.status !== 'approved') continue;
+    const iso = p.date.toISOString().slice(0, 10);
+    const w = { from: p.fromTime.getUTCHours() * 60 + p.fromTime.getUTCMinutes(), to: p.toTime.getUTCHours() * 60 + p.toTime.getUTCMinutes() };
+    approvedWindowsByIso.set(iso, [...(approvedWindowsByIso.get(iso) ?? []), w]);
+  }
   const permissionApprovedHours = permissionRequests
     .filter((p) => p.status === 'approved')
     .reduce((acc, p) => acc + Number(p.hours), 0);
@@ -248,8 +256,9 @@ export async function GET(request: NextRequest) {
       shiftMinutes: rec || shiftStart !== null ? shift.standardMinutes : 0,
       shiftStartMinutes: shiftStart,
       workingMinutes: rec?.workingMinutes ?? 0,
-      // Late-in after the shift grace (same rule as LOM); the late count / minutes below follow it.
-      lateMinutes: lateAfterGrace(rec?.lateMinutes, graceFor(shiftMasterForCalc, lomCfg)),
+      // Late-in after the shift grace and approved permission inside the late window (same order as
+      // LOM); the late count / minutes below follow it.
+      lateMinutes: lateShownMinutes(rec?.lateMinutes, graceFor(shiftMasterForCalc, lomCfg), shiftStart, approvedWindowsByIso.get(iso) ?? []),
       earlyOutMinutes: rec?.earlyOutMinutes ?? 0,
       preExtraMinutes,
       postExtraMinutes,

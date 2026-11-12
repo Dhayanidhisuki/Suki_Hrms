@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
     orderBy: { date: 'asc' },
   });
 
-  // Late-in to show: after the shift grace (same rule as LOM). lateMinutes stays the raw figure.
-  const lateShown = await loadLateAfterGrace(scope.companyId, data.map((r) => r.shiftMasterId));
-  return NextResponse.json({ data: data.map((r) => ({ ...r, lateAfterGraceMinutes: lateShown(r.lateMinutes, r.shiftMasterId) })) });
+  // Late-in to show: after the shift grace and approved permission (same order as LOM). lateMinutes stays the raw figure.
+  const lateShown = await loadLateAfterGrace(scope.companyId, data);
+  return NextResponse.json({ data: data.map((r) => ({ ...r, lateAfterGraceMinutes: lateShown(r) })) });
 }

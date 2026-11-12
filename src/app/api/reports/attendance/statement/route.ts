@@ -99,8 +99,8 @@ export async function GET(request: NextRequest) {
   });
   const summaryByEmp = new Map(summaries.map((s) => [s.employeeId, s]));
 
-  // Late-in shown after the shift grace (same rule as LOM).
-  const lateShown = await loadLateAfterGrace(scope.companyId, dailyRecords.map((d) => d.shiftMasterId));
+  // Late-in shown after the shift grace and approved permission (same order as LOM).
+  const lateShown = await loadLateAfterGrace(scope.companyId, dailyRecords);
 
   // ── Build per-employee rows ──
   const rows = employees.map((emp) => {
@@ -120,7 +120,7 @@ export async function GET(request: NextRequest) {
       outTime: d.outTime ? d.outTime.toISOString().slice(11, 19) : '—',
       workingMinutes: d.workingMinutes,
       workingHours: Number((d.workingMinutes / 60).toFixed(2)),
-      lateMinutes: lateShown(d.lateMinutes, d.shiftMasterId),
+      lateMinutes: lateShown(d),
       earlyOutMinutes: d.earlyOutMinutes,
       otMinutesCalculated: d.otMinutesCalculated,
       otMinutesApproved: d.otMinutesApproved ? Number(d.otMinutesApproved) : null,

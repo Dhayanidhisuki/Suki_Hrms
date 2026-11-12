@@ -271,8 +271,9 @@ export async function GET(request: NextRequest) {
   const spanDays = (rows: { fromDate: Date; toDate: Date }[]) =>
     rows.reduce((acc, r) => acc + Math.max(0, Math.round((r.toDate.getTime() - r.fromDate.getTime()) / 86400000) + 1), 0);
 
-    // Late-in shown after the shift grace (same rule as LOM).
-    const lateShown = await loadLateAfterGrace(scope.companyId, [...monthDays.map((d) => d.shiftMasterId), today?.shiftMasterId]);
+    // Late-in shown after the shift grace and approved permission (same order as LOM).
+    const own = (d: { date: Date; shiftMasterId: number | null; lateMinutes: number }) => ({ ...d, employeeId: ownEmployeeId });
+    const lateShown = await loadLateAfterGrace(scope.companyId, [...monthDays.map(own), ...(today ? [own(today)] : [])]);
 
     return NextResponse.json({
       profile: {
@@ -302,11 +303,11 @@ export async function GET(request: NextRequest) {
           : null,
         reportingManagerCode: employee.reportingManager?.employeeCode ?? null,
       },
-      today: today ? { ...today, lateMinutes: lateShown(today.lateMinutes, today.shiftMasterId) } : today,
+      today: today ? { ...today, lateMinutes: lateShown(own(today)) } : today,
       month: {
         year,
         month,
-        days: monthDays.map((d) => ({ ...d, lateMinutes: lateShown(d.lateMinutes, d.shiftMasterId), requestLabel: dayLabel.get(dKey(d.date)) ?? null })),
+        days: monthDays.map((d) => ({ ...d, lateMinutes: lateShown(own(d)), requestLabel: dayLabel.get(dKey(d.date)) ?? null })),
         summary: monthSummary,
       },
       leaveBalances: leaveBalances.map((b) => ({

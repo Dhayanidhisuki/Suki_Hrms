@@ -64,6 +64,53 @@ export function lateAfterGrace(lateMinutes: number | null | undefined, graceMinu
 }
 
 /**
+ * Minutes of APPROVED permission that fall inside the late window — from the
+ * shift start to the punch-in. Morning permission 09:30–10:00 on a 09:30 shift
+ * covers up to 30 late minutes; an evening 17:30–18:30 permission covers none
+ * (it excuses an early exit, not lateness). Times are minutes from midnight,
+ * as the wall-clock times are stored; a window across midnight (night shift)
+ * is matched on either side of it.
+ */
+export function permissionOverlapWithLate(
+  shiftStartMinutes: number,
+  lateMinutes: number,
+  windows: Array<{ from: number; to: number }>,
+): number {
+  const late = Math.max(0, lateMinutes || 0);
+  if (!late || !windows.length) return 0;
+  const start = shiftStartMinutes;
+  const end = shiftStartMinutes + late;
+  let covered = 0;
+  for (const w of windows) {
+    let best = 0;
+    for (const shift of [0, 1440, -1440]) {
+      const from = w.from + shift;
+      const to = (w.to < w.from ? w.to + 1440 : w.to) + shift;
+      best = Math.max(best, Math.max(0, Math.min(to, end) - Math.max(from, start)));
+    }
+    covered += best;
+  }
+  return Math.min(late, covered);
+}
+
+/**
+ * Late-in to SHOW: raw late − grace − approved permission inside the late
+ * window, never below 0. In 10:00 on a 09:30 shift (grace 10) with 09:30–10:00
+ * approved → 30 − 10 − 30 = 0; in 10:15 → 45 − 10 − 30 = 5. Same order as LOM
+ * (grace first, then permission). Display only.
+ */
+export function lateShownMinutes(
+  lateMinutes: number | null | undefined,
+  graceMinutes: number,
+  shiftStartMinutes: number | null,
+  permissionWindows: Array<{ from: number; to: number }>,
+): number {
+  const afterGrace = lateAfterGrace(lateMinutes, graceMinutes);
+  if (!afterGrace || shiftStartMinutes == null) return afterGrace;
+  return Math.max(0, afterGrace - permissionOverlapWithLate(shiftStartMinutes, lateMinutes || 0, permissionWindows));
+}
+
+/**
  * Parse "HH:mm" into minutes from midnight.
  */
 export function parseShiftTime(t: string): number {

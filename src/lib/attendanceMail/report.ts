@@ -23,7 +23,8 @@
  */
 
 import { prisma } from '@/lib/prisma';
-import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime, graceFor, lateAfterGrace } from '@/lib/attendanceCalc';
+import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime } from '@/lib/attendanceCalc';
+import { loadLateAfterGrace } from '@/lib/lateGrace';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
 import { buildHolidayLookup, buildWeeklyOffResolver } from '@/lib/weeklyOff';
 import { istWallClock, utcMidnight } from '@/lib/attendancePunch';
@@ -183,6 +184,8 @@ export async function buildAttendanceRange(
 
   const managerName = new Map(managers.map((m) => [m.id, `${m.firstName} ${m.lastName}`.trim()]));
   const rowByKey = new Map(rows.map((r) => [`${r.employeeId}|${isoDate(r.date)}`, r]));
+  // Late-in as the screens show it: raw − shift grace − approved permission inside the late window.
+  const lateShown = await loadLateAfterGrace(companyId, rows);
   const leavesByEmp = new Map<number, typeof leaves>();
   for (const l of leaves) {
     const list = leavesByEmp.get(l.employeeId) ?? [];
@@ -259,8 +262,7 @@ export async function buildAttendanceRange(
         inTime: hhmm(r?.inTime ?? null),
         outTime: hhmm(r?.outTime ?? null),
         workedMinutes: r?.workingMinutes ?? 0,
-        // Late-in after the shift grace (same rule as LOM), as the screens show it.
-        lateMinutes: lateAfterGrace(r?.lateMinutes, graceFor(shift, lomLite)),
+        lateMinutes: r ? lateShown(r) : 0,
         earlyOutMinutes: r?.earlyOutMinutes ?? 0,
         otPayableMinutes: ot,
         lomMinutes: lom,
