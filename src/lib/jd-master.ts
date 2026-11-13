@@ -7,6 +7,7 @@ export type JdStatus = (typeof JD_STATUSES)[number];
 
 export const jdInclude = {
   department: { select: { id: true, name: true, code: true } },
+  subDepartment: { select: { id: true, name: true, code: true } },
   designation: { select: { id: true, name: true, code: true } },
   createdBy: { select: { id: true, email: true } },
   tags: { select: { tag: true } },
@@ -49,6 +50,7 @@ export function serializeJd(
     id: row.id,
     jdCode: row.jdCode,
     departmentId: row.departmentId,
+    subDepartmentId: row.subDepartmentId,
     designationId: row.designationId,
     title: row.title,
     description: row.description,
@@ -63,6 +65,7 @@ export function serializeJd(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     department: row.department,
+    subDepartment: row.subDepartment,
     designation: row.designation,
     usageCount,
     ...(extra ?? {}),
@@ -100,15 +103,21 @@ export async function usageCountFor(id: number): Promise<number> {
   return map.get(id) ?? 0;
 }
 
+/**
+ * An Active JD for the same Department + Sub-department + Designation. Two JDs for
+ * one designation in different sub-departments (React vs Node) are not duplicates.
+ */
 export async function findActiveDuplicate(
   departmentId: number,
   designationId: number,
+  subDepartmentId: number | null,
   excludeId?: number
 ) {
   return prisma.jobDescription.findFirst({
     where: {
       departmentId,
       designationId,
+      subDepartmentId,
       status: 'Active',
       deletedAt: null,
       ...(excludeId ? { NOT: { id: excludeId } } : {}),
@@ -162,16 +171,27 @@ export async function replaceTags(
   });
 }
 
+/** Null when the sub-department is blank or belongs to that department; otherwise the error to show. */
+export async function subDepartmentProblem(departmentId: number, subDepartmentId: number | null | undefined): Promise<string | null> {
+  if (subDepartmentId == null) return null;
+  const sub = await prisma.subDepartment.findFirst({ where: { id: subDepartmentId, deletedAt: null }, select: { departmentId: true } });
+  if (!sub) return 'Sub-department not found';
+  if (sub.departmentId !== departmentId) return 'That sub-department belongs to a different department';
+  return null;
+}
+
 export function buildListWhere(params: {
   search?: string;
   departmentId?: number;
+  subDepartmentId?: number;
   designationId?: number;
   status?: string;
   tags?: string[];
 }): Prisma.JobDescriptionWhereInput {
-  const { search, departmentId, designationId, status, tags } = params;
+  const { search, departmentId, subDepartmentId, designationId, status, tags } = params;
   const where: Prisma.JobDescriptionWhereInput = { deletedAt: null };
   if (departmentId) where.departmentId = departmentId;
+  if (subDepartmentId) where.subDepartmentId = subDepartmentId;
   if (designationId) where.designationId = designationId;
   if (status) where.status = status;
   if (search) {

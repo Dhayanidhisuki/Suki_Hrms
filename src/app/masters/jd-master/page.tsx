@@ -43,6 +43,7 @@ interface JobDescriptionRow {
   id: number;
   jdCode: string;
   departmentId: number;
+  subDepartmentId: number | null;
   designationId: number;
   title: string;
   description: string;
@@ -57,6 +58,7 @@ interface JobDescriptionRow {
   updatedAt: string;
   usageCount: number;
   department: { id: number; name: string; code: string };
+  subDepartment: { id: number; name: string; code: string } | null;
   designation: { id: number; name: string; code: string };
   createdBy: { id: number; email: string } | null;
   versions?: {
@@ -279,7 +281,7 @@ export default function JdMasterPage() {
 
   const columns: Column<JobDescriptionRow>[] = [
     { key: 'jdCode', label: 'JD Code', className: 'font-medium' },
-    { key: 'department', label: 'Department', render: (row) => row.department?.name ?? '—' },
+    { key: 'department', label: 'Department', render: (row) => (row.subDepartment ? `${row.department?.name ?? '—'} · ${row.subDepartment.name}` : row.department?.name ?? '—') },
     { key: 'designation', label: 'Designation', render: (row) => row.designation?.name ?? '—' },
     { key: 'title', label: 'Title' },
     {
@@ -518,6 +520,18 @@ function JdForm({
   // expose its live values outside its own submit.
   const [heldValues, setHeldValues] = useState<Record<string, FieldValue> | null>(null);
   const [acknowledging, setAcknowledging] = useState(false);
+  // Sub-departments of the department picked in the form (the list follows the department).
+  const [formDepartmentId, setFormDepartmentId] = useState<number | null>(editing?.departmentId ?? null);
+  const [subDepartments, setSubDepartments] = useState<OrgOption[]>([]);
+  useEffect(() => {
+    if (!formDepartmentId) { setSubDepartments([]); return; }
+    let live = true;
+    fetch(`/api/masters/sub-departments?departmentId=${formDepartmentId}&status=active&limit=200`)
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((j: { data?: OrgOption[] }) => { if (live) setSubDepartments(j.data ?? []); })
+      .catch(() => { if (live) setSubDepartments([]); });
+    return () => { live = false; };
+  }, [formDepartmentId]);
 
   const fields = useMemo<FieldDef[]>(
     () => [
@@ -530,6 +544,14 @@ function JdForm({
         type: 'select',
         required: true,
         options: departments.map((d) => ({ label: `${d.code} — ${d.name}`, value: d.id })),
+      },
+      {
+        name: 'subDepartmentId',
+        label: 'Sub-department',
+        type: 'select',
+        options: [{ label: '— None —', value: '' }, ...subDepartments.map((s) => ({ label: `${s.code} — ${s.name}`, value: s.id }))],
+        helpText: subDepartments.length ? 'Optional — e.g. a team within the department.' : 'This department has no sub-departments.',
+        showIf: (v) => Boolean(v.departmentId),
       },
       {
         name: 'designationId',
@@ -546,7 +568,7 @@ function JdForm({
       { name: 'maxExperienceYears', label: 'Max experience (years)', type: 'number', min: 0, max: 60, step: '0.5', placeholder: 'e.g. 5' },
       { name: 'salaryPackage', label: 'Salary package', type: 'text', placeholder: 'e.g. 4–6 LPA', span: 'full' },
     ],
-    [departments, designations, editing]
+    [departments, designations, subDepartments, editing]
   );
 
   // Memoized: FormModal re-seeds its values whenever this reference changes.
@@ -555,6 +577,7 @@ function JdForm({
       editing
         ? {
             departmentId: editing.departmentId,
+            subDepartmentId: editing.subDepartmentId ?? '',
             designationId: editing.designationId,
             title: editing.title,
             description: editing.description,
@@ -583,6 +606,7 @@ function JdForm({
     const form = new FormData();
     if (!editing && asText(values.jdCode).trim()) form.set('jdCode', asText(values.jdCode).trim());
     form.set('departmentId', asText(values.departmentId));
+    form.set('subDepartmentId', asText(values.subDepartmentId));
     form.set('designationId', asText(values.designationId));
     form.set('title', asText(values.title).trim());
     form.set('description', asText(values.description).trim());
@@ -625,6 +649,12 @@ function JdForm({
       isOpen
       onClose={onClose}
       onSubmit={(values) => save(values as Record<string, FieldValue>, false)}
+      onFieldChange={(name, value) => {
+        // A new department brings its own sub-departments; the old pick no longer fits.
+        if (name !== 'departmentId') return;
+        setFormDepartmentId(value ? Number(value) : null);
+        return { subDepartmentId: '' };
+      }}
       submitLabel={editing ? 'Update' : 'Create'}
       layout="two-column"
       size="lg"
@@ -769,6 +799,7 @@ function ViewDrawer({
             )}
             <Row label="JD Code" value={record.jdCode} />
             <Row label="Department" value={record.department?.name} />
+            <Row label="Sub-department" value={record.subDepartment?.name ?? '—'} />
             <Row label="Designation" value={record.designation?.name} />
             <Row label="Title" value={shown.title} />
             <JdDocumentPreview url={shown.jdFileUrl} ext={shown.jdFileExt} />
@@ -1045,7 +1076,7 @@ function BulkUploadModal({
               1. Download templates
             </span>
             <p className="mt-1">
-              CSV maps Department, Designation, Title, and a <em>JD File</em> column. Sample PDFs are bundled, so
+              CSV maps Department, Designation, Title, and a <em>JD File</em> column. An optional <em>Sub-department</em> column (code or name, within that department) sets the team. Sample PDFs are bundled, so
               uploading the sample CSV (or the ZIP pack) attaches the document to each JD.
             </p>
             <div className="mt-2 flex flex-wrap gap-2">

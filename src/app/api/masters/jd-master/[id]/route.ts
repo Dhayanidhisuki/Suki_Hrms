@@ -17,6 +17,7 @@ import {
   normalizeTags,
   replaceTags,
   serializeJd,
+  subDepartmentProblem,
   usageCountFor,
   type JdWithRelations,
 } from '@/lib/jd-master';
@@ -105,6 +106,12 @@ export async function PATCH(
 
   const departmentId = parsed.data.departmentId ?? current.departmentId;
   const designationId = parsed.data.designationId ?? current.designationId;
+  // Sent → set or cleared; not sent → kept, unless the department changed (then it no longer fits).
+  const subDepartmentId = parsed.data.subDepartmentId !== undefined
+    ? parsed.data.subDepartmentId
+    : departmentId === current.departmentId ? current.subDepartmentId : null;
+  const subProblem = await subDepartmentProblem(departmentId, subDepartmentId);
+  if (subProblem) return NextResponse.json({ error: subProblem }, { status: 400 });
 
   if (parsed.data.departmentId || parsed.data.designationId) {
     const [department, designation] = await Promise.all([
@@ -117,12 +124,12 @@ export async function PATCH(
 
   const nextStatus = parsed.data.status ?? current.status;
   if (nextStatus === 'Active') {
-    const duplicate = await findActiveDuplicate(departmentId, designationId, id);
+    const duplicate = await findActiveDuplicate(departmentId, designationId, subDepartmentId, id);
     if (duplicate && !parsed.data.acknowledgeDuplicate) {
       return NextResponse.json(
         {
           duplicateWarning: true,
-          message: `A JD already exists for this Department + Designation (${duplicate.jdCode}) — continue anyway?`,
+          message: `A JD already exists for this Department${subDepartmentId ? ' + Sub-department' : ''} + Designation (${duplicate.jdCode}) — continue anyway?`,
           existing: duplicate,
         },
         { status: 409 }
@@ -160,6 +167,7 @@ export async function PATCH(
       where: { id },
       data: {
         departmentId,
+        subDepartmentId,
         designationId,
         title: parsed.data.title ?? current.title,
         description: parsed.data.description ?? current.description,

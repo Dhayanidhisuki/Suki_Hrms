@@ -27,6 +27,12 @@ const optionalSalary = z.preprocess(
   z.string().trim().max(100).nullable().optional()
 );
 
+/** Blank or null clears the sub-department; left out keeps it (on edit). */
+const subDepartmentField = z.preprocess(
+  (v) => (v === '' || v === 'null' ? null : v),
+  z.coerce.number().int().positive().nullable().optional()
+);
+
 const experienceSalaryFields = {
   minExperienceYears: optionalExperience,
   maxExperienceYears: optionalExperience,
@@ -36,6 +42,7 @@ const experienceSalaryFields = {
 export const jobDescriptionCreateSchema = z
   .object({
     departmentId: z.coerce.number().int().positive(),
+    subDepartmentId: subDepartmentField,
     designationId: z.coerce.number().int().positive(),
     title: z.string().trim().min(1).max(200),
     description: z.string().trim().min(1),
@@ -55,6 +62,7 @@ export const jobDescriptionCreateSchema = z
 export const jobDescriptionUpdateSchema = z
   .object({
     departmentId: optionalNumber(z.coerce.number().int().positive()),
+    subDepartmentId: subDepartmentField,
     designationId: optionalNumber(z.coerce.number().int().positive()),
     title: z.string().trim().min(1).max(200).optional(),
     description: z.string().trim().min(1).optional(),
@@ -86,6 +94,7 @@ export const jobPostingCreateSchema = z.object({
 
 export const bulkJdRowSchema = z.object({
   department: z.string().trim().min(1),
+  subDepartment: z.string().trim().max(100).optional().nullable(),
   designation: z.string().trim().min(1),
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().min(1),
