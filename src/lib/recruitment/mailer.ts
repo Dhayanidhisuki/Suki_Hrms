@@ -195,14 +195,16 @@ export async function sendRecruitmentEmail(input: SendRecruitmentEmailInput): Pr
       ? await prisma.mailTemplate.findUnique({ where: { companyId_triggerCode: { companyId: built.companyId, triggerCode: code } } })
       : null;
     if (custom && !custom.isEnabled) return { status: 'Skipped', error: 'Switched off in Masters → Mail Templates' };
-    const template = custom ? null : await findTemplate(input.event, built.departmentId, built.designationId);
-    const source = custom
-      ? { subject: custom.subject, body: custom.body }
+    // A row with empty wording only holds on/off and CC / BCC — the wording then comes from below.
+    const own = custom && custom.body.trim() ? custom : null;
+    const template = own ? null : await findTemplate(input.event, built.departmentId, built.designationId);
+    const source = own
+      ? { subject: own.subject, body: own.body }
       : template ? { subject: template.subject, body: template.body } : DEFAULT_TEMPLATES[input.event];
     if (!source) return { status: 'Skipped', error: `No template for "${input.event}"` };
 
     const subject = renderPlaceholders(source.subject, built.vars).slice(0, 500);
-    const heading = custom?.heading.trim() ? renderPlaceholders(custom.heading, built.vars) : input.event;
+    const heading = own?.heading.trim() ? renderPlaceholders(own.heading, built.vars) : input.event;
     const extra = await templateAttachment(template?.attachmentUrl);
     let bodyText = renderPlaceholders(source.body, built.vars) + (extra?.link ? `\n\nAttachment: ${extra.link}` : '');
     // Wording saved before {{JDNote}} existed still tells the candidate why the JD is attached.
@@ -211,8 +213,9 @@ export async function sendRecruitmentEmail(input: SendRecruitmentEmailInput): Pr
     const finished = await brandedEmail(heading, bodyText, built.companyId);
     const body = finished.text;
     // CC / BCC: typed addresses plus the employees picked (their official email).
-    const cc = custom ? await resolveCopy(built.companyId, custom.cc, custom.ccEmployeeIds) : template?.ccRecipients;
-    const bcc = custom ? await resolveCopy(built.companyId, custom.bcc, custom.bccEmployeeIds) : template?.bccRecipients;
+    // The company's own (Mail Templates), else the older template's.
+    const cc = (custom ? await resolveCopy(built.companyId, custom.cc, custom.ccEmployeeIds) : undefined) || template?.ccRecipients;
+    const bcc = (custom ? await resolveCopy(built.companyId, custom.bcc, custom.bccEmployeeIds) : undefined) || template?.bccRecipients;
 
     let status: 'Sent' | 'Failed' = 'Failed';
     let error: string | null = null;

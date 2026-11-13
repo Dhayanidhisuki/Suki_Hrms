@@ -126,7 +126,8 @@ export async function listTriggers(companyId: number): Promise<TriggerSummary[]>
     return {
       code: t.code, kind: 'system', group: t.group, name: t.name, firesWhen: t.firesWhen, recipients: t.recipients,
       enabled, canToggle: !t.alwaysOn && (!t.toggleEvent || Boolean(ev)),
-      customised: Boolean(row && (row.subject !== t.defaults.subject || row.heading !== t.defaults.heading || row.body !== t.defaults.body)),
+      // Saved wording is the company's own (see effectiveTemplate); an empty row only holds on/off and CC.
+      customised: Boolean(row && row.body.trim()),
       missingContent: false,
       updatedAt: row?.updatedAt.toISOString() ?? null,
     };
@@ -197,7 +198,8 @@ export async function getTrigger(companyId: number, code: string): Promise<Trigg
     const event = RECRUITMENT_EVENT(code);
     if (!eff.customised && event) {
       const legacy = await legacyRecruitmentTemplate(event);
-      if (legacy) content = { ...content, subject: legacy.subject, body: legacy.body, cc: legacy.cc ?? '', bcc: legacy.bcc ?? '' };
+      // The company's own CC / BCC (kept on a row without wording) still win over the old template's.
+      if (legacy) content = { ...content, subject: legacy.subject, body: legacy.body, cc: eff.cc || legacy.cc || '', bcc: eff.bcc || legacy.bcc || '' };
     }
     const row = eff.customised ? await prisma.mailTemplate.findUnique({ where: { companyId_triggerCode: { companyId, triggerCode: code } } }) : null;
     const [ccEmployees, bccEmployees] = await Promise.all([
@@ -360,7 +362,8 @@ export async function resetTrigger(companyId: number, code: string, userId: numb
     if (!row) return { ok: true };
     // Only the wording goes back; the on/off choice and CC / BCC are kept.
     const keepsSettings = !row.isEnabled || row.cc || row.bcc || row.ccEmployeeIds || row.bccEmployeeIds;
-    if (keepsSettings) await prisma.mailTemplate.update({ where: { id: row.id }, data: { ...t.defaults, updatedByUserId: userId } });
+    // Empty wording = the ready-made text (the row stays only for on/off and CC / BCC).
+    if (keepsSettings) await prisma.mailTemplate.update({ where: { id: row.id }, data: { subject: '', heading: '', body: '', updatedByUserId: userId } });
     else await prisma.mailTemplate.delete({ where: { id: row.id } });
     return { ok: true };
   }
@@ -389,7 +392,8 @@ export async function setTriggerEnabled(companyId: number, code: string, enabled
   }
   await prisma.mailTemplate.upsert({
     where: { companyId_triggerCode: { companyId, triggerCode: code } },
-    create: { companyId, triggerCode: code, ...t.defaults, isEnabled: enabled, updatedByUserId: userId },
+    // No wording of its own yet — switching it on/off doesn't make the ready-made text "customised".
+    create: { companyId, triggerCode: code, subject: '', heading: '', body: '', isEnabled: enabled, updatedByUserId: userId },
     update: { isEnabled: enabled, updatedByUserId: userId },
   });
   return { ok: true };
