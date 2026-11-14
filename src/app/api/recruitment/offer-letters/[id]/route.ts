@@ -63,6 +63,24 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     return NextResponse.json({ error: `Offer ${existing.offerNo} lapsed on ${fmtDate(existing.validUntil)} and can no longer be accepted — revise and re-send it.` }, { status: 409 });
   }
 
+  if (parsed.data.status === 'Accepted' && existing.candidate?.jobPostingId) {
+    const posting = await prisma.jobPosting.findUnique({ where: { id: existing.candidate.jobPostingId }, select: { vacancies: true, jobCode: true } });
+    const taken = await prisma.candidate.count({
+      where: {
+        jobPostingId: existing.candidate.jobPostingId,
+        id: { not: existing.candidate.id },
+        deletedAt: null,
+        OR: [{ convertedEmployeeId: { not: null } }, { offerLetters: { some: { status: { in: ['Accepted', 'Closed'] } } } }],
+      },
+    });
+    if (posting && taken >= posting.vacancies) {
+      return NextResponse.json(
+        { error: `Opening ${posting.jobCode ?? ''} is for ${posting.vacancies} and ${taken} ${taken === 1 ? 'is' : 'are'} already selected. Raise the opening's count (or the sub-department headcount) first.` },
+        { status: 409 }
+      );
+    }
+  }
+
   const updateData: Record<string, unknown> = { status: parsed.data.status };
   if (parsed.data.status === 'Accepted') updateData.acceptedAt = new Date();
   if (parsed.data.status === 'Expired') updateData.expiredAt = new Date();

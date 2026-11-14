@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { subDepartmentSchema } from '@/lib/validations/master';
+import { getCompanyId } from '@/lib/companyScope';
+import { afterSubDepartmentHeadcountSaved } from '@/lib/recruitment/headcount';
 
 export async function GET(
   request: NextRequest,
@@ -30,6 +32,7 @@ export async function PUT(
   });
   if (existing) return NextResponse.json({ error: 'Sub-Code already exists for this department' }, { status: 409 });
 
+  const before = await prisma.subDepartment.findUnique({ where: { id: parseInt(id) }, select: { sanctionedHeadcount: true, departmentId: true } });
   const record = await prisma.subDepartment.update({
     where: { id: parseInt(id) },
     data: {
@@ -42,6 +45,22 @@ export async function PUT(
     },
     include: { department: { select: { id: true, name: true } } },
   });
+  if (before && (before.sanctionedHeadcount !== record.sanctionedHeadcount || before.departmentId !== record.departmentId)) {
+    const scope = getCompanyId(request);
+    await afterSubDepartmentHeadcountSaved({
+      subDepartmentId: record.id,
+      departmentId: record.departmentId,
+      oldValue: before.sanctionedHeadcount,
+      newValue: record.sanctionedHeadcount,
+      companyId: 'error' in scope ? null : scope.companyId,
+      userId: Number(request.headers.get('x-user-id')) || null,
+    });
+    // Moved to another department: the old one's total changes too.
+    if (before.departmentId !== record.departmentId) {
+      const { rollUpDepartment } = await import('@/lib/recruitment/headcount');
+      await rollUpDepartment(before.departmentId, { userId: Number(request.headers.get('x-user-id')) || null }).catch(() => undefined);
+    }
+  }
   return NextResponse.json(record);
 }
 

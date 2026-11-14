@@ -19,6 +19,7 @@ const processLevelSchema = z.object({
   sequence: z.coerce.number().int().min(0),
   mandatory: z.boolean().default(true),
   weightage: z.coerce.number().min(0).max(100).default(0),
+  salaryNegotiationAllowed: z.boolean().default(false),
 });
 
 const updateProcessSchema = interviewProcessSchema
@@ -97,6 +98,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
             mandatory: level.mandatory,
             weightage: level.weightage,
             passScore: 100 - level.weightage,
+            salaryNegotiationAllowed: level.salaryNegotiationAllowed,
           },
         });
       } else {
@@ -109,6 +111,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
             mandatory: level.mandatory,
             weightage: level.weightage,
             passScore: 100 - level.weightage,
+            salaryNegotiationAllowed: level.salaryNegotiationAllowed,
           },
         });
       }

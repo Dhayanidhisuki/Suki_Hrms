@@ -7,6 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { afterConversion, openingFullMessage } from '@/lib/recruitment/candidate-salary';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { pushToEmployeeSchema } from '@/lib/validations/recruitment';
@@ -38,6 +39,8 @@ export async function POST(request: NextRequest) {
       detail: true,
       joiningForm: true,
       joining: { include: { offerLetter: true } },
+      // The opening's sub-department becomes the employee's (recruitment auto openings).
+      jobPosting: { select: { subDepartmentId: true, departmentId: true } },
     },
   });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
@@ -55,6 +58,9 @@ export async function POST(request: NextRequest) {
   if (candidate.convertedEmployeeId) {
     return NextResponse.json({ error: 'Candidate already converted to employee' }, { status: 400 });
   }
+  // Recruitment: people joined against the opening may not pass its count.
+  const full = await openingFullMessage(candidate.id);
+  if (full) return NextResponse.json({ error: full }, { status: 409 });
   // Conversion is the last step of the joining approval — never before it. An Admin
   // needs no approval, but the mandatory checklist still has to be complete.
   const adminConverts = joining.approvalStatus === 'Pending' && CAN[await recruitmentRole(request)].skipApprovals;
@@ -158,6 +164,12 @@ export async function POST(request: NextRequest) {
         data: {
           employeeId: emp.id,
           departmentId: candidate.departmentId,
+          // Hired against an opening tied to a sub-department → the employee belongs to it, so
+          // headcount counts them and their leaving opens a Replacement (auto openings plan).
+          subDepartmentId:
+            candidate.jobPosting?.subDepartmentId && candidate.jobPosting.departmentId === candidate.departmentId
+              ? candidate.jobPosting.subDepartmentId
+              : null,
           designationId: candidate.designationId,
           employeeTypeId,
           locationId: joining.offerLetter?.locationId ?? null,
@@ -241,6 +253,14 @@ export async function POST(request: NextRequest) {
 
     return emp;
   });
+
+  // The accepted draft salary becomes the first salary revision; the opening closes when filled.
+  await afterConversion(
+    candidate.id,
+    employee.id,
+    joining.actualJoiningDate ?? joining.joiningDate ?? new Date(),
+    Number(request.headers.get('x-user-id')) || null
+  );
 
   // End of the pipeline — the candidate is now an employee record.
   await setCandidateStatus(candidate.id, 'EMPLOYEE_CREATED', {

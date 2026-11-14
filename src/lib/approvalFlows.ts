@@ -42,6 +42,10 @@ export const APPROVAL_FLOWS: ApprovalFlowDef[] = [
   { code: 'RECRUIT_FINAL_SELECTION', label: 'Final Selection', group: 'Recruitment', defaults: HR },
   { code: 'RECRUIT_OFFER', label: 'Offer', group: 'Recruitment', defaults: HR },
   { code: 'RECRUIT_JOINING', label: 'Employee Joining', group: 'Recruitment', defaults: HR },
+  // Raising a sub-department's sanctioned headcount above its vacancy. Unlike
+  // the other flows, Blocked (or no approvers) means "no approval needed — the
+  // change applies at once", and Connected needs at least one approver.
+  { code: 'RECRUIT_HEADCOUNT', label: 'Headcount Extension', group: 'Recruitment', defaults: [], wired: true },
   // Payroll
   { code: 'PAYROLL_RUN', label: 'Salary Processing', group: 'Payroll', defaults: HR },
   { code: 'SALARY_REVISION', label: 'Salary Revision / Increment', group: 'Payroll', defaults: RM_HR, wired: true },
@@ -92,6 +96,7 @@ const APPROVAL_PAGES: Record<string, string> = {
   RECRUIT_FINAL_SELECTION: '/approvals/recruitment/final-selection',
   RECRUIT_OFFER: '/approvals/recruitment/offer',
   RECRUIT_JOINING: '/approvals/recruitment/joining',
+  RECRUIT_HEADCOUNT: '/approvals/recruitment/headcount',
   PAYROLL_RUN: '/approvals/payroll/salary-processing',
   SALARY_REVISION: '/approvals/payroll/salary-revision',
   LOAN: '/approvals/payroll/loans',
@@ -130,6 +135,7 @@ const HR_PERMISSIONS: Record<string, string> = {
   BENEFIT_REQUEST: 'workforce.leave.approve',
   EMP_CONFIRMATION: 'employee.edit',
   EMP_TRANSFER: 'platform.workflow.act',
+  RECRUIT_HEADCOUNT: 'platform.workflow.act',
   EMP_PROMOTION: 'platform.workflow.act',
   EMP_DESIGNATION_CHANGE: 'platform.workflow.act',
   PAYROLL_RUN: 'payroll.processing.approve',

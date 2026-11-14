@@ -18,6 +18,7 @@ const postingInclude = {
   createdBy: { select: { id: true, email: true } },
   requisition: { select: { id: true, requisitionNo: true } },
   location: { select: { id: true, name: true, city: true } },
+  subDepartment: { select: { id: true, name: true, code: true } },
   _count: { select: { candidates: true } },
 };
 
@@ -79,6 +80,9 @@ const openingSchema = z.object({
   maxExperienceYears: optNum,
   minSalary: optNum,
   maxSalary: optNum,
+  // Ties the opening to a sub-department's headcount: it starts as a Draft, and
+  // publishing checks the room left (docs/RECRUITMENT_AUTO_OPENINGS_PLAN_2026-11-13.md).
+  subDepartmentId: z.coerce.number().int().positive().optional().nullable(),
 });
 
 /**
@@ -177,10 +181,15 @@ async function postDirect(d: z.infer<typeof openingSchema>, companyId: number, c
     const jd = await prisma.jobDescription.findFirst({ where: { id: d.jdId, deletedAt: null, status: 'Active' }, select: { id: true } });
     if (!jd) return NextResponse.json({ error: 'Attach only an Active JD from JD Master' }, { status: 400 });
   }
+  if (d.subDepartmentId) {
+    const sub = await prisma.subDepartment.findFirst({ where: { id: d.subDepartmentId, departmentId: d.departmentId!, deletedAt: null }, select: { id: true } });
+    if (!sub) return NextResponse.json({ error: 'That sub-department is not under the chosen department.' }, { status: 400 });
+  }
 
   const jobCode = await allocateJobCode();
   const record = await prisma.jobPosting.create({
     data: {
+      subDepartmentId: d.subDepartmentId ?? null,
       title: d.title!,
       departmentId: d.departmentId!,
       designationId: d.designationId!,
@@ -194,7 +203,8 @@ async function postDirect(d: z.infer<typeof openingSchema>, companyId: number, c
       locationId: d.locationId ?? null,
       closingDate: d.closingDate ?? null,
       jobCode,
-      status: 'Open',
+      // Tied to a sub-department → a Draft: HR sets the JD and salary, then publishes (room check).
+      status: d.subDepartmentId ? 'Draft' : 'Open',
       createdByUserId,
       companyId,
     },

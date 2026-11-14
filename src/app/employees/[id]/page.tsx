@@ -53,6 +53,7 @@ import {
   type EmployeeRef,
 } from '@/lib/employee-form-fields';
 import DateInput from '@/components/ui/DateInput';
+import PreJoiningNegotiation from '@/components/employees/PreJoiningNegotiation';
 
 interface EducationRow { id: number; qualification: string; institution: string | null; university: string | null; yearOfPassing: number | null; percentage: string | null; }
 interface ExperienceRow { id: number; companyName: string; designation: string; fromDate: string; toDate: string | null; lastDrawnSalary: string | null; }
@@ -2722,6 +2723,7 @@ export default function EmployeeProfilePage() {
         <div className="space-y-4">
           <EmployeeSalaryTab employeeId={employeeId} onDirtyChange={setActiveTabDirty} />
           <EmployeeCtcTab employeeId={employeeId} />
+          <PreJoiningNegotiation employeeId={employeeId} />
         </div>
       )}
       {activeTab === 'education' && (

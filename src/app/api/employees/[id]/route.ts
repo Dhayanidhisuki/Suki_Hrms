@@ -12,6 +12,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { onEmployeeLeft } from '@/lib/recruitment/auto-openings';
 import { prisma } from '@/lib/prisma';
 import { checkEmployeePermission, checkSpecificPermission } from '@/lib/rbac-employee';
 import { logActivity } from '@/lib/activity-log';
@@ -155,6 +156,9 @@ export async function DELETE(
       remarks: 'Employee deactivated',
     });
   });
+
+  // Recruitment: the place they leave opens a Replacement draft job opening. Never blocks the deactivation.
+  await onEmployeeLeft(employeeId, performedByUserId).catch((err) => console.error('[auto-openings] deactivate', err));
 
   return NextResponse.json({ message: 'Employee deactivated' }, { status: 200 });
 }

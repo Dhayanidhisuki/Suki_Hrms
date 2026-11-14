@@ -48,7 +48,23 @@ export async function PUT(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id')) || null;
   const updated: string[] = [];
   const blocked: { code: string; label: string; pending: number }[] = [];
+  const skipped: { code: string; label: string; reason: string }[] = [];
   for (const module of modules) {
+    // Headcount Extension: Connected means "needs approval", so it needs someone to approve.
+    // Skipped (not a failure of the whole request), so "Connect all" still connects the other flows.
+    if (status === 'LIVE' && module === 'RECRUIT_HEADCOUNT') {
+      const approvers = await prisma.approvalChainConfig.count({ where: { companyId: scope.companyId, module, isActive: true } });
+      if (approvers === 0) {
+        if (modules.length === 1) {
+          return NextResponse.json(
+            { error: 'Add at least one approver to Headcount Extension before connecting it. Without approvers it stays Blocked — headcount changes apply at once.' },
+            { status: 400 }
+          );
+        }
+        skipped.push({ code: module, label: APPROVAL_FLOWS.find((f) => f.code === module)?.label ?? module, reason: 'needs at least one approver first' });
+        continue;
+      }
+    }
     if (status === 'HOLD') {
       const pending = await pendingCount(scope.companyId, module);
       if (pending > 0) {
@@ -63,5 +79,5 @@ export async function PUT(request: NextRequest) {
     });
     updated.push(module);
   }
-  return NextResponse.json({ updated, blocked });
+  return NextResponse.json({ updated, blocked, skipped });
 }

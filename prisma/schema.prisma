@@ -104,6 +104,8 @@ model SubDepartment {
   department      Department       @relation(fields: [departmentId], references: [id])
   jobInfos        JobInfo[]        @relation("SubDepartmentJobInfos")
   jobDescriptions JobDescription[] @relation("SubDepartmentJobDescriptions")
+  jobPostings     JobPosting[]     @relation("SubDepartmentJobPostings")
+  headcountExtensionRequests HeadcountExtensionRequest[] @relation("SubDepartmentHeadcountRequests")
 
   @@unique([departmentId, code])
   @@index([departmentId])
@@ -2125,6 +2127,8 @@ model SalaryComponent {
   pmsIncentives         PmsIncentive[]
   pmsIncentiveConfigs   PmsIncentiveConfig[]
   employeeCtcComponents EmployeeCtcComponent[]
+  jobPostingComponents  JobPostingSalaryComponent[]     @relation("JobPostingSalaryComponents")
+  candidateDraftComponents CandidateSalaryDraftComponent[] @relation("CandidateSalaryDraftComponents")
 
   @@unique([companyId, code])
   @@map("SalaryComponent")
@@ -5430,10 +5434,23 @@ model JobPosting {
   // Job opening created from an approved Manpower Requisition (BRD §2/§3).
   requisitionId      Int?
   jobCode            String?   @db.NVarChar(30) // JOB/YYYY/NNNN
+  // Auto job openings (docs/RECRUITMENT_AUTO_OPENINGS_PLAN_2026-11-13.md).
+  // Openings with no sub-department (every opening before this) stay out of
+  // the vacancy count and keep working as Manual openings.
+  subDepartmentId          Int?
+  source                   String    @default("Manual") @db.NVarChar(20) // Manual | Auto | Replacement | Requisition
+  replacementForEmployeeId Int? // Replacement opening: the employee who left
+  // Monthly gross the opening is budgeted at; split into components by the
+  // Gross % Split master (JobPostingSalaryComponent). Annual CTC is stored for display.
+  monthlyGross             Decimal?  @db.Decimal(18, 2)
+  annualCtc                Decimal?  @db.Decimal(18, 2)
+  publishedAt              DateTime?
   deletedAt          DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
+  subDepartment    SubDepartment?              @relation("SubDepartmentJobPostings", fields: [subDepartmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  salaryComponents JobPostingSalaryComponent[]
   department     Department?     @relation(fields: [departmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   designation    Designation?    @relation(fields: [designationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   jobDescription JobDescription? @relation(fields: [jdId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -5447,7 +5464,142 @@ model JobPosting {
   @@index([designationId])
   @@index([createdByUserId])
   @@index([companyId])
+  @@index([subDepartmentId])
+  @@index([replacementForEmployeeId])
   @@map("JobPosting")
+}
+
+/// One component of a job opening's salary breakdown (monthly amounts).
+model JobPostingSalaryComponent {
+  id                Int     @id @default(autoincrement())
+  jobPostingId      Int
+  salaryComponentId Int
+  amount            Decimal @db.Decimal(18, 2)
+
+  jobPosting      JobPosting      @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+  salaryComponent SalaryComponent @relation("JobPostingSalaryComponents", fields: [salaryComponentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([jobPostingId, salaryComponentId])
+  @@map("JobPostingSalaryComponent")
+}
+
+/// An applicant's own draft salary — copied from the job opening when the
+/// applicant is added, changed only by negotiation (never the opening), and
+/// turned into the first EmployeeSalaryRevision at Convert to Employee
+/// (then locked).
+model CandidateSalaryDraft {
+  id           Int       @id @default(autoincrement())
+  candidateId  Int       @unique
+  jobPostingId Int?
+  monthlyGross Decimal   @db.Decimal(18, 2)
+  employerPf   Decimal   @default(0) @db.Decimal(18, 2)
+  employerEsi  Decimal   @default(0) @db.Decimal(18, 2)
+  monthlyCtc   Decimal   @db.Decimal(18, 2)
+  annualCtc    Decimal   @db.Decimal(18, 2)
+  lockedAt     DateTime?
+  employeeId   Int? // set at Convert to Employee
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  candidate  Candidate                       @relation("CandidateSalaryDraft", fields: [candidateId], references: [id], onDelete: Cascade)
+  components CandidateSalaryDraftComponent[]
+
+  @@index([jobPostingId])
+  @@index([employeeId])
+  @@map("CandidateSalaryDraft")
+}
+
+model CandidateSalaryDraftComponent {
+  id                Int     @id @default(autoincrement())
+  draftId           Int
+  salaryComponentId Int
+  amount            Decimal @db.Decimal(18, 2)
+
+  draft           CandidateSalaryDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  salaryComponent SalaryComponent      @relation("CandidateSalaryDraftComponents", fields: [salaryComponentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([draftId, salaryComponentId])
+  @@map("CandidateSalaryDraftComponent")
+}
+
+/// Every change to an applicant's draft salary, kept for future discussion.
+/// Shown on the applicant and, after conversion, read-only on the employee
+/// profile ("Pre-joining negotiation history").
+model SalaryNegotiationLog {
+  id                Int      @id @default(autoincrement())
+  candidateId       Int
+  employeeId        Int? // filled at Convert to Employee
+  jobPostingId      Int?
+  stage             String   @db.NVarChar(100) // "Job opening", interview level name, "Offer v2"…
+  interviewLevelId  Int?
+  offerLetterId     Int?
+  action            String   @db.NVarChar(20) // INITIAL | RESPLIT | ADJUST_OTHERS | CHANGE_GROSS
+  salaryComponentId Int? // the component edited (ADJUST_OTHERS / CHANGE_GROSS)
+  grossBefore       Decimal? @db.Decimal(18, 2)
+  grossAfter        Decimal  @db.Decimal(18, 2)
+  annualCtcBefore   Decimal? @db.Decimal(18, 2)
+  annualCtcAfter    Decimal  @db.Decimal(18, 2)
+  beforeJson        String?  @db.NVarChar(Max) // [{ salaryComponentId, code, name, amount }]
+  afterJson         String   @db.NVarChar(Max)
+  remarks           String?  @db.NVarChar(500)
+  changedByUserId   Int?
+  createdAt         DateTime @default(now())
+
+  candidate Candidate @relation("CandidateSalaryNegotiationLogs", fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@index([candidateId])
+  @@index([employeeId])
+  @@map("SalaryNegotiationLog")
+}
+
+/// A request to raise a sub-department's sanctioned headcount above the
+/// vacancy. Follows the RECRUIT_HEADCOUNT flow on Masters > Approval Chain:
+/// Connected (with approvers) → approvalStage / pending status like other
+/// chain flows; Blocked or no approvers → applied at once (status 'approved').
+model HeadcountExtensionRequest {
+  id                  Int       @id @default(autoincrement())
+  companyId           Int
+  departmentId        Int
+  subDepartmentId     Int
+  currentHeadcount    Int?
+  extendBy            Int
+  reason              String?   @db.NVarChar(500)
+  status              String    @default("pending_hr") @db.NVarChar(20) // pending_manager | pending_hr | approved | rejected | cancelled
+  approvalStage       Int?
+  history             String?   @db.NVarChar(Max) // JSON [{ stage, action, userId, at, remarks }]
+  jobPostingId        Int? // opening to raise once approved
+  requestedByUserId   Int?
+  requesterEmployeeId Int?
+  decidedByUserId     Int?
+  decidedAt           DateTime?
+  rejectReason        String?   @db.NVarChar(500)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  subDepartment SubDepartment @relation("SubDepartmentHeadcountRequests", fields: [subDepartmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([companyId, status])
+  @@index([subDepartmentId])
+  @@map("HeadcountExtensionRequest")
+}
+
+/// Every change to a Department / Sub-Department sanctioned headcount.
+model HeadcountChangeLog {
+  id               Int      @id @default(autoincrement())
+  companyId        Int?
+  departmentId     Int
+  subDepartmentId  Int?
+  oldValue         Int?
+  newValue         Int?
+  reason           String?  @db.NVarChar(500)
+  source           String   @db.NVarChar(30) // MASTER | EXTENSION | EXTENSION_APPROVED
+  requestId        Int? // HeadcountExtensionRequest.id
+  changedByUserId  Int?
+  createdAt        DateTime @default(now())
+
+  @@index([departmentId])
+  @@index([subDepartmentId])
+  @@map("HeadcountChangeLog")
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -6913,6 +7065,8 @@ model Candidate {
   convertedEmployeeId Int?
   communications      CommunicationLog[]
   internships         Internship[]
+  salaryDraft         CandidateSalaryDraft?    @relation("CandidateSalaryDraft")
+  salaryNegotiationLogs SalaryNegotiationLog[] @relation("CandidateSalaryNegotiationLogs")
   joiningForm         JoiningForm?
   joiningReport       JoiningReport?
   gratuityNomination  GratuityNomination?
@@ -7739,6 +7893,8 @@ model InterviewProcessLevel {
   mandatory        Boolean  @default(true)
   weightage        Decimal  @default(0) @db.Decimal(5, 2)
   passScore        Decimal? @db.Decimal(5, 2)
+  // Whoever takes this round may change the applicant's draft salary (recruitment auto openings, 2026-11-14).
+  salaryNegotiationAllowed Boolean @default(false)
 
   process        InterviewProcess @relation(fields: [processId], references: [id], onDelete: Cascade)
   interviewLevel InterviewLevel   @relation(fields: [interviewLevelId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -7950,6 +8106,10 @@ model OfferLetter {
   expiredAt          DateTime?
   validUntil         DateTime? @db.Date // the offer lapses after this day (auto-expiry + reminder)
   remarks            String?   @db.NVarChar(Max)
+  // Renegotiation after release: each re-offer is a new row, version + 1,
+  // pointing at the offer it replaces (that one is closed).
+  version            Int       @default(1)
+  supersedesId       Int?
   createdById        Int?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt

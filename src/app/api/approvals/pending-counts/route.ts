@@ -182,6 +182,11 @@ export async function GET(request: NextRequest) {
       permission: null,
       count: () => prisma.candidateJoining.count({ where: { joiningStatus: 'Joining Approval' } }),
     },
+    {
+      href: '/approvals/recruitment/headcount',
+      permission: null,
+      count: () => prisma.headcountExtensionRequest.count({ where: { companyId, status: { in: ['pending_manager', 'pending_hr'] } } }),
+    },
 
     {
       href: '/approvals/visitor/pass',

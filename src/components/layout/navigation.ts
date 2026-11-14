@@ -717,6 +717,7 @@ export const navigation: NavModule[] = [
           { label: "Final Selection Approval", short: "Selection", href: "/approvals/recruitment/final-selection", ready: true },
           { label: "Offer Approval", short: "Offer", href: "/approvals/recruitment/offer", ready: true },
           { label: "Employee Joining Approval", short: "Employee Joining", href: "/approvals/recruitment/joining", ready: true },
+          { label: "Headcount Extension Approval", short: "Headcount", href: "/approvals/recruitment/headcount", ready: true },
         ],
       },
       {

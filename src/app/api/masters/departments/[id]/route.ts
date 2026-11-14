@@ -56,6 +56,21 @@ export async function PUT(
     );
   }
 
+  // Department headcount = sum of its sub-departments (recruitment auto openings,
+  // 2026-11-14): it can't be set below what the sub-departments already add up to.
+  const subs = await prisma.subDepartment.findMany({
+    where: { departmentId: parseInt(id), deletedAt: null, NOT: { sanctionedHeadcount: null } },
+    select: { sanctionedHeadcount: true },
+  });
+  const subTotal = subs.reduce((s, x) => s + (x.sanctionedHeadcount ?? 0), 0);
+  const asked = (parsed.data as { sanctionedHeadcount?: number | null }).sanctionedHeadcount;
+  if (subs.length > 0 && asked != null && asked < subTotal) {
+    return NextResponse.json(
+      { error: `Sanctioned headcount can't be below ${subTotal} — the total of this department's sub-departments. Lower a sub-department instead.` },
+      { status: 400 }
+    );
+  }
+
   const record = await prisma.department.update({
     where: { id: parseInt(id) },
     data: parsed.data,

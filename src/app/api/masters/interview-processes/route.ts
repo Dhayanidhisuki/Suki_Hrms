@@ -26,6 +26,7 @@ const processLevelSchema = z.object({
   sequence: z.coerce.number().int().min(0),
   mandatory: z.boolean().default(true),
   weightage: z.coerce.number().min(0).max(100).default(0),
+  salaryNegotiationAllowed: z.boolean().default(false),
 });
 
 const createProcessSchema = interviewProcessSchema
@@ -103,6 +104,7 @@ export async function POST(request: NextRequest) {
         mandatory: l.mandatory,
         weightage: l.weightage,
         passScore: 100 - l.weightage,
+        salaryNegotiationAllowed: l.salaryNegotiationAllowed,
       });
     }
     return tx.interviewProcess.create({

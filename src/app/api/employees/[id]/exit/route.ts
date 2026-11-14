@@ -8,6 +8,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { onEmployeeLeft } from '@/lib/recruitment/auto-openings';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
@@ -102,6 +103,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       remarks: `Auto-reassigned ${reassignedCount} report(s) on separation`,
     });
   }
+
+  // Recruitment: saving the exit form is the approved resignation — open a Replacement draft job opening.
+  await onEmployeeLeft(employeeId, performedByUserId).catch((err) => console.error('[auto-openings] exit', err));
 
   return NextResponse.json({ ...created, reassignedReports: reassignedCount }, { status: 201 });
 }

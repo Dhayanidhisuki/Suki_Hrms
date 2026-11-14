@@ -68,6 +68,7 @@ const PENDING: Record<string, { model: string; where: Record<string, unknown>; u
   PERFORMANCE_INCENTIVE: [{ model: 'pmsIncentive', where: { status: 'pending_admin' } }],
   VISITOR_PASS: [{ model: 'visitorGatePass', where: { status: 'PENDING_APPROVAL' } }],
   TRAINING_NOMINATION: [{ model: 'trainingNomination', where: { status: 'PENDING' } }],
+  RECRUIT_HEADCOUNT: [{ model: 'headcountExtensionRequest', where: { status: { in: ['pending_manager', 'pending_hr'] } } }],
   TRAINING: [{ model: 'trainingNeedRequest', where: { status: 'SUBMITTED' } }],
   TRAINING_PLAN: [{ model: 'trainingPlan', where: { status: 'SUBMITTED' } }],
   TRAINING_EXTERNAL: [{ model: 'externalTraining', where: { status: { in: ['SUBMITTED', 'UNDER_REVIEW'] } } }],

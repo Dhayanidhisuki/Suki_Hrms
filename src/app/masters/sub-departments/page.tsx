@@ -10,7 +10,14 @@ import { useModuleStats } from '@/hooks/useModuleStats';
 import { Network, Users } from 'lucide-react';
 
 const detailFields: FieldDef[] = [
-  { name: 'sanctionedHeadcount', label: 'Sanctioned Headcount', type: 'number', min: 0, placeholder: 'e.g. 10', helpText: 'Approved/budgeted staffing count for this sub-department.' },
+  {
+    name: 'sanctionedHeadcount',
+    label: 'Sanctioned Headcount',
+    type: 'number',
+    min: 0,
+    placeholder: 'e.g. 10',
+    helpText: 'Approved staffing for this sub-department. Raising it above today’s strength opens a draft job opening automatically; the department total follows the sum of its sub-departments.',
+  },
 ];
 
 const extraColumns: Column<SimpleMaster>[] = [
@@ -19,6 +26,34 @@ const extraColumns: Column<SimpleMaster>[] = [
     key: 'headcount',
     label: 'Headcount (Current / Sanctioned)',
     render: (row) => <HeadcountCell current={row.currentHeadcount as number} sanctioned={row.sanctionedHeadcount as number | null} />,
+  },
+  {
+    key: 'inHiring',
+    label: 'In Hiring',
+    render: (row) => (
+      <span className="tabular-nums" style={{ color: 'var(--text-primary)' }} title="Places still open in this sub-department's job openings (drafts included)">
+        {(row.inHiring as number | undefined) ?? 0}
+      </span>
+    ),
+  },
+  {
+    key: 'vacant',
+    label: 'Vacant',
+    render: (row) => {
+      const vacant = (row.vacant as number | undefined) ?? 0;
+      if (row.sanctionedHeadcount == null) {
+        return <span style={{ color: 'var(--text-muted)' }} title="No sanctioned headcount — not planned, no automatic job opening">—</span>;
+      }
+      return (
+        <span
+          className="tabular-nums"
+          style={{ color: vacant > 0 ? 'var(--color-warning)' : 'var(--text-muted)', fontWeight: vacant > 0 ? 600 : 400 }}
+          title="Sanctioned − active employees − places in hiring. A vacancy opens a draft job opening automatically."
+        >
+          {vacant}
+        </span>
+      );
+    },
   },
 ];
 
