@@ -107,7 +107,7 @@ export default function CandidateSalaryPanel({ candidateId, interviewScheduleId 
       </div>
       <div>
         <h3 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Negotiation history</h3>
-        <NegotiationHistory url={`/api/recruitment/candidates/${candidateId}/salary/log`} refreshKey={refreshKey} />
+        <NegotiationHistory url={`/api/recruitment/candidates/${candidateId}/salary/log${interviewScheduleId ? `?interviewScheduleId=${interviewScheduleId}` : ''}`} refreshKey={refreshKey} />
       </div>
     </div>
   );

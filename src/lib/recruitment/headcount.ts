@@ -15,6 +15,9 @@ import type { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { canActOnStage, decideChainApproval, decideChainReject, loadChain, pendingStatusFor } from '@/lib/approvalChainEngine';
 import { hrPermissionFor } from '@/lib/approvalFlows';
+import { checkSpecificPermission } from '@/lib/rbac-employee';
+import { recruitmentRole } from './access';
+import { CAN } from './access-rules';
 import { syncAutoOpenings } from './auto-openings';
 import { getVacancy } from './vacancy';
 
@@ -22,6 +25,23 @@ export const HEADCOUNT_FLOW = 'RECRUIT_HEADCOUNT';
 
 type HistoryEntry = { stage: number | null; action: string; userId: number | null; at: string; remarks?: string | null };
 const appendHistory = (raw: string | null, entry: HistoryEntry) => JSON.stringify([...(raw ? (JSON.parse(raw) as HistoryEntry[]) : []), entry]);
+
+/**
+ * Who may see headcount extension requests / reach the decide endpoint: HR and Admin
+ * (Recruitment `work`), anyone holding the flow's HR permission, or anyone named as an
+ * approver (role / specific user) on the RECRUIT_HEADCOUNT chain. Whether they may decide
+ * a particular request at its current stage is still checked by decideExtension().
+ */
+export async function canAccessHeadcountRequests(request: NextRequest, companyId: number): Promise<boolean> {
+  if (CAN[await recruitmentRole(request)].work) return true;
+  if ((await checkSpecificPermission(request, hrPermissionFor(HEADCOUNT_FLOW) ?? 'platform.workflow.act')) === null) return true;
+  const userId = Number(request.headers.get('x-user-id')) || 0;
+  const roleId = Number(request.headers.get('x-role-id')) || 0;
+  const chain = await loadChain(companyId, HEADCOUNT_FLOW);
+  return chain.some(
+    (s) => (s.approverType === 'SPECIFIC_USER' && userId && s.approverUserId === userId) || (s.approverType === 'ROLE' && roleId && s.approverRoleId === roleId)
+  );
+}
 
 /** Whether a headcount extension must be approved for this company right now. */
 export async function headcountApprovalRequired(companyId: number): Promise<boolean> {

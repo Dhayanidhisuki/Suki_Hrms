@@ -8,7 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCompanyId } from '@/lib/companyScope';
 import { applyEdit, editSchema } from '@/lib/recruitment/salary-api';
-import { draftState, loadDraft, negotiationStage, saveDraft } from '@/lib/recruitment/candidate-salary';
+import { canAccessCandidateSalary, draftState, loadDraft, negotiationStage, saveDraft } from '@/lib/recruitment/candidate-salary';
 
 const scheduleOf = (request: NextRequest) => {
   const v = Number(new URL(request.url).searchParams.get('interviewScheduleId'));
@@ -18,15 +18,21 @@ const scheduleOf = (request: NextRequest) => {
 export async function GET(request: NextRequest, { params }: { params: Promise<{ candidateId: string }> }) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  const access = await canAccessCandidateSalary(request, scheduleOf(request));
+  if (!access.read) return NextResponse.json({ error: 'Forbidden — you cannot see this applicant\'s salary.' }, { status: 403 });
   const userId = Number(request.headers.get('x-user-id')) || null;
   const ctx = await loadDraft(Number((await params).candidateId), scope.companyId, userId);
   if (!ctx) return NextResponse.json({ error: 'Applicant not found' }, { status: 404 });
-  return NextResponse.json(draftState(ctx, await negotiationStage(ctx, scheduleOf(request))));
+  const state = draftState(ctx, await negotiationStage(ctx, scheduleOf(request)));
+  // View-only callers always get it read-only.
+  return NextResponse.json(access.write ? state : { ...state, readOnly: true, readOnlyReason: state.readOnlyReason ?? 'View only.' });
 }
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ candidateId: string }> }) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  const access = await canAccessCandidateSalary(request, scheduleOf(request));
+  if (!access.write) return NextResponse.json({ error: 'Forbidden — only HR, or the interviewer of this round, can change the salary.' }, { status: 403 });
   const userId = Number(request.headers.get('x-user-id')) || null;
   const ctx = await loadDraft(Number((await params).candidateId), scope.companyId, userId);
   if (!ctx) return NextResponse.json({ error: 'Applicant not found' }, { status: 404 });

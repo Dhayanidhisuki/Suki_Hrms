@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
-import { decideExtension } from '@/lib/recruitment/headcount';
+import { canAccessHeadcountRequests, decideExtension } from '@/lib/recruitment/headcount';
 
 const bodySchema = z.object({
   action: z.enum(['approve', 'reject']),
@@ -22,6 +22,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if ('error' in scope) return scope.error;
   const userId = Number(request.headers.get('x-user-id'));
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!(await canAccessHeadcountRequests(request, scope.companyId))) {
+    return NextResponse.json({ error: 'Forbidden — you are not an approver for headcount extensions.' }, { status: 403 });
+  }
   const { id } = await params;
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });

@@ -11,10 +11,36 @@
  *   once accepted or converted (then only Employee → Salary revision).
  */
 
+import type { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+import { recruitmentRole } from './access';
+import { CAN } from './access-rules';
 import { loadSalarySetup, toLines } from './salary-setup';
 import { costOf, grossOf, type SalaryLine, type SplitRule, type StatutorySetup } from './salary-split';
 import { linesJson, type SalaryState } from './salary-api';
+
+/**
+ * Who may see / change an applicant's draft salary:
+ *   HR and Admin (Recruitment `work`)                 → see and change
+ *   the assigned interviewer of `interviewScheduleId` → see and change (the round's own
+ *                                                        negotiation rule is checked after this)
+ *   View-only role                                    → see only
+ *   anyone else                                       → nothing
+ */
+export async function canAccessCandidateSalary(request: NextRequest, interviewScheduleId?: number | null): Promise<{ read: boolean; write: boolean }> {
+  const role = await recruitmentRole(request);
+  if (CAN[role].work) return { read: true, write: true };
+  if (interviewScheduleId) {
+    const userId = Number(request.headers.get('x-user-id')) || 0;
+    const own = userId ? await resolveOwnEmployeeId(userId) : null;
+    if (own) {
+      const schedule = await prisma.interviewSchedule.findUnique({ where: { id: interviewScheduleId }, select: { interviewerId: true } });
+      if (schedule?.interviewerId === own) return { read: true, write: true };
+    }
+  }
+  return { read: role === 'viewer', write: false };
+}
 
 const componentInclude = { components: { include: { salaryComponent: { select: { code: true, name: true } } } } } as const;
 

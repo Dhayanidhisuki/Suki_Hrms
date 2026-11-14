@@ -17,12 +17,15 @@ import { getCompanyId } from '@/lib/companyScope';
 import { allocateOfferNo } from '@/lib/recruitment/offer-sequence';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 import { startChain } from '@/lib/recruitment/approval-chain';
+import { requireRecruitment } from '@/lib/recruitment/access';
 
 const bodySchema = z.object({ remarks: z.string().trim().max(500).nullish() });
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  const denied = await requireRecruitment(request, 'work', 'Only HR can re-offer.');
+  if (denied) return denied;
   const userId = Number(request.headers.get('x-user-id')) || null;
   const parsed = bodySchema.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });

@@ -14,7 +14,8 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
-import { headcountApprovalRequired, raiseExtension } from '@/lib/recruitment/headcount';
+import { canAccessHeadcountRequests, headcountApprovalRequired, raiseExtension } from '@/lib/recruitment/headcount';
+import { requireRecruitment } from '@/lib/recruitment/access';
 import { getVacancy } from '@/lib/recruitment/vacancy';
 
 const raiseSchema = z.object({
@@ -27,6 +28,9 @@ const raiseSchema = z.object({
 export async function GET(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  if (!(await canAccessHeadcountRequests(request, scope.companyId))) {
+    return NextResponse.json({ error: 'Forbidden — only HR and Headcount Extension approvers can see these requests.' }, { status: 403 });
+  }
   const status = new URL(request.url).searchParams.get('status') ?? 'pending';
   const rows = await prisma.headcountExtensionRequest.findMany({
     where: { companyId: scope.companyId, ...(status === 'pending' ? { status: { in: ['pending_manager', 'pending_hr'] } } : {}) },
@@ -55,6 +59,8 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  const denied = await requireRecruitment(request, 'work', 'Only HR can raise a headcount extension.');
+  if (denied) return denied;
   const parsed = raiseSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   const userId = Number(request.headers.get('x-user-id')) || null;
