@@ -37,6 +37,7 @@ import {
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import RunStatusNotice from '@/components/payroll/RunStatusNotice';
 
 interface RegisterRow {
   employeeId: number;
@@ -384,6 +385,7 @@ export default function SalaryRegisterPage() {
         </div>
       </SectionCard>
 
+      <RunStatusNotice status={data?.run?.status} />
       <SectionCard
         title={`Register — ${MONTH_OPTIONS[month - 1].label} ${year}`}
         description="Pinned left columns; scroll right for the full set. Exports always carry every column."

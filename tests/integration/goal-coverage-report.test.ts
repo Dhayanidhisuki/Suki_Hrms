@@ -107,7 +107,9 @@ describe('goal coverage report', () => {
     const counted = Object.values(summary.byStatus).reduce((a, b) => a + b, 0);
     expect(counted).toBe(summary.eligible);
 
-    expect(summary.accepted).toBe((summary.byStatus.ACCEPTED ?? 0) + (summary.byStatus.COMPLETED ?? 0));
+    // Accepted = every goal set past acceptance (the appraisal stages count too).
+    const notYetAccepted = (summary.byStatus.DRAFT ?? 0) + (summary.byStatus.PENDING_ACCEPTANCE ?? 0) + (summary.byStatus.RETURNED ?? 0);
+    expect(summary.accepted).toBe(summary.withGoals - notYetAccepted);
     expect(summary.assignedPct).toBeCloseTo((summary.withGoals / summary.eligible) * 100, 1);
   });
 

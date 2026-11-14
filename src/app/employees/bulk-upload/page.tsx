@@ -87,7 +87,7 @@ function saveBlob(blob: Blob, name: string) {
   a.href = url;
   a.download = name;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
 }
 const PHASES: Phase[] = ['basic', 'jobProfile', 'kyc'];
 const PHASE_LABEL: Record<Phase, string> = { basic: 'Basic', jobProfile: 'Job Profile', kyc: 'KYC' };

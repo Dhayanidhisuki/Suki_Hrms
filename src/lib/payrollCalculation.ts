@@ -135,7 +135,18 @@ export async function calculatePayrollRun(payrollRunId: number) {
       where: { companyId, isActive: true },
       include: { salaryComponent: { select: { id: true, type: true, code: true } } },
     }),
-    prisma.deductionRate.findMany({ where: { companyId, isActive: true, effectiveTo: null } }),
+    // Only rates in force during the payroll month: started on/before the
+    // month's last day and not ended before its first day. Loading every
+    // open rate ignored effectiveFrom, so a rate starting 6 Nov was deducted
+    // when October was (re)calculated after it was created.
+    prisma.deductionRate.findMany({
+      where: {
+        companyId,
+        isActive: true,
+        effectiveFrom: { lt: new Date(Date.UTC(year, month, 1)) },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: new Date(Date.UTC(year, month - 1, 1)) } }],
+      },
+    }),
     prisma.lomConfig.findUnique({ where: { companyId } }),
     prisma.roundingConfig.findUnique({ where: { companyId } }),
     prisma.payrollValidationConfig.findUnique({ where: { companyId } }),
@@ -228,10 +239,33 @@ export async function calculatePayrollRun(payrollRunId: number) {
   let calculated = 0;
   let onHold = 0;
 
+  // Per-employee deduction exclusions / overrides (Employee → Salary,
+  // Deductions panel: Remove / Edit amount). Keyed by deduction code — the
+  // DeductionRate codes, plus LIC and LWF. Before this, payroll never read
+  // them, so an employee excluded from e.g. Advance Recovery was still charged.
+  const exclusionRows = await prisma.employeeDeductionExclusion.findMany({
+    where: { employeeId: { in: employees.map((e) => e.id) } },
+    select: { employeeId: true, deductionCode: true, excluded: true, overrideAmount: true },
+  });
+  const exclusionsByEmp = new Map<number, Map<string, { excluded: boolean; overrideAmount: number | null }>>();
+  for (const x of exclusionRows) {
+    const m = exclusionsByEmp.get(x.employeeId) ?? new Map();
+    m.set(x.deductionCode.toUpperCase(), { excluded: x.excluded, overrideAmount: x.overrideAmount != null ? Number(x.overrideAmount) : null });
+    exclusionsByEmp.set(x.employeeId, m);
+  }
+
   for (const emp of employees) {
     const revision = emp.salaryRevisions[0];
     const jobInfo = emp.jobInfos[0];
     if (!revision) continue; // no salary structure at all — nothing to run payroll on
+    const empExclusions = exclusionsByEmp.get(emp.id);
+    /** Applies this employee's exclusion / override for `code` to a computed deduction. */
+    const applyExclusion = (code: string, computed: number): number => {
+      const x = empExclusions?.get(code.toUpperCase());
+      if (!x) return computed;
+      if (x.excluded) return 0;
+      return x.overrideAmount != null ? round(x.overrideAmount) : computed;
+    };
 
     const line = await prisma.payrollLine.upsert({
       where: { payrollRunId_employeeId: { payrollRunId, employeeId: emp.id } },
@@ -492,6 +526,7 @@ export async function calculatePayrollRun(payrollRunId: number) {
       if (licDeductionConfig.maxAmount !== null) {
         licDeduction = Math.min(licDeduction, Number(licDeductionConfig.maxAmount));
       }
+      licDeduction = applyExclusion('LIC', licDeduction);
     }
 
     // ── TDS ──────────────────────────────────────────────────────────────
@@ -553,7 +588,7 @@ export async function calculatePayrollRun(payrollRunId: number) {
         const empRate = lwfRate.rateType === 'PERCENT'
           ? round(grossEarnings * (Number(lwfRate.employeeRate) / 100))
           : round(Number(lwfRate.employeeRate));
-        lwfAmount = empRate;
+        lwfAmount = applyExclusion('LWF', empRate);
         if (lwfAmount > 0) {
           const lwfComp = await prisma.salaryComponent.findUnique({
             where: { companyId_code: { companyId, code: 'LWF' } },
@@ -603,9 +638,9 @@ export async function calculatePayrollRun(payrollRunId: number) {
     // DeductionRate — active PERCENT/FLAT rates. isLop=true rates are
     // prorated by lopFactor (the LOP deduction itself); others are flat.
     for (const dr of deductionRates) {
-      const amount = dr.deductionType === 'PERCENT'
+      const amount = applyExclusion(dr.code, dr.deductionType === 'PERCENT'
         ? round(grossEarnings * (Number(dr.rateValue) / 100))
-        : round(Number(dr.rateValue) * (dr.isLop ? lopFactor : 1));
+        : round(Number(dr.rateValue) * (dr.isLop ? lopFactor : 1)));
       if (amount !== 0) {
         // DeductionRate has no salaryComponentId link — look up by code.
         const comp = await prisma.salaryComponent.findUnique({
@@ -814,9 +849,9 @@ export async function calculatePayrollRun(payrollRunId: number) {
       else autoEarningsTotal += amount;
     }
     for (const dr of deductionRates) {
-      const amount = dr.deductionType === 'PERCENT'
+      const amount = applyExclusion(dr.code, dr.deductionType === 'PERCENT'
         ? round(grossEarnings * (Number(dr.rateValue) / 100))
-        : round(Number(dr.rateValue) * (dr.isLop ? lopFactor : 1));
+        : round(Number(dr.rateValue) * (dr.isLop ? lopFactor : 1)));
       autoDeductionsTotal += amount;
     }
     autoDeductionsTotal += lomAmount;

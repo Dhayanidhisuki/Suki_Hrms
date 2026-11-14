@@ -182,7 +182,7 @@ export default function ShiftMastersPage() {
     link.href = url;
     link.download = `shift-masters-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
     toast.success(`Exported ${records.length} row${records.length === 1 ? '' : 's'}`);
   }, [records, toast, buildCsvBlob]);
 

@@ -13,6 +13,7 @@ import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
+import RunStatusNotice from '@/components/payroll/RunStatusNotice';
 
 export type FinanceReportType = 'cost-centre' | 'general-ledger' | 'salary-overhead' | 'salary-to-bank' | 'unpaid-salary-ot';
 
@@ -30,6 +31,7 @@ interface GroupRow {
   group: string;
   headcount: number;
   gross: number;
+  otherEarnings: number;
   net: number;
   pfEmployer: number;
   esiEmployer: number;
@@ -83,7 +85,7 @@ const TITLES: Record<FinanceReportType, { title: string; description: string }> 
   },
   'salary-overhead': {
     title: 'Department-wise Salary Details',
-    description: 'Department-wise true salary cost: gross plus employer statutory (PF/ESI/LWF).',
+    description: 'Department-wise true salary cost: gross and other earnings plus employer PF (EPF + EPS) and ESI.',
   },
   'salary-to-bank': {
     title: 'Salary to Bank Report',
@@ -109,7 +111,7 @@ export default function FinanceReportPage({ type }: { type: FinanceReportType })
     fetch('/api/payroll/runs')
       .then((r) => (r.ok ? r.json() : { data: [] }))
       .then((j) => {
-        const list: Run[] = (j.data ?? j ?? []).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED'].includes(r.status));
+        const list: Run[] = (j.data ?? j ?? []).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED', 'POSTED'].includes(r.status));
         setRuns(list);
         if (list.length) setRunId(list[0].id);
       })
@@ -222,9 +224,10 @@ export default function FinanceReportPage({ type }: { type: FinanceReportType })
       cols.push({ key: 'net', label: 'Net', numeric: true, numericValue: (r) => r.net, render: (r) => inr(r.net) });
     } else {
       cols.push(
+        { key: 'otherEarnings', label: 'Other Earnings', numeric: true, numericValue: (r) => r.otherEarnings, render: (r) => inr(r.otherEarnings) },
         { key: 'pfEmployer', label: 'PF (Employer)', numeric: true, numericValue: (r) => r.pfEmployer, render: (r) => inr(r.pfEmployer) },
         { key: 'esiEmployer', label: 'ESI (Employer)', numeric: true, numericValue: (r) => r.esiEmployer, render: (r) => inr(r.esiEmployer) },
-        { key: 'lwf', label: 'LWF', numeric: true, numericValue: (r) => r.lwf, render: (r) => inr(r.lwf) },
+        { key: 'lwf', label: 'LWF (Employee)', numeric: true, numericValue: (r) => r.lwf, render: (r) => inr(r.lwf) },
         { key: 'totalCost', label: 'Total Cost', numeric: true, numericValue: (r) => r.totalCost, render: (r) => inr(r.totalCost) },
       );
     }
@@ -257,6 +260,7 @@ export default function FinanceReportPage({ type }: { type: FinanceReportType })
         </div>
       </SectionCard>
 
+      <RunStatusNotice status={run?.status} />
       <SectionCard title={run ? `${cfg.title} — ${MONTHS[run.month - 1]} ${run.year}` : cfg.title}>
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>

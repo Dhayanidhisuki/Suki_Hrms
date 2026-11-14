@@ -119,8 +119,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const ccById = new Map(ccs.map((c) => [c.id, c]));
 
   if (rt === 'general-ledger') {
+    // Payable lines only — the same population as the Salary JV and bank file.
+    // HOLD lines (pay withheld, often stale components) made the GL disagree
+    // with the JV (Nov 2026: ₹10,094 of HOLD lines in GL net only).
     const components = await prisma.payrollLineComponent.findMany({
-      where: { payrollLine: { payrollRunId: run.id } },
+      where: { payrollLine: { payrollRunId: run.id, status: { in: PAYABLE } } },
       include: { salaryComponent: { select: { code: true, name: true, type: true } } },
     });
     const groups = new Map<string, { code: string; name: string; type: string; total: number; employees: Set<number>; amount: number }>();
@@ -132,6 +135,40 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       g.employees.add(c.payrollLineId);
       groups.set(key, g);
     }
+    // Several payroll amounts live only as PayrollLine fields and are never
+    // written as PayrollLineComponent rows (PT, TDS, LOM, LIC, health
+    // insurance, LWF, OT, flat Deduction Rates, night allowance, ...). Add
+    // each known field as its own row when no component carries its code,
+    // then put whatever is still unaccounted into an "Other — not itemised"
+    // row per side, so the ledger totals tie to the payroll lines.
+    const runLines = await prisma.payrollLine.findMany({ where: { payrollRunId: run.id, status: { in: PAYABLE } } });
+    const addSynthetic = (code: string, name: string, type: string, pick: (l: (typeof runLines)[number]) => number) => {
+      if (groups.has(code)) return;
+      const g = { code, name, type, total: 0, employees: new Set<number>(), amount: 0 };
+      for (const l of runLines) {
+        const v = pick(l);
+        if (v) { g.total += v; g.employees.add(l.id); }
+      }
+      if (g.total) groups.set(code, g);
+    };
+    addSynthetic('OT', 'Overtime', 'earning', (l) => Number(l.otAmount));
+    addSynthetic('PT', 'Professional Tax', 'deduction', (l) => Number(l.professionalTax));
+    addSynthetic('TDS', 'TDS', 'deduction', (l) => Number(l.tds));
+    addSynthetic('LOM', 'LOM (Loss of Minutes)', 'deduction', (l) => Number(l.lomAmount));
+    addSynthetic('LIC', 'LIC', 'deduction', (l) => Number(l.licAmount));
+    addSynthetic('HEALTH_INS', 'Health Insurance', 'deduction', (l) => Number(l.healthInsurance));
+    addSynthetic('LWF', 'LWF', 'deduction', (l) => Number(l.lwfAmount));
+    const sideTotal = (side: 'earn' | 'ded') => [...groups.values()]
+      .filter((g) => (side === 'earn') === g.type.toLowerCase().includes('earn'))
+      .reduce((s, g) => s + g.total, 0);
+    const lineEarnings = runLines.reduce((s, l) => s + Number(l.grossEarnings) + Number(l.otherEarningsTotal), 0);
+    const lineDeductions = runLines.reduce((s, l) =>
+      s + Number(l.pfEmployee) + Number(l.esiEmployee) + Number(l.professionalTax) + Number(l.tds) + Number(l.otherDeductionsTotal), 0);
+    const earnGap = Math.round((lineEarnings - sideTotal('earn')) * 100) / 100;
+    const dedGap = Math.round((lineDeductions - sideTotal('ded')) * 100) / 100;
+    if (earnGap) groups.set('~OTHER_EARN', { code: 'OTHER_EARN', name: 'Other earnings — not itemised', type: 'earning', total: earnGap, employees: new Set(), amount: 0 });
+    if (dedGap) groups.set('~OTHER_DED', { code: 'OTHER_DED', name: 'Other deductions — not itemised', type: 'deduction', total: dedGap, employees: new Set(), amount: 0 });
+
     const rows = [...groups.values()].sort((a, b) => a.code.localeCompare(b.code));
     const earnings = rows.filter((r) => r.type.toLowerCase().includes('earn')).reduce((s, r) => s + r.total, 0);
     const deductions = rows.filter((r) => !r.type.toLowerCase().includes('earn')).reduce((s, r) => s + r.total, 0);
@@ -149,7 +186,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   // cost-centre | salary-overhead — group lines by a JobInfo dimension.
   const groups = new Map<string, {
-    key: string; headcount: number; gross: number; net: number;
+    key: string; headcount: number; gross: number; otherEarnings: number; net: number;
     pfEmployer: number; esiEmployer: number; lwf: number; employees: Set<number>;
   }>();
   for (const l of payable) {
@@ -158,10 +195,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const key = rt === 'cost-centre'
       ? (cc ? `${cc.name} (${cc.code})` : '— Unassigned —')
       : (ji?.department?.name ?? '— Unassigned —');
-    const g = groups.get(key) ?? { key, headcount: 0, gross: 0, net: 0, pfEmployer: 0, esiEmployer: 0, lwf: 0, employees: new Set<number>() };
+    const g = groups.get(key) ?? { key, headcount: 0, gross: 0, otherEarnings: 0, net: 0, pfEmployer: 0, esiEmployer: 0, lwf: 0, employees: new Set<number>() };
     g.gross += Number(l.grossEarnings);
+    // Allowances, OT, incentives etc. paid on top of gross — part of the cost.
+    g.otherEarnings += Number(l.otherEarningsTotal);
     g.net += Number(l.netSalary);
-    g.pfEmployer += Number(l.pfEmployer);
+    // Employer PF = EPF (pfEmployer, 3.67%) + EPS pension (epsEmployer, 8.33%).
+    g.pfEmployer += Number(l.pfEmployer) + Number(l.epsEmployer);
     g.esiEmployer += Number(l.esiEmployer);
     g.lwf += Number(l.lwfAmount);
     g.employees.add(l.employeeId);
@@ -169,14 +209,19 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     groups.set(key, g);
   }
   const rows = [...groups.values()].sort((a, b) => a.key.localeCompare(b.key));
+  // Employer cost = everything paid to the employee (gross + other earnings)
+  // + employer PF (EPF + EPS) + employer ESI. lwfAmount on the line is the
+  // employee's own LWF deduction (already inside gross), so it is not added.
+  const totalCost = (r: { gross: number; otherEarnings: number; pfEmployer: number; esiEmployer: number }) =>
+    r.gross + r.otherEarnings + r.pfEmployer + r.esiEmployer;
 
   if (format === 'csv') {
     const isCC = rt === 'cost-centre';
     const head = isCC ? ['Cost Centre', 'Headcount', 'Gross', 'Net']
-      : ['Department', 'Headcount', 'Gross', 'PF (Employer)', 'ESI (Employer)', 'LWF', 'Total Cost'];
+      : ['Department', 'Headcount', 'Gross', 'Other Earnings', 'PF (Employer)', 'ESI (Employer)', 'LWF (Employee)', 'Total Cost'];
     return csvResponse(`${rt}-${month}.csv`, head, rows.map((r) =>
       isCC ? [r.key, r.headcount, r.gross.toFixed(2), r.net.toFixed(2)]
-        : [r.key, r.headcount, r.gross.toFixed(2), r.pfEmployer.toFixed(2), r.esiEmployer.toFixed(2), r.lwf.toFixed(2), (r.gross + r.pfEmployer + r.esiEmployer + r.lwf).toFixed(2)]));
+        : [r.key, r.headcount, r.gross.toFixed(2), r.otherEarnings.toFixed(2), r.pfEmployer.toFixed(2), r.esiEmployer.toFixed(2), r.lwf.toFixed(2), totalCost(r).toFixed(2)]));
   }
 
   return NextResponse.json({
@@ -186,11 +231,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       group: r.key,
       headcount: r.headcount,
       gross: r.gross,
+      otherEarnings: r.otherEarnings,
       net: r.net,
       pfEmployer: r.pfEmployer,
       esiEmployer: r.esiEmployer,
       lwf: r.lwf,
-      totalCost: r.gross + r.pfEmployer + r.esiEmployer + r.lwf,
+      totalCost: totalCost(r),
     })),
   });
 }

@@ -12,7 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 
-const PUBLISHED_STATUSES = ['APPROVED', 'LOCKED'];
+const PUBLISHED_STATUSES = ['APPROVED', 'LOCKED', 'POSTED'];
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ lineId: string }> }) {
   const userId = Number(request.headers.get('x-user-id'));

@@ -202,7 +202,7 @@ export default function ConfirmationPendingPage() {
     a.href = url;
     a.download = exportFileName;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
   };
 
   const handleApprove = async ({ remarks }: { remarks: string }) => {

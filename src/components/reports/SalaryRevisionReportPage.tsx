@@ -35,6 +35,7 @@ const TYPE_LABELS: Record<string, string> = {
   ANNUAL_INCREMENT: 'Annual Increment',
   PROMOTION: 'Promotion',
   SPECIAL: 'Special',
+  DIRECT: 'Direct (Salary tab)',
 };
 
 export default function SalaryRevisionReportPage({ eyebrow, title, description }: {
@@ -48,7 +49,9 @@ export default function SalaryRevisionReportPage({ eyebrow, title, description }
   const [statusFilter, setStatusFilter] = usePersistedState('statusFilter', 'All');
 
   useEffect(() => {
-    fetch('/api/payroll/revisions')
+    // includeDirect: raises saved straight on Employee → Salary never raise a
+    // request, so without them this report silently missed real pay changes.
+    fetch('/api/payroll/revisions?includeDirect=1')
       .then(async (r) => {
         if (!r.ok) {
           const j = await r.json().catch(() => ({}));
@@ -110,7 +113,7 @@ export default function SalaryRevisionReportPage({ eyebrow, title, description }
   ], []);
 
   const exportHeaders = ['Employee', EMP_ID_LABEL, 'Type', 'Old Gross', 'Inc %', 'Increment', 'Revised Gross', 'Effective', 'Arrear', 'Status'];
-  const exportRows = () => shown.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), empId(r.employee), r.revisionType, r.incrementPercent ?? '', r.incrementAmount ?? '', r.revisedGross, formatDate(r.effectiveFrom), r.arrear ? r.arrear.netArrearTotal : '', r.status]);
+  const exportRows = () => shown.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), empId(r.employee), TYPE_LABELS[r.revisionType] ?? r.revisionType, r.currentGross, r.incrementPercent ?? '', r.incrementAmount ?? '', r.revisedGross, formatDate(r.effectiveFrom), r.arrear ? r.arrear.netArrearTotal : '', r.status]);
 
   return (
     <div className="space-y-6">

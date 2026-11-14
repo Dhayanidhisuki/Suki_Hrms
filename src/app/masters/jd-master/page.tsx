@@ -258,7 +258,7 @@ export default function JdMasterPage() {
     a.href = url;
     a.download = 'jd-master.xlsx';
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
   };
 
   const handleDelete = async (row: JobDescriptionRow) => {
@@ -962,7 +962,7 @@ function BulkUploadModal({
     a.href = href;
     a.download = filename;
     a.click();
-    URL.revokeObjectURL(href);
+    setTimeout(() => URL.revokeObjectURL(href), 60_000); // Safari cancels the download if revoked at once
   };
 
   const downloadSampleCsv = async () => {

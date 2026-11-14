@@ -83,7 +83,9 @@ export async function GET(request: NextRequest) {
   if (type === 'user-activity') {
     const rows = await prisma.visitorAuditLog.groupBy({
       by: ['actorUserId'],
-      where: { companyId, createdAt: range, actorUserId: { not: null } },
+      // Opening a report logs EXPORT_VIEWED (above) — not gate work, and counting
+      // it made every view of this report raise the viewer's own activity.
+      where: { companyId, createdAt: range, actorUserId: { not: null }, action: { not: 'EXPORT_VIEWED' } },
       _count: { actorUserId: true },
     });
     const userIds = rows.map((r) => r.actorUserId!).filter(Boolean);

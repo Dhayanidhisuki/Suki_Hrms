@@ -59,7 +59,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (financialYear && ['pf', 'esi', 'esi-pf', 'tds'].includes(type.toLowerCase())) {
     const fyMonths = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3].map((m) => ({ year: m >= 4 ? financialYear : financialYear + 1, month: m }));
     const fyRuns = await prisma.payrollRun.findMany({
-      where: { companyId: scope.companyId, status: { in: ['CALCULATED', 'APPROVED', 'LOCKED'] }, OR: fyMonths },
+      where: { companyId: scope.companyId, status: { in: ['APPROVED', 'LOCKED', 'POSTED'] }, OR: fyMonths }, // finalised runs only
     });
     const runIds = fyRuns.map((r) => r.id);
     const runMonth = new Map(fyRuns.map((r) => [r.id, r.month]));
@@ -85,7 +85,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         gross: 0, pfE: 0, pfEr: 0, esiE: 0, esiEr: 0, tdsQ: [0, 0, 0, 0],
       };
       e.gross += Number(l.grossEarnings);
-      e.pfE += Number(l.pfEmployee); e.pfEr += Number(l.pfEmployer);
+      // Employer PF = EPF (pfEmployer, 3.67%) + EPS pension (epsEmployer, 8.33%).
+      e.pfE += Number(l.pfEmployee); e.pfEr += Number(l.pfEmployer) + Number(l.epsEmployer);
       e.esiE += Number(l.esiEmployee); e.esiEr += Number(l.esiEmployer);
       e.tdsQ[quarterOf(runMonth.get(l.payrollRunId)!)] += Number(l.tds);
       byEmp.set(l.employeeId, e);
@@ -125,58 +126,57 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     orderBy: { employee: { employeeCode: 'asc' } },
   });
 
-  // ── PF ECR upload text file (EPFO ECR-II "#~#" layout) ──────────────────
-  // The official EPFO upload file. Establishment identifiers come from query
-  // params (the Company master has no PF establishment fields yet) — members
-  // without a UAN are excluded and counted in the X-Missing-Uan header.
+  // ── PF ECR upload text file (EPFO ECR 2.0 "#~#" layout) ───────────────────
+  // ECR 2.0 = one line per member, NO header line, exactly 11 fields:
+  //   UAN #~# Name #~# Gross Wages #~# EPF Wages #~# EPS Wages #~# EDLI Wages
+  //   #~# EPF Contri (EE) #~# EPS Contri #~# EPF-EPS Diff (ER) #~# NCP Days
+  //   #~# Refund of Advances
+  // The previous version wrote the retired ECR 1.0 layout (header line + 25
+  // fields), which the EPFO portal rejects. Members without a UAN cannot be
+  // filed — they are excluded here, counted in X-Missing-Uan, and listed on
+  // the register screen (filingGaps) so they are never dropped silently.
   if (type.toLowerCase() === 'pf' && format === 'ecr') {
-    const payable = lines.filter((l) => PAYABLE.includes(l.status) && Number(l.pfEmployee) > 0);
+    // Every PF member paid this month — including one with 0 PF because the
+    // whole month was NCP (ECR still expects the member with NCP days).
+    const payable = lines.filter((l) => PAYABLE.includes(l.status) && (l.pfApplicable || Number(l.pfEmployee) > 0));
     const empIds = payable.map((l) => l.employeeId);
-    const [kycs, exits] = await Promise.all([
-      prisma.employeeKyc.findMany({ where: { employeeId: { in: empIds } }, select: { employeeId: true, uanNumber: true } }),
-      prisma.exitInterview.findMany({ where: { employeeId: { in: empIds } }, select: { employeeId: true, exitDate: true } }),
-    ]);
+    const kycs = await prisma.employeeKyc.findMany({ where: { employeeId: { in: empIds } }, select: { employeeId: true, uanNumber: true } });
     const uanByEmp = new Map(kycs.map((k) => [k.employeeId, k.uanNumber]));
-    const exitByEmp = new Map(exits.map((e) => [e.employeeId, e.exitDate]));
-
-    const regionCode = searchParams.get('regionCode') ?? '';
-    const officeCode = searchParams.get('officeCode') ?? '';
-    const establishmentId = searchParams.get('establishmentId') ?? '';
     const wageMonth = String(run.month).padStart(2, '0');
 
-    const header = [12, regionCode, officeCode, establishmentId, 'EMPLOYER', run.year, wageMonth, 0, 0, 0, 0, 0].join('#~#');
     const records: string[] = [];
     let missingUan = 0;
     for (const l of payable) {
-      const uan = uanByEmp.get(l.employeeId);
+      const uan = uanByEmp.get(l.employeeId)?.trim();
       if (!uan) { missingUan += 1; continue; }
       const eeShare = Number(l.pfEmployee);
-      const epfWages = Math.round(eeShare / 0.12); // 12% EE share → PF wage base (works for capped cases too: 1800 → 15000)
+      // PF wage base is not stored on the line; 12% EE share → wage base
+      // (exact at the ₹15,000 ceiling: 1800 → 15000).
+      const epfWages = Math.round(eeShare / 0.12);
       const epsWages = Math.min(epfWages, 15000);
       const edliWages = Math.min(epfWages, 15000);
-      const epsShare = Number(l.epsEmployer) > 0 ? Number(l.epsEmployer) : Math.round(epsWages * 0.0833);
-      const exit = exitByEmp.get(l.employeeId);
-      const exitInRunMonth = exit && exit.getUTCFullYear() === run.year && exit.getUTCMonth() + 1 === run.month;
+      const epsShare = Number(l.epsEmployer) > 0 ? Number(l.epsEmployer) : Math.min(Math.round(epsWages * 0.0833), 1250);
+      // ER difference = the employer's EPF part as actually calculated.
+      const erDiff = Number(l.pfEmployer) > 0 ? Number(l.pfEmployer) : Math.max(0, eeShare - epsShare);
+      // NCP = every unpaid day (absent + LOP), not just LOP: payroll pays
+      // payableDays of totalWorkingDays.
+      const ncpDays = Math.max(0, Math.round(Number(l.totalWorkingDays) - Number(l.payableDays)));
       const fields = [
         uan,
-        `${l.employee.firstName} ${l.employee.lastName}`.trim(),
-        Number(l.grossEarnings).toFixed(0),
+        `${l.employee.firstName} ${l.employee.lastName ?? ''}`.trim().replace(/#~#/g, ' '),
+        (Number(l.grossEarnings) + Number(l.otherEarningsTotal)).toFixed(0),
         String(epfWages),
         String(epsWages),
         String(edliWages),
         eeShare.toFixed(0),
         epsShare.toFixed(0),
-        (eeShare - epsShare).toFixed(0),
-        String(l.lopDays ?? 0),
+        erDiff.toFixed(0),
+        String(ncpDays),
         '0',
-        exitInRunMonth
-          ? `${String(exit!.getUTCDate()).padStart(2, '0')}-${String(exit!.getUTCMonth() + 1).padStart(2, '0')}-${exit!.getUTCFullYear()}`
-          : '',
-        ...Array(13).fill(''),
       ];
       records.push(fields.join('#~#'));
     }
-    const content = [header, ...records].join('\n');
+    const content = records.join('\n');
     return new NextResponse(content, {
       headers: {
         'Content-Type': 'text/plain; charset=utf-8',
@@ -264,7 +264,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const rows = lines.map((l) => {
     const payable = PAYABLE.includes(l.status);
     const employeeAmt = payable ? Number(l[empField]) : 0;
-    const employerAmt = erField && payable ? Number(l[erField]) : 0;
+    // PF employer share = EPF (pfEmployer, 3.67%) + EPS pension (epsEmployer, 8.33%).
+    const employerAmt = erField && payable
+      ? Number(l[erField]) + (erField === 'pfEmployer' ? Number(l.epsEmployer) : 0)
+      : 0;
     return {
       id: l.employeeId,
       employeeId: l.employeeId,
@@ -281,6 +284,29 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       total: employeeAmt + employerAmt,
     };
   });
+
+  // Filing gaps: members this register deducted for who cannot go into the
+  // upload file (PF without UAN → not in ECR; ESI without IP number → not in
+  // the MC file). Listed on screen so a deduction is never filed short silently.
+  let filingGaps: { reason: string; employees: string[] } | null = null;
+  if (['pf', 'esi'].includes(type.toLowerCase())) {
+    const isPf = type.toLowerCase() === 'pf';
+    const deducted = lines.filter((l) => PAYABLE.includes(l.status) && Number(isPf ? l.pfEmployee : l.esiEmployee) > 0);
+    const kycs = await prisma.employeeKyc.findMany({
+      where: { employeeId: { in: deducted.map((l) => l.employeeId) } },
+      select: { employeeId: true, uanNumber: true, esiNumber: true },
+    });
+    const idOk = new Set(kycs.filter((k) => (isPf ? k.uanNumber : k.esiNumber)?.trim()).map((k) => k.employeeId));
+    const missing = deducted.filter((l) => !idOk.has(l.employeeId));
+    if (missing.length) {
+      filingGaps = {
+        reason: isPf
+          ? `${missing.length} employee(s) had PF deducted but have no UAN — they are left out of the ECR file. Add the UAN in Employee → KYC, then download the ECR again.`
+          : `${missing.length} employee(s) had ESI deducted but have no ESIC IP number — they are left out of the MC file. Add the IP number in Employee → KYC, then download the MC file again.`,
+        employees: missing.map((l) => `${l.employee.oldEmployeeCode ?? l.employee.employeeCode} ${l.employee.firstName} ${l.employee.lastName ?? ''}`.trim()),
+      };
+    }
+  }
 
   const totals = rows.reduce(
     (t, r) => ({
@@ -314,5 +340,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     run: { id: run.id, year: run.year, month: run.month, status: run.status },
     rows,
     totals,
+    filingGaps,
   });
 }

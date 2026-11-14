@@ -14,7 +14,7 @@ import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { getPayslipData } from '@/lib/payslipReport';
 import { generatePayslipPdf } from '@/lib/payslipPdf';
 
-const PUBLISHED_STATUSES = ['APPROVED', 'LOCKED'];
+const PUBLISHED_STATUSES = ['APPROVED', 'LOCKED', 'POSTED'];
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ lineId: string }> }) {
   const userId = Number(request.headers.get('x-user-id'));

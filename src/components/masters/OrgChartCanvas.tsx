@@ -203,7 +203,7 @@ export default function OrgChartCanvas({
       link.href = url;
       link.download = pngName;
       link.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
       toast.success('Org chart downloaded');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to export chart');

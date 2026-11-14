@@ -27,7 +27,9 @@ export async function GET(request: NextRequest) {
 
   const fyMonths = FY_MONTHS.map((m) => ({ year: m >= 4 ? fy : fy + 1, month: m }));
   const runs = await prisma.payrollRun.findMany({
-    where: { companyId: scope.companyId, OR: fyMonths },
+    // Only finalised runs (approved onwards) — a CALCULATED/draft run is not
+    // final pay and must not be reported as such.
+    where: { companyId: scope.companyId, status: { in: ['APPROVED', 'LOCKED', 'POSTED'] }, OR: fyMonths },
     select: { id: true, year: true, month: true },
   });
 

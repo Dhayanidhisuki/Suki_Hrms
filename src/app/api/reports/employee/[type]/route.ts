@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
+import { istWallClock } from '@/lib/attendancePunch';
 
 const TYPES = ['summary', 'birthday', 'kyc'] as const;
 type ReportType = (typeof TYPES)[number];
@@ -29,26 +30,39 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
 
   if (rt === 'kyc') {
-    const rows = await prisma.employeeKyc.findMany({
-      where: { employee: { companyId: scope.companyId, deletedAt: null } },
-      include: { employee: { select: { employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true, status: true } } },
-      orderBy: { id: 'asc' },
+    // Every employee, not only those with a KYC record — someone with no KYC
+    // at all is exactly who this report has to show (all documents missing).
+    const emps = await prisma.employee.findMany({
+      where: { companyId: scope.companyId, deletedAt: null },
+      select: {
+        id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true, status: true,
+        kyc: {
+          select: {
+            pfNumber: true, uanNumber: true, esiNumber: true, panNumberEnc: true, aadhaarNumberEnc: true,
+            drivingLicenceNumber: true, verificationStatus: true, verifiedDate: true,
+          },
+        },
+      },
+      orderBy: { employeeCode: 'asc' },
     });
     return NextResponse.json({
-      data: rows.map((r) => ({
-        id: r.id,
-        employeeCode: r.employee.oldEmployeeCode ?? r.employee.employeeCode,
-        employeeName: `${r.employee.firstName} ${r.employee.lastName}`.trim(),
-        employeeStatus: r.employee.status,
-        hasPf: !!r.pfNumber,
-        uanNumber: r.uanNumber,
-        esiNumber: r.esiNumber,
-        hasPan: !!r.panNumberEnc,
-        hasAadhaar: !!r.aadhaarNumberEnc,
-        hasDrivingLicence: !!r.drivingLicenceNumber,
-        verificationStatus: r.verificationStatus ?? 'pending',
-        verifiedDate: r.verifiedDate,
-      })),
+      data: emps.map((e) => {
+        const r = e.kyc;
+        return {
+          id: e.id,
+          employeeCode: e.oldEmployeeCode ?? e.employeeCode,
+          employeeName: `${e.firstName} ${e.lastName}`.trim(),
+          employeeStatus: e.status,
+          hasPf: !!r?.pfNumber,
+          uanNumber: r?.uanNumber ?? null,
+          esiNumber: r?.esiNumber ?? null,
+          hasPan: !!r?.panNumberEnc,
+          hasAadhaar: !!r?.aadhaarNumberEnc,
+          hasDrivingLicence: !!r?.drivingLicenceNumber,
+          verificationStatus: r ? r.verificationStatus ?? 'pending' : 'not submitted',
+          verifiedDate: r?.verifiedDate ?? null,
+        };
+      }),
     });
   }
 
@@ -62,6 +76,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       lastName: true,
       officeEmail: true,
       status: true,
+      isActive: true,
       personalDetails: { select: { dateOfBirth: true } },
       jobInfos: { orderBy: { effectiveFrom: 'asc' }, take: 1, select: { joinDate: true } },
     },
@@ -81,13 +96,19 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const jobByEmp = new Map(currentJobs.map((j) => [j.employeeId, j]));
 
   if (rt === 'birthday') {
-    const now = new Date();
+    // Dates of birth are stored either at UTC midnight or at Indian midnight
+    // (18:30 UTC the day before). Reading every date on the Indian calendar
+    // gives the right day for both — reading the UTC date showed half the
+    // birthdays one day early. Today is the Indian date too.
+    const today = istWallClock(new Date());
+    const todayStart = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
     const rows = employees
-      .filter((e) => e.personalDetails?.dateOfBirth)
+      // Current employees only — not people who have left.
+      .filter((e) => e.personalDetails?.dateOfBirth && e.isActive && !['terminated', 'resigned'].includes(e.status))
       .map((e) => {
-        const dob = e.personalDetails!.dateOfBirth!;
-        const next = new Date(Date.UTC(now.getUTCFullYear(), dob.getUTCMonth(), dob.getUTCDate()));
-        if (next < new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))) {
+        const dob = istWallClock(e.personalDetails!.dateOfBirth!);
+        const next = new Date(Date.UTC(today.getUTCFullYear(), dob.getUTCMonth(), dob.getUTCDate()));
+        if (next.getTime() < todayStart) {
           next.setUTCFullYear(next.getUTCFullYear() + 1);
         }
         return {
@@ -95,9 +116,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           employeeCode: e.oldEmployeeCode ?? e.employeeCode,
           employeeName: `${e.firstName} ${e.lastName}`.trim(),
           department: jobByEmp.get(e.id)?.department?.name ?? null,
-          dateOfBirth: dob,
+          dateOfBirth: dob.toISOString().slice(0, 10),
           nextBirthday: next.toISOString().slice(0, 10),
-          daysUntil: Math.ceil((next.getTime() - now.getTime()) / 86400000),
+          daysUntil: Math.round((next.getTime() - todayStart) / 86400000),
         };
       })
       .sort((a, b) => a.daysUntil - b.daysUntil);

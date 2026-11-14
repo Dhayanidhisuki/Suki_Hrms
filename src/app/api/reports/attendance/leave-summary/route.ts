@@ -78,6 +78,19 @@ export async function GET(request: NextRequest) {
     },
   });
 
+  // Part of an application that falls inside this month. A leave crossing a
+  // month edge was counted in full in BOTH months; pro-rate numberOfDays by
+  // the calendar days that overlap the month (rounded to the half day).
+  const DAY = 86_400_000;
+  const daysInMonthOf = (a: (typeof applications)[number]) => {
+    const total = Number(a.numberOfDays);
+    const from = +a.fromDate, to = +a.toDate;
+    const span = Math.round((to - from) / DAY) + 1;
+    const overlap = Math.round((Math.min(to, +monthEnd - DAY) - Math.max(from, +monthStart)) / DAY) + 1;
+    if (span <= 0 || overlap >= span) return total;
+    return Math.max(0, Math.round(((total * overlap) / span) * 2) / 2);
+  };
+
   // ── Build application rows ──
   const appRows = applications.map((a) => ({
     id: a.id,
@@ -91,6 +104,7 @@ export async function GET(request: NextRequest) {
     fromDate: a.fromDate.toISOString().slice(0, 10),
     toDate: a.toDate.toISOString().slice(0, 10),
     numberOfDays: Number(a.numberOfDays),
+    daysInMonth: daysInMonthOf(a),
     isHalfDay: a.isHalfDay,
     calendarDays: a.calendarDays ? Number(a.calendarDays) : null,
     status: a.status,
@@ -126,8 +140,8 @@ export async function GET(request: NextRequest) {
     const key = a.leaveTypeCode;
     const entry = byLeaveType.get(key) ?? { leaveType: a.leaveTypeName, count: 0, days: 0, approvedDays: 0, approved: 0, pending: 0, rejected: 0, cancelled: 0 };
     entry.count++;
-    if (a.status === 'approved' || a.status.startsWith('pending')) entry.days += a.numberOfDays;
-    if (a.status === 'approved') entry.approvedDays += a.numberOfDays;
+    if (a.status === 'approved' || a.status.startsWith('pending')) entry.days += a.daysInMonth;
+    if (a.status === 'approved') entry.approvedDays += a.daysInMonth;
     if (a.status === 'cancelled') entry.cancelled++;
     if (a.status === 'approved') entry.approved++;
     else if (a.status.startsWith('pending')) entry.pending++;
@@ -159,7 +173,7 @@ export async function GET(request: NextRequest) {
         { label: 'Leave Type', width: 95, value: (r) => r.leaveTypeName },
         { label: 'From', width: 60, value: (r) => r.fromDate },
         { label: 'To', width: 60, value: (r) => r.toDate },
-        { label: 'Days', width: 38, align: 'right', value: (r) => r.numberOfDays.toFixed(2) },
+        { label: 'Days', width: 38, align: 'right', value: (r) => (r.daysInMonth !== r.numberOfDays ? `${r.daysInMonth.toFixed(2)}/${r.numberOfDays.toFixed(2)}` : r.numberOfDays.toFixed(2)) },
         { label: 'Half Day', width: 44, value: (r) => (r.isHalfDay ? 'Yes' : 'No') },
         { label: 'Status', width: 70, value: (r) => r.status },
         { label: 'Reason', width: 110, value: (r) => r.reason ?? '' },
@@ -168,7 +182,9 @@ export async function GET(request: NextRequest) {
       rows: appRows,
       footer: [
         { label: 'Applications', value: String(appRows.length) },
-        { label: 'Total Days', value: appRows.reduce((s, a) => s + a.numberOfDays, 0).toFixed(2) },
+        // Days in this month of approved + pending leave only — rejected and
+        // cancelled leave was never taken.
+        { label: 'Total Days (approved + pending, this month)', value: appRows.filter((a) => a.status === 'approved' || a.status.startsWith('pending')).reduce((s, a) => s + a.daysInMonth, 0).toFixed(2) },
       ],
       emptyMessage: 'No leave applications for this period.',
     });
@@ -183,12 +199,12 @@ export async function GET(request: NextRequest) {
   if (format === 'csv') {
     const headers = [
       EMP_ID_LABEL, 'Employee Name', 'Department', 'Leave Type',
-      'From Date', 'To Date', 'Number of Days', 'Half Day',
+      'From Date', 'To Date', 'Number of Days', 'Days in this Month', 'Half Day',
       'Status', 'Reason', 'Applied At', 'Approved At',
     ];
     const csvRows = appRows.map((a) => [
       empId(a), a.employeeName, a.department, a.leaveTypeName,
-      a.fromDate, a.toDate, a.numberOfDays.toFixed(2), a.isHalfDay ? 'Yes' : 'No',
+      a.fromDate, a.toDate, a.numberOfDays.toFixed(2), a.daysInMonth.toFixed(2), a.isHalfDay ? 'Yes' : 'No',
       a.status, a.reason ?? '', a.appliedAt, a.approvedAt ?? '',
     ]);
     const csv = [headers.join(','), ...csvRows.map((r) => r.map((v) => `"${v}"`).join(','))].join('\n');

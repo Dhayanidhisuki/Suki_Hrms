@@ -15,6 +15,7 @@ import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import RunStatusNotice from '@/components/payroll/RunStatusNotice';
 
 interface ReportData {
   run: { id: number; year: number; month: number; status: string };
@@ -223,6 +224,7 @@ export default function PayrollSummaryReportPage() {
             footLabel="Net %"
             format={(v) => Math.round(v).toLocaleString('en-IN')}
           />
+          <RunStatusNotice status={data.run?.status} />
           <SectionCard title="Totals (paid / OK lines)" flush>
             <table className="w-full text-sm">
               <tbody>

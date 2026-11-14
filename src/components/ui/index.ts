@@ -88,3 +88,5 @@ export { CrossTabTable } from './CrossTabTable';
 export type { CrossTabRow } from './CrossTabTable';
 export { ReportMultiLineChart } from './ReportCharts';
 export { RowAction } from './DataTable';
+export { Highlight, ValueChip, CodePill, PersonCell, FlagChip, chipColor } from './TableCells';
+export { RichTables, useRichTables } from './RichTables';

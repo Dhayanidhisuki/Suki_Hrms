@@ -13,7 +13,7 @@
  *   Net Amount / Bank A/c No / Bank IFSC / Bank Name / Remark
  *
  * ── Where each figure comes from ──────────────────────────────────────
- * Fixed-structure columns: the employee's CURRENT salary revision
+ * Fixed-structure columns: the salary revision in force during the month
  * (EmployeeSalaryRevision → EmployeeSalaryComponent), matched by component
  * code/name synonym. Fixed Gross itself comes from PayrollLine.fixedGross —
  * the authoritative per-run figure — and ACTUAL GROSS = fixedGross +
@@ -39,6 +39,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
+import { revisionForMonth } from '@/lib/payroll/revisionForMonth';
 import { displayName } from '@/lib/displayName';
 
 const MONTH_ABBR = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -191,7 +192,7 @@ export async function computeSalaryRegister(
           personalDetails: { select: { gender: true } },
           bankDetail: { select: { accountNumber: true, ifscCode: true, bankName: true } },
           jobInfos: { where: { effectiveTo: null }, take: 1, select: { joinDate: true, department: { select: { name: true } }, designation: { select: { name: true } }, employeeType: { select: { name: true } } } },
-          salaryRevisions: { where: { effectiveTo: null }, take: 1, select: { financialYear: true, components: { include: { salaryComponent: { select: { code: true, name: true, type: true } } } } } },
+          salaryRevisions: { ...revisionForMonth(year, month), select: { financialYear: true, components: { include: { salaryComponent: { select: { code: true, name: true, type: true } } } } } },
         },
       },
     },

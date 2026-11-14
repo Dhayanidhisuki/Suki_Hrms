@@ -54,6 +54,8 @@ export async function GET(request: NextRequest) {
         status: { in: PAYABLE },
         payrollRun: {
           companyId: scope.companyId,
+          // Finalised runs only — a CALCULATED draft is not actual spend.
+          status: { in: ['APPROVED', 'LOCKED', 'POSTED'] },
           OR: fyMonths.map(({ year, month }) => ({ year, month })),
         },
       },
@@ -62,7 +64,8 @@ export async function GET(request: NextRequest) {
         grossEarnings: true,
         pfEmployer: true,
         esiEmployer: true,
-        lwfAmount: true,
+        otherEarningsTotal: true,
+        epsEmployer: true,
         payrollRun: { select: { year: true, month: true } },
       },
     }),
@@ -78,7 +81,10 @@ export async function GET(request: NextRequest) {
   for (const l of lines) {
     const key = `${l.payrollRun.year}-${l.payrollRun.month}`;
     const a = actualByMonth.get(key) ?? { cost: 0, employees: new Set<number>() };
-    a.cost += Number(l.grossEarnings) + Number(l.pfEmployer) + Number(l.esiEmployer) + Number(l.lwfAmount);
+    // Employer cost = everything paid to the employee (gross + allowances/OT)
+    // + employer PF (EPF + EPS pension) + employer ESI — same as Salary
+    // Overhead and the Salary JV. lwfAmount is the employee's own deduction.
+    a.cost += Number(l.grossEarnings) + Number(l.otherEarningsTotal) + Number(l.pfEmployer) + Number(l.epsEmployer) + Number(l.esiEmployer);
     a.employees.add(l.employeeId);
     actualByMonth.set(key, a);
   }
@@ -101,11 +107,18 @@ export async function GET(request: NextRequest) {
     };
   });
 
+  // Variance compares like with like: the budget against the actual cost of
+  // the months that have a budget. Adding months with no budget to the actual
+  // (e.g. 2 budgeted months vs 5 months of spend) made the total meaningless.
   const grand = months.reduce(
-    (t, m) => ({ budget: t.budget + (m.budget ?? 0), actual: t.actual + m.actual }),
-    { budget: 0, actual: 0 }
+    (t, m) => ({
+      budget: t.budget + (m.budget ?? 0),
+      actual: t.actual + m.actual,
+      budgetedActual: t.budgetedActual + (m.budget !== null ? m.actual : 0),
+    }),
+    { budget: 0, actual: 0, budgetedActual: 0 }
   );
-  const grandVariance = Math.round((grand.actual - grand.budget) * 100) / 100;
+  const grandVariance = Math.round((grand.budgetedActual - grand.budget) * 100) / 100;
   const grandVariancePct = grand.budget ? Math.round((grandVariance / grand.budget) * 10000) / 100 : null;
 
   if (format === 'csv') {
@@ -113,13 +126,21 @@ export async function GET(request: NextRequest) {
       m.label, m.headcount, m.budget ?? '', m.actual.toFixed(2),
       m.variance === null ? '' : m.variance.toFixed(2), m.variancePct === null ? '' : m.variancePct,
     ] as (string | number | null)[]);
-    body.push(['TOTAL', months.reduce((s, m) => s + m.headcount, 0), grand.budget ? grand.budget.toFixed(2) : '', grand.actual.toFixed(2), grandVariance.toFixed(2), grandVariancePct ?? '']);
+    // Headcount is a per-month figure — summing it across months means nothing.
+    body.push(['TOTAL (all months)', '', '', grand.actual.toFixed(2), '', '']);
+    body.push(['TOTAL (budgeted months)', '', grand.budget ? grand.budget.toFixed(2) : '', grand.budgetedActual.toFixed(2), grand.budget ? grandVariance.toFixed(2) : '', grandVariancePct ?? '']);
     return csvResponse(`budget-report-FY${fy}.csv`, ['Month', 'Headcount', 'Budget', 'Actual Cost', 'Variance', 'Variance %'], body);
   }
 
   return NextResponse.json({
     financialYear: fy,
     months,
-    grand: { budget: Math.round(grand.budget * 100) / 100, actual: Math.round(grand.actual * 100) / 100, variance: grandVariance, variancePct: grandVariancePct },
+    grand: {
+      budget: Math.round(grand.budget * 100) / 100,
+      actual: Math.round(grand.actual * 100) / 100,
+      budgetedActual: Math.round(grand.budgetedActual * 100) / 100,
+      variance: grandVariance,
+      variancePct: grandVariancePct,
+    },
   });
 }

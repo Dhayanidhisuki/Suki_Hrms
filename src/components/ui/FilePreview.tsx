@@ -7,7 +7,7 @@
  * its Content-Disposition, and the Download button in the preview saves that
  * same blob instead of asking the server again. What is shown depends on the
  * file itself (Content-Type, else the file-name extension):
- *   PDF → the browser's PDF viewer · image → the image · CSV / Excel → a table
+ *   PDF → its pages drawn with pdf.js · image → the image · CSV / Excel → a table
  *   (first 500 rows per sheet) · Word (.docx) → its text and layout ·
  *   plain text / bank files → monospaced text · anything else → a note and Download.
  *
@@ -17,7 +17,8 @@
 
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { saveBlob } from '@/lib/downloadUrl';
 import { Download, Eye, FileWarning } from 'lucide-react';
 import Button, { type ButtonSize, type ButtonVariant } from './Button';
 import { OverlayModal } from './OverlayModal';
@@ -111,15 +112,87 @@ async function load(source: PreviewSource, fallbackName: string): Promise<Loaded
   return out;
 }
 
-function saveBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+/**
+ * PDF pages drawn with pdf.js onto canvases, instead of the browser's own PDF
+ * viewer in an iframe. The app's Content-Security-Policy has object-src
+ * 'none', and Safari (and some Chrome setups) treat a framed PDF as plugin
+ * content — the preview then stays a blank grey box. Canvases need no plugin.
+ * The worker is served from this site (/pdf.worker.min.mjs, allowed by
+ * worker-src 'self').
+ */
+const MAX_PDF_PAGES = 50;
+function PdfPages({ blob, title }: { blob: Blob; title: string }) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [more, setMore] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    let destroy: (() => void) | null = null;
+    (async () => {
+      try {
+        const pdfjs = await import('pdfjs-dist');
+        pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+        const doc = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+        destroy = () => void doc.destroy();
+        const host = hostRef.current;
+        if (cancelled || !host) return;
+        host.replaceChildren();
+        const width = Math.max(320, host.clientWidth - 24);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const pages = Math.min(doc.numPages, MAX_PDF_PAGES);
+        for (let i = 1; i <= pages; i++) {
+          const page = await doc.getPage(i);
+          if (cancelled) return;
+          const base = page.getViewport({ scale: 1 });
+          const viewport = page.getViewport({ scale: (width / base.width) * dpr });
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          canvas.style.width = `${Math.round(viewport.width / dpr)}px`;
+          canvas.style.maxWidth = '100%';
+          canvas.style.display = 'block';
+          canvas.style.margin = '0 auto 12px';
+          canvas.style.background = '#fff';
+          canvas.style.boxShadow = '0 1px 3px rgba(0,0,0,0.15)';
+          canvas.setAttribute('role', 'img');
+          canvas.setAttribute('aria-label', `${title} — page ${i} of ${doc.numPages}`);
+          host.appendChild(canvas);
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Canvas not available');
+          await page.render({ canvasContext: ctx, viewport }).promise;
+          if (i === 1 && !cancelled) setState('ready');
+        }
+        if (!cancelled) {
+          setMore(doc.numPages - pages);
+          setState('ready');
+        }
+      } catch {
+        if (!cancelled) setState('error');
+      }
+    })();
+    return () => {
+      cancelled = true;
+      destroy?.();
+    };
+  }, [blob, title]);
+
+  return (
+    <div className="h-[70vh] overflow-auto rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+      {state === 'loading' && (
+        <div className="flex min-h-[200px] items-center justify-center">
+          <span className="h-6 w-6 animate-spin rounded-full border-2 border-t-transparent" style={{ borderColor: 'var(--primary)', borderTopColor: 'transparent' }} />
+        </div>
+      )}
+      {state === 'error' && <Empty message="This PDF could not be shown here — use Download to open it." icon={<FileWarning className="h-8 w-8" style={{ color: 'var(--text-muted)' }} />} />}
+      <div ref={hostRef} />
+      {more > 0 && (
+        <p className="py-2 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+          {more} more page{more === 1 ? '' : 's'} — download to see the full file.
+        </p>
+      )}
+    </div>
+  );
 }
 
 function SheetTable({ sheets }: { sheets: NonNullable<Loaded['sheets']> }) {
@@ -253,8 +326,8 @@ export function FilePreviewModal({
       </div>
     );
   } else if (file.kind === 'pdf') {
-    // No thumbnail sidebar, page fitted to the width — the document fills the preview.
-    body = <iframe src={`${file.url}#navpanes=0&view=FitH`} title={title} className="h-[70vh] w-full rounded-lg border" style={{ borderColor: 'var(--border-main)' }} />;
+    // Pages fitted to the width, drawn with pdf.js (see PdfPages).
+    body = <PdfPages blob={file.blob} title={title} />;
   } else if (file.kind === 'image') {
     // eslint-disable-next-line @next/next/no-img-element -- a fetched blob, not a static asset
     body = <img src={file.url} alt={title} className="mx-auto max-h-[70vh] max-w-full rounded-lg object-contain" />;

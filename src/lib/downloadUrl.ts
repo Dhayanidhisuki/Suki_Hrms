@@ -37,14 +37,24 @@ export async function downloadFile(url: string, fallbackName = 'download'): Prom
       /* keep the plain filename */
     }
   }
-  const blobUrl = URL.createObjectURL(await res.blob());
+  saveBlob(await res.blob(), name);
+}
+
+/**
+ * Save a Blob as a file. The temporary blob: link is released a minute later,
+ * not straight after the click — Safari starts the download asynchronously
+ * and cancels it if the link is revoked at once (nothing saves).
+ */
+export function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.href = blobUrl;
+  link.href = url;
   link.download = name;
+  link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(blobUrl);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 /**
@@ -53,14 +63,7 @@ export async function downloadFile(url: string, fallbackName = 'download'): Prom
  * quotes are RFC-4180 quoted.
  */
 export function exportCsv(filename: string, headers: string[], rows: Array<Array<string | number | null | undefined>>) {
-  const url = URL.createObjectURL(csvTableBlob(headers, rows));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename.endsWith('.csv') ? filename : `${filename}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  saveBlob(csvTableBlob(headers, rows), filename.endsWith('.csv') ? filename : `${filename}.csv`);
 }
 
 /** The CSV exportCsv saves, as a Blob — for the Preview button (src/components/ui/FilePreview.tsx). */

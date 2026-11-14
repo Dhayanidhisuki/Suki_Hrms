@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
+import { istWallClock } from '@/lib/attendancePunch';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'employee.view');
@@ -23,19 +24,26 @@ export async function GET(request: NextRequest) {
   const fy = Number(searchParams.get('financialYear')) || new Date().getUTCFullYear();
 
   // Join date lives on JobInfo — the earliest job row is the hire date.
-  const [employees, exits] = await Promise.all([
-    prisma.employee.findMany({
-      where: { companyId: scope.companyId, deletedAt: null },
-      select: { jobInfos: { orderBy: { effectiveFrom: 'asc' }, take: 1, select: { joinDate: true, effectiveFrom: true } } },
-    }),
-    prisma.exitInterview.findMany({
-      where: { employee: { companyId: scope.companyId } },
-      select: { exitDate: true },
-    }),
-  ]);
+  const employees = await prisma.employee.findMany({
+    where: { companyId: scope.companyId, deletedAt: null },
+    select: {
+      jobInfos: { orderBy: { effectiveFrom: 'asc' }, take: 1, select: { joinDate: true, effectiveFrom: true } },
+      exitInterview: { select: { exitDate: true } },
+    },
+  });
 
-  const joinDates = employees.map((e) => e.jobInfos[0]?.joinDate ?? e.jobInfos[0]?.effectiveFrom).filter((d): d is Date => !!d);
-  const exitDates = exits.map((e) => e.exitDate);
+  // Dates on the Indian calendar (stored at UTC or at Indian midnight). An
+  // exit dated before the join (bad data) counts in the join month, so nobody
+  // is "exited" without having joined — same rule as the Headcount MIS grid.
+  const people = employees.map((e) => {
+    const rawJoin = e.jobInfos[0]?.joinDate ?? e.jobInfos[0]?.effectiveFrom ?? null;
+    const join = rawJoin ? istWallClock(rawJoin) : null;
+    const rawExit = e.exitInterview?.exitDate ?? null;
+    const exit = rawExit ? istWallClock(rawExit) : null;
+    return { join, exit: exit && join && exit < join ? join : exit };
+  });
+  const joinDates = people.map((x) => x.join).filter((d): d is Date => !!d);
+  const exitDates = people.map((x) => x.exit).filter((d): d is Date => !!d);
 
   const fyMonths = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3].map((m) => ({ year: m >= 4 ? fy : fy + 1, month: m }));
   const monthName = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

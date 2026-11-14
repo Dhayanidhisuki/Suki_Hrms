@@ -6,6 +6,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
+import { revisionForMonth } from '@/lib/payroll/revisionForMonth';
 
 export interface PayslipLine { name: string; amount: number; code?: string; actual?: number | null }
 
@@ -54,6 +55,21 @@ export interface PayslipSummaryRow {
   designation: string | null;
   netPay: number | null;
   hasPayslip: boolean;
+  /** Why there is no payroll line this month (null when there is one). */
+  noPayrollReason: string | null;
+  /** Payroll line on HOLD this month (pay withheld) and why. */
+  onHold: boolean;
+  holdReason: string | null;
+}
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** Calendar date in India for a stored DateTime (UTC- or IST-midnight). */
+function istDay(d: Date) {
+  return new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
+}
+function fmtDay(d: Date) {
+  const [y, m, day] = istDay(d).split('-');
+  return `${day} ${MON[Number(m) - 1]} ${y}`;
 }
 
 function displayCode(emp: { employeeCode: string; oldEmployeeCode: string | null }) {
@@ -64,33 +80,75 @@ function displayCode(emp: { employeeCode: string; oldEmployeeCode: string | null
 // with net pay when a payroll line exists so the row's PDF icon can be
 // disabled otherwise (nothing to download).
 export async function listPayslipSummaries(companyId: number, year: number, month: number): Promise<PayslipSummaryRow[]> {
-  const [employees, payrollRun] = await Promise.all([
-    prisma.employee.findMany({
-      where: { companyId, deletedAt: null, isActive: true },
-      select: {
-        id: true,
-        employeeCode: true,
-        oldEmployeeCode: true,
-        firstName: true,
-        lastName: true,
-        jobInfos: {
-          where: { effectiveTo: null },
-          take: 1,
-          select: { department: { select: { name: true } }, designation: { select: { name: true } } },
-        },
-      },
-      orderBy: [{ firstName: 'asc' }],
-    }),
-    prisma.payrollRun.findFirst({ where: { companyId, year, month } }),
-  ]);
-
+  // Population = every active employee PLUS anyone who has a payroll line
+  // that month. Active-only dropped leavers who were paid in the month (e.g.
+  // Sep 2026: two employees paid, since deactivated, had no payslip row).
+  const payrollRun = await prisma.payrollRun.findFirst({ where: { companyId, year, month } });
   const lines = payrollRun
     ? await prisma.payrollLine.findMany({
-        where: { payrollRunId: payrollRun.id, employeeId: { in: employees.map((e) => e.id) } },
-        select: { employeeId: true, netSalary: true },
+        where: { payrollRunId: payrollRun.id },
+        select: { employeeId: true, netSalary: true, status: true, holdReason: true },
       })
     : [];
   const netByEmp = new Map(lines.map((l) => [l.employeeId, Number(l.netSalary)]));
+  const holdByEmp = new Map(lines.filter((l) => l.status === 'HOLD').map((l) => [l.employeeId, l.holdReason ?? 'On hold']));
+
+  const employees = await prisma.employee.findMany({
+    where: {
+      companyId,
+      deletedAt: null,
+      OR: [{ isActive: true }, { id: { in: [...netByEmp.keys()] } }],
+    },
+    select: {
+      id: true,
+      employeeCode: true,
+      oldEmployeeCode: true,
+      firstName: true,
+      lastName: true,
+      createdAt: true,
+      exitInterview: { select: { exitDate: true } },
+      jobInfos: {
+        where: { effectiveTo: null },
+        take: 1,
+        select: { joinDate: true, department: { select: { name: true } }, designation: { select: { name: true } } },
+      },
+      salaryRevisions: { ...revisionForMonth(year, month), select: { id: true } },
+    },
+    orderBy: [{ firstName: 'asc' }],
+  });
+
+  // ── Why an employee has no payroll line this month ─────────────────────
+  // Checked in the order payroll itself decides: no run, not yet joined,
+  // already left, no salary structure, no attendance, attendance not ready,
+  // added after the run was calculated.
+  const missing = employees.filter((e) => !netByEmp.has(e.id)).map((e) => e.id);
+  const summaries = missing.length
+    ? await prisma.monthlyAttendanceSummary.findMany({
+        where: { employeeId: { in: missing }, year, month },
+        select: { employeeId: true, status: true, verifiedAt: true },
+      })
+    : [];
+  const summaryByEmp = new Map(summaries.map((s) => [s.employeeId, s]));
+  const monthName = `${MON[month - 1]} ${year}`;
+  const monthFirst = `${year}-${String(month).padStart(2, '0')}-01`;
+  const monthLast = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+  const reasonFor = (e: (typeof employees)[number]): string => {
+    if (!payrollRun) return `No payroll run for ${monthName} yet`;
+    const join = e.jobInfos[0]?.joinDate;
+    if (join && istDay(join) > monthLast) return `Joins on ${fmtDay(join)} — after this month`;
+    const exit = e.exitInterview?.exitDate;
+    if (exit && istDay(exit) < monthFirst) return `Left on ${fmtDay(exit)} — before this month`;
+    if (exit && istDay(exit) <= monthLast) return `Left on ${fmtDay(exit)} — pay the month through Full & Final`;
+    if (e.salaryRevisions.length === 0) return `No salary structure for ${monthName}`;
+    const sum = summaryByEmp.get(e.id);
+    if (!sum) return `No attendance for ${monthName}`;
+    if (sum.status === 'OPEN') return `Attendance for ${monthName} is still open — not finalised`;
+    if (!sum.verifiedAt) return `Attendance for ${monthName} not verified`;
+    if (payrollRun.calculatedAt && e.createdAt > payrollRun.calculatedAt) {
+      return `Added on ${fmtDay(e.createdAt)}, after the run was calculated — recalculate to include`;
+    }
+    return 'Not in this month’s payroll run — recalculate the run to include';
+  };
 
   return employees.map((e) => ({
     employeeId: e.id,
@@ -100,6 +158,9 @@ export async function listPayslipSummaries(companyId: number, year: number, mont
     designation: e.jobInfos[0]?.designation?.name ?? null,
     netPay: netByEmp.get(e.id) ?? null,
     hasPayslip: netByEmp.has(e.id),
+    noPayrollReason: netByEmp.has(e.id) ? null : reasonFor(e),
+    onHold: holdByEmp.has(e.id),
+    holdReason: holdByEmp.get(e.id) ?? null,
   }));
 }
 
@@ -127,9 +188,10 @@ export async function getPayslipData(companyId: number, year: number, month: num
       kyc: { select: { pfNumber: true, uanNumber: true, esiNumber: true } },
       bankDetail: { select: { accountNumber: true, bankName: true } },
       dependents: { where: { relationship: 'father' }, take: 1, select: { name: true } },
+      // "Actual" (full-month) column: the salary in force in the payslip's
+      // month, not today's — a later raise must not rewrite an old payslip.
       salaryRevisions: {
-        where: { effectiveTo: null },
-        take: 1,
+        ...revisionForMonth(year, month),
         select: { components: { select: { salaryComponentId: true, amount: true } } },
       },
       jobInfos: {
@@ -219,10 +281,12 @@ export async function getPayslipData(companyId: number, year: number, month: num
   if (Number(line.tds) > 0 && !hasCode('TDS')) {
     deductions.push({ name: 'Tax Deducted at Source (TDS)', amount: Number(line.tds) });
   }
-  if (Number(line.lomAmount) > 0) deductions.push({ name: 'LOM (Loss of Minutes)', amount: Number(line.lomAmount) });
-  if (Number(line.lwfAmount) > 0) deductions.push({ name: 'Labour Welfare Fund (LWF)', amount: Number(line.lwfAmount) });
-  if (Number(line.healthInsurance) > 0) deductions.push({ name: 'Health Insurance', amount: Number(line.healthInsurance) });
-  if (Number(line.licAmount) > 0) deductions.push({ name: 'LIC', amount: Number(line.licAmount) });
+  // Same rule as PF/ESI/PT/TDS above: a field already itemised as its own
+  // component row (e.g. the LWF row payroll adds in June) is not listed twice.
+  if (Number(line.lomAmount) > 0 && !hasCode('LOM')) deductions.push({ name: 'LOM (Loss of Minutes)', amount: Number(line.lomAmount) });
+  if (Number(line.lwfAmount) > 0 && !hasCode('LWF')) deductions.push({ name: 'Labour Welfare Fund (LWF)', amount: Number(line.lwfAmount) });
+  if (Number(line.healthInsurance) > 0 && !hasCode('HEALTH_INS') && !hasCode('HEALTH_INSURANCE')) deductions.push({ name: 'Health Insurance', amount: Number(line.healthInsurance) });
+  if (Number(line.licAmount) > 0 && !hasCode('LIC')) deductions.push({ name: 'LIC', amount: Number(line.licAmount) });
 
   // Whatever of otherDeductionsTotal isn't already accounted for by what's
   // displayed above (minus the statutory fields, which aren't part of

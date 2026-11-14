@@ -11,6 +11,7 @@ import { Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, Searcha
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
+import RunStatusNotice from '@/components/payroll/RunStatusNotice';
 
 interface Run { id: number; year: number; month: number; status: string }
 
@@ -37,7 +38,7 @@ export default function PtSlabPage() {
         if (!r.ok) throw new Error('Failed to load runs');
         return r.json();
       })
-      .then((j) => setRuns((j.data ?? j).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED'].includes(r.status))))
+      .then((j) => setRuns((j.data ?? j).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED', 'POSTED'].includes(r.status))))
       .catch(() => toast.error('Failed to load payroll runs'));
   }, [toast]);
 
@@ -112,6 +113,7 @@ export default function PtSlabPage() {
             </KPIGrid>
           )}
 
+          <RunStatusNotice status={runs.find((r) => r.id === runId)?.status} />
           <SectionCard title="PT Slabs">
             {loading ? (
               <div className="flex justify-center py-10"><Spinner /></div>

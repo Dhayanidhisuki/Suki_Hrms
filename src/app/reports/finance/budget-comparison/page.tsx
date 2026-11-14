@@ -102,7 +102,7 @@ export default function BudgetComparisonPage() {
     fetch('/api/payroll/runs')
       .then((r) => (r.ok ? r.json() : { data: [] }))
       .then((j) => {
-        const list: Run[] = (j.data ?? j ?? []).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED'].includes(r.status));
+        const list: Run[] = (j.data ?? j ?? []).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED', 'POSTED'].includes(r.status));
         setRuns(list);
         if (list.length) setRunId(list[0].id);
       })

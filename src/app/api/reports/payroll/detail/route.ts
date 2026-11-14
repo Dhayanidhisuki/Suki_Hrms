@@ -15,6 +15,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { revisionForMonth } from '@/lib/payroll/revisionForMonth';
 import { prisma } from '@/lib/prisma';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
@@ -62,9 +63,9 @@ export async function GET(request: NextRequest) {
               wageType: true,
             },
           },
+          // The month's own revision, not the current one.
           salaryRevisions: {
-            where: { effectiveTo: null },
-            take: 1,
+            ...revisionForMonth(year, month),
             select: {
               id: true,
               grossSalary: true,
@@ -216,7 +217,9 @@ export async function GET(request: NextRequest) {
   });
 
   // ── Totals ──
-  const okLines = rows.filter((r) => r.lineStatus === 'OK');
+  // Payable statuses — PROCESSED (auto-payroll) and PAID carry money too;
+  // counting only 'OK' dropped them from the totals.
+  const okLines = rows.filter((r) => ['OK', 'PROCESSED', 'PAID'].includes(r.lineStatus));
   const totals = okLines.reduce(
     (acc, r) => {
       acc.grossEarnings += r.grossEarnings;
@@ -277,7 +280,7 @@ export async function GET(request: NextRequest) {
     // Summary CSV
     const headers = [
       EMP_ID_LABEL, 'Employee Name', 'Department', 'Designation', 'Status',
-      'Payable Days', 'LOP Days', 'Source Gross', 'Computed Gross',
+      'Payable Days (paid)', 'LOP Days (paid)', 'Payable Days (attendance now)', 'LOP Days (attendance now)', 'Source Gross', 'Computed Gross',
       'Fixed Gross', 'Additional Gross', 'OT Amount', 'OT Incentive',
       'Performance Incentive', 'Other Earnings',
       'PF Employee', 'PF Employer', 'EPS Employer', 'ESI Employee', 'ESI Employer',
@@ -286,14 +289,14 @@ export async function GET(request: NextRequest) {
     ];
     const csvRows = rows.map((r) => [
       empId(r), r.employeeName, r.department, r.designation, r.lineStatus,
-      r.payableDays, r.lopDays, r.sourceGrossSalary.toFixed(2), r.grossEarnings.toFixed(2),
+      r.payableDaysComputed, r.lopDaysComputed, r.payableDays, r.lopDays, r.sourceGrossSalary.toFixed(2), r.grossEarnings.toFixed(2),
       r.fixedGross.toFixed(2), r.additionalGross.toFixed(2), r.otAmount.toFixed(2), r.otIncentiveAmount.toFixed(2),
       r.performanceIncentive.toFixed(2), r.otherEarningsTotal.toFixed(2),
       r.pfEmployee.toFixed(2), r.pfEmployer.toFixed(2), r.epsEmployer.toFixed(2), r.esiEmployee.toFixed(2), r.esiEmployer.toFixed(2),
       r.professionalTax.toFixed(2), r.tds.toFixed(2), r.lomAmount.toFixed(2), r.lwfAmount.toFixed(2), r.healthInsurance.toFixed(2),
       r.licAmount.toFixed(2), r.otherDeductionsTotal.toFixed(2), r.netSalary.toFixed(2),
     ]);
-    const csv = [headers.join(','), ...csvRows.map((r) => r.map((v) => `"${v}"`).join(','))].join('\n');
+    const csv = [headers.join(','), ...csvRows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))].join('\n');
     return new NextResponse(csv, {
       headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="payroll_summary_${year}_${month}.csv"` },
     });

@@ -34,7 +34,7 @@ export default function DepartmentSalaryBandsPage() {
         if (!r.ok) throw new Error('Failed to load runs');
         return r.json();
       })
-      .then((j) => setRuns((j.data ?? j).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED'].includes(r.status))))
+      .then((j) => setRuns((j.data ?? j).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED', 'POSTED'].includes(r.status))))
       .catch(() => toast.error('Failed to load payroll runs'));
   }, [toast]);
 

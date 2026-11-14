@@ -45,7 +45,7 @@ export function downloadFile(content: string | ArrayBuffer, filename: string, mi
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
 }
 
 function excelWorkbook(options: Omit<ExportOptions, 'format'>) {

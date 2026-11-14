@@ -3,8 +3,10 @@
  *
  * Overall HRMS Budget Comparison — per department: the budgeted monthly
  * salary cost (DepartmentBudget for the run's year/month) vs the actual
- * cost booked by the run (gross + employer PF/ESI/LWF — the same "true
- * cost" basis as the Salary Overhead report). Variance = actual − budget,
+ * cost booked by the run: gross + other earnings (allowances/OT/incentives)
+ * + employer PF (EPF + EPS) + employer ESI — the same "true cost" basis as
+ * the Salary Overhead report and Business → Budget. Employee LWF is the
+ * employee's own deduction, not a company cost. Variance = actual − budget,
  * positive = over budget.
  */
 
@@ -45,7 +47,7 @@ export async function GET(request: NextRequest) {
     prisma.payrollLine.findMany({
       where: { payrollRunId: run.id, status: { in: PAYABLE } },
       select: {
-        grossEarnings: true, pfEmployer: true, esiEmployer: true, lwfAmount: true, employeeId: true,
+        grossEarnings: true, otherEarningsTotal: true, pfEmployer: true, epsEmployer: true, esiEmployer: true, employeeId: true,
         employee: { select: { jobInfos: { where: { effectiveTo: null }, take: 1, select: { department: { select: { id: true, name: true } } } } } },
       },
     }),
@@ -58,7 +60,8 @@ export async function GET(request: NextRequest) {
     const dept = l.employee.jobInfos[0]?.department?.name ?? '— Unassigned —';
     const a = byDept.get(dept) ?? { dept, headcount: 0, gross: 0, totalCost: 0, employees: new Set<number>() };
     a.gross += Number(l.grossEarnings);
-    a.totalCost += Number(l.grossEarnings) + Number(l.pfEmployer) + Number(l.esiEmployer) + Number(l.lwfAmount);
+    a.totalCost += Number(l.grossEarnings) + Number(l.otherEarningsTotal)
+      + Number(l.pfEmployer) + Number(l.epsEmployer) + Number(l.esiEmployer);
     a.employees.add(l.employeeId);
     a.headcount = a.employees.size;
     byDept.set(dept, a);

@@ -60,7 +60,7 @@ export default function AttendanceSummaryReportPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/reports/attendance-summary?year=${year}&month=${month}`);
+      const res = await fetch(`/api/reports/attendance-summary?late=afterGrace&year=${year}&month=${month}`);
       if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error ?? 'Failed'); }
       setData(await res.json());
     } catch (err) { toast.error(err instanceof Error ? err.message : 'Error'); }
@@ -96,7 +96,7 @@ export default function AttendanceSummaryReportPage() {
     ];
   }, [directory]);
   const tableFilters = useTableFilters(data?.employees ?? [], filterDefs);
-  const handleExport = () => { downloadUrl(`/api/reports/attendance-summary?year=${year}&month=${month}&format=csv`); };
+  const handleExport = () => { downloadUrl(`/api/reports/attendance-summary?late=afterGrace&year=${year}&month=${month}&format=csv`); };
 
   const deptChartData = useMemo(
     () => (data?.byDepartment ?? []).map((d) => ({ name: d.department, value: d.count })),
@@ -190,7 +190,7 @@ export default function AttendanceSummaryReportPage() {
             <div className="w-24">
               <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control" aria-label="Year" />
             </div>
-            <PreviewButton source={`/api/reports/attendance-summary?year=${year}&month=${month}&format=csv`} title={`Attendance Summary — ${month}/${year}`} fileName={`attendance-summary-${year}-${month}.csv`} />
+            <PreviewButton source={`/api/reports/attendance-summary?late=afterGrace&year=${year}&month=${month}&format=csv`} title={`Attendance Summary — ${month}/${year}`} fileName={`attendance-summary-${year}-${month}.csv`} />
             <Button variant="primary" size="sm" onClick={handleExport} leftIcon={<Icon name="export" size={14} />}>
               Export CSV
             </Button>

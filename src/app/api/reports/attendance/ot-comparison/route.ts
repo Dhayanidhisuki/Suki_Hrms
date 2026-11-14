@@ -20,6 +20,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { loadPaidOtDayKeys } from '@/lib/payroll/paidOtDays';
 
 const round = (n: number, dp = 2) => Math.round(n * 10 ** dp) / 10 ** dp;
 
@@ -96,6 +97,7 @@ export async function GET(request: NextRequest) {
   };
   const blank = (): Agg => ({ present: 0, ood: 0, co: 0, cl: 0, el: 0, wo: 0, ho: 0, lop: 0, mp: 0, other: 0, onrollOt: 0, contractOt: 0 });
   const agg = new Map<number, Agg>();
+  const paidOt = await loadPaidOtDayKeys(employees.map((e) => e.id), start, new Date(Date.UTC(year, month, 1)));
   for (const d of days) {
     const info = empInfo.get(d.employeeId);
     if (!info || info.departmentId == null) continue;
@@ -112,7 +114,8 @@ export async function GET(request: NextRequest) {
       const b = leaveOn.get(d.employeeId)?.get(dayKey(new Date(d.date))) ?? 'other';
       a[b] += 1;
     }
-    const otHrs = (d.otMinutesApproved ?? 0) / 60;
+    // Paid OT only — approved, settled as OT, eligible (see paidOtDays.ts).
+    const otHrs = paidOt.has(`${d.employeeId}|${dayKey(new Date(d.date))}`) ? (d.otMinutesApproved ?? 0) / 60 : 0;
     if (otHrs > 0) (info.contract ? (a.contractOt += otHrs) : (a.onrollOt += otHrs));
     agg.set(info.departmentId, a);
   }

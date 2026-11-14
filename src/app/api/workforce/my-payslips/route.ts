@@ -16,7 +16,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 
-const PUBLISHED_STATUSES = ['APPROVED', 'LOCKED'];
+const PUBLISHED_STATUSES = ['APPROVED', 'LOCKED', 'POSTED'];
 // DRAFT is excluded: nothing has been computed yet, so there is no meaningful
 // state to report and listing it would imply work that has not started.
 const IN_PROGRESS_STATUSES = ['CALCULATED', 'VALIDATED', 'SUBMITTED'];

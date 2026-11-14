@@ -26,7 +26,7 @@ export default function BudgetReportPage() {
   const toast = useToast();
   const [fy, setFy] = usePersistedState('fy', CURRENT_FY);
   const [months, setMonths] = useState<MonthRow[]>([]);
-  const [grand, setGrand] = useState<{ budget: number; actual: number; variance: number; variancePct: number | null } | null>(null);
+  const [grand, setGrand] = useState<{ budget: number; actual: number; budgetedActual?: number; variance: number; variancePct: number | null } | null>(null);
   const [loading, setLoading] = useState(false);
 
   const fyOptions = useMemo(
@@ -110,8 +110,9 @@ export default function BudgetReportPage() {
             <DataTable zebra columns={columns} data={months} emptyMessage="No budget or payroll data for this year." />
             {grand && (
               <div className="mt-3 flex flex-wrap justify-end gap-6 border-t pt-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
+                <span>Actual (all months): {fmt(grand.actual)}</span>
                 <span>Budget: {fmt(grand.budget)}</span>
-                <span>Actual: {fmt(grand.actual)}</span>
+                <span>Actual (budgeted months): {fmt(grand.budgetedActual ?? grand.actual)}</span>
                 <span>Variance: {fmt(grand.variance)}</span>
                 <span>Variance %: {grand.variancePct === null ? '—' : `${grand.variancePct}%`}</span>
               </div>

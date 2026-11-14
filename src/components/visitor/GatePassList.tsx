@@ -371,7 +371,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
   };
 
   const columns: Column<Pass>[] = ([

@@ -79,7 +79,7 @@ function triggerDownload(filename: string, blob: Blob): void {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
 }
 
 /**

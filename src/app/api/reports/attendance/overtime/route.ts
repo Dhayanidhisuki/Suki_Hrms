@@ -121,6 +121,25 @@ export async function GET(request: NextRequest) {
     orderBy: { date: 'asc' },
   });
 
+  // A non-OT-eligible employee is paid OT only for days HR approved converting
+  // from comp-off to OT (OtConversionRequest COMPOFF_TO_OT) — the same rule as
+  // the payroll engine (src/lib/payroll/otCalculation.ts).
+  const conversions = await prisma.otConversionRequest.findMany({
+    where: {
+      employeeId: { in: employees.map((e) => e.id) },
+      direction: 'COMPOFF_TO_OT',
+      status: 'approved',
+      workedDate: { gte: monthStart, lt: monthEnd },
+    },
+    select: { employeeId: true, workedDate: true },
+  });
+  const convertedDaysByEmp = new Map<number, Set<string>>();
+  for (const c of conversions) {
+    const set = convertedDaysByEmp.get(c.employeeId) ?? new Set<string>();
+    set.add(c.workedDate.toISOString().slice(0, 10));
+    convertedDaysByEmp.set(c.employeeId, set);
+  }
+
   // Role of whoever approved each day (for "Approved (edited by HR Admin)").
   const approverIds = [...new Set(dailyOtRows.map((d) => d.otHrActionByUserId).filter((id): id is number => id != null))];
   const approvers = approverIds.length
@@ -157,9 +176,12 @@ export async function GET(request: NextRequest) {
     const jobInfo = emp.jobInfos[0];
     const summary = summaryByEmp.get(emp.id);
     // OT is calculated only for OT-eligible employees. An ineligible one has no OT
-    // days here — apart from days HR approved as paid OT (comp-off converted to OT).
+    // days here — apart from days HR approved converting from comp-off to OT,
+    // which is exactly what payroll pays (otCalculation.ts).
+    const converted = convertedDaysByEmp.get(emp.id);
     const dailyRows = (dailyOtByEmp.get(emp.id) ?? []).filter(
-      (d) => (jobInfo?.overtimeAllowed ?? false) || (d.otApprovalStatus === 'approved' && d.otSettlementType === 'OT'),
+      (d) => (jobInfo?.overtimeAllowed ?? false) ||
+        (d.otApprovalStatus === 'approved' && d.otSettlementType === 'OT' && !!converted?.has(d.date.toISOString().slice(0, 10))),
     );
     const payrollLine = payrollLineByEmp.get(emp.id);
 

@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, StatusFilterTabs, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -16,6 +16,7 @@ import { orgFilterDefs } from './orgFilterDefs';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
+import RunStatusNotice from '@/components/payroll/RunStatusNotice';
 
 interface Run {
   id: number;
@@ -44,6 +45,7 @@ interface RegisterResponse {
   run: Run;
   rows: RegisterRow[];
   totals: { gross: number; employeeShare: number; employerShare: number; total: number; count: number };
+  filingGaps?: { reason: string; employees: string[] } | null;
 }
 
 // Payroll-line statuses collapse to what matters for a statutory filing: lines that
@@ -51,7 +53,7 @@ interface RegisterResponse {
 const REGISTER_BUCKETS = ['payable', 'hold'];
 const REGISTER_LABELS = { payable: 'Payable', hold: 'On Hold' };
 const REGISTER_TONES = { payable: 'success', hold: 'warning' } as const;
-const getRegisterBucket = (r: RegisterRow) => (['OK', 'PROCESSED'].includes(r.status.toUpperCase()) ? 'payable' : r.status);
+const getRegisterBucket = (r: RegisterRow) => (['OK', 'PROCESSED', 'PAID'].includes(r.status.toUpperCase()) ? 'payable' : r.status);
 
 // Department and Unit come on the register row; Designation and Employee Type are added from the directory.
 const REGISTER_ROW_FILTERS: FilterDef<RegisterRow>[] = [
@@ -85,7 +87,7 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
     fetch('/api/payroll/runs')
       .then((r) => (r.ok ? r.json() : { data: [] }))
       .then((j) => {
-        const list: Run[] = (j.data ?? j ?? []).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED'].includes(r.status));
+        const list: Run[] = (j.data ?? j ?? []).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED', 'POSTED'].includes(r.status));
         setRuns(list);
         if (list.length) setRunId(list[0].id);
       })
@@ -127,7 +129,8 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
       cols.push({ key: 'employerShare', label: 'Employer Share', numeric: true, numericValue: (r) => r.employerShare ?? 0, render: (r) => inr(r.employerShare ?? 0) });
     }
     cols.push({ key: 'total', label: 'Total', numeric: true, numericValue: (r) => r.total, render: (r) => inr(r.total) });
-    cols.push({ key: 'status', label: 'Status', render: (r) => r.holdReason ? <span title={r.holdReason}>{r.status} · {r.holdReason}</span> : r.status });
+    // Plain text so the rich-table mode badges the state and greys the reason.
+    cols.push({ key: 'status', label: 'Status', render: (r) => (r.holdReason ? `${r.status} · ${r.holdReason}` : r.status) });
     return cols;
   }, [hasEmployerShare]);
 
@@ -225,6 +228,15 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
           <p className="py-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Pick a payroll run to see the register.</p>
         ) : (
           <>
+            <RunStatusNotice status={run?.status} />
+            {data.filingGaps && (
+              <div className="mb-3">
+                <Alert tone="warning">
+                  {data.filingGaps.reason}
+                  <div className="mt-1 text-xs">{data.filingGaps.employees.join(' · ')}</div>
+                </Alert>
+              </div>
+            )}
             <StatusFilterTabs tabs={tabs} />
             <DataTable
               columns={columns}

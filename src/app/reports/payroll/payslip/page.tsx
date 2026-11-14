@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, DataTable, PageHeader, PreviewButton, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
-import { ReportDonutCard, BREAKDOWN_GOOD, BREAKDOWN_MUTED } from '@/components/ui/ReportBreakdown';
+import { ReportDonutCard, BREAKDOWN_GOOD, BREAKDOWN_MUTED, BREAKDOWN_WARN } from '@/components/ui/ReportBreakdown';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
@@ -29,11 +29,28 @@ interface PayslipSummaryRow {
   designation: string | null;
   netPay: number | null;
   hasPayslip: boolean;
+  /** Why there's no payroll line this month — null when processed. */
+  noPayrollReason: string | null;
+  onHold: boolean;
+  holdReason: string | null;
   /** 'YYYY-MM' — the month this row was fetched for (the report can span several). */
   period: string;
 }
 
 const MAX_RANGE_MONTHS = 12;
+
+/** Groups the dated reason text into a few filterable buckets. */
+function reasonGroup(reason: string | null): string | null {
+  if (!reason) return null;
+  if (reason.startsWith('No payroll run')) return 'No payroll run yet';
+  if (reason.startsWith('Joins')) return 'Joins after the month';
+  if (reason.includes('before this month')) return 'Left before the month';
+  if (reason.includes('Full & Final')) return 'Left during the month';
+  if (reason.startsWith('No salary')) return 'No salary structure';
+  if (reason.startsWith('No attendance')) return 'No attendance';
+  if (reason.startsWith('Attendance')) return 'Attendance not finalised / verified';
+  return 'Not in the payroll run';
+}
 
 // One employee's FORM-25B payslip PDF for a 'YYYY-MM' period — the Download and the Preview use the same URL.
 const payslipUrl = (employeeId: number, period: string) => {
@@ -129,10 +146,12 @@ export default function PayslipReportPage() {
       key: 'payslip',
       label: 'Payslip Status',
       options: [
-        { value: 'processed', label: 'Processed', test: (r) => r.hasPayslip },
+        { value: 'processed', label: 'Processed', test: (r) => r.hasPayslip && !r.onHold },
+        { value: 'hold', label: 'On Hold', test: (r) => r.onHold },
         { value: 'none', label: 'No Payroll', test: (r) => !r.hasPayslip },
       ],
     },
+    { key: 'reason', label: 'Reasons', get: (r) => (r.onHold ? 'On hold' : reasonGroup(r.noPayrollReason)) },
   ], [directory]);
   const tableFilters = useTableFilters(searchedRows, filterDefs);
   const displayRows = tableFilters.filtered;
@@ -147,9 +166,11 @@ export default function PayslipReportPage() {
       return [...m.entries()].map(([name, value]) => ({ name, value }));
     };
     const withPayslip = displayRows.filter((r) => r.hasPayslip).length;
+    const held = displayRows.filter((r) => r.onHold).length;
     return {
       status: [
-        { name: 'Processed', value: withPayslip, color: BREAKDOWN_GOOD },
+        { name: 'Processed', value: withPayslip - held, color: BREAKDOWN_GOOD },
+        { name: 'On Hold', value: held, color: BREAKDOWN_WARN },
         { name: 'No Payroll', value: displayRows.length - withPayslip, color: BREAKDOWN_MUTED },
       ],
       department: count((r) => r.department),
@@ -171,10 +192,21 @@ export default function PayslipReportPage() {
       key: 'hasPayslip',
       label: 'Status',
       render: (r) => (
-        <StatusBadge tone={r.hasPayslip ? 'success' : 'neutral'}>
-          {r.hasPayslip ? 'Processed' : 'No Payroll'}
+        <StatusBadge tone={r.onHold ? 'warning' : r.hasPayslip ? 'success' : 'neutral'}>
+          {r.onHold ? 'On Hold' : r.hasPayslip ? 'Processed' : 'No Payroll'}
         </StatusBadge>
       ),
+    },
+    {
+      key: 'noPayrollReason',
+      label: 'Reason',
+      sortable: true,
+      render: (r) => {
+        const why = r.noPayrollReason ?? (r.onHold ? `Pay on hold — ${r.holdReason}` : null);
+        return why
+          ? <span className="text-xs" style={{ color: r.onHold ? 'var(--color-warning)' : 'var(--text-secondary)' }}>{why}</span>
+          : <span style={{ color: 'var(--text-muted)' }}>—</span>;
+      },
     },
     {
       key: 'download',

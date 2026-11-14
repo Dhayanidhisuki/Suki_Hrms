@@ -56,6 +56,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
+import { revisionForMonth } from '@/lib/payroll/revisionForMonth';
 import { computeEmployeeOtForMonth, type OtPlanLike, type OtIncentiveSlabLike } from '@/lib/payroll/otCalculation';
 import { displayName } from '@/lib/displayName';
 
@@ -253,6 +254,7 @@ export async function computeOtIncentiveRegister(
     select: {
       employeeId: true,
       otAmount: true,
+      otIncentiveAmount: true,
       grossEarnings: true,
       performanceIncentive: true,
       components: {
@@ -320,8 +322,7 @@ export async function computeOtIncentiveRegister(
         },
       },
       salaryRevisions: {
-        where: { effectiveTo: null },
-        take: 1,
+        ...revisionForMonth(year, month),
         select: {
           grossSalary: true,
           components: { select: { amount: true, salaryComponent: { select: { code: true, type: true } } } },
@@ -429,8 +430,12 @@ export async function computeOtIncentiveRegister(
     const shift = pick('SHIFT_BONUS', moduleAmount(manual?.shiftIncentive));
 
     const otHours = round2(ot?.totalOtHours ?? 0);
-    const otAmount = ot?.otAmount ?? 0;
-    const otMonthlyIncentive = ot?.otIncentiveAmount ?? 0;
+    // Amounts PAID come from the payroll line when one exists. The live
+    // recomputation (today's plan, slabs and attendance) is only a fallback
+    // for employees with no line; a difference is still flagged as STALE.
+    const computedOtAmount = ot?.otAmount ?? 0;
+    const otAmount = line ? Number(line.otAmount) : computedOtAmount;
+    const otMonthlyIncentive = line ? Number(line.otIncentiveAmount) : (ot?.otIncentiveAmount ?? 0);
     const otWeeklyIncentive = moduleAmount(manual?.otWeeklyInc);
     const employeeReferral = moduleAmount(manual?.employeeR);
     const extraWork = 0;
@@ -459,7 +464,7 @@ export async function computeOtIncentiveRegister(
     const totOcNet = round2(totOcEarnings - ocEmployeeEsi);
 
     const storedOtAmount = line ? Number(line.otAmount) : null;
-    const otStale = storedOtAmount !== null && storedOtAmount !== otAmount;
+    const otStale = storedOtAmount !== null && storedOtAmount !== computedOtAmount;
     if (otStale) staleOtRows++;
 
     const offRun = !lineEmpIds.has(emp.id);
@@ -492,7 +497,7 @@ export async function computeOtIncentiveRegister(
           ? `${ot.days.length} payable OT day(s) → ${round2(ot.uncappedOtHours)} h before caps → ${otHours} h after the OTPlan caps`
           : 'No OT computed — employee not OT-eligible, or no finalized attendance for the period.',
         notes: ot ? [
-          'Only days with status Present / HalfDay / OnDuty and either approved-as-OT or no approval decision are counted.',
+          'Only days with status Present / HalfDay / OnDuty, approved and settled as OT, are counted (pending, rejected and comp-off days pay nothing).',
           `Per-day threshold, rounding slab and daily cap applied via computeOtPayableMinutes; plan "${ot.otPlan?.code ?? '—'}".`,
           ...(round2(ot.uncappedOtHours) !== otHours ? ['A weekly or monthly cap reduced these hours.'] : []),
         ] : undefined,
@@ -504,9 +509,9 @@ export async function computeOtIncentiveRegister(
           : 'Blank — no OT hours to divide by.',
       },
       otAmount: {
-        source: OT_FN,
+        source: line ? 'PayrollLine.otAmount — the amount actually paid in this run' : OT_FN,
         formula: ot && ot.days.length
-          ? `Σ over ${ot.days.length} day(s) of (day hours × ${money(ot.otHourlyRate)} hourly × day factor), then weekly/monthly caps${ot.matchedSlab && ot.matchedSlab.flatBonusAmount == null ? `, then × ${Number(ot.matchedSlab.incentiveMultiplier)} slab multiplier` : ''} → ${money(otAmount)}`
+          ? `${line ? `Paid ${money(otAmount)}. Recomputed today: ` : ''}Σ over ${ot.days.length} day(s) of (day hours × ${money(ot.otHourlyRate)} hourly × day factor), then weekly/monthly caps${ot.matchedSlab && ot.matchedSlab.flatBonusAmount == null ? `, then × ${Number(ot.matchedSlab.incentiveMultiplier)} slab multiplier` : ''} → ${money(computedOtAmount)}`
           : `${money(otAmount)}`,
         notes: ot ? [
           `Hourly rate basis: ${ot.otBasis} (÷ working days ÷ 8).`,
@@ -578,6 +583,9 @@ export async function computeOtIncentiveRegister(
       },
     };
 
+    // Rows with no payroll line (module-only amounts) are shown but were never
+    // paid, so they stay out of the totals.
+    if (!offRun) {
     totals.otHours += otHours;
     totals.otAmount += otAmount;
     totals.otMonthlyIncentive += otMonthlyIncentive;
@@ -593,6 +601,7 @@ export async function computeOtIncentiveRegister(
     totals.ocEmployeeEsi += ocEmployeeEsi;
     totals.ocEmployerEsi += ocEmployerEsi;
     totals.totOcNet += totOcNet;
+    }
 
     return {
       employeeId: emp.id,
@@ -642,6 +651,7 @@ export async function computeOtIncentiveRegister(
   // separately, so the two views can never disagree.
   const byDept = new Map<string, DepartmentSummaryRow>();
   for (const r of rows) {
+    if (r.storedOtAmount === null) continue; // no payroll line — not paid, same rule as totals
     const key = r.department ?? '—';
     const d = byDept.get(key) ?? {
       department: key, otHours: 0, otAmount: 0, otMonthlyIncentive: 0, otWeeklyIncentive: 0,
@@ -743,7 +753,7 @@ export async function computeOtIncentiveTrend(
         where: { payrollRunId: result.run.id },
         select: {
           grossEarnings: true,
-          employee: { select: { salaryRevisions: { where: { effectiveTo: null }, take: 1, select: { grossSalary: true } } } },
+          employee: { select: { salaryRevisions: { ...revisionForMonth(p.year, p.month), select: { grossSalary: true } } } },
         },
       });
       let structuredGross = 0;

@@ -57,7 +57,7 @@ const COLUMNS: Record<ReportKey, Column[]> = {
     { key: 'offerNo', label: 'Offer No' },
     { key: 'candidate', label: 'Candidate' },
     { key: 'status', label: 'Status' },
-    { key: 'proposedSalary', label: 'CTC' },
+    { key: 'ctc', label: 'CTC' },
   ],
   rejection: [
     { key: 'candidate', label: 'Candidate' },
@@ -87,9 +87,47 @@ const COLUMNS: Record<ReportKey, Column[]> = {
   ],
 };
 
+/**
+ * Some report APIs return the raw records (candidate as an object, status /
+ * source / BGV step nested) — the columns read plain keys, so those showed
+ * "—" or "[object Object]". Flatten each row once, on load, so the table,
+ * filters and charts all see the same plain values.
+ */
+function flattenRow(report: ReportKey, row: Record<string, unknown>): Record<string, unknown> {
+  const obj = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>) : null);
+  const person = (v: unknown) => {
+    const o = obj(v);
+    return o ? `${o.firstName ?? ''} ${o.lastName ?? ''}`.trim() || null : (v as string | null) ?? null;
+  };
+  const candidate = obj(row.candidate);
+  switch (report) {
+    case 'pipeline':
+      return {
+        ...row,
+        name: person(row),
+        status: obj(row.currentStatus)?.statusName ?? null,
+        source: obj(row.sourceChannel)?.channelName ?? 'Not set',
+      };
+    case 'offer-acceptance':
+      return { ...row, candidate: person(row.candidate), ctc: row.ctc ?? row.proposedSalary ?? null };
+    case 'joining':
+      return {
+        ...row,
+        candidate: person(row.candidate),
+        department: obj(candidate?.department)?.name ?? null,
+        designation: obj(candidate?.designation)?.name ?? null,
+        joiningDate: row.actualJoiningDate ?? row.joiningDate ?? null,
+      };
+    case 'bgv':
+      return { ...row, candidate: person(row.candidate), step: obj(row.bgvStep)?.stepName ?? null };
+    default:
+      return row;
+  }
+}
+
 /** Status-shaped report columns render as pills; counts/scores/sums right-align. */
 const STATUS_KEYS = new Set(['status', 'joiningStatus', 'result']);
-const NUMERIC_KEYS = new Set(['daysToHire', 'daysInStage', 'slaDays', 'total', 'joined', 'conversionRate', 'proposedSalary', 'totalScore']);
+const NUMERIC_KEYS = new Set(['daysToHire', 'daysInStage', 'slaDays', 'total', 'joined', 'conversionRate', 'proposedSalary', 'ctc', 'totalScore']);
 
 function groupLabel(row: Record<string, unknown>, key: string): string {
   const v = row[key];
@@ -151,7 +189,7 @@ const REPORT_FILTERS: Record<ReportKey, FilterDef<DataRow>[]> = {
   'offer-acceptance': [monthDef(['createdAt']), valueDef('status', 'Statuses', 'status')],
   rejection: [monthDef(['rejectedAt']), valueDef('department', 'Departments', 'department'), valueDef('designation', 'Designations', 'designation')],
   'interviewer-perf': [monthDef(['calculatedAt']), valueDef('interviewer', 'Interviewers', 'interviewer'), valueDef('result', 'Results', 'result'), valueDef('recommendation', 'Recommendations', 'recommendation')],
-  joining: [monthDef(['actualJoiningDate'], ['joiningDate'], ['createdAt']), valueDef('department', 'Departments', 'candidate', 'department', 'name'), valueDef('designation', 'Designations', 'candidate', 'designation', 'name')],
+  joining: [monthDef(['actualJoiningDate'], ['joiningDate'], ['createdAt']), valueDef('department', 'Departments', 'department'), valueDef('designation', 'Designations', 'designation')],
   bgv: [monthDef(['performedAt'], ['createdAt']), valueDef('step', 'BGV Steps', 'bgvStep', 'stepName'), valueDef('status', 'Statuses', 'status')],
 };
 
@@ -189,7 +227,7 @@ function RecruitmentReportsInner() {
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to fetch');
       const json: { data: Record<string, unknown>[] } = await res.json();
       if (latest.current !== report) return; // a newer tab was opened meanwhile
-      setData(json.data);
+      setData(json.data.map((row) => flattenRow(report, row)));
     } catch (err) {
       if (latest.current !== report) return;
       toast.error(err instanceof Error ? err.message : 'Unknown error');

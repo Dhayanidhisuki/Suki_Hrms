@@ -13,6 +13,35 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { learningAuth } from '@/lib/learning/shared';
 import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
+import { istWallClock } from '@/lib/attendancePunch';
+
+/**
+ * Financial year for the plan / budget reports. Budgets and plans are stored
+ * as "2026-27" (some as "2026"), so ?year= may be either; with none, the FY
+ * of today's Indian date (April–March). Defaulting to the calendar year
+ * ("2026") matched nothing, so these reports were always empty.
+ */
+function financialYear(raw: string | null) {
+  const m = raw?.match(/^(\d{4})(?:-(\d{2,4}))?$/);
+  const today = istWallClock(new Date());
+  const startYear = m ? Number(m[1]) : today.getUTCMonth() >= 3 ? today.getUTCFullYear() : today.getUTCFullYear() - 1;
+  const label = `${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`;
+  return {
+    keys: [label, String(startYear)],
+    start: new Date(Date.UTC(startYear, 3, 1)),
+    end: new Date(Date.UTC(startYear + 1, 3, 1)),
+  };
+}
+
+/** Employee names for report rows — "Name (Emp ID)" so two people with the same name stay apart. */
+async function employeeNames(ids: number[]) {
+  const emps = await prisma.employee.findMany({
+    where: { id: { in: [...new Set(ids)] } },
+    select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true },
+  });
+  const map = new Map(emps.map((e) => [e.id, `${[e.firstName, e.lastName].filter(Boolean).join(' ')} (${e.oldEmployeeCode ?? e.employeeCode})`]));
+  return (id: number) => map.get(id) ?? `#${id}`;
+}
 
 type Cell = string | number | null;
 
@@ -113,8 +142,8 @@ export async function GET(request: NextRequest) {
     }
 
     case 'budget': {
-      const year = sp.get('year') ?? String(new Date().getFullYear());
-      const data = await prisma.trainingBudget.findMany({ where: { companyId, deletedAt: null, year } });
+      const fy = financialYear(sp.get('year'));
+      const data = await prisma.trainingBudget.findMany({ where: { companyId, deletedAt: null, year: { in: fy.keys } } });
       const depts = await prisma.department.findMany({ where: { id: { in: data.map((d) => d.departmentId).filter((x): x is number => x != null) } }, select: { id: true, name: true } });
       const dMap = new Map(depts.map((d) => [d.id, d.name]));
       columns = ['Year', 'Department', 'Allocated', 'Approved', 'Utilized', 'Balance', 'Utilization %'];
@@ -131,8 +160,11 @@ export async function GET(request: NextRequest) {
         where: { companyId, deletedAt: null },
         orderBy: { createdAt: 'desc' },
       });
+      const name = await employeeNames(data.map((d) => d.employeeId));
+      const effScheds = await prisma.trainingSchedule.findMany({ where: { id: { in: data.map((d) => d.trainingScheduleId) } }, select: { id: true, title: true } });
+      const effSched = new Map(effScheds.map((x) => [x.id, x.title ?? `#${x.id}`]));
       columns = ['ID', 'Employee', 'Schedule', 'Stage', 'Pre', 'Post', 'Improvement', 'Rating', 'Evaluated'];
-      rows = data.map((e) => [e.id, e.employeeId, e.trainingScheduleId, e.evaluationStage, e.preScore, e.postScore, e.scoreImprovement, e.effectivenessRating, e.evaluationDate?.toISOString().slice(0, 10) ?? null]);
+      rows = data.map((e) => [e.id, name(e.employeeId), effSched.get(e.trainingScheduleId) ?? `#${e.trainingScheduleId}`, e.evaluationStage, e.preScore, e.postScore, e.scoreImprovement, e.effectivenessRating, e.evaluationDate?.toISOString().slice(0, 10) ?? null]);
       break;
     }
 
@@ -140,7 +172,7 @@ export async function GET(request: NextRequest) {
       const data = await prisma.trainingCertificate.findMany({ where: { companyId, deletedAt: null }, orderBy: { issueDate: 'desc' } });
       const emps = await prisma.employee.findMany({ where: { id: { in: data.map((d) => d.employeeId) } }, select: { id: true, employeeCode: true, firstName: true, lastName: true } });
       const empMap = new Map(emps.map((e) => [e.id, e]));
-      const today = new Date().toISOString().slice(0, 10);
+      const today = istWallClock(new Date()).toISOString().slice(0, 10);
       columns = ['Certificate #', 'Employee', 'Issued', 'Expires', 'Status'];
       rows = data.map((c) => {
         const e = empMap.get(c.employeeId);
@@ -156,10 +188,11 @@ export async function GET(request: NextRequest) {
       });
       const assessments = await prisma.assessment.findMany({ where: { id: { in: data.map((d) => d.assessmentId) } }, select: { id: true, title: true, assessmentType: true } });
       const aMap = new Map(assessments.map((a) => [a.id, a]));
+      const name = await employeeNames(data.map((d) => d.employeeId));
       columns = ['Assessment', 'Type', 'Employee', 'Attempt', 'Score', 'Result', 'Time (s)', 'Submitted'];
       rows = data.map((a) => {
         const asmt = aMap.get(a.assessmentId);
-        return [asmt?.title ?? `#${a.assessmentId}`, asmt?.assessmentType ?? '', a.employeeId, a.attemptNumber, a.scorePercent, a.result, a.timeTakenSeconds, a.submittedAt?.toISOString().slice(0, 10) ?? null];
+        return [asmt?.title ?? `#${a.assessmentId}`, asmt?.assessmentType ?? '', name(a.employeeId), a.attemptNumber, a.scorePercent, a.result, a.timeTakenSeconds, a.submittedAt?.toISOString().slice(0, 10) ?? null];
       });
       break;
     }
@@ -171,22 +204,25 @@ export async function GET(request: NextRequest) {
       });
       const scheds = await prisma.trainingSchedule.findMany({ where: { id: { in: data.map((d) => d.trainingScheduleId) } }, select: { id: true, title: true, scheduledDate: true } });
       const sMap = new Map(scheds.map((s) => [s.id, s]));
+      const name = await employeeNames(data.map((d) => d.employeeId));
       columns = ['Schedule', 'Date', 'Employee', 'Status', 'Attendance %'];
       rows = data.map((a) => {
         const s = sMap.get(a.trainingScheduleId);
-        return [s?.title ?? `#${a.trainingScheduleId}`, s?.scheduledDate?.toISOString().slice(0, 10) ?? null, a.employeeId, a.status, a.attendancePercent != null ? Number(a.attendancePercent) : null];
+        return [s?.title ?? `#${a.trainingScheduleId}`, s?.scheduledDate?.toISOString().slice(0, 10) ?? null, name(a.employeeId), a.status, a.attendancePercent != null ? Number(a.attendancePercent) : null];
       });
       break;
     }
 
     case 'planned-vs-actual': {
-      const year = sp.get('year') ?? String(new Date().getFullYear());
+      const fy = financialYear(sp.get('year'));
       const plans = await prisma.trainingPlan.findMany({
-        where: { companyId, deletedAt: null, year },
+        where: { companyId, deletedAt: null, year: { in: fy.keys } },
         include: { lines: { where: { deletedAt: null }, include: { trainingProgram: { select: { name: true } } } } },
       });
+      // Completed sessions inside the plan's financial year (April–March); the
+      // old calendar-year range was an invalid date for "2026-27" (500).
       const completed = await prisma.trainingSchedule.findMany({
-        where: { companyId, deletedAt: null, status: 'COMPLETED', scheduledDate: { gte: new Date(`${year}-01-01`), lte: new Date(`${year}-12-31`) } },
+        where: { companyId, deletedAt: null, status: 'COMPLETED', scheduledDate: { gte: fy.start, lt: fy.end } },
         select: { trainingProgramId: true },
       });
       const doneByProgram = new Map<number, number>();
@@ -268,7 +304,8 @@ export async function GET(request: NextRequest) {
     case 'pending':
     case 'overdue':
     case 'upcoming': {
-      const today = new Date().toISOString().slice(0, 10);
+      // Today on the Indian calendar (the UTC date is a day behind before 05:30 IST).
+      const today = istWallClock(new Date()).toISOString().slice(0, 10);
       const noms = await prisma.trainingNomination.findMany({
         where: { companyId, deletedAt: null },
         include: { trainingSchedule: { select: { id: true, title: true, scheduledDate: true, status: true, trainingProgram: { select: { name: true } } } } },
@@ -279,7 +316,9 @@ export async function GET(request: NextRequest) {
       const filtered = noms.filter((n) => {
         const d = n.trainingSchedule?.scheduledDate?.toISOString().slice(0, 10) ?? '';
         const done = n.trainingSchedule?.status === 'COMPLETED';
-        if (type === 'pending') return !done && n.status !== 'REJECTED' && n.status !== 'CANCELLED';
+        // A rejected / cancelled nomination is nobody's pending, overdue or upcoming training.
+        if (n.status === 'REJECTED' || n.status === 'CANCELLED') return false;
+        if (type === 'pending') return !done;
         if (type === 'overdue') return !done && d !== '' && d < today;
         return !done && d >= today; // upcoming
       });
@@ -291,9 +330,9 @@ export async function GET(request: NextRequest) {
     }
 
     case 'annual': {
-      const year = sp.get('year') ?? String(new Date().getFullYear());
+      const fy = financialYear(sp.get('year'));
       const plans = await prisma.trainingPlan.findMany({
-        where: { companyId, deletedAt: null, year },
+        where: { companyId, deletedAt: null, year: { in: fy.keys } },
         include: { lines: { where: { deletedAt: null }, include: { trainingProgram: { select: { name: true } } } } },
       });
       columns = ['Plan', 'Status', 'Month', 'Program', 'Participants', 'Est. Cost', 'Mandatory', 'Line Status'];
@@ -306,16 +345,19 @@ export async function GET(request: NextRequest) {
     }
 
     case 'monthly': {
-      const year = sp.get('year') ?? String(new Date().getFullYear());
-      const month = sp.get('month') ? parseInt(sp.get('month')!) : new Date().getMonth() + 1;
+      const fy = financialYear(sp.get('year'));
+      const month = sp.get('month') ? parseInt(sp.get('month')!) : istWallClock(new Date()).getUTCMonth() + 1;
       const plans = await prisma.trainingPlan.findMany({
-        where: { companyId, deletedAt: null, year },
+        where: { companyId, deletedAt: null, year: { in: fy.keys } },
         include: { lines: { where: { deletedAt: null, plannedMonth: month }, include: { trainingProgram: { select: { name: true } } } } },
       });
       columns = ['Plan', 'Program', 'Participants', 'Trainer', 'Method', 'Est. Cost', 'Mandatory', 'Status'];
+      const trainerIds = plans.flatMap((p) => p.lines.map((l) => l.trainerId)).filter((x): x is number => x != null);
+      const trainers = trainerIds.length ? await prisma.trainer.findMany({ where: { id: { in: trainerIds } }, select: { id: true, name: true } }) : [];
+      const trainerName = new Map(trainers.map((t) => [t.id, t.name]));
       for (const p of plans) {
         for (const l of p.lines) {
-          rows.push([p.title ?? `Plan ${p.id}`, l.trainingProgram?.name ?? `#${l.trainingProgramId}`, l.participantCount, l.trainerId, l.trainingMethod, l.estimatedCost != null ? Number(l.estimatedCost) : null, l.isMandatory ? 'Yes' : 'No', l.status]);
+          rows.push([p.title ?? `Plan ${p.id}`, l.trainingProgram?.name ?? `#${l.trainingProgramId}`, l.participantCount, l.trainerId != null ? trainerName.get(l.trainerId) ?? `#${l.trainerId}` : '—', l.trainingMethod, l.estimatedCost != null ? Number(l.estimatedCost) : null, l.isMandatory ? 'Yes' : 'No', l.status]);
         }
       }
       break;
@@ -326,7 +368,8 @@ export async function GET(request: NextRequest) {
       const scheds = await prisma.trainingSchedule.findMany({ where: { id: { in: data.map((d) => d.trainingScheduleId) } }, select: { id: true, title: true } });
       const sMap = new Map(scheds.map((s) => [s.id, s.title ?? `#${s.id}`]));
       columns = ['Schedule', 'Employee', 'Trainer', 'Content', 'Material', 'Duration', 'Relevance', 'Outcome', 'Venue', 'Overall'];
-      rows = data.map((f) => [sMap.get(f.trainingScheduleId) ?? `#${f.trainingScheduleId}`, f.employeeId, f.trainerRating, f.contentRating, f.materialRating, f.durationRating, f.relevanceRating, f.learningOutcomeRating, f.venueRating, f.overallRating]);
+      const name = await employeeNames(data.map((d) => d.employeeId));
+      rows = data.map((f) => [sMap.get(f.trainingScheduleId) ?? `#${f.trainingScheduleId}`, name(f.employeeId), f.trainerRating, f.contentRating, f.materialRating, f.durationRating, f.relevanceRating, f.learningOutcomeRating, f.venueRating, f.overallRating]);
       break;
     }
 

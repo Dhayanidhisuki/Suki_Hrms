@@ -25,5 +25,5 @@ export function exportCsv(filename: string, rows: Record<string, unknown>[]): vo
   a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
 }

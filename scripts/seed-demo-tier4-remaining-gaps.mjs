@@ -69,25 +69,31 @@ async function seedSeparation(companyId, employees, adminUserId) {
       data: { companyId, code: "GP-STD", policyName: "Standard Gratuity Policy", maxGratuityCeiling: 2000000, effectiveFrom: new Date("2026-04-01") },
     });
   }
-  await prisma.gratuityRecord.create({
-    data: {
-      companyId, employeeId: emp.id, exitInterviewId: exitInterview.id,
-      doj: new Date("2022-01-01"), separationDate: new Date("2026-10-31"), qualifyingServiceYears: 4.83,
-      eligibilityStatus: "NOT_ELIGIBLE_SERVICE", eligibilityReason: "Less than 5 years of qualifying service.",
-      status: "NOT_ELIGIBLE",
-    },
-  });
-  console.log(`Seeded GratuityPolicy + a NOT_ELIGIBLE GratuityRecord for ${emp.employeeCode} (under 5 years' service — a realistic common case).`);
+  const existingGrat = await prisma.gratuityRecord.findFirst({ where: { companyId, employeeId: emp.id } });
+  if (!existingGrat) {
+    await prisma.gratuityRecord.create({
+      data: {
+        companyId, employeeId: emp.id, exitInterviewId: exitInterview.id,
+        doj: new Date("2022-01-01"), separationDate: new Date("2026-10-31"), qualifyingServiceYears: 4.83,
+        eligibilityStatus: "NOT_ELIGIBLE_SERVICE", eligibilityReason: "Less than 5 years of qualifying service.",
+        status: "NOT_ELIGIBLE",
+      },
+    });
+    console.log(`Seeded GratuityPolicy + a NOT_ELIGIBLE GratuityRecord for ${emp.employeeCode} (under 5 years' service — a realistic common case).`);
+  }
 
-  await prisma.fnFSettlement.create({
-    data: {
-      companyId, employeeId: emp.id, exitInterviewId: exitInterview.id, lastWorkingDay: new Date("2026-10-31"),
-      unpaidSalary: 38000, leaveEncashment: 6500, leaveEncashmentDays: 5, noticePay: 0,
-      totalPayable: 44500, totalRecovery: 0, netPayable: 44500, status: "submitted",
-      submittedByUserId: adminUserId, submittedAt: new Date(),
-    },
-  });
-  console.log(`Seeded FnFSettlement for ${emp.employeeCode} — status SUBMITTED, ready for Manager/Finance approval testing.`);
+  const existingFnF = await prisma.fnFSettlement.findFirst({ where: { companyId, employeeId: emp.id } });
+  if (!existingFnF) {
+    await prisma.fnFSettlement.create({
+      data: {
+        companyId, employeeId: emp.id, exitInterviewId: exitInterview.id, lastWorkingDay: new Date("2026-10-31"),
+        unpaidSalary: 38000, leaveEncashment: 6500, leaveEncashmentDays: 5, noticePay: 0,
+        totalPayable: 44500, totalRecovery: 0, netPayable: 44500, status: "submitted",
+        submittedByUserId: adminUserId, submittedAt: new Date(),
+      },
+    });
+    console.log(`Seeded FnFSettlement for ${emp.employeeCode} — status SUBMITTED, ready for Manager/Finance approval testing.`);
+  }
 }
 
 // ── Loans ───────────────────────────────────────────────────────────────────

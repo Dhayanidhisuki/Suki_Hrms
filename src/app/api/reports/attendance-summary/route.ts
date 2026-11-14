@@ -12,6 +12,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { employeeOrgWhere, parseOrgFilter } from '@/lib/dashboardOrgFilter';
 import type { Prisma } from '@prisma/client';
+import { loadLateAfterGrace } from '@/lib/lateGrace';
 
 const DAY = 86400000;
 
@@ -36,11 +37,11 @@ function parseDayRange(from: string | null, to: string | null) {
  * range − absent − LOP (the monthly summary's own definition), and the OT /
  * late / early-out minutes recorded on those days.
  */
-async function rangeReport(companyId: number, start: Date, end: Date, org: Prisma.EmployeeWhereInput) {
+async function rangeReport(companyId: number, start: Date, end: Date, org: Prisma.EmployeeWhereInput, afterGrace: boolean) {
   const rows = await prisma.dailyAttendance.findMany({
     where: { date: { gte: start, lte: end }, employee: { companyId, deletedAt: null, ...org } },
     select: {
-      employeeId: true, status: true, lateMinutes: true, earlyOutMinutes: true, otMinutesCalculated: true,
+      employeeId: true, status: true, lateMinutes: true, earlyOutMinutes: true, otMinutesCalculated: true, shiftMasterId: true,
       employee: {
         select: {
           employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
@@ -50,6 +51,11 @@ async function rangeReport(companyId: number, start: Date, end: Date, org: Prism
     },
   });
   const days = Math.round((end.getTime() - start.getTime()) / DAY) + 1;
+  // ?late=afterGrace: late-in after the shift grace (same rule as LOM and the
+  // Attendance Statement). Without it the raw minutes are kept — the HR
+  // dashboard reads this endpoint and is deliberately left unchanged.
+  const graceRule = afterGrace ? await loadLateAfterGrace(companyId, rows.map((r) => r.shiftMasterId)) : null;
+  const lateShown = (m: number | null, shift: number | null) => (graceRule ? graceRule(m, shift) : Number(m ?? 0));
   type Acc = { code: string; oldCode: string | null; name: string; dept: string; absent: number; lop: number; ot: number; late: number; early: number };
   const byEmp = new Map<number, Acc>();
   for (const r of rows) {
@@ -64,7 +70,7 @@ async function rangeReport(companyId: number, start: Date, end: Date, org: Prism
     else if (r.status === 'HalfDay') e.absent += 0.5;
     else if (r.status === 'LOP') e.lop += 1;
     e.ot += Number(r.otMinutesCalculated ?? 0);
-    e.late += Number(r.lateMinutes ?? 0);
+    e.late += lateShown(r.lateMinutes, r.shiftMasterId);
     e.early += Number(r.earlyOutMinutes ?? 0);
     byEmp.set(r.employeeId, e);
   }
@@ -108,6 +114,7 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   const { searchParams } = new URL(request.url);
+  const afterGrace = searchParams.get('late') === 'afterGrace';
   const year = parseInt(searchParams.get('year') ?? '0');
   const month = parseInt(searchParams.get('month') ?? '0');
   const format = searchParams.get('format');
@@ -117,7 +124,7 @@ export async function GET(request: NextRequest) {
   // range need not be a whole processed month. Absent → monthly, as before.
   const range = parseDayRange(searchParams.get('from'), searchParams.get('to'));
   if (range && format !== 'csv') {
-    return NextResponse.json(await rangeReport(scope.companyId, range.start, range.end, employeeOrgWhere(parseOrgFilter(searchParams))));
+    return NextResponse.json(await rangeReport(scope.companyId, range.start, range.end, employeeOrgWhere(parseOrgFilter(searchParams)), afterGrace));
   }
 
   if (!year || !month) {
@@ -158,6 +165,23 @@ export async function GET(request: NextRequest) {
     return Math.max(0, Math.min(daysElapsed, s.totalWorkingDays) - notPayable);
   };
 
+  // ?late=afterGrace: late-in after the shift grace, summed from the days (the
+  // stored summary total adds up raw late minutes) — same figure as the
+  // Attendance Statement. Without it the stored raw total is used, so the HR
+  // dashboard that also reads this endpoint is unchanged.
+  const lateDays = !afterGrace ? [] : await prisma.dailyAttendance.findMany({
+    where: {
+      employeeId: { in: summaries.map((s) => s.employeeId) },
+      date: { gte: new Date(Date.UTC(year, month - 1, 1)), lt: new Date(Date.UTC(year, month, 1)) },
+      lateMinutes: { gt: 0 },
+    },
+    select: { employeeId: true, lateMinutes: true, shiftMasterId: true },
+  });
+  const lateShown = await loadLateAfterGrace(scope.companyId, lateDays.map((d) => d.shiftMasterId));
+  const lateByEmp = new Map<number, number>();
+  for (const d of lateDays) lateByEmp.set(d.employeeId, (lateByEmp.get(d.employeeId) ?? 0) + lateShown(d.lateMinutes, d.shiftMasterId));
+  const lateOf = (s: (typeof summaries)[number]) => (afterGrace ? lateByEmp.get(s.employeeId) ?? 0 : Number(s.lateMinutesTotal ?? 0));
+
   const statusCounts: Record<string, number> = {};
   for (const s of summaries) statusCounts[s.status] = (statusCounts[s.status] ?? 0) + 1;
 
@@ -170,7 +194,7 @@ export async function GET(request: NextRequest) {
       acc.payableDays += Number(s.payableDays);
       acc.lopDays += Number(s.lopDays);
       acc.otMinutesTotal += Number(s.otMinutesTotal ?? 0);
-      acc.lateMinutesTotal += Number(s.lateMinutesTotal ?? 0);
+      acc.lateMinutesTotal += lateOf(s);
       acc.earlyOutMinutesTotal += Number(s.earlyOutMinutesTotal ?? 0);
       acc.permissionHours += Number(s.permissionHours ?? 0);
       acc.permissionExcessHours += Number(s.permissionExcessHours ?? 0);
@@ -188,7 +212,7 @@ export async function GET(request: NextRequest) {
     existing.count++;
     existing.lopDays += Number(s.lopDays);
     existing.otMinutes += Number(s.otMinutesTotal ?? 0);
-    existing.lateMinutes += Number(s.lateMinutesTotal ?? 0);
+    existing.lateMinutes += lateOf(s);
     byDept.set(dept, existing);
   }
 
@@ -208,17 +232,19 @@ export async function GET(request: NextRequest) {
       absentDays: Number(s.absentDays),
       payableToDate: payableToDateOf(s),
       otMinutes: Number(s.otMinutesTotal ?? 0),
-      lateMinutes: Number(s.lateMinutesTotal ?? 0),
+      lateMinutes: lateOf(s),
       earlyOutMinutes: Number(s.earlyOutMinutesTotal ?? 0),
       status: s.status,
     })),
   };
 
   if (format === 'csv') {
-    const headers = [EMP_ID_LABEL, 'Name', 'Working Days', 'Payable Days', 'LOP Days', 'OT Min', 'Late Min', 'Early Out Min', 'Status'];
+    // Absent days are unpaid too (payable = days − absent − LOP), so the file
+    // carries Absent and the total Unpaid days — LOP alone understated them.
+    const headers = [EMP_ID_LABEL, 'Name', 'Working Days', 'Payable Days', 'Absent Days', 'LOP Days', 'Unpaid Days', 'OT Min', 'Late Min', 'Early Out Min', 'Status'];
     const rows = report.employees.map((e) => [
-      empId(e), `"${e.name}"`, String(e.totalWorkingDays), String(e.payableDays),
-      String(e.lopDays), String(e.otMinutes), String(e.lateMinutes), String(e.earlyOutMinutes), e.status,
+      empId(e), `"${e.name}"`, String(e.totalWorkingDays), String(e.payableDays), String(e.absentDays),
+      String(e.lopDays), String(Number(e.absentDays) + Number(e.lopDays)), String(e.otMinutes), String(e.lateMinutes), String(e.earlyOutMinutes), e.status,
     ]);
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     return new NextResponse(csv, {

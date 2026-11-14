@@ -7,7 +7,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { ReportBreakdownCard, ReportDonutCard, groupBreakdown, BREAKDOWN_GOOD, BREAKDOWN_WARN, BREAKDOWN_BAD, type BreakdownDimension, type BreakdownSegment } from '@/components/ui/ReportBreakdown';
-import { Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
+import { Button, CodePill, DataTable, FlagChip, Highlight, KPICard, KPIGrid, PageHeader, PersonCell, PreviewButton, SectionCard, Spinner, StatusBadge, ValueChip, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
 import { csvTableBlob, exportCsv } from '@/lib/downloadUrl';
 import EmployeeDossier from '@/components/reports/EmployeeDossier';
@@ -39,6 +39,26 @@ const EMPLOYEE_SEGMENTS: BreakdownSegment[] = [
 ];
 
 type Row = Record<string, unknown> & { id: number };
+
+/** "4y 10m" from a join date to today. */
+function tenure(join: unknown): string | null {
+  if (!join) return null;
+  const d = new Date(String(join));
+  if (Number.isNaN(d.getTime())) return null;
+  const now = new Date();
+  let months = (now.getFullYear() - d.getFullYear()) * 12 + (now.getMonth() - d.getMonth());
+  if (now.getDate() < d.getDate()) months -= 1;
+  if (months < 0) return 'Joins soon';
+  const y = Math.floor(months / 12), m = months % 12;
+  return y > 0 ? `${y}y ${m}m` : `${m}m`;
+}
+
+/** Fields the search box looks in, per report. */
+const SEARCH_FIELDS: Record<EmployeeReportType, string[]> = {
+  summary: ['employeeCode', 'employeeName', 'department', 'designation', 'employeeType', 'unit', 'officeEmail', 'status'],
+  kyc: ['employeeCode', 'employeeName', 'uanNumber', 'esiNumber', 'employeeStatus', 'verificationStatus'],
+  birthday: ['employeeCode', 'employeeName', 'department'],
+};
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -109,7 +129,14 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
       { key: 'verificationStatus', label: 'Verification', get: (r) => r.verificationStatus as string },
     ];
   }, [type, directory]);
-  const tableFilters = useTableFilters(rows, filterDefs);
+  // Search across the report's text fields; matches are highlighted in the cells.
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const searchedRows = useMemo(
+    () => (q ? rows.filter((r) => SEARCH_FIELDS[type].some((f) => String(r[f] ?? '').toLowerCase().includes(q))) : rows),
+    [rows, q, type],
+  );
+  const tableFilters = useTableFilters(searchedRows, filterDefs);
   const shownRows = tableFilters.filtered;
 
   // Workforce Overview — summary report only. Every figure here is derived
@@ -155,51 +182,75 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
 
   const columns = useMemo<Column<Row>[]>(() => {
     const name: Column<Row>[] = [
-      { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{String(r.employeeCode ?? '—')}</span> },
-      { key: 'employeeName', label: 'Employee' },
+      { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <CodePill value={r.employeeCode as string} query={q} /> },
+      {
+        key: 'employeeName', label: 'Employee',
+        render: (r) => (
+          <PersonCell name={String(r.employeeName ?? '')} query={q} />
+        ),
+      },
     ];
     if (type === 'summary') {
       return [
         ...name,
-        { key: 'department', label: 'Department', render: (r) => (r.department as string) ?? '—' },
-        { key: 'designation', label: 'Designation', render: (r) => (r.designation as string) ?? '—' },
-        { key: 'employeeType', label: 'Type', render: (r) => (r.employeeType as string) ?? '—' },
-        { key: 'unit', label: 'Branch / Unit', render: (r) => (r.unit as string) ?? '—' },
-        { key: 'joinDate', label: 'Joined', render: (r) => (r.joinDate ? formatDate(String(r.joinDate)) : '—') },
-        { key: 'officeEmail', label: 'Email', render: (r) => (r.officeEmail as string) ?? '—' },
-        { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={statusTone(String(r.status))}>{String(r.status)}</StatusBadge> },
+        { key: 'department', label: 'Department', render: (r) => <ValueChip value={r.department as string} query={q} /> },
+        { key: 'designation', label: 'Designation', render: (r) => <ValueChip value={r.designation as string} query={q} variant="outline" /> },
+        { key: 'employeeType', label: 'Type', render: (r) => <ValueChip value={r.employeeType as string} query={q} /> },
+        { key: 'unit', label: 'Branch / Unit', render: (r) => <ValueChip value={r.unit as string} query={q} icon="map-pin" variant="outline" /> },
+        {
+          key: 'joinDate', label: 'Joined',
+          render: (r) => (r.joinDate ? (
+            <span className="flex flex-col leading-tight">
+              <span>{formatDate(String(r.joinDate))}</span>
+              {tenure(r.joinDate) && <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{tenure(r.joinDate)}</span>}
+            </span>
+          ) : '—'),
+        },
+        {
+          key: 'officeEmail', label: 'Email',
+          render: (r) => (r.officeEmail
+            ? <a href={`mailto:${String(r.officeEmail)}`} className="hover:underline" style={{ color: 'var(--primary)' }}><Highlight text={String(r.officeEmail)} query={q} /></a>
+            : <span style={{ color: 'var(--text-muted)' }}>—</span>),
+        },
+        { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={statusTone(String(r.status))} dot>{String(r.status)}</StatusBadge> },
       ];
     }
     if (type === 'birthday') {
       return [
         ...name,
-        { key: 'department', label: 'Department', render: (r) => (r.department as string) ?? '—' },
+        { key: 'department', label: 'Department', render: (r) => <ValueChip value={r.department as string} query={q} /> },
         { key: 'dateOfBirth', label: 'Date of Birth', render: (r) => formatDate(String(r.dateOfBirth)) },
         { key: 'nextBirthday', label: 'Next Birthday', render: (r) => formatDate(String(r.nextBirthday)) },
         {
           key: 'daysUntil', label: 'In', numeric: true, numericValue: (r) => Number(r.daysUntil),
-          render: (r) => (Number(r.daysUntil) === 0 ? 'Today' : `${r.daysUntil} days`),
+          render: (r) => {
+            const d = Number(r.daysUntil);
+            return (
+              <StatusBadge tone={d === 0 ? 'success' : d <= 7 ? 'warning' : 'neutral'} dot={d === 0}>
+                {d === 0 ? 'Today 🎂' : d === 1 ? 'Tomorrow' : `${d} days`}
+              </StatusBadge>
+            );
+          },
         },
       ];
     }
     // kyc
-    const flag = (v: unknown) => (v ? '✓' : '—');
     return [
       ...name,
-      { key: 'employeeStatus', label: 'Status', render: (r) => <StatusBadge tone={statusTone(String(r.employeeStatus))}>{String(r.employeeStatus)}</StatusBadge> },
-      { key: 'hasPf', label: 'PF No.', render: (r) => flag(r.hasPf) },
-      { key: 'uanNumber', label: 'UAN', render: (r) => (r.uanNumber as string) ?? '—' },
-      { key: 'esiNumber', label: 'ESI No.', render: (r) => (r.esiNumber as string) ?? '—' },
-      { key: 'hasPan', label: 'PAN', render: (r) => flag(r.hasPan) },
-      { key: 'hasAadhaar', label: 'Aadhaar', render: (r) => flag(r.hasAadhaar) },
-      { key: 'hasDrivingLicence', label: 'DL', render: (r) => flag(r.hasDrivingLicence) },
+      { key: 'employeeStatus', label: 'Status', render: (r) => <StatusBadge tone={statusTone(String(r.employeeStatus))} dot>{String(r.employeeStatus)}</StatusBadge> },
+      { key: 'hasPf', label: 'PF No.', render: (r) => <FlagChip on={!!r.hasPf} /> },
+      { key: 'uanNumber', label: 'UAN', render: (r) => <CodePill value={r.uanNumber as string} query={q} tone="missing" /> },
+      { key: 'esiNumber', label: 'ESI No.', render: (r) => <CodePill value={r.esiNumber as string} query={q} /> },
+      { key: 'hasPan', label: 'PAN', render: (r) => <FlagChip on={!!r.hasPan} /> },
+      { key: 'hasAadhaar', label: 'Aadhaar', render: (r) => <FlagChip on={!!r.hasAadhaar} /> },
+      { key: 'hasDrivingLicence', label: 'DL', render: (r) => <FlagChip on={!!r.hasDrivingLicence} /> },
       {
         key: 'verificationStatus', label: 'Verification',
-        render: (r) => <StatusBadge tone={statusTone(r.verificationStatus === 'verified' ? 'approved' : r.verificationStatus === 'rejected' ? 'rejected' : 'pending')}>{String(r.verificationStatus)}</StatusBadge>,
+        render: (r) => <StatusBadge dot tone={statusTone(r.verificationStatus === 'verified' ? 'approved' : r.verificationStatus === 'rejected' ? 'rejected' : 'pending')}>{String(r.verificationStatus)}</StatusBadge>,
       },
       { key: 'verifiedDate', label: 'Verified On', render: (r) => (r.verifiedDate ? formatDate(String(r.verifiedDate)) : '—') },
     ];
-  }, [type]);
+  }, [type, q]);
 
   const exportHeaders = () => columns.map((c) => String(c.label));
   const exportRows = () => shownRows.map((r) => columns.map((c) => (r[c.key] === null || r[c.key] === undefined ? '' : String(r[c.key]))));
@@ -247,7 +298,16 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
-          <DataTable columns={columns} data={shownRows} filters={tableFilters.controls} emptyMessage="No employee data for this report." />
+          <DataTable
+            columns={columns}
+            data={shownRows}
+            filters={tableFilters.controls}
+            searchValue={query}
+            onSearchChange={setQuery}
+            searchPlaceholder={type === 'kyc' ? 'Search name, code, UAN or ESI no.' : 'Search name, code, department, designation…'}
+            zebra
+            emptyMessage={q ? `No employee matches “${query.trim()}”.` : 'No employee data for this report.'}
+          />
         )}
       </SectionCard>
       {type === 'summary' && (

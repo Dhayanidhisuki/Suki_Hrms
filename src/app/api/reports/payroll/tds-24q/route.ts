@@ -38,7 +38,9 @@ export async function GET(request: NextRequest) {
 
   const fyMonths = FY_MONTHS.map((m) => ({ year: m >= 4 ? fy : fy + 1, month: m }));
   const runs = await prisma.payrollRun.findMany({
-    where: { companyId: scope.companyId, OR: fyMonths },
+    // Only finalised runs (approved onwards) — a CALCULATED/draft run is not
+    // final pay and must not be reported as such.
+    where: { companyId: scope.companyId, status: { in: ['APPROVED', 'LOCKED', 'POSTED'] }, OR: fyMonths },
     select: { id: true, year: true, month: true },
   });
   const runMonth = new Map(runs.map((r) => [r.id, r.month]));
@@ -91,8 +93,14 @@ export async function GET(request: NextRequest) {
   });
 
   if (format === 'csv') {
-    const head = [EMP_ID_LABEL, 'Employee', 'PAN', 'Gross Q1', 'Gross Q2', 'Gross Q3', 'Gross Q4', 'Total Gross', 'TDS Q1', 'TDS Q2', 'TDS Q3', 'TDS Q4', 'Total TDS'];
-    const body = rows.map((r) => [r.employeeCode, `"${r.employeeName}"`, r.pan, r.Q1, r.Q2, r.Q3, r.Q4, r.totalGross, r.tdsQ1, r.tdsQ2, r.tdsQ3, r.tdsQ4, r.totalTds].join(','));
+    // The screen may show a masked PAN, but the masking text must never reach
+    // a file that is used for filing: without the reveal permission the PAN
+    // cell is left blank and the header says why. No PAN on record →
+    // PANNOTAVBL, the code the TDS return expects.
+    const panHeader = canRevealPan ? 'PAN' : 'PAN (hidden — needs KYC reveal permission)';
+    const panCell = (r: (typeof rows)[number]) => (!r.pan ? 'PANNOTAVBL' : canRevealPan ? r.pan : '');
+    const head = [EMP_ID_LABEL, 'Employee', panHeader, 'Gross Q1', 'Gross Q2', 'Gross Q3', 'Gross Q4', 'Total Gross', 'TDS Q1', 'TDS Q2', 'TDS Q3', 'TDS Q4', 'Total TDS'];
+    const body = rows.map((r) => [r.employeeCode, `"${r.employeeName.replace(/"/g, '""')}"`, panCell(r), r.Q1, r.Q2, r.Q3, r.Q4, r.totalGross, r.tdsQ1, r.tdsQ2, r.tdsQ3, r.tdsQ4, r.totalTds].join(','));
     return new NextResponse([head.join(','), ...body].join('\n'), {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',

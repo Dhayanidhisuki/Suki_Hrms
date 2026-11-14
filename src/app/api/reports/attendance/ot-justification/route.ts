@@ -12,6 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { loadPaidOtDayKeys } from '@/lib/payroll/paidOtDays';
 
 /**
  * Short day codes shown in the grid (the page colours and explains them):
@@ -77,13 +78,18 @@ export async function GET(request: NextRequest) {
     leaveOn.set(l.employeeId, m);
   }
 
+  // OT hours count only the days payroll pays OT on (approved, settled as OT,
+  // OT-eligible or converted) — see paidOtDays.ts.
+  const paidOt = await loadPaidOtDayKeys(employees.map((e) => e.id), start, new Date(Date.UTC(year, month, 1)));
+
   // employeeId → day → { code, otHours }
   const byEmp = new Map<number, Map<number, { code: string; otHours: number }>>();
   for (const d of days) {
     const m = byEmp.get(d.employeeId) ?? new Map<number, { code: string; otHours: number }>();
     const st = d.status.toLowerCase();
     const code = st === 'leave' ? leaveOn.get(d.employeeId)?.get(new Date(d.date).toISOString().slice(0, 10)) ?? 'L' : STATUS_CODE[st] ?? d.status.slice(0, 2).toUpperCase();
-    m.set(new Date(d.date).getUTCDate(), { code, otHours: (d.otMinutesApproved ?? 0) / 60 });
+    const paid = paidOt.has(`${d.employeeId}|${new Date(d.date).toISOString().slice(0, 10)}`);
+    m.set(new Date(d.date).getUTCDate(), { code, otHours: paid ? (d.otMinutesApproved ?? 0) / 60 : 0 });
     byEmp.set(d.employeeId, m);
   }
 

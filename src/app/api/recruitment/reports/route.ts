@@ -69,7 +69,9 @@ async function pipelineReport(own: Own) {
 
 async function timeToHireReport(own: Own) {
   const joinings = await prisma.candidateJoining.findMany({
-    where: { actualJoiningDate: { not: null }, candidate: own },
+    // Only people who have actually joined: a joining date in the future is a
+    // plan, not a hire, and counting it gave days-to-hire for nobody yet hired.
+    where: { actualJoiningDate: { not: null, lte: new Date() }, candidate: own },
     include: {
       candidate: {
         include: { department: { select: { name: true } }, designation: { select: { name: true } } },

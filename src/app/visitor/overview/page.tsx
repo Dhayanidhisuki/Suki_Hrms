@@ -212,7 +212,7 @@ export default function VisitorOverviewPage() {
     a.href = URL.createObjectURL(file.blob);
     a.download = file.filename;
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000); // Safari cancels the download if revoked at once
   };
   const downloadVisitorsCsv = () => saveCsv(visitorsCsv());
   const downloadPartyCsv = () => saveCsv(partyCsv());

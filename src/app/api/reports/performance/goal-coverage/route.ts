@@ -73,19 +73,27 @@ export async function GET(request: NextRequest) {
         companyId: scope.companyId,
         deletedAt: null,
         status: 'active',
-        ...reportingScope,
+        // Someone who has left can still carry status 'active' (isActive is the
+        // switch the exit flow turns off) — they have no goals to set.
+        isActive: true,
         ...(departmentId
           ? { jobInfos: { some: { effectiveTo: null, departmentId: Number(departmentId) } } }
           : {}),
-        ...(q
-          ? {
-              OR: [
-                ...employeeCodeSearch(q),
-                { firstName: { contains: q } },
-                { lastName: { contains: q } },
-              ],
-            }
-          : {}),
+        // Both the manager's reporting scope and the search are OR lists — put
+        // side by side in one object the search's OR replaced the scope's, so a
+        // manager who typed a search saw the whole company. AND keeps both.
+        AND: [
+          reportingScope,
+          q
+            ? {
+                OR: [
+                  ...employeeCodeSearch(q),
+                  { firstName: { contains: q } },
+                  { lastName: { contains: q } },
+                ],
+              }
+            : {},
+        ],
       },
       select: {
         id: true,
@@ -185,7 +193,12 @@ export async function GET(request: NextRequest) {
 
     const eligibleCount = all.length;
     const withGoals = eligibleCount - byStatus[NOT_ASSIGNED];
-    const accepted = byStatus.ACCEPTED + byStatus.COMPLETED;
+    // Accepted = every goal set past acceptance. The assessment stages
+    // (self / manager / reviewer / HR finalisation / returned assessment)
+    // only start after the goals were accepted, so they count too — counting
+    // only ACCEPTED + COMPLETED made coverage fall as appraisals progressed.
+    const notYetAccepted = byStatus.DRAFT + byStatus.PENDING_ACCEPTANCE + byStatus.RETURNED;
+    const accepted = withGoals - notYetAccepted;
 
     const data = statusFilter ? all.filter((r) => r.status === statusFilter) : all;
 

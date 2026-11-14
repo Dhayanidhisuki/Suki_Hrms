@@ -40,6 +40,54 @@ export async function GET(request: NextRequest) {
     orderBy: { createdAt: 'desc' },
   });
 
+  // Reports only (?includeDirect=1): a raise saved straight on Employee →
+  // Salary goes through applySalaryRevision with no SalaryRevisionRequest,
+  // so it never appeared in the Salary Revision / Increment reports. Add one
+  // read-only row per such revision (the employee's first revision is the
+  // joining salary, not a revision, so it is skipped). Default response is
+  // unchanged for the Revisions workflow screen.
+  if (searchParams.get('includeDirect') === '1' && !status) {
+    const revisions = await prisma.employeeSalaryRevision.findMany({
+      where: {
+        employee: { companyId: scope.companyId, deletedAt: null },
+        ...(employeeId ? { employeeId: Number(employeeId) } : {}),
+      },
+      select: {
+        id: true, employeeId: true, grossSalary: true, effectiveFrom: true, createdAt: true,
+        appliedFromRequest: { select: { id: true } },
+        employee: { select: { id: true, oldEmployeeCode: true, firstName: true, lastName: true } },
+      },
+      orderBy: [{ employeeId: 'asc' }, { effectiveFrom: 'asc' }],
+    });
+    const direct = [];
+    for (let i = 1; i < revisions.length; i++) {
+      const rev = revisions[i];
+      const prev = revisions[i - 1];
+      if (prev.employeeId !== rev.employeeId || rev.appliedFromRequest) continue;
+      const oldGross = Number(prev.grossSalary);
+      const newGross = Number(rev.grossSalary);
+      direct.push({
+        id: -rev.id,
+        employeeId: rev.employeeId,
+        employee: rev.employee,
+        revisionType: 'DIRECT',
+        revisionMethod: 'DIRECT',
+        currentGross: oldGross,
+        incrementAmount: newGross - oldGross,
+        incrementPercent: oldGross > 0 ? Number((((newGross - oldGross) / oldGross) * 100).toFixed(2)) : null,
+        revisedGross: newGross,
+        effectiveFrom: rev.effectiveFrom,
+        status: 'APPLIED',
+        createdAt: rev.createdAt,
+        arrear: null,
+      });
+    }
+    const merged = [...data, ...direct].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
+    return NextResponse.json({ data: merged });
+  }
+
   return NextResponse.json({ data });
 }
 

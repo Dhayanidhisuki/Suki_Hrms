@@ -59,7 +59,8 @@ export async function GET(
       // Same pick as payrollCalculation.ts, so Salary Details and payroll use one PF rate.
       prisma.pfRate.findFirst({ where: { isActive: true, effectiveTo: null }, orderBy: { effectiveFrom: 'desc' } }),
       prisma.esiRate.findFirst({ where: { isActive: true, effectiveTo: null } }),
-      prisma.deductionRate.findMany({ where: { companyId, isActive: true, effectiveTo: null } }),
+      // In force today — a rate dated to start later is not deducted yet.
+      prisma.deductionRate.findMany({ where: { companyId, isActive: true, effectiveTo: null, effectiveFrom: { lte: new Date() } } }),
       prisma.employeeDeductionExclusion.findMany({ where: { employeeId }, select: { deductionCode: true, excluded: true, overrideAmount: true } }),
       prisma.bonusRate.findFirst({ where: { companyId, isActive: true, effectiveTo: null } }),
       prisma.professionalTaxSlab.findMany({ where: { isActive: true, effectiveTo: null }, select: { code: true, minSalary: true, maxSalary: true, monthlyAmount: true } }),

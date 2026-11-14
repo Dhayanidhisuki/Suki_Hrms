@@ -160,7 +160,7 @@ function downloadTemplate() {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
 }
 
 /** "HH:MM" -> the legacy HH.MM decimal encoding the import API/conversion pipeline expects, or null for a blank/invalid cell (no punch that day). */

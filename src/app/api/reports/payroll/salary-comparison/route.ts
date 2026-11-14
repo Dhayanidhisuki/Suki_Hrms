@@ -33,10 +33,17 @@ export async function GET(request: NextRequest) {
   const format = searchParams.get('format');
   if (!year || !month) return NextResponse.json({ error: 'year and month are required' }, { status: 400 });
 
+  // Finalised runs only (APPROVED / LOCKED / POSTED), the same rule as the
+  // Comparison Statement and FY reports — a CALCULATED run is still a draft
+  // and must not be compared as if it had been paid.
+  const FINAL = ['APPROVED', 'LOCKED', 'POSTED'];
   const cur = await prisma.payrollRun.findFirst({ where: { companyId: scope.companyId, year, month } });
   if (!cur) return NextResponse.json({ error: 'No payroll run for this period' }, { status: 404 });
+  if (!FINAL.includes(cur.status)) {
+    return NextResponse.json({ error: `The ${month}/${year} payroll run is ${cur.status} — only approved, locked or posted months can be compared.` }, { status: 409 });
+  }
   const pm = prevMonth(year, month);
-  const prev = await prisma.payrollRun.findFirst({ where: { companyId: scope.companyId, year: pm.year, month: pm.month } });
+  const prev = await prisma.payrollRun.findFirst({ where: { companyId: scope.companyId, year: pm.year, month: pm.month, status: { in: FINAL } } });
 
   const EMP = {
     select: {
@@ -109,7 +116,9 @@ export async function GET(request: NextRequest) {
       r.grossDiff.toFixed(2), r.incDiff.toFixed(2), r.revisedPct ?? '',
       r.joinedThisMonth ? 'Joined' : r.leftThisMonth ? 'Left' : '',
     ]);
-    return new NextResponse([head.join(','), ...body.map((r) => r.join(','))].join('\n'), {
+    // Quote every cell: a comma in a name/department/designation shifted columns.
+    const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    return new NextResponse([head.map(cell).join(','), ...body.map((r) => r.map(cell).join(','))].join('\n'), {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="salary_comparison_${year}_${month}.csv"`,

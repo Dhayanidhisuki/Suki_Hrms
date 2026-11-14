@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
     prisma.payrollRun.findMany({
       where: {
         companyId: scope.companyId,
-        status: { in: ['CALCULATED', 'APPROVED', 'LOCKED'] },
+        status: { in: ['APPROVED', 'LOCKED', 'POSTED'] }, // finalised runs only
         OR: months.map((m) => ({ year: m.year, month: m.month })),
       },
       include: { lines: { select: { employeeId: true, grossEarnings: true, professionalTax: true, ptApplicable: true } } },

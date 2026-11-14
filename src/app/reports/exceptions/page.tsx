@@ -97,7 +97,7 @@ export default function ExceptionReportPage() {
       <PageHeader
         eyebrow="Reports"
         title="Exception Report"
-        description="Employees on HOLD, with negative net, zero gross, or other payroll validation issues."
+        description="Payroll issues (HOLD, negative net, zero gross, high deductions) and the attendance issues that decide pay — pending leave, missing punches, paid days that differ from attendance, and people with no payroll line."
         actions={
           <>
             <div className="w-40">

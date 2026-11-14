@@ -12,6 +12,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import RunStatusNotice from '@/components/payroll/RunStatusNotice';
 
 interface Run { id: number; year: number; month: number; status: string }
 interface JvRow { id: number; glCode: string; glName: string; dr: number; cr: number }
@@ -112,7 +113,7 @@ export default function SalaryJvPage() {
     fetch('/api/payroll/runs')
       .then((r) => (r.ok ? r.json() : { data: [] }))
       .then((j) => {
-        const list: Run[] = (j.data ?? j ?? []).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED'].includes(r.status));
+        const list: Run[] = (j.data ?? j ?? []).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED', 'POSTED'].includes(r.status));
         setRuns(list);
         if (list.length) setRunId(list[0].id);
       })
@@ -168,6 +169,7 @@ export default function SalaryJvPage() {
         <Alert tone="warning">{unmapped} JV line(s) have no GL account mapped — set them in the mapping table below so the export carries real codes.</Alert>
       )}
 
+      <RunStatusNotice status={runs.find((r) => r.id === runId)?.status} />
       <SectionCard title={voucher || 'Journal voucher'}>
         <DataTable zebra columns={columns} data={rows} loading={loading} emptyMessage="No payable lines in this run" />
         {totals && (

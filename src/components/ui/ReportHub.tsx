@@ -10,6 +10,7 @@ import StatusBadge, { statusTone } from "./StatusBadge";
 import { ModuleKpiRow, type ModuleKpiItem } from "./ModuleKpiRow";
 import { TableSkeleton } from "./LoadingSkeleton";
 import { toastError, toastSuccess } from "@/lib/appToast";
+import { saveBlob } from "@/lib/downloadUrl";
 
 export interface ReportLink {
   href: string;
@@ -86,14 +87,7 @@ async function saveFromUrl(url: string, fallbackName: string) {
   const filename = match?.[1] ?? fallbackName;
   const count = res.headers.get("X-Export-Count");
 
-  const objectUrl = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = objectUrl;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(objectUrl);
+  saveBlob(blob, filename);
 
   return { filename, count: count ? Number(count) : null };
 }

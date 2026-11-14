@@ -282,7 +282,7 @@ export default function ReportingStructurePage() {
     link.href = url;
     link.download = `reporting-structure-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
     toast.success(`Exported ${filteredFlatList.length} row${filteredFlatList.length === 1 ? '' : 's'}`);
   }, [filteredFlatList, toast, buildCsvBlob]);
 

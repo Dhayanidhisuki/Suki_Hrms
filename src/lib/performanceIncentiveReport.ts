@@ -145,7 +145,7 @@ export async function computePerformanceIncentiveRows(
       where: { employeeId: { in: empIds }, year, month },
       select: { employeeId: true, companyPercent: true, managerPercent: true, totalPercent: true, status: true },
     }),
-    prisma.monthlyAttendanceSummary.findMany({ where: { employeeId: { in: empIds }, year, month }, select: { employeeId: true, presentDays: true } }),
+    prisma.monthlyAttendanceSummary.findMany({ where: { employeeId: { in: empIds }, year, month }, select: { employeeId: true, presentDays: true, lopDays: true } }),
     prisma.esiRate.findFirst({ where: { effectiveTo: null, isActive: true } }),
     prisma.payrollLine.findMany({
       where: { employeeId: { in: empIds }, payrollRun: { companyId, year, month } },
@@ -154,6 +154,7 @@ export async function computePerformanceIncentiveRows(
   ]);
   const pmsByEmp = new Map(pmsRows.map((p) => [p.employeeId, p]));
   const presentDaysByEmp = new Map(attendanceSummaries.map((s) => [s.employeeId, Number(s.presentDays)]));
+  const lopDaysByEmp = new Map(attendanceSummaries.map((s) => [s.employeeId, Number(s.lopDays)]));
   const grossEarningsByEmp = new Map(payrollLines.map((l) => [l.employeeId, Number(l.grossEarnings)]));
 
   const dim = daysInMonth(year, month);
@@ -170,7 +171,9 @@ export async function computePerformanceIncentiveRows(
     const presentDaysRaw = presentDaysByEmp.get(e.id);
     const presentDays = presentDaysRaw ?? 0;
     const hasAttendance = presentDaysRaw !== undefined;
-    const lopDays = hasAttendance ? Math.max(0, dim - presentDays) : dim;
+    // LOP = the attendance summary's LOP days (the figure payroll uses).
+    // days − present would also count weekly offs, holidays and paid leave.
+    const lopDays = hasAttendance ? (lopDaysByEmp.get(e.id) ?? 0) : dim;
     const pms = pmsByEmp.get(e.id);
     // "we should calculate both percentage in addition (company + manager)"
     // — use the stored totalPercent when present (it's already that sum,

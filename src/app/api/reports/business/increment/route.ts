@@ -81,10 +81,14 @@ export async function GET(request: NextRequest) {
   });
 
   // Component heads = union over old+new structures, earnings first.
+  // An employee's first salary revision is their starting salary on joining,
+  // not an increment (there is nothing before it to compare with).
+  const increments = revisions.filter((rev) => rev.employee.salaryRevisions.some((r) => r.effectiveFrom < rev.effectiveFrom));
+
   const headOrder: string[] = [];
   const earnHeads = new Set<string>();
   const dedHeads = new Set<string>();
-  for (const rev of revisions) {
+  for (const rev of increments) {
     const prev = rev.employee.salaryRevisions.filter((r) => r.effectiveFrom < rev.effectiveFrom).at(-1);
     for (const c of [...(prev?.components ?? []), ...rev.components]) {
       if (!headOrder.includes(c.salaryComponent.name)) headOrder.push(c.salaryComponent.name);
@@ -97,7 +101,7 @@ export async function GET(request: NextRequest) {
     return a.localeCompare(b);
   });
 
-  const rows = revisions.map((rev) => {
+  const rows = increments.map((rev) => {
     const prev = rev.employee.salaryRevisions.filter((r) => r.effectiveFrom < rev.effectiveFrom).at(-1) ?? null;
     const prevByName = new Map((prev?.components ?? []).map((c) => [c.salaryComponent.name, Number(c.amount)]));
     const curByName = new Map(rev.components.map((c) => [c.salaryComponent.name, Number(c.amount)]));

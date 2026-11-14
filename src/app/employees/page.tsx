@@ -280,7 +280,7 @@ function EmployeeListPageInner() {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Export failed');
     } finally {

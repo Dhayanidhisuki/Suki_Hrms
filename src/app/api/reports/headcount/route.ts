@@ -17,6 +17,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { employeeOrgWhere, parseOrgFilter } from '@/lib/dashboardOrgFilter';
+import { istWallClock } from '@/lib/attendancePunch';
 
 /** Employee.status values that mean the person has left (schema: active | on-leave | terminated | resigned). */
 const EXITED_EMPLOYEE_STATUSES = ['terminated', 'resigned'];
@@ -59,11 +60,16 @@ async function misGrid(companyId: number, fyStart: number) {
   type EmpRow = { structure: string; department: string; joinDate: Date | null; exitDate: Date | null };
   const rows: EmpRow[] = employees.map((e) => {
     const current = e.jobInfos.find((j) => j.effectiveTo === null) ?? e.jobInfos[e.jobInfos.length - 1];
+    const joinDate = e.jobInfos[0]?.joinDate ? istWallClock(e.jobInfos[0].joinDate) : null;
+    const exitDate = e.exitInterview?.exitDate ? istWallClock(e.exitInterview.exitDate) : null;
     return {
       structure: structureLabel(current),
       department: current?.department?.name ?? NO_DEPARTMENT,
-      joinDate: e.jobInfos[0]?.joinDate ?? null,
-      exitDate: e.exitInterview?.exitDate ?? null,
+      // Indian calendar date (dates are stored at UTC or at Indian midnight).
+      joinDate,
+      // An exit dated before the join (bad data) counts as leaving in the join
+      // month, so the person still drops out and Cl. Bal. = next Op. Bal.
+      exitDate: exitDate && joinDate && exitDate < joinDate ? joinDate : exitDate,
     };
   });
 
@@ -71,8 +77,8 @@ async function misGrid(companyId: number, fyStart: number) {
   const months = MONTH_LABELS.map((label, i) => {
     const y = i < 9 ? fyStart : fyStart + 1;
     const m = i < 9 ? i + 3 : i - 9; // Apr=3 … Dec=11, Jan=0 … Mar=2
-    const start = new Date(y, m, 1);
-    const end = new Date(y, m + 1, 1);
+    const start = new Date(Date.UTC(y, m, 1));
+    const end = new Date(Date.UTC(y, m + 1, 1));
     return { label, start, end };
   });
 

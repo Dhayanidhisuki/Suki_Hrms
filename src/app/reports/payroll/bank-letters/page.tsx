@@ -13,6 +13,7 @@ import { formatDate } from '@/lib/format-date';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { Download } from 'lucide-react';
+import RunStatusNotice from '@/components/payroll/RunStatusNotice';
 
 interface Run { id: number; year: number; month: number; status: string }
 
@@ -42,7 +43,7 @@ export default function BankStatementPage() {
         if (!r.ok) throw new Error('Failed to load runs');
         return r.json();
       })
-      .then((j) => setRuns((j.data ?? j).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED'].includes(r.status))))
+      .then((j) => setRuns((j.data ?? j).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED', 'POSTED'].includes(r.status))))
       .catch(() => toast.error('Failed to load payroll runs'));
   }, [toast]);
 
@@ -142,6 +143,7 @@ export default function BankStatementPage() {
 
       {runId && (
         <>
+          <RunStatusNotice status={run?.status} />
           <SectionCard title="Bank-wise Summary">
             {loading ? (
               <div className="flex justify-center py-10"><Spinner /></div>

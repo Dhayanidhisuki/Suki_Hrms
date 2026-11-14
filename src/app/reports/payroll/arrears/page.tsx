@@ -84,7 +84,14 @@ export default function ArrearsReportPage() {
   const shown = tableFilters.filtered;
 
   const totals = useMemo(() => shown.reduce(
-    (t, r) => ({ gross: t.gross + r.grossArrearTotal, pf: t.pf + r.pfArrearTotal, esi: t.esi + r.esiArrearTotal, net: t.net + r.netArrearTotal }),
+    // Decimal columns arrive as JSON strings — `0 + "8000"` concatenated into
+    // ₹80,00,08,000. Number() every term so the footer is a real sum.
+    (t, r) => ({
+      gross: t.gross + Number(r.grossArrearTotal ?? 0),
+      pf: t.pf + Number(r.pfArrearTotal ?? 0),
+      esi: t.esi + Number(r.esiArrearTotal ?? 0),
+      net: t.net + Number(r.netArrearTotal ?? 0),
+    }),
     { gross: 0, pf: 0, esi: 0, net: 0 }
   ), [shown]);
 

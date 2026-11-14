@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/ReportBreakdown';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { exportCsv } from '@/lib/exportCsv';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
@@ -37,6 +38,8 @@ interface AppRow {
   fromDate: string;
   toDate: string;
   numberOfDays: number;
+  /** Days of this application inside the fetched month (server pro-rates a leave that crosses a month edge). */
+  daysInMonth?: number;
   isHalfDay: boolean;
   calendarDays: number | null;
   status: string;
@@ -104,14 +107,21 @@ function countBy<T>(items: T[], get: (i: T) => string | null | undefined): { nam
 /** Merges per-month reports: applications de-duplicated by id, summaries recomputed, balances from the first month. */
 function mergeReports(reports: ReportData[]): ReportData {
   const apps = new Map<number, AppRow>();
-  for (const r of reports) for (const a of r.applications) apps.set(a.id, a);
+  // Days inside the selected range = sum of each month's in-month part, so a
+  // leave crossing the range edge is not counted in full.
+  const inRange = new Map<number, number>();
+  for (const r of reports) for (const a of r.applications) {
+    apps.set(a.id, a);
+    inRange.set(a.id, (inRange.get(a.id) ?? 0) + (a.daysInMonth ?? a.numberOfDays));
+  }
+  const daysOf = (a: AppRow) => Math.min(a.numberOfDays, inRange.get(a.id) ?? a.numberOfDays);
   const applications = [...apps.values()].sort((a, b) => a.employeeCode.localeCompare(b.employeeCode) || a.fromDate.localeCompare(b.fromDate));
   const byType = new Map<string, ReportData['byLeaveType'][number]>();
   for (const a of applications) {
     const t = byType.get(a.leaveTypeName) ?? { leaveType: a.leaveTypeName, count: 0, days: 0, approvedDays: 0, approved: 0, pending: 0, rejected: 0, cancelled: 0 };
     t.count++;
-    if (a.status === 'approved' || a.status.startsWith('pending')) t.days += a.numberOfDays;
-    if (a.status === 'approved') { t.approvedDays = (t.approvedDays ?? 0) + a.numberOfDays; t.approved++; }
+    if (a.status === 'approved' || a.status.startsWith('pending')) t.days += daysOf(a);
+    if (a.status === 'approved') { t.approvedDays = (t.approvedDays ?? 0) + daysOf(a); t.approved++; }
     else if (a.status.startsWith('pending')) t.pending++;
     else if (a.status === 'rejected') t.rejected++;
     else if (a.status === 'cancelled') t.cancelled = (t.cancelled ?? 0) + 1;
@@ -247,8 +257,15 @@ export default function LeaveReportPage() {
   const shownApps = appFilters.filtered;
   const shownBalances = balanceFilters.filtered;
 
+  // CSV = exactly the rows on screen (the whole From..To range, after the
+  // filters). The server CSV only ever covered the From month.
   const handleExport = () => {
-    downloadUrl(`/api/reports/attendance/leave-summary?year=${year}&month=${month}&format=csv`);
+    exportCsv(`leave_report_${year}_${month}${toYear * 12 + toMonth !== year * 12 + month ? `_to_${toYear}_${toMonth}` : ''}.csv`,
+      shownApps.map((a) => ({
+        [EMP_ID_LABEL]: empId(a), 'Employee Name': a.employeeName, Department: a.department, 'Leave Type': a.leaveTypeName,
+        'From Date': a.fromDate, 'To Date': a.toDate, 'Number of Days': a.numberOfDays, 'Half Day': a.isHalfDay ? 'Yes' : 'No',
+        Status: a.status, Reason: a.reason ?? '', 'Applied At': a.appliedAt, 'Approved At': a.approvedAt ?? '',
+      })));
   };
   const handleExportPdf = () => {
     downloadUrl(`/api/reports/attendance/leave-summary?year=${year}&month=${month}&format=pdf`);

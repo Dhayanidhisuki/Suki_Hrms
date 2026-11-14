@@ -5,6 +5,7 @@ import Icon, { type IconName } from '@/components/layout/NavIcons';
 import { guessColumnIcon } from '@/lib/columnIcon';
 import EmptyState from './EmptyState';
 import Checkbox from './Checkbox';
+import { isCompactColumn, richCell, useRichTables } from './RichTables';
 
 export interface Column<T> {
   key: string;
@@ -100,6 +101,12 @@ interface DataTableProps<T> {
   variant?: 'default' | 'card';
   /** Alternate row backgrounds for easier scanning on wide/dense tables. Opt-in so existing tables don't shift unannounced. */
   zebra?: boolean;
+  /**
+   * Badge plain-text cells by column type (codes, people, status, category)
+   * and highlight the search match. Defaults to the surrounding <RichTables>
+   * (on for every report); rich tables are also striped.
+   */
+  richCells?: boolean;
   /** `icon` (default) shows pencil/trash/eye icon buttons for Edit/Delete/View. `text` falls back to the original "Edit"/"Delete"/"View" links, for a page that needs it. */
   actionStyle?: 'text' | 'icon';
   /**
@@ -252,7 +259,8 @@ export default function DataTable<T extends object>({
   renderExpandedRow,
   emptyMessage = 'No records found.',
   variant = 'default',
-  zebra = false,
+  zebra: zebraProp = false,
+  richCells,
   actionStyle = 'icon',
   selectedKeys,
   onToggleRow,
@@ -263,6 +271,11 @@ export default function DataTable<T extends object>({
   sortState,
   onSortChange,
 }: DataTableProps<T>) {
+  const richCtx = useRichTables();
+  const rich = richCells ?? richCtx;
+  const zebra = zebraProp || rich;
+  // Report tables get a stronger, larger header band so the columns read at a glance.
+  const headBg = rich ? 'color-mix(in srgb, var(--primary) 9%, var(--bg-card))' : 'var(--bg-subtle)';
   const card = variant === 'card';
   const hasActions = Boolean(onView || onEdit || onDelete || renderRowActions);
   const selectable = Boolean(selectedKeys && onToggleRow);
@@ -408,7 +421,7 @@ export default function DataTable<T extends object>({
   const table = (
     <table className="min-w-full text-sm">
       <thead>
-        <tr style={{ backgroundColor: 'var(--bg-subtle)' }}>
+        <tr style={{ backgroundColor: headBg, ...(rich ? { boxShadow: 'inset 0 -2px 0 color-mix(in srgb, var(--primary) 35%, transparent)' } : undefined) }}>
           {selectable && (
             <th className="w-10 px-3 py-2">
               <Checkbox
@@ -427,11 +440,11 @@ export default function DataTable<T extends object>({
               <th
                 key={col.key}
                 onClick={canSort ? () => toggleSort(col.key) : undefined}
-                className={`px-3 py-2 text-xs font-semibold ${col.numeric || sticky.has(col.key) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right' : 'text-left'} ${canSort ? 'cursor-pointer select-none' : ''} ${i > 0 ? 'border-l' : ''} ${col.className ?? ''}`}
-                style={{ color: 'var(--text-secondary)', zIndex: sticky.has(col.key) ? 2 : undefined, borderColor: 'var(--border-main)', ...stickyCellStyle(col, 'var(--bg-subtle)') }}
+                className={`px-3 ${rich ? 'py-2.5 text-[13.5px] font-semibold tracking-[0.01em]' : 'py-2 text-xs font-semibold'} ${col.numeric || sticky.has(col.key) || (rich && isCompactColumn(col.key, col.label)) ? 'whitespace-nowrap' : ''} ${rich && isCompactColumn(col.key, col.label) && !col.stickyWidth ? 'w-px' : ''} ${col.numeric ? 'text-right' : 'text-left'} ${canSort ? 'cursor-pointer select-none' : ''} ${i > 0 ? 'border-l' : ''} ${col.className ?? ''}`}
+                style={{ color: rich ? 'var(--text-primary)' : 'var(--text-secondary)', zIndex: sticky.has(col.key) ? 2 : undefined, borderColor: 'var(--border-main)', ...stickyCellStyle(col, headBg) }}
               >
                 <span className={`inline-flex items-center gap-1.5 ${col.numeric ? 'justify-end' : ''}`}>
-                  {headerIcon && <Icon name={headerIcon} size={13} strokeWidth={2} style={{ opacity: 0.6 }} />}
+                  {headerIcon && <Icon name={headerIcon} size={rich ? 15 : 13} strokeWidth={2} style={rich ? { color: 'var(--primary)' } : { opacity: 0.6 }} />}
                   {col.label}
                   {canSort && (
                     <Icon
@@ -447,8 +460,8 @@ export default function DataTable<T extends object>({
           })}
           {hasActions && (
             <th
-              className="px-3 py-2 text-right text-xs font-semibold whitespace-nowrap"
-              style={{ color: 'var(--text-secondary)', position: 'sticky', right: 0, zIndex: 2, backgroundColor: 'var(--bg-subtle)', boxShadow: '-1px 0 0 var(--border-main)' }}
+              className={`px-3 text-right font-semibold whitespace-nowrap ${rich ? 'py-2.5 text-[13.5px]' : 'py-2 text-xs'}`}
+              style={{ color: rich ? 'var(--text-primary)' : 'var(--text-secondary)', position: 'sticky', right: 0, zIndex: 2, backgroundColor: headBg, boxShadow: '-1px 0 0 var(--border-main)' }}
             >
               Actions
             </th>
@@ -524,7 +537,7 @@ export default function DataTable<T extends object>({
                 return (
                   <td
                     key={col.key}
-                    className={`px-3 py-2 align-middle text-[13px] ${col.numeric || sticky.has(col.key) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right tabular-nums' : ''} ${col.className ?? ''}`}
+                    className={`px-3 py-2 align-middle text-[13px] ${col.numeric || sticky.has(col.key) || (rich && isCompactColumn(col.key, col.label)) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right tabular-nums' : ''} ${col.className ?? ''}`}
                     style={{
                       color: isZero ? 'var(--text-muted)' : 'var(--text-primary)',
                       opacity: isZero ? 0.55 : 1,
@@ -532,7 +545,9 @@ export default function DataTable<T extends object>({
                       ...(isWarn && !sticky.has(col.key) ? { backgroundColor: 'var(--color-warning-bg)' } : undefined),
                     }}
                   >
-                    {col.render ? col.render(row) : String(raw ?? '—')}
+                    {rich
+                      ? richCell(col.key, col.label, col.numeric, col.render ? col.render(row) : (raw == null ? '—' : typeof raw === 'number' ? raw : String(raw)), effectiveSearchValue)
+                      : col.render ? col.render(row) : String(raw ?? '—')}
                   </td>
                 );
               })}

@@ -21,6 +21,7 @@ import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import RunStatusNotice from '@/components/payroll/RunStatusNotice';
 
 interface SourceSalaryComponent {
   code: string;
@@ -193,8 +194,17 @@ export default function PayrollDetailReportPage() {
     { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, render: (r) => <span className="font-medium">{empId(r)}</span> },
     { key: 'employeeName', label: 'Name', sortable: true },
     { key: 'department', label: 'Dept', sortable: true },
-    { key: 'payableDays', label: 'Payable', numeric: true, numericValue: (r) => r.payableDays },
-    { key: 'lopDays', label: 'LOP', numeric: true, numericValue: (r) => r.lopDays },
+    // Days PAID by payroll (the line), not today's attendance summary — the
+    // summary can change after the run; a ⚠ marks rows where they differ.
+    {
+      key: 'payableDaysComputed', label: 'Payable', numeric: true, numericValue: (r) => r.payableDaysComputed,
+      render: (r) => (
+        <span title={r.payableDaysComputed !== r.payableDays ? `Attendance now shows ${r.payableDays}` : undefined}>
+          {r.payableDaysComputed}{r.payableDaysComputed !== r.payableDays && <span style={{ color: 'var(--warning)' }}> ⚠</span>}
+        </span>
+      ),
+    },
+    { key: 'lopDaysComputed', label: 'LOP', numeric: true, numericValue: (r) => r.lopDaysComputed },
     { key: 'sourceGrossSalary', label: 'Source Gross', numeric: true, numericValue: (r) => r.sourceGrossSalary, render: (r) => money(r.sourceGrossSalary) },
     {
       key: 'grossEarnings',
@@ -268,8 +278,9 @@ export default function PayrollDetailReportPage() {
         <div className="mt-3 space-y-1 text-xs">
           <div style={{ color: 'var(--text-muted)' }}>
             Attendance: <span style={{ color: 'var(--text-primary)' }}>{r.attendanceStatus}</span>
-            {' · '}Payable: <span style={{ color: 'var(--text-primary)' }}>{r.payableDays}</span>
-            {' · '}LOP: <span style={{ color: 'var(--text-primary)' }}>{r.lopDays}</span>
+            {' · '}Payable now: <span style={{ color: 'var(--text-primary)' }}>{r.payableDays}</span>
+            {' · '}LOP now: <span style={{ color: 'var(--text-primary)' }}>{r.lopDays}</span>
+            {' · '}Paid: <span style={{ color: 'var(--text-primary)' }}>{r.payableDaysComputed} payable / {r.lopDaysComputed} LOP</span>
             {' · '}Wage Type: <span style={{ color: 'var(--text-primary)' }}>{r.wageType}</span>
           </div>
           {r.holdReason && (
@@ -455,7 +466,8 @@ export default function PayrollDetailReportPage() {
           </ReportChartCard>
 
           {/* Totals Summary */}
-          <SectionCard title="Company Totals (OK lines only)">
+          <RunStatusNotice status={data.run?.status} />
+          <SectionCard title="Company Totals (paid lines)">
             <div className="grid grid-cols-2 gap-4 md:grid-cols-4 lg:grid-cols-6">
               <div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>Gross Earnings</div><div className="text-sm font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.grossEarnings ?? 0)}</div></div>
               <div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>OT Amount</div><div className="text-sm font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.otAmount ?? 0)}</div></div>

@@ -92,7 +92,7 @@ export default function BulkShiftUploadPage() {
     a.href = url;
     a.download = 'bulk-shift-template.csv';
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
   };
 
   const pickFile = (f: File | null | undefined) => {
