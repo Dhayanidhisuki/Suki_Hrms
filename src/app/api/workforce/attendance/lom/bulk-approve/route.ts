@@ -2,7 +2,8 @@
  * POST /api/workforce/attendance/lom/bulk-approve
  *   — bulk-approves LOM entries. Approved minutes per row come from the
  *     canonical computeLomMinutes (shift grace on late only, then the
- *     company's daily LOM cap).
+ *     company's daily LOM cap), less the early-arrival credit
+ *     (earlyInCreditMinutes) — same as the single approve.
  *     RBAC-gated on workforce.ot.approve (HR/Admin).
  * Body: { ids: number[] }
  */
@@ -14,7 +15,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
-import { computeLomMinutes, type LomConfigLite } from '@/lib/attendanceCalc';
+import { computeLomMinutes, earlyInCreditMinutes, type LomConfigLite } from '@/lib/attendanceCalc';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
 import { getCompanyId } from '@/lib/companyScope';
 import { isCallersOwnEmployee, SELF_APPROVAL_MESSAGE } from '@/lib/selfApproval';
@@ -98,14 +99,14 @@ export async function POST(request: NextRequest) {
         approved++;
         continue;
       }
-      const approvedMinutes = computeLomMinutes(
+      const approvedMinutes = Math.max(0, computeLomMinutes(
         record.lateMinutes,
         record.earlyOutMinutes,
         record.shiftMaster,
         lomConfigByCompany.get(record.employee.companyId) ?? null,
         excusedMinutesFor(permissionExcused, record.employeeId, record.date),
         record.workingMinutes
-      );
+      ) - earlyInCreditMinutes(record.inTime, record.earlyOutMinutes, record.shiftMaster));
 
       await prisma.dailyAttendance.update({
         where: { id: record.id },

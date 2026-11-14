@@ -60,7 +60,7 @@ export async function GET(request: NextRequest) {
     ? await Promise.all([
         prisma.dailyAttendance.findMany({
           where: { employeeId: { in: ids }, date: today },
-          select: { employeeId: true, status: true, inTime: true, outTime: true, lateMinutes: true, shiftMasterId: true },
+          select: { employeeId: true, date: true, status: true, inTime: true, outTime: true, lateMinutes: true, shiftMasterId: true },
         }),
         prisma.leaveApplication.findMany({
           where: { employeeId: { in: ids }, status: 'approved', fromDate: { lte: today }, toDate: { gte: today } },
@@ -69,9 +69,9 @@ export async function GET(request: NextRequest) {
       ])
     : [[], []];
   const rowOf = new Map(todayRows.map((r) => [r.employeeId, r]));
-  // Late-in shown after the shift grace (same rule as LOM).
+  // Late-in shown after the shift grace and approved permission (same order as LOM).
   const own = await prisma.employee.findUnique({ where: { id: ownEmployeeId }, select: { companyId: true } });
-  const lateShown = await loadLateAfterGrace(own?.companyId ?? null, todayRows.map((r) => r.shiftMasterId));
+  const lateShown = await loadLateAfterGrace(own?.companyId ?? null, todayRows);
   const leaveOf = new Map(leaveRows.map((l) => [l.employeeId, l]));
 
   const data = reports.map((e) => {
@@ -92,7 +92,7 @@ export async function GET(request: NextRequest) {
         status: t?.status ?? null,
         inTime: t?.inTime ?? null,
         outTime: t?.outTime ?? null,
-        lateMinutes: t ? lateShown(t.lateMinutes, t.shiftMasterId) : 0,
+        lateMinutes: t ? lateShown(t) : 0,
         leave: l ? `${l.leaveMaster?.name ?? 'Leave'}${l.isHalfDay ? ' (½ day)' : ''}` : null,
       },
       leaveByType: e.leaveBalances

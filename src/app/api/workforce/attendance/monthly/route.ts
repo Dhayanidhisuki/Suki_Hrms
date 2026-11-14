@@ -110,8 +110,8 @@ export async function GET(request: NextRequest) {
   const monthDates: string[] = [];
   for (let d = new Date(monthStart); d < monthEnd; d = new Date(d.getTime() + 24 * 60 * 60 * 1000)) monthDates.push(d.toISOString().slice(0, 10));
 
-  // Late-in shown after the shift grace (same rule as LOM).
-  const lateShown = await loadLateAfterGrace(scope.companyId, employees.flatMap((e) => e.dailyAttendances.map((d) => d.shiftMasterId)));
+  // Late-in shown after the shift grace and approved permission (same order as LOM).
+  const lateShown = await loadLateAfterGrace(scope.companyId, employees.flatMap((e) => e.dailyAttendances));
 
   const data = employees.map((e) => {
     const summary = e.monthlyAttendance[0] ?? null;
@@ -129,7 +129,7 @@ export async function GET(request: NextRequest) {
       // source attribution for the grid's source tooltip.
       days: e.dailyAttendances.map(({ inLatitude, inLongitude, outLatitude, outLongitude, ...d }) => {
         void inLatitude; void inLongitude; void outLatitude; void outLongitude;
-        return { ...d, lateMinutes: lateShown(d.lateMinutes, d.shiftMasterId) };
+        return { ...d, lateMinutes: lateShown(d) };
       }),
       summary: summary
         ? {

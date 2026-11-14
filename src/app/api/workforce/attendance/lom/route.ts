@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { loadLateAfterGrace } from '@/lib/lateGrace';
+import { earlyArrivalMinutes, earlyInCreditMinutes } from '@/lib/attendanceCalc';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
@@ -39,7 +40,15 @@ export async function GET(request: NextRequest) {
     orderBy: { date: 'asc' },
   });
 
-  // Late-in to show: after the shift grace (same rule as LOM). lateMinutes stays the raw figure.
-  const lateShown = await loadLateAfterGrace(scope.companyId, data.map((r) => r.shiftMasterId));
-  return NextResponse.json({ data: data.map((r) => ({ ...r, lateAfterGraceMinutes: lateShown(r.lateMinutes, r.shiftMasterId) })) });
+  // Late-in to show: after the shift grace and approved permission (same order as LOM). lateMinutes stays the raw figure.
+  const lateShown = await loadLateAfterGrace(scope.companyId, data);
+  // Came in before the shift start: on approval those minutes cover the early-out (approve routes).
+  return NextResponse.json({
+    data: data.map((r) => ({
+      ...r,
+      lateAfterGraceMinutes: lateShown(r),
+      earlyArrivalMinutes: earlyArrivalMinutes(r.inTime, r.shiftMaster),
+      earlyInCreditMinutes: earlyInCreditMinutes(r.inTime, r.earlyOutMinutes, r.shiftMaster),
+    })),
+  });
 }

@@ -26,6 +26,7 @@ export const EVT = {
   APPOINTMENT_ORDER: 'Appointment Order',
   JOINING_REMINDER: 'Joining Reminder',
   JOINING_CONFIRMATION: 'Joining Confirmation',
+  EMPLOYEE_CREATED: 'Employee ID Assigned',
   CANCELLATION: 'Recruitment Cancellation',
   INTERNSHIP_ACCEPTANCE: 'Internship Acceptance',
   INTERNSHIP_COMPLETION: 'Internship Completion',
@@ -44,7 +45,8 @@ export const ALIASES: Record<string, string[]> = {
 /** Placeholders a template may use (BRD §6.2). */
 export const PLACEHOLDERS = [
   'CandidateName', 'ApplicationNo', 'Department', 'Designation', 'InterviewLevel', 'InterviewType',
-  'InterviewDate', 'InterviewTime', 'InterviewerName', 'MeetingLink', 'InterviewMode', 'JoinLink', 'Venue', 'ModeNote', 'JoiningDate', 'OfferNo', 'InternId', 'InternshipPeriod', 'MentorName',
+  'InterviewDate', 'InterviewTime', 'InterviewerName', 'MeetingLink', 'InterviewMode', 'JoinLink', 'Venue', 'ModeNote', 'JDNote', 'JoiningDate', 'OfferNo', 'InternId', 'InternshipPeriod', 'MentorName',
+  'EmployeeId', 'HrmsLink',
   'CompanyName', 'HRContact', 'SignatureName',
 ] as const;
 
@@ -61,8 +63,8 @@ const ROUND_BLOCK = `\n\nCandidate: {{CandidateName}}\nApplication No: {{Applica
 export const DEFAULT_TEMPLATES: Record<string, { subject: string; body: string }> = {
   [EVT.APPLICATION_RECEIVED]: { subject: 'Application received — {{CompanyName}}', body: `Dear {{CandidateName}},\n\nThank you for your interest in {{CompanyName}}. We have received your application and our team will contact you shortly.\n\nApplication No: {{ApplicationNo}}\n${POSITION}` + SIGN },
   [EVT.CALL_INVITATION]: { subject: 'Interview invitation — {{CompanyName}}', body: `Dear {{CandidateName}},\n\nThank you for speaking with us. We would like to take your application forward to the interview stage, and the schedule will follow shortly.\n\nApplication No: {{ApplicationNo}}\n${POSITION}` + SIGN },
-  [EVT.INTERVIEW_SCHEDULED]: { subject: 'Interview scheduled — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nYour interview has been scheduled. The details are below.' + INTERVIEW_BLOCK + SIGN },
-  [EVT.INTERVIEW_RESCHEDULED]: { subject: 'Interview rescheduled — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nYour interview has been rescheduled. The new details are below.' + INTERVIEW_BLOCK + SIGN },
+  [EVT.INTERVIEW_SCHEDULED]: { subject: 'Interview scheduled — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nYour interview has been scheduled. The details are below.' + INTERVIEW_BLOCK + '\n\n{{JDNote}}' + SIGN },
+  [EVT.INTERVIEW_RESCHEDULED]: { subject: 'Interview rescheduled — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nYour interview has been rescheduled. The new details are below.' + INTERVIEW_BLOCK + '\n\n{{JDNote}}' + SIGN },
   [EVT.INTERVIEW_REMINDER]: { subject: 'Reminder: your interview tomorrow — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nThis is a reminder of your interview tomorrow.' + INTERVIEW_BLOCK + SIGN },
   [EVT.INTERVIEWER_ASSIGNED]: { subject: 'Interview assigned — {{CandidateName}} ({{ApplicationNo}})', body: 'Dear {{InterviewerName}},\n\nYou have been assigned to take this interview.' + ROUND_BLOCK + '\n\nPlease submit your evaluation in the Recruitment module after the interview.' + SIGN },
   [EVT.INTERVIEWER_RESCHEDULED]: { subject: 'Interview rescheduled — {{CandidateName}} ({{ApplicationNo}})', body: 'Dear {{InterviewerName}},\n\nThis interview has been rescheduled. The new details are below.' + ROUND_BLOCK + SIGN },
@@ -80,6 +82,7 @@ export const DEFAULT_TEMPLATES: Record<string, { subject: string; body: string }
   [EVT.APPOINTMENT_ORDER]: { subject: 'Joining letter from {{CompanyName}} — {{AppointmentNo}}', body: `Dear {{CandidateName}},\n\nFurther to your acceptance of our offer, your joining letter is attached to this email.\n\n${POSITION}\nDate of Joining: {{JoiningDate}}\nLetter No: {{AppointmentNo}}\n\nPlease sign and return a copy to confirm your acceptance. If you have any questions, just reply to this email.` + SIGN },
   [EVT.JOINING_REMINDER]: { subject: 'Joining reminder — {{CompanyName}}', body: `Dear {{CandidateName}},\n\nWe look forward to welcoming you. Please bring your original documents on your first day.\n\n${POSITION}\nDate of Joining: {{JoiningDate}}` + SIGN },
   [EVT.JOINING_CONFIRMATION]: { subject: 'Welcome to {{CompanyName}}', body: `Dear {{CandidateName}},\n\nWelcome aboard! Your joining has been confirmed, and your employee details are being set up.\n\n${POSITION}\nDate of Joining: {{JoiningDate}}` + SIGN },
+  [EVT.EMPLOYEE_CREATED]: { subject: 'Your Employee ID — {{EmployeeId}} — {{CompanyName}}', body: `Dear {{CandidateName}},\n\nWelcome to {{CompanyName}}! You have been added to our employee records. Please use your Employee ID in all communication with HR.\n\nEmployee ID: {{EmployeeId}}\n${POSITION}\nDate of Joining: {{JoiningDate}}\nHRMS: {{HrmsLink}}\n\nHR will share your HRMS login details separately.` + SIGN },
   [EVT.INTERNSHIP_ACCEPTANCE]: { subject: 'Your internship with {{CompanyName}} — {{InternId}}', body: 'Dear {{CandidateName}},\n\nCongratulations! You have been accepted for an internship with {{CompanyName}}. Your internship acceptance letter is attached to this email.\n\nIntern ID: {{InternId}}\nDepartment: {{Department}}\nInternship Period: {{InternshipPeriod}}\nMentor: {{MentorName}}\n\nPlease report to the HR department on your first day with a copy of this letter and your college ID card.' + SIGN },
   [EVT.INTERNSHIP_COMPLETION]: { subject: 'Internship completion certificate — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nThank you for completing your internship with {{CompanyName}}. Your internship completion certificate is attached to this email.\n\nIntern ID: {{InternId}}\nDepartment: {{Department}}\nInternship Period: {{InternshipPeriod}}\n\nWe wish you every success.' + SIGN },
   [EVT.CANCELLATION]: { subject: 'Your application has been closed — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nYour application ({{ApplicationNo}}) has been closed. Thank you for your time and your interest in {{CompanyName}}.' + SIGN },

@@ -19,6 +19,7 @@ import {
   parseTagFilters,
   replaceTags,
   serializeJd,
+  subDepartmentProblem,
   usageCountMap,
 } from '@/lib/jd-master';
 
@@ -56,12 +57,14 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search')?.trim() || undefined;
     const departmentId = searchParams.get('departmentId') ? Number(searchParams.get('departmentId')) : undefined;
     const designationId = searchParams.get('designationId') ? Number(searchParams.get('designationId')) : undefined;
+    const subDepartmentId = searchParams.get('subDepartmentId') ? Number(searchParams.get('subDepartmentId')) : undefined;
     const status = searchParams.get('status')?.trim() || undefined;
     const tags = parseTagFilters(searchParams);
 
     const where = buildListWhere({
       search,
       departmentId: departmentId && !Number.isNaN(departmentId) ? departmentId : undefined,
+      subDepartmentId: subDepartmentId && !Number.isNaN(subDepartmentId) ? subDepartmentId : undefined,
       designationId: designationId && !Number.isNaN(designationId) ? designationId : undefined,
       status,
       tags,
@@ -114,6 +117,7 @@ export async function POST(request: NextRequest) {
   }
 
   const { departmentId, designationId, title, description, status, acknowledgeDuplicate } = parsed.data;
+  const subDepartmentId = parsed.data.subDepartmentId ?? null;
   const tags = normalizeTags(parsed.data.tags);
   const minExperienceYears = parsed.data.minExperienceYears ?? null;
   const maxExperienceYears = parsed.data.maxExperienceYears ?? null;
@@ -125,13 +129,15 @@ export async function POST(request: NextRequest) {
   ]);
   if (!department) return NextResponse.json({ error: 'Department not found' }, { status: 400 });
   if (!designation) return NextResponse.json({ error: 'Designation not found' }, { status: 400 });
+  const subProblem = await subDepartmentProblem(departmentId, subDepartmentId);
+  if (subProblem) return NextResponse.json({ error: subProblem }, { status: 400 });
 
-  const duplicate = await findActiveDuplicate(departmentId, designationId);
+  const duplicate = await findActiveDuplicate(departmentId, designationId, subDepartmentId);
   if (duplicate && !acknowledgeDuplicate) {
     return NextResponse.json(
       {
         duplicateWarning: true,
-        message: `A JD already exists for this Department + Designation (${duplicate.jdCode}) — continue anyway?`,
+        message: `A JD already exists for this Department${subDepartmentId ? ' + Sub-department' : ''} + Designation (${duplicate.jdCode}) — continue anyway?`,
         existing: duplicate,
       },
       { status: 409 }
@@ -153,6 +159,7 @@ export async function POST(request: NextRequest) {
         data: {
           jdCode,
           departmentId,
+          subDepartmentId,
           designationId,
           title,
           description,

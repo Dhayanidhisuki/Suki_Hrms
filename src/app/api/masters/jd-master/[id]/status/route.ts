@@ -27,7 +27,7 @@ export async function PATCH(
   if (!current) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   if (parsed.data.status === 'Active') {
-    const duplicate = await findActiveDuplicate(current.departmentId, current.designationId, id);
+    const duplicate = await findActiveDuplicate(current.departmentId, current.designationId, current.subDepartmentId, id);
     if (duplicate && !parsed.data.acknowledgeDuplicate) {
       return NextResponse.json(
         {

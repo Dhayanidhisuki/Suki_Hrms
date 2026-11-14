@@ -85,11 +85,11 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  // Late-in is shown after the shift grace (same rule as LOM).
-  const lateShown = await loadLateAfterGrace(scope.companyId, days.map((d) => d.shiftMasterId));
+  // Late-in is shown after the shift grace and approved permission (same order as LOM).
+  const lateShown = await loadLateAfterGrace(scope.companyId, days.map((d) => ({ ...d, employeeId: ownEmployeeId })));
   const daysWithLeaveFlag = days.map((d) => {
     const applied = leaveByDate.get(d.date.toISOString().slice(0, 10));
-    const day = { ...d, lateMinutes: lateShown(d.lateMinutes, d.shiftMasterId) };
+    const day = { ...d, lateMinutes: lateShown({ ...d, employeeId: ownEmployeeId }) };
     return d.status === 'Present' && applied
       ? { ...day, appliedLeave: applied }
       : { ...day, appliedLeave: null };

@@ -64,6 +64,53 @@ export function lateAfterGrace(lateMinutes: number | null | undefined, graceMinu
 }
 
 /**
+ * Minutes of APPROVED permission that fall inside the late window — from the
+ * shift start to the punch-in. Morning permission 09:30–10:00 on a 09:30 shift
+ * covers up to 30 late minutes; an evening 17:30–18:30 permission covers none
+ * (it excuses an early exit, not lateness). Times are minutes from midnight,
+ * as the wall-clock times are stored; a window across midnight (night shift)
+ * is matched on either side of it.
+ */
+export function permissionOverlapWithLate(
+  shiftStartMinutes: number,
+  lateMinutes: number,
+  windows: Array<{ from: number; to: number }>,
+): number {
+  const late = Math.max(0, lateMinutes || 0);
+  if (!late || !windows.length) return 0;
+  const start = shiftStartMinutes;
+  const end = shiftStartMinutes + late;
+  let covered = 0;
+  for (const w of windows) {
+    let best = 0;
+    for (const shift of [0, 1440, -1440]) {
+      const from = w.from + shift;
+      const to = (w.to < w.from ? w.to + 1440 : w.to) + shift;
+      best = Math.max(best, Math.max(0, Math.min(to, end) - Math.max(from, start)));
+    }
+    covered += best;
+  }
+  return Math.min(late, covered);
+}
+
+/**
+ * Late-in to SHOW: raw late − grace − approved permission inside the late
+ * window, never below 0. In 10:00 on a 09:30 shift (grace 10) with 09:30–10:00
+ * approved → 30 − 10 − 30 = 0; in 10:15 → 45 − 10 − 30 = 5. Same order as LOM
+ * (grace first, then permission). Display only.
+ */
+export function lateShownMinutes(
+  lateMinutes: number | null | undefined,
+  graceMinutes: number,
+  shiftStartMinutes: number | null,
+  permissionWindows: Array<{ from: number; to: number }>,
+): number {
+  const afterGrace = lateAfterGrace(lateMinutes, graceMinutes);
+  if (!afterGrace || shiftStartMinutes == null) return afterGrace;
+  return Math.max(0, afterGrace - permissionOverlapWithLate(shiftStartMinutes, lateMinutes || 0, permissionWindows));
+}
+
+/**
  * Parse "HH:mm" into minutes from midnight.
  */
 export function parseShiftTime(t: string): number {
@@ -163,6 +210,34 @@ export function lateChargedAfterStayBack(lateMinutes: number, graceMinutes: numb
   const afterGrace = Math.max(0, late - Math.max(0, graceMinutes || 0));
   const stayedAfter = Math.max(0, (workedMinutes || 0) - (shiftMinutes - late));
   return Math.max(0, afterGrace - stayedAfter);
+}
+
+/**
+ * Minutes the punch-in came before the shift start (wall-clock, as stored).
+ * 08:22 on a 09:30 shift → 68. Arrivals more than 12 h before the start are
+ * treated as a different day's punch, not an early arrival.
+ */
+export function earlyArrivalMinutes(inTime: Date | string | null | undefined, shift: ShiftMasterLite | null | undefined): number {
+  if (!inTime || !shift) return 0;
+  const d = new Date(inTime);
+  if (Number.isNaN(d.getTime())) return 0;
+  const inMin = d.getUTCHours() * 60 + d.getUTCMinutes();
+  const early = parseShiftTime(shift.startTime) - inMin;
+  return early > 0 && early < 12 * 60 ? early : 0;
+}
+
+/**
+ * Early arrival covering an early exit (rule agreed 2026-11-12) — applied
+ * ONLY when the day's LOM is approved, never on its own: the approver sees it
+ * on the LOM approval queue and approving deducts the LOM less this credit.
+ * Minute for minute, and never more than the early-out (it never offsets
+ * lateness, and never creates OT). In 08:22, out 17:26 on 09:30–18:30 →
+ * early-out 64, came 68 early → credit 64, LOM 0.
+ */
+export function earlyInCreditMinutes(inTime: Date | string | null | undefined, earlyOutMinutes: number, shift: ShiftMasterLite | null | undefined): number {
+  const early = Math.max(0, earlyOutMinutes || 0);
+  if (!early) return 0;
+  return Math.min(early, earlyArrivalMinutes(inTime, shift));
 }
 
 /**

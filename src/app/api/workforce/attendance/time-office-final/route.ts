@@ -19,6 +19,8 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime } from '@/lib/attendanceCalc';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import { effectivePermissionHours } from '@/lib/permissionUsage';
+import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
@@ -70,11 +72,14 @@ export async function GET(request: NextRequest) {
       status: 'approved',
     },
   });
+  // Hours actually used (settled from punches, permissionUsage.ts); excess is what is left over the
+  // monthly allowance — recomputed here, since hours given back after approval shrink it.
+  const freeHoursPerMonth = await getFreeHoursPerMonth(scope.companyId);
   const permissionByEmp = new Map<number, { totalHours: number; excessHours: number }>();
   for (const p of permissionRequests) {
     const entry = permissionByEmp.get(p.employeeId) ?? { totalHours: 0, excessHours: 0 };
-    entry.totalHours += Number(p.hours);
-    entry.excessHours += Number(p.excessHours);
+    entry.totalHours += effectivePermissionHours(p);
+    entry.excessHours = Math.max(0, entry.totalHours - freeHoursPerMonth);
     permissionByEmp.set(p.employeeId, entry);
   }
 

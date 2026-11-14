@@ -9,6 +9,10 @@
 import { prisma } from '@/lib/prisma';
 import { createInAppRow } from '@/lib/platform/notification/inapp';
 import { EVT, employeeEmail, fmtDate, sendRecruitmentEmail } from './mailer';
+import { jdAttachmentForCandidate } from './jd-attachment';
+
+/** {{JDNote}} when the role's job description is attached; empty (the line drops out) when JD Master has none. */
+export const JD_NOTE = 'The job description for this role is attached — please go through it to prepare for the interview.';
 
 type InterviewEvent = typeof EVT.INTERVIEW_SCHEDULED | typeof EVT.INTERVIEW_RESCHEDULED | typeof EVT.INTERVIEW_REMINDER;
 export type InterviewerNotice = 'assigned' | 'rescheduled' | 'reminder' | 'evaluation-pending';
@@ -89,8 +93,16 @@ export async function sendInterviewEmails(
   if (!s) return;
   const vars = scheduleVars(s);
 
-  // Candidate
-  await sendRecruitmentEmail({ candidateId: s.candidateId, event, vars, triggeredBy, createdById });
+  // Candidate — a new or moved interview carries the role's JD from JD Master, to prepare with.
+  const jd = event === EVT.INTERVIEW_REMINDER ? null : await jdAttachmentForCandidate(s.candidateId);
+  await sendRecruitmentEmail({
+    candidateId: s.candidateId,
+    event,
+    vars: { ...vars, JDNote: jd ? JD_NOTE : '' },
+    ...(jd ? { attachments: [jd] } : {}),
+    triggeredBy,
+    createdById,
+  });
 
   // Interviewer — their own message, addressed to them about the candidate.
   const to = await employeeEmail(s.interviewer.id);

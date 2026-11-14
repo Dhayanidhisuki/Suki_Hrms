@@ -18,7 +18,8 @@ import { findLinkedLeaveDates, linkedLeaveMessage } from '@/lib/leave/leaveDays'
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshMonthlySummary, resolveEmployeeShiftConfig, resolveDailyShiftWithOverride } from '@/lib/biometricConversion';
 import { dailyAttendanceSchema } from '@/lib/validations/workforce';
-import { computeLomMinutes, computeOtPayableMinutes, computeAttendanceMetrics, parseShiftTime, graceFor, lateAfterGrace } from '@/lib/attendanceCalc';
+import { computeLomMinutes, computeOtPayableMinutes, computeAttendanceMetrics, parseShiftTime, earlyInCreditMinutes } from '@/lib/attendanceCalc';
+import { loadLateAfterGrace } from '@/lib/lateGrace';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
 import { buildWeeklyOffResolver, buildHolidayLookup, workedDayFlags } from '@/lib/weeklyOff';
 import { istWallClock, utcMidnight } from '@/lib/attendancePunch';
@@ -197,6 +198,13 @@ export async function GET(request: NextRequest) {
   });
   const photoCheckByEmp = new Map(photoChecks.map((p) => [p.employeeId, p]));
 
+  // Late-in shown on screen: raw late − shift grace − approved permission inside the late window.
+  // Uses the resolved shift (rows without a stored shiftMasterId get the roster shift above).
+  const lateShown = await loadLateAfterGrace(
+    scope.companyId,
+    records.map((r) => ({ employeeId: r.employeeId, date: r.date, shiftMasterId: r.shiftMaster?.id ?? r.shiftMasterId })),
+  );
+
   const data = records.map((r) => {
     // GPS stays server-side for now — strip it from the response (inSource/
     // outSource do flow through for the per-endpoint source badges).
@@ -215,11 +223,13 @@ export async function GET(request: NextRequest) {
       shift ? parseShiftTime(shift.endTime) : undefined
     );
     const otEligible = otEligibleByEmp.get(r.employeeId) ?? false;
+    // Came in before the shift start: covers the early-out once the LOM is approved.
+    const earlyInCredit = earlyInCreditMinutes(r.inTime, r.earlyOutMinutes, shift);
     const pc = photoCheckByEmp.get(r.employeeId);
-    // Late-in shown on screen: the stored (raw) late minus the shift grace. lateMinutes stays raw for editing.
-    const lateAfterGraceMinutes = lateAfterGrace(r.lateMinutes, graceFor(shift, lomConfig));
+    // lateMinutes stays raw for editing; the table shows this one.
+    const lateAfterGraceMinutes = lateShown({ employeeId: r.employeeId, date: r.date, shiftMasterId: r.shiftMaster?.id ?? r.shiftMasterId, lateMinutes: r.lateMinutes });
     return {
-      ...rest, lomMinutes, lateAfterGraceMinutes, otPayableMinutes: otEligible ? otPayableMinutes : 0, otEligible, permissionExcusedMinutes,
+      ...rest, lomMinutes, earlyInCreditMinutes: earlyInCredit, lateAfterGraceMinutes, otPayableMinutes: otEligible ? otPayableMinutes : 0, otEligible, permissionExcusedMinutes,
       inPhotoCheck: pc?.inPhotoCheck ?? null, inPhotoScore: pc?.inPhotoScore ?? null,
       outPhotoCheck: pc?.outPhotoCheck ?? null, outPhotoScore: pc?.outPhotoScore ?? null,
     };

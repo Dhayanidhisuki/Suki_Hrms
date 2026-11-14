@@ -101,8 +101,9 @@ model SubDepartment {
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
-  department Department @relation(fields: [departmentId], references: [id])
-  jobInfos   JobInfo[]  @relation("SubDepartmentJobInfos")
+  department      Department       @relation(fields: [departmentId], references: [id])
+  jobInfos        JobInfo[]        @relation("SubDepartmentJobInfos")
+  jobDescriptions JobDescription[] @relation("SubDepartmentJobDescriptions")
 
   @@unique([departmentId, code])
   @@index([departmentId])
@@ -3678,6 +3679,15 @@ model PermissionRequest {
   exceedsAllowance Boolean @default(false)
   excessHours      Decimal @default(0) @db.Decimal(4, 2)
 
+  // Hours of this APPROVED request actually needed, worked out from the
+  // day's punches (src/lib/permissionUsage.ts, rule agreed 2026-11-12): a
+  // morning permission uses only the lateness beyond grace it covers, an
+  // evening one only the early exit it covers; the rest goes back to the
+  // monthly allowance. NULL = not settled yet (no punch, pending, mid-day
+  // permission) → the applied `hours` count in full.
+  usedHours        Decimal?  @db.Decimal(4, 2)
+  usageSettledAt   DateTime?
+
   appliedAt DateTime @default(now())
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -5326,6 +5336,8 @@ model JobDescription {
   id                 Int       @id @default(autoincrement())
   jdCode             String    @unique @db.NVarChar(40)
   departmentId       Int
+  // Optional sub-department of that department (migration 20261113100000_jd_sub_department).
+  subDepartmentId    Int?
   designationId      Int
   title              String    @db.NVarChar(200)
   description        String    @db.NVarChar(Max)
@@ -5339,15 +5351,17 @@ model JobDescription {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
-  department  Department              @relation(fields: [departmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  designation Designation             @relation(fields: [designationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  createdBy   User?                   @relation("JdCreatedBy", fields: [createdByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  versions    JobDescriptionVersion[]
-  tags        JobDescriptionTag[]
-  jobPostings JobPosting[]
-  employees   Employee[]
+  department    Department              @relation(fields: [departmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  subDepartment SubDepartment?          @relation("SubDepartmentJobDescriptions", fields: [subDepartmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  designation   Designation             @relation(fields: [designationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  createdBy     User?                   @relation("JdCreatedBy", fields: [createdByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  versions      JobDescriptionVersion[]
+  tags          JobDescriptionTag[]
+  jobPostings   JobPosting[]
+  employees     Employee[]
 
   @@index([departmentId])
+  @@index([subDepartmentId])
   @@index([designationId])
   @@index([status])
   @@index([createdByUserId])

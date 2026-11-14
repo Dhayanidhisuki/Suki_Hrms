@@ -32,8 +32,11 @@ export async function effectiveTemplate(companyId: number | null, t: CatalogTrig
     : await prisma.mailTemplate.findUnique({ where: { companyId_triggerCode: { companyId, triggerCode: t.code } } });
   const copy = { cc: row?.cc ?? null, bcc: row?.bcc ?? null, ccEmployeeIds: row?.ccEmployeeIds ?? null, bccEmployeeIds: row?.bccEmployeeIds ?? null };
   if (!row) return { ...t.defaults, ...copy, isEnabled: true, customised: false, updatedAt: null, updatedByUserId: null };
-  const customised = row.subject !== t.defaults.subject || row.heading !== t.defaults.heading || row.body !== t.defaults.body;
-  return { subject: row.subject, heading: row.heading, body: row.body, ...copy, isEnabled: row.isEnabled, customised, updatedAt: row.updatedAt, updatedByUserId: row.updatedByUserId };
+  // A saved message is the company's own wording, even word for word the ready-made one.
+  // Empty wording (after Reset, or a row only holding on/off / CC) means "use the ready-made text".
+  const own = row.body.trim() !== '';
+  const wording = own ? { subject: row.subject, heading: row.heading, body: row.body } : t.defaults;
+  return { ...wording, ...copy, isEnabled: row.isEnabled, customised: own, updatedAt: row.updatedAt, updatedByUserId: row.updatedByUserId };
 }
 
 /** {{Name}} → value; unknown names become empty so braces never reach a recipient. */

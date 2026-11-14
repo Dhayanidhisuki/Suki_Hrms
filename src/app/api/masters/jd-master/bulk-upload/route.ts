@@ -23,6 +23,8 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 type IncomingRow = {
   department: string;
+  /** Optional — a sub-department code or name within that department. */
+  subDepartment?: string | null;
   designation: string;
   title: string;
   description: string;
@@ -45,6 +47,7 @@ function parseSheet(buffer: Buffer): IncomingRow[] {
   const header = (aoa[0] ?? []).map((h) => cell(h).toLowerCase());
   const idx = {
     department: header.findIndex((h) => h === 'department' || h === 'department code' || h === 'dept'),
+    subDepartment: header.findIndex((h) => ['sub department', 'sub-department', 'subdepartment', 'sub department code', 'sub-department code'].includes(h)),
     designation: header.findIndex((h) => h === 'designation' || h === 'designation code'),
     title: header.findIndex((h) => h === 'title'),
     description: header.findIndex((h) => h === 'description' || h === 'job description'),
@@ -61,6 +64,7 @@ function parseSheet(buffer: Buffer): IncomingRow[] {
     const line = aoa[i] ?? [];
     rows.push({
       department: cell(idx.department >= 0 ? line[idx.department] : line[0]),
+      subDepartment: idx.subDepartment >= 0 ? cell(line[idx.subDepartment]) : '',
       designation: cell(idx.designation >= 0 ? line[idx.designation] : line[1]),
       title: cell(idx.title >= 0 ? line[idx.title] : line[2]),
       description: cell(idx.description >= 0 ? line[idx.description] : line[3]),
@@ -163,10 +167,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Maximum 500 rows per upload' }, { status: 400 });
   }
 
-  const [departments, designations] = await Promise.all([
+  const [departments, designations, subDepartments] = await Promise.all([
     prisma.department.findMany({ where: { deletedAt: null }, select: { id: true, code: true, name: true } }),
     prisma.designation.findMany({ where: { deletedAt: null }, select: { id: true, code: true, name: true } }),
+    prisma.subDepartment.findMany({ where: { deletedAt: null }, select: { id: true, departmentId: true, code: true, name: true } }),
   ]);
+  // "<departmentId>|<code or name>" → sub-department id
+  const subBy = new Map<string, number>();
+  for (const s of subDepartments) {
+    subBy.set(`${s.departmentId}|${key(s.code)}`, s.id);
+    subBy.set(`${s.departmentId}|${key(s.name)}`, s.id);
+  }
   const deptBy = new Map<string, number>();
   for (const d of departments) {
     deptBy.set(key(d.code), d.id);
@@ -199,6 +210,12 @@ export async function POST(request: NextRequest) {
       failedRows.push({ row: excelRow, reason: `Unknown designation "${parsed.data.designation}"` });
       continue;
     }
+    const subName = parsed.data.subDepartment?.trim() ?? '';
+    const subDepartmentId = subName ? subBy.get(`${departmentId}|${key(subName)}`) ?? null : null;
+    if (subName && !subDepartmentId) {
+      failedRows.push({ row: excelRow, reason: `Sub-department "${subName}" is not under department "${parsed.data.department}"` });
+      continue;
+    }
 
     try {
       const jdFile = await resolveJdFile(parsed.data.fileName, pack);
@@ -208,6 +225,7 @@ export async function POST(request: NextRequest) {
           data: {
             jdCode,
             departmentId,
+            subDepartmentId,
             designationId,
             title: parsed.data.title,
             description: parsed.data.description,

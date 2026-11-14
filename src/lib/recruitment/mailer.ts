@@ -21,6 +21,7 @@ import { brandedMail, getMailBrand } from '@/lib/email/branding';
 import { cleanEmailText } from './email-layout';
 import { recruitmentCodeForEvent } from '@/lib/email/mail-catalog';
 import { resolveCopy } from '@/lib/email/copy-recipients';
+import { appBaseUrl } from '@/lib/appBaseUrl';
 
 /* ---------------------------------------------------------------- events */
 
@@ -65,6 +66,7 @@ export async function buildVars(candidateId: number, extra: Record<string, strin
     select: {
       email: true, firstName: true, lastName: true, applicationNo: true, departmentId: true, designationId: true, companyId: true,
       department: { select: { name: true } }, designation: { select: { name: true } },
+      convertedEmployee: { select: { employeeCode: true, oldEmployeeCode: true } },
     },
   });
   // The candidate's own company — every company's mails carry its own name and contact.
@@ -75,9 +77,12 @@ export async function buildVars(candidateId: number, extra: Record<string, strin
     Department: c?.department?.name ?? '',
     Designation: c?.designation?.name ?? '',
     InterviewLevel: '', InterviewType: '', InterviewDate: '', InterviewTime: '', InterviewerName: '', MeetingLink: '',
-    InterviewMode: '', JoinLink: '', Venue: '', ModeNote: '',
+    InterviewMode: '', JoinLink: '', Venue: '', ModeNote: '', JDNote: '',
     InternId: '', InternshipPeriod: '', MentorName: '',
     JoiningDate: '', OfferNo: '', OfferValidUntil: '', DocumentList: '',
+    // Once converted: the Emp ID the company uses (its own code if set, else the system code) and the HRMS address.
+    EmployeeId: c?.convertedEmployee ? (c.convertedEmployee.oldEmployeeCode || c.convertedEmployee.employeeCode) : '',
+    HrmsLink: appBaseUrl() ?? '',
     CompanyName: brand.companyName,
     HRContact: brand.replyTo ?? '',
     SignatureName: brand.signatureName,
@@ -150,6 +155,14 @@ export async function templateAttachment(
   }
 }
 
+/** Puts a paragraph just above the sign-off ("Regards," …), or at the end when there is none. */
+export function beforeSignOff(body: string, paragraph: string): string {
+  const signOffs = [...body.matchAll(/\n[ \t]*\n(?=[ \t]*(?:warm |best |kind )?(?:regards|thanks|thank you|sincerely|yours)\b)/gi)];
+  const last = signOffs.at(-1);
+  if (last?.index == null) return `${body.trimEnd()}\n\n${paragraph}`;
+  return `${body.slice(0, last.index).trimEnd()}\n\n${paragraph}${body.slice(last.index)}`;
+}
+
 /* ---------------------------------------------------------------- sending */
 
 export interface SendRecruitmentEmailInput {
@@ -182,21 +195,27 @@ export async function sendRecruitmentEmail(input: SendRecruitmentEmailInput): Pr
       ? await prisma.mailTemplate.findUnique({ where: { companyId_triggerCode: { companyId: built.companyId, triggerCode: code } } })
       : null;
     if (custom && !custom.isEnabled) return { status: 'Skipped', error: 'Switched off in Masters → Mail Templates' };
-    const template = custom ? null : await findTemplate(input.event, built.departmentId, built.designationId);
-    const source = custom
-      ? { subject: custom.subject, body: custom.body }
+    // A row with empty wording only holds on/off and CC / BCC — the wording then comes from below.
+    const own = custom && custom.body.trim() ? custom : null;
+    const template = own ? null : await findTemplate(input.event, built.departmentId, built.designationId);
+    const source = own
+      ? { subject: own.subject, body: own.body }
       : template ? { subject: template.subject, body: template.body } : DEFAULT_TEMPLATES[input.event];
     if (!source) return { status: 'Skipped', error: `No template for "${input.event}"` };
 
     const subject = renderPlaceholders(source.subject, built.vars).slice(0, 500);
-    const heading = custom?.heading.trim() ? renderPlaceholders(custom.heading, built.vars) : input.event;
+    const heading = own?.heading.trim() ? renderPlaceholders(own.heading, built.vars) : input.event;
     const extra = await templateAttachment(template?.attachmentUrl);
-    const bodyText = renderPlaceholders(source.body, built.vars) + (extra?.link ? `\n\nAttachment: ${extra.link}` : '');
+    let bodyText = renderPlaceholders(source.body, built.vars) + (extra?.link ? `\n\nAttachment: ${extra.link}` : '');
+    // Wording saved before {{JDNote}} existed still tells the candidate why the JD is attached.
+    const jdNote = built.vars.JDNote?.trim();
+    if (jdNote && !/\{\{\s*JDNote\s*\}\}/.test(source.body)) bodyText = beforeSignOff(bodyText, jdNote);
     const finished = await brandedEmail(heading, bodyText, built.companyId);
     const body = finished.text;
     // CC / BCC: typed addresses plus the employees picked (their official email).
-    const cc = custom ? await resolveCopy(built.companyId, custom.cc, custom.ccEmployeeIds) : template?.ccRecipients;
-    const bcc = custom ? await resolveCopy(built.companyId, custom.bcc, custom.bccEmployeeIds) : template?.bccRecipients;
+    // The company's own (Mail Templates), else the older template's.
+    const cc = (custom ? await resolveCopy(built.companyId, custom.cc, custom.ccEmployeeIds) : undefined) || template?.ccRecipients;
+    const bcc = (custom ? await resolveCopy(built.companyId, custom.bcc, custom.bccEmployeeIds) : undefined) || template?.bccRecipients;
 
     let status: 'Sent' | 'Failed' = 'Failed';
     let error: string | null = null;

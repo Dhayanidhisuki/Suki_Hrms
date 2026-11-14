@@ -26,14 +26,19 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { prisma } from './prisma';
-import { bestMatch, punchRejection, shouldLearn, MAX_AUTO_SAMPLES, type RefFace } from './faceScoring';
+import { identityMatch, punchRejection, shouldLearn, MAX_AUTO_SAMPLES, type RefFace } from './faceScoring';
 
-export type PhotoCheck = 'match' | 'mismatch' | 'noface' | 'multiple' | 'spoof' | 'noprofile' | 'error';
+export type PhotoCheck = 'match' | 'mismatch' | 'noface' | 'multiple' | 'spoof' | 'small' | 'noprofile' | 'error';
 
-/** Similarity at or above this counts as the same person (0..1). Calibrate with real staff photos. */
+/**
+ * Similarity to the straight photo (or a learned punch) at or above this counts
+ * as the same person (0..1). 0.55 from Suki's real punches, 11 Nov 2026: the
+ * account holder 0.57–0.68, other people 0.48 and below. Few samples so far —
+ * keep calibrating with FACE_MATCH_THRESHOLD as more staff enrol.
+ */
 export function matchThreshold(): number {
   const v = Number(process.env.FACE_MATCH_THRESHOLD);
-  return Number.isFinite(v) && v > 0 && v < 1 ? v : 0.6;
+  return Number.isFinite(v) && v > 0 && v < 1 ? v : 0.55;
 }
 /** A punch matching the enrolled photos at least this well is added to them (0..1). */
 export function learnThreshold(): number {
@@ -44,6 +49,12 @@ export function learnThreshold(): number {
 const SPOOF_THRESHOLD = 0.3;
 /** An enrollment photo's face must be at least this share of the image width. */
 const MIN_FACE_WIDTH = 0.15;
+/**
+ * A punch selfie whose face is narrower than this share of the photo is too
+ * small to identify reliably (a far-away face scores close to anyone). Real
+ * punches on Suki: 0.51–0.74; the wrongly matched punch: 0.26.
+ */
+const MIN_PUNCH_FACE_WIDTH = 0.35;
 
 /** Minimal view of the parts of Human we use (the library ships its own types we cannot import by path). */
 interface HumanFace { embedding?: number[]; real?: number; score?: number; box?: [number, number, number, number] }
@@ -262,12 +273,14 @@ async function comparePunch(employeeId: number, photoDataUrl: string): Promise<P
     if (punch.faces === 0 || !punch.embedding) return { check: 'noface', score: null, matched: null };
     if (punch.faces > 1) return { check: 'multiple', score: null, matched: null };
     if (punch.real !== null && punch.real < SPOOF_THRESHOLD) return { check: 'spoof', score: null, matched: null };
+    if (punch.widthShare !== null && punch.widthShare < MIN_PUNCH_FACE_WIDTH) return { check: 'small', score: null, matched: null };
     const human = await loadHuman();
     const sim = (a: number[], b: number[]) => human.match.similarity(a, b);
 
     const gallery = await activeGallery(employeeId);
     if (gallery) {
-      const best = bestMatch(punch.embedding, gallery.refs, sim)!;
+      // Identity is decided on the straight photo and learned punches, not side views (identityMatch).
+      const best = identityMatch(punch.embedding, gallery.refs, sim)!;
       const check: PhotoCheck = best.score >= matchThreshold() ? 'match' : 'mismatch';
       const autos = gallery.refs.filter((r) => r.pose === 'auto').sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
       const learn = check === 'match' && shouldLearn({ matchedPose: best.pose, score: best.score, learnThreshold: learnThreshold() })
@@ -322,7 +335,7 @@ export async function checkStoredPunchPhoto(employeeId: number, date: Date, whic
 }
 
 /** Results HR should look at (shown with a warning icon). */
-export const PHOTO_WARNING_CHECKS: readonly string[] = ['mismatch', 'noface', 'multiple', 'spoof'];
+export const PHOTO_WARNING_CHECKS: readonly string[] = ['mismatch', 'noface', 'multiple', 'spoof', 'small'];
 
 export const PHOTO_CHECK_LABEL: Record<string, string> = {
   match: "Matches the employee's face photos",
@@ -330,6 +343,7 @@ export const PHOTO_CHECK_LABEL: Record<string, string> = {
   noface: 'No face found in the photo',
   multiple: 'More than one face in the photo',
   spoof: 'Looks like a photo of a photo or a screen',
+  small: 'Face too small in the photo to check',
   noprofile: 'No face photos or usable profile photo to compare with',
   error: 'Photo could not be checked',
 };

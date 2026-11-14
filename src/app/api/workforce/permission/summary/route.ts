@@ -17,6 +17,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
+import { effectivePermissionHours } from '@/lib/permissionUsage';
 
 /** Counted against the allowance: approved, plus anything still in flight. */
 const COUNTED = ['pending_manager', 'pending_hr', 'approved'];
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
         date: { gte: monthStart, lt: monthEnd },
         status: { in: COUNTED },
       },
-      select: { employeeId: true, hours: true, status: true },
+      select: { employeeId: true, hours: true, usedHours: true, status: true },
     }),
   ]);
 
@@ -62,7 +63,8 @@ export async function GET(request: NextRequest) {
   const pendingBy = new Map<number, number>();
   for (const r of requests) {
     const target = r.status === 'approved' ? approvedBy : pendingBy;
-    target.set(r.employeeId, (target.get(r.employeeId) ?? 0) + Number(r.hours));
+    // Approved requests count only what the day's punches show was used (permissionUsage.ts).
+    target.set(r.employeeId, (target.get(r.employeeId) ?? 0) + effectivePermissionHours(r));
   }
 
   const rows = employees.map((e) => {

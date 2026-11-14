@@ -21,6 +21,7 @@ import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
 import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
+import { effectivePermissionHours, settlePermissionUsage } from '@/lib/permissionUsage';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refuseSelfApproval } from '@/lib/selfApproval';
 
@@ -95,9 +96,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const otherApprovedThisMonth = await prisma.permissionRequest.findMany({
       where: { employeeId: record.employeeId, status: 'approved', date: { gte: monthStart, lt: monthEnd } },
-      select: { hours: true },
+      select: { hours: true, usedHours: true },
     });
-    const priorHours = otherApprovedThisMonth.reduce((sum, r) => sum + Number(r.hours), 0);
+    // Settled requests count only the hours actually used (permissionUsage.ts).
+    const priorHours = otherApprovedThisMonth.reduce((sum, r) => sum + effectivePermissionHours(r), 0);
     const totalHours = priorHours + Number(record.hours);
 
     const freeHoursPerMonth = await getFreeHoursPerMonth(scope.companyId);
@@ -109,6 +111,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       where: { id: requestId },
       data: { status: 'approved', approvedByUserId: userId, approvedAt: new Date(), exceedsAllowance, excessHours },
     });
+    // If the day's punches are already in, give back what wasn't needed straight away.
+    await settlePermissionUsage(prisma, record.employeeId, record.date);
 
     // Fire-and-forget: a notification must never fail the decision.
     await notifyEssRequest({

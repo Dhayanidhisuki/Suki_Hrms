@@ -86,9 +86,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     }),
   ]);
 
-  // Late-in shown after the shift grace (same rule as LOM).
-  const lateShown = await loadLateAfterGrace(employee.companyId, days.map((d) => d.shiftMasterId));
-  const shownDays = days.map((d) => ({ ...d, lateMinutes: lateShown(d.lateMinutes, d.shiftMasterId) }));
+  // Late-in shown after the shift grace and approved permission (same order as LOM).
+  const lateShown = await loadLateAfterGrace(employee.companyId, days.map((d) => ({ ...d, employeeId })));
+  const shownDays = days.map((d) => ({ ...d, lateMinutes: lateShown({ ...d, employeeId }) }));
 
   return NextResponse.json({
     employee: {

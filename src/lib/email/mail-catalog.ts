@@ -35,7 +35,11 @@ export interface CatalogTrigger {
   defaults: { subject: string; heading: string; body: string };
   placeholders: string[];
   locked: LockedBlock[];
-  /** Placeholder values for the preview. */
+  /**
+   * Placeholder values for the preview. The preview swaps in the company's own
+   * brand values and reads master-owned lists live (DocumentList from the
+   * Stage-wise Documents master) — see liveSample in mail-triggers.ts.
+   */
   sample: Record<string, string>;
   /** Rows of the details table in the preview. */
   sampleRows?: { label: string; value: string }[];
@@ -64,7 +68,9 @@ const REC_SAMPLE: Record<string, string> = {
   InterviewLevel: 'Level 1', InterviewType: 'Technical', InterviewDate: '10 Nov 2026', InterviewTime: '10:30 AM',
   InterviewerName: 'Priya R', MeetingLink: 'https://meet.example.com/abc', InterviewMode: 'Online (video call)',
   JoinLink: 'https://meet.example.com/abc', Venue: '', ModeNote: 'Please join five minutes early.',
+  JDNote: 'The job description for this role is attached — please go through it to prepare for the interview.',
   JoiningDate: '15 Dec 2026', OfferNo: 'OFL/2026/0013', OfferValidUntil: '20 Nov 2026', AppointmentNo: 'APT/2026/0007',
+  EmployeeId: 'EMP042', HrmsLink: 'https://hrms.yourcompany.com',
   DocumentList: 'Aadhaar Card\nPAN Card', InternId: 'INT-0042', InternshipPeriod: '01 Dec 2026 – 28 Feb 2027', MentorName: 'Ravi S',
 };
 
@@ -90,6 +96,7 @@ const REC_INFO: Record<keyof typeof EVT, { firesWhen: string; recipients: string
   APPOINTMENT_ORDER: { firesWhen: 'HR sends the joining letter (PDF attached)', recipients: 'Candidate', cycle: 'joining' },
   JOINING_REMINDER: { firesWhen: 'Before the joining date (automatic)', recipients: 'Candidate', cycle: 'joining' },
   JOINING_CONFIRMATION: { firesWhen: 'The joining is approved', recipients: 'Candidate', cycle: 'joining' },
+  EMPLOYEE_CREATED: { firesWhen: 'HR converts the candidate to an employee in Employee Master', recipients: 'New employee — official email, else personal email', cycle: 'joining' },
   CANCELLATION: { firesWhen: 'HR closes the application', recipients: 'Candidate', cycle: 'apply' },
   INTERNSHIP_ACCEPTANCE: { firesWhen: 'HR sends the internship acceptance letter', recipients: 'Intern', cycle: 'internship' },
   INTERNSHIP_COMPLETION: { firesWhen: 'HR sends the internship completion certificate', recipients: 'Intern', cycle: 'internship' },
@@ -113,6 +120,7 @@ const RECRUITMENT: CatalogTrigger[] = (Object.keys(EVT) as (keyof typeof EVT)[])
     ...REC_INFO[key],
     defaults: { subject: d.subject, heading: event, body: d.body },
     placeholders: [...PLACEHOLDERS, 'OfferValidUntil', 'AppointmentNo', 'DocumentList', 'SignatureName'],
+    // EmployeeId / HrmsLink only have values once the candidate is an employee.
     locked: [],
     sample: REC_SAMPLE,
   };

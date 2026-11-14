@@ -207,7 +207,7 @@ export async function GET(request: NextRequest) {
         status: { in: PRESENT_STATUSES },
         ...activeEmployeeScope,
       },
-      select: { lateMinutes: true, shiftMasterId: true },
+      select: { employeeId: true, date: true, lateMinutes: true, shiftMasterId: true },
     }),
     // Active employees with no DailyAttendance row for today at all.
     prisma.employee.count({
@@ -344,7 +344,7 @@ export async function GET(request: NextRequest) {
           ? prisma.dailyAttendance.findMany({
               where: { date: { gte: range.start, lte: range.end }, ...employeeScope },
               select: {
-                date: true, status: true, lateMinutes: true, shiftMasterId: true, inTime: true, outTime: true,
+                employeeId: true, date: true, status: true, lateMinutes: true, shiftMasterId: true, inTime: true, outTime: true,
                 employee: {
                   select: {
                     id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
@@ -357,12 +357,9 @@ export async function GET(request: NextRequest) {
           : Promise.resolve([]),
       ])
     : [[], [], [], [], [], []];
-  // Late-in after the shift grace (same rule as LOM): today's late count and the range rows use it.
-  const lateShown = await loadLateAfterGrace(companyId, [
-    ...lateToday.map((r) => r.shiftMasterId),
-    ...rangeAbsentRows.map((r) => r.shiftMasterId),
-  ]);
-  const lateTodayCount = lateToday.filter((r) => lateShown(r.lateMinutes, r.shiftMasterId) > 0).length;
+  // Late-in after the shift grace and approved permission (same order as LOM): today's late count and the range rows use it.
+  const lateShown = await loadLateAfterGrace(companyId, [...lateToday, ...rangeAbsentRows]);
+  const lateTodayCount = lateToday.filter((r) => lateShown(r) > 0).length;
   const rangeDeptOf = new Map<number, string>();
   if (range && rangeAttendance.length) {
     const ids = [...new Set(rangeAttendance.map((r) => r.employeeId))];
@@ -801,7 +798,7 @@ export async function GET(request: NextRequest) {
       ? rangeAbsentRows.map((r) => ({
           date: r.date.toISOString().slice(0, 10),
           status: r.status,
-          lateMinutes: lateShown(r.lateMinutes, r.shiftMasterId),
+          lateMinutes: lateShown(r),
           inTime: r.inTime ? r.inTime.toISOString().slice(11, 16) : null,
           outTime: r.outTime ? r.outTime.toISOString().slice(11, 16) : null,
           employeeId: r.employee.id,
