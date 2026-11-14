@@ -291,9 +291,10 @@ describe('OT & Other Incentive Register — live data invariants', () => {
       expect(row!.otValue).toBeNull();
       expect(row!.otStale, 'no line means nothing to be stale against').toBe(false);
 
-      // Still obeys the workbook formula and reaches the grand total.
+      // Still obeys the workbook formula, but was never paid (no payroll
+      // line), so it stays out of the grand total (reports audit, 14 Nov).
       expect(round2(row!.totOcEarnings)).toBe(321);
-      expect(round2(after.totals.totOcEarnings)).toBe(round2(before.totals.totOcEarnings + 321));
+      expect(round2(after.totals.totOcEarnings)).toBe(round2(before.totals.totOcEarnings));
     } finally {
       if (created) await prisma.doubleMachineIncentive.delete({ where: { id: created.id } });
       await deleteTestEmployee(fixture.id);

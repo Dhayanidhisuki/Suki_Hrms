@@ -41,7 +41,7 @@ async function rangeReport(companyId: number, start: Date, end: Date, org: Prism
   const rows = await prisma.dailyAttendance.findMany({
     where: { date: { gte: start, lte: end }, employee: { companyId, deletedAt: null, ...org } },
     select: {
-      employeeId: true, status: true, lateMinutes: true, earlyOutMinutes: true, otMinutesCalculated: true, shiftMasterId: true,
+      employeeId: true, date: true, status: true, lateMinutes: true, earlyOutMinutes: true, otMinutesCalculated: true, shiftMasterId: true,
       employee: {
         select: {
           employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
@@ -54,8 +54,8 @@ async function rangeReport(companyId: number, start: Date, end: Date, org: Prism
   // ?late=afterGrace: late-in after the shift grace (same rule as LOM and the
   // Attendance Statement). Without it the raw minutes are kept — the HR
   // dashboard reads this endpoint and is deliberately left unchanged.
-  const graceRule = afterGrace ? await loadLateAfterGrace(companyId, rows.map((r) => r.shiftMasterId)) : null;
-  const lateShown = (m: number | null, shift: number | null) => (graceRule ? graceRule(m, shift) : Number(m ?? 0));
+  const graceRule = afterGrace ? await loadLateAfterGrace(companyId, rows) : null;
+  const lateShown = (r: (typeof rows)[number]) => (graceRule ? graceRule(r) : Number(r.lateMinutes ?? 0));
   type Acc = { code: string; oldCode: string | null; name: string; dept: string; absent: number; lop: number; ot: number; late: number; early: number };
   const byEmp = new Map<number, Acc>();
   for (const r of rows) {
@@ -70,7 +70,7 @@ async function rangeReport(companyId: number, start: Date, end: Date, org: Prism
     else if (r.status === 'HalfDay') e.absent += 0.5;
     else if (r.status === 'LOP') e.lop += 1;
     e.ot += Number(r.otMinutesCalculated ?? 0);
-    e.late += lateShown(r.lateMinutes, r.shiftMasterId);
+    e.late += lateShown(r);
     e.early += Number(r.earlyOutMinutes ?? 0);
     byEmp.set(r.employeeId, e);
   }
@@ -175,11 +175,11 @@ export async function GET(request: NextRequest) {
       date: { gte: new Date(Date.UTC(year, month - 1, 1)), lt: new Date(Date.UTC(year, month, 1)) },
       lateMinutes: { gt: 0 },
     },
-    select: { employeeId: true, lateMinutes: true, shiftMasterId: true },
+    select: { employeeId: true, date: true, lateMinutes: true, shiftMasterId: true },
   });
-  const lateShown = await loadLateAfterGrace(scope.companyId, lateDays.map((d) => d.shiftMasterId));
+  const lateShown = await loadLateAfterGrace(scope.companyId, lateDays);
   const lateByEmp = new Map<number, number>();
-  for (const d of lateDays) lateByEmp.set(d.employeeId, (lateByEmp.get(d.employeeId) ?? 0) + lateShown(d.lateMinutes, d.shiftMasterId));
+  for (const d of lateDays) lateByEmp.set(d.employeeId, (lateByEmp.get(d.employeeId) ?? 0) + lateShown(d));
   const lateOf = (s: (typeof summaries)[number]) => (afterGrace ? lateByEmp.get(s.employeeId) ?? 0 : Number(s.lateMinutesTotal ?? 0));
 
   const statusCounts: Record<string, number> = {};
