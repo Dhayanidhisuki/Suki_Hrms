@@ -166,7 +166,15 @@ export async function POST(request: NextRequest) {
         subjectEmpId: b.delegateEmpId,
         requesterEmpId: delegatorEmpId,
         recipients: [...(delegate.userId ? [`USER:${delegate.userId}`] : ['SUBJECT_EMPLOYEE']), 'REQUESTER'],
-        data: { Delegation: { Id: created.id, From: b.fromDate, To: b.toDate, Scope: scopeType, Reason: b.reasonCode } },
+        // FromDate / ToDate / ScopeText are what the Delegation Active mail prints (it was failing on them);
+        // From / To / Scope stay for wording saved before.
+        data: {
+          Delegation: {
+            Id: created.id, From: b.fromDate, To: b.toDate, FromDate: fromDate, ToDate: toDate,
+            Scope: scopeType, ScopeText: scopeType === 'ALL' ? 'All request types' : (scopeRefList ?? scopeType).replace(/[_,]/g, (c) => (c === ',' ? ', ' : ' ')),
+            Reason: b.reasonText ? `${b.reasonCode} — ${b.reasonText}` : b.reasonCode,
+          },
+        },
       });
     }
     return NextResponse.json(created, { status: 201 });

@@ -40,6 +40,9 @@ export const DEFAULT_VALIDITY_HOURS = 72;
  */
 export const SUPPORT_EMAIL = () => process.env.HRMS_SUPPORT_EMAIL || '';
 
+/** Company contact placeholders — empty when the company set no reply-to / profile email; never block a mail. */
+export const COMPANY_CONTACT = new Set(['System.SupportEmail', 'Company.HRContact']);
+
 /** Namespaces the service resolves itself; everything else must come from ctx.data. */
 export const SERVICE_NAMESPACES = ['Employee', 'Recipient', 'Requester', 'Company', 'System', 'Link'] as const;
 
@@ -227,7 +230,9 @@ export async function notify(companyId: number, eventCode: string, ctx: Platform
       // A missing deep link must never block a message: the Link namespace is
       // optional by policy, whatever the template says. Everything else is
       // mandatory unless the template gives it a |default:.
-      const mandatoryMissing = rendered.unresolved.filter((p) => !optional.has(p) && !p.startsWith('Link.'));
+      // The company's own contact (Support / HR address) is optional too: a company that hasn't
+      // set one still gets its mails, and the empty "Support:" line drops out of the layout.
+      const mandatoryMissing = rendered.unresolved.filter((p) => !optional.has(p) && !p.startsWith('Link.') && !COMPANY_CONTACT.has(p));
       if (mandatoryMissing.length) {
         const row = await prisma.notificationDelivery.create({
           data: {

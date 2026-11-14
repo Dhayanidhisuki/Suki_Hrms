@@ -45,6 +45,11 @@ export const smtpTransport: NotificationTransport = {
   async send(d: DeliveryRow): Promise<TransportResult> {
     const to = d.recipientAddress;
     if (!to) return { ok: false, permanent: true, code: 'NO_ADDRESS', text: 'No recipient address' };
+    // Test addresses (example.com, *.test …) can never be delivered — don't hand them to the
+    // mail server and retry four times; fail once, clearly.
+    if (isReservedAddress(to)) {
+      return { ok: false, permanent: true, code: 'RESERVED_DOMAIN', text: `Not sent — ${to.split('@')[1]} is a reserved test domain; give this person a real email address` };
+    }
     try {
       const transporter = await getMailTransport();
       if (!transporter) {
@@ -116,8 +121,24 @@ export const smtpTransport: NotificationTransport = {
       });
       return { ok: true, gatewayMessageId: String(info.messageId ?? '') };
     } catch (err) {
-      // Connection/auth failures are retryable; a hard rejection isn't.
-      return { ok: false, permanent: false, code: 'SMTP_ERROR', text: err instanceof Error ? err.message : 'SMTP send failed' };
+      // Connection / sign-in / temporary (4xx) failures are retried; the server refusing the
+      // message or recipient (5xx, e.g. "501 5.1.5 recipient address reserved") is final.
+      const text = err instanceof Error ? err.message : 'SMTP send failed';
+      return { ok: false, permanent: isHardRejection(err), code: 'SMTP_ERROR', text };
     }
   },
 };
+
+/** RFC 2606 / 6761 names that no real mailbox lives under. */
+const RESERVED_DOMAIN = /(^|\.)(example\.(com|net|org)|example|test|invalid|localhost)$/i;
+
+export function isReservedAddress(address: string): boolean {
+  const domain = address.trim().split('@').pop() ?? '';
+  return RESERVED_DOMAIN.test(domain.replace(/\.$/, ''));
+}
+
+/** A 5xx refusal of the message or a recipient — retrying cannot help. Sign-in (530/534/535) can be temporary. */
+export function isHardRejection(err: unknown): boolean {
+  const code = Number((err as { responseCode?: unknown } | null)?.responseCode);
+  return Number.isFinite(code) && code >= 500 && code < 600 && ![530, 534, 535].includes(code);
+}
