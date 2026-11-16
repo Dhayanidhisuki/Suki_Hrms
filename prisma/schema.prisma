@@ -1323,6 +1323,7 @@ model Employee {
   faceTemplate               EmployeeFaceTemplate?
   faceEnrollments            FaceEnrollment[]
   faceSamples                EmployeeFaceSample[]
+  fingerprintEnrollments     FingerprintEnrollment[]
   attendanceSites            EmployeeAttendanceSite[]
   candidateFollowUpsAssigned CandidateFollowUp[] @relation("FollowUpAssignee")
 
@@ -2920,6 +2921,54 @@ model EmployeeFaceSample {
   @@index([employeeId])
   @@index([enrollmentId])
   @@map("EmployeeFaceSample")
+}
+
+/// Fingerprint setup for punching from the mobile app — the same flow as face
+/// photos (FaceEnrollment), kept in this one table. The fingerprint itself never
+/// leaves the phone (Android BiometricPrompt / iOS Touch ID); a row records
+/// which phone it was set up on. Status: pending | approved (in use, at most
+/// one per employee) | rejected | replaced (a newer setup was approved) |
+/// withdrawn (a newer setup was sent before HR looked) | removed.
+/// Changing it: the employee asks (updateRequestedAt/Note on the approved row),
+/// HR/admin allows it once (updateAllowedUntil/ById on that row), the app sends
+/// a new row, and when it is approved the old row becomes "replaced".
+model FingerprintEnrollment {
+  id                 Int       @id @default(autoincrement())
+  companyId          Int
+  employeeId         Int
+  status             String    @default("pending") @db.NVarChar(12)
+  /// self (employee, mobile app) | hr (set up by HR in person)
+  origin             String    @db.NVarChar(12)
+  /// When the employee agreed to use fingerprint for punching.
+  consentAt          DateTime?
+  /// The phone the fingerprint was set up on.
+  deviceId           String?   @db.NVarChar(200)
+  deviceName         String?   @db.NVarChar(200)
+  /// android | ios
+  platform           String?   @db.NVarChar(12)
+  /// Public key from the phone's secure keystore, when punches are signed.
+  publicKey          String?   @db.NVarChar(Max)
+  submittedById      Int?
+  submittedAt        DateTime  @default(now())
+  reviewedById       Int?
+  reviewedAt         DateTime?
+  reviewNote         String?   @db.NVarChar(500)
+  /// A self setup goes into use at once; HR confirms it afterwards (null = still to check).
+  hrCheckedAt        DateTime?
+  hrCheckedById      Int?
+  /// The employee asked to change it, and why.
+  updateRequestedAt  DateTime?
+  updateRequestNote  String?   @db.NVarChar(300)
+  /// HR/admin allowed one change, open until this time.
+  updateAllowedUntil DateTime?
+  updateAllowedById  Int?
+  updatedAt          DateTime  @default(now()) @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([companyId, status])
+  @@index([employeeId, status])
+  @@map("FingerprintEnrollment")
 }
 
 model AttendanceSourceDay {
