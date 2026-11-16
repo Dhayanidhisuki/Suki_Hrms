@@ -13,12 +13,16 @@
  *
  * Punch selfies are compared with the photos in use (src/lib/faceMatch.ts);
  * employees without them are compared with the profile photo.
+ *
+ * Fingerprint (switch at the top): fingerprints set up from the mobile app —
+ * a punch needs face OR fingerprint. See FingerprintEnrollmentPanel.
  */
 
 import { useCallback, useEffect, useState } from 'react';
 import { ScanFace, Check, X, Trash2, Camera, Unlock, Lock } from 'lucide-react';
 import { Button, Checkbox, EmptyState, MasterSearchInput, OverlayModal, PageHeader, SectionCard, Spinner, StatusBadge, Tabs, useConfirm, useToast } from '@/components/ui';
 import FaceEnrollCapture, { type SubmitOutcome } from '@/components/face/FaceEnrollCapture';
+import FingerprintEnrollmentPanel from '@/components/face/FingerprintEnrollmentPanel';
 import { POSE_LABEL, UPDATE_ALLOW_DAYS, type EnrollPose } from '@/lib/faceScoring';
 
 type View = 'check' | 'requests' | 'enrolled' | 'none';
@@ -72,6 +76,7 @@ function PhotoTile({ src, caption, mirrored }: { src: string | null; caption: st
 export default function FaceEnrollmentPage() {
   const toast = useToast();
   const { confirm, prompt } = useConfirm();
+  const [mode, setMode] = useState<'face' | 'fingerprint'>('face');
   const [view, setView] = useState<View>('check');
   const [search, setSearch] = useState('');
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -200,9 +205,17 @@ export default function FaceEnrollmentPage() {
       <PageHeader
         eyebrow="Workforce"
         title="Face Enrollment"
-        description="Face photos each in-app punch selfie is compared with — five angles per employee instead of a single profile photo."
+        description="Face photos each in-app punch selfie is compared with — five angles per employee instead of a single profile photo. Fingerprints set up from the mobile app are an alternative: a punch needs face or fingerprint."
       />
 
+      <Tabs<'face' | 'fingerprint'>
+        variant="segmented"
+        tabs={[{ key: 'face', label: 'Face photos' }, { key: 'fingerprint', label: 'Fingerprint' }]}
+        active={mode}
+        onChange={setMode}
+      />
+
+      {mode === 'fingerprint' ? <FingerprintEnrollmentPanel /> : (<>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs<View>
           tabs={[
@@ -273,6 +286,7 @@ export default function FaceEnrollmentPage() {
           </ul>
         )}
       </SectionCard>
+      </>)}
 
       {/* Check / view one set */}
       <OverlayModal
