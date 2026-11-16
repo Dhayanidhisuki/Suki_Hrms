@@ -151,10 +151,63 @@ export async function syncAutoOpenings(
 }
 
 /**
+ * Planned sub-departments nobody works in yet (sanctioned headcount set, no
+ * active employees, no live openings). Sub-departments are global, so the
+ * company is taken from its department: every company with active employees
+ * there. A department nobody works in either falls back to the one company
+ * with active employees — skipped when there are several, as there is no way
+ * to tell whose plan it is.
+ */
+export async function emptySubDepartmentPairs(seen: Set<number>, only?: { in: number[] }): Promise<string[]> {
+  const empty = (
+    await prisma.subDepartment.findMany({
+      where: { deletedAt: null, isActive: true, NOT: { sanctionedHeadcount: null }, ...(only ? { id: only } : {}) },
+      select: { id: true, departmentId: true },
+    })
+  ).filter((s) => !seen.has(s.id));
+  if (empty.length === 0) return [];
+
+  const [deptJobs, companies] = await Promise.all([
+    prisma.jobInfo.findMany({
+      where: { effectiveTo: null, departmentId: { in: [...new Set(empty.map((s) => s.departmentId))] }, employee: { isActive: true, deletedAt: null } },
+      select: { departmentId: true, employee: { select: { companyId: true } } },
+    }),
+    prisma.employee.groupBy({ by: ['companyId'], where: { isActive: true, deletedAt: null }, _count: { _all: true } }),
+  ]);
+  return pairsForEmptySubDepartments(
+    empty,
+    deptJobs.map((j) => ({ departmentId: j.departmentId, companyId: j.employee.companyId })),
+    companies.map((c) => c.companyId)
+  );
+}
+
+/** Pure part of emptySubDepartmentPairs — "companyId:subDepartmentId" keys. */
+export function pairsForEmptySubDepartments(
+  empty: { id: number; departmentId: number }[],
+  deptJobs: { departmentId: number; companyId: number }[],
+  companiesWithEmployees: number[]
+): string[] {
+  const byDept = new Map<number, Set<number>>();
+  for (const j of deptJobs) {
+    if (!byDept.has(j.departmentId)) byDept.set(j.departmentId, new Set());
+    byDept.get(j.departmentId)!.add(j.companyId);
+  }
+  const sole = companiesWithEmployees.length === 1 ? companiesWithEmployees[0] : null;
+  const out: string[] = [];
+  for (const s of empty) {
+    const owners = byDept.get(s.departmentId);
+    if (owners?.size) for (const c of owners) out.push(`${c}:${s.id}`);
+    else if (sole != null) out.push(`${sole}:${s.id}`);
+  }
+  return out;
+}
+
+/**
  * Daily check: re-sync every (company, sub-department) pair that has active
  * employees or live openings there — catches anything a trigger missed.
  * Sub-departments are global, so a pair is only checked where that company
- * actually works in the sub-department.
+ * actually works in the sub-department — or, for a planned sub-department
+ * nobody works in yet, in its department (emptySubDepartmentPairs).
  */
 export async function runAutoOpeningsCheck(
   opts: { subDepartmentIds?: number[] } = {}
@@ -184,6 +237,7 @@ export async function runAutoOpeningsCheck(
   const pairs = new Set<string>();
   for (const j of jobs) pairs.add(`${j.employee.companyId}:${j.subDepartmentId}`);
   for (const o of openings) pairs.add(`${o.companyId}:${o.subDepartmentId}`);
+  for (const key of await emptySubDepartmentPairs(new Set([...pairs].map((k) => Number(k.split(':')[1]))), only)) pairs.add(key);
   const total = { checked: 0, created: 0, raised: 0, lowered: 0, cancelled: 0 };
   for (const key of pairs) {
     const [companyId, subDepartmentId] = key.split(':').map(Number);
