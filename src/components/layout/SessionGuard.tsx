@@ -153,7 +153,7 @@ export default function SessionGuard({ children }: { children: React.ReactNode }
         onClose={stay}
         footer={
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => void signOut("everywhere")}>Sign out now</Button>
+            <Button variant="secondary" onClick={() => void signOut("device")}>Sign out now</Button>
             <Button variant="primary" onClick={stay}>Stay signed in</Button>
           </div>
         }
