@@ -82,6 +82,12 @@ export async function POST(request: NextRequest) {
       { status: 409 },
     );
   }
+  if (latest.status === 'Negotiating') {
+    return NextResponse.json(
+      { error: `Offer ${latest.offerNo} is being negotiated — change the applicant's salary, then use "Re-offer" so the new version is approved and generated.` },
+      { status: 409 },
+    );
+  }
   if (['Sent', 'Accepted', 'Closed'].includes(latest.status)) {
     return NextResponse.json(
       { error: `Offer ${latest.offerNo} is already ${latest.status}. Track it on the Offer Letter tab.` },
@@ -100,6 +106,9 @@ export async function POST(request: NextRequest) {
   // offer number so the letter history stays distinct.
   const reissue = latest.status === 'Rejected' || latest.status === 'Expired';
   const offerNo = reissue ? await allocateOfferNo() : latest.offerNo;
+  // The applicant's own draft salary (negotiated) is the offer's CTC when there is one.
+  const draft = await prisma.candidateSalaryDraft.findUnique({ where: { candidateId: candidate.id }, select: { annualCtc: true } });
+  const offeredCtc = draft ? Number(draft.annualCtc) : parsed.data.proposedSalary;
 
   const record = await prisma.offerLetter.update({
     where: { id: latest.id },
@@ -107,8 +116,9 @@ export async function POST(request: NextRequest) {
       offerNo,
       offerTemplateId: parsed.data.offerTemplateId ?? latest.offerTemplateId,
       status: 'Generated',
-      proposedSalary: parsed.data.proposedSalary,
-      ctc: parsed.data.proposedSalary,
+      proposedSalary: offeredCtc,
+      ctc: offeredCtc,
+      ...(reissue ? { version: { increment: 1 } } : {}),
       joiningDate: parsed.data.joiningDate,
       employmentType: parsed.data.employmentType,
       reportingManagerId: parsed.data.reportingManagerId ?? latest.reportingManagerId,

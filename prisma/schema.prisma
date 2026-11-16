@@ -104,6 +104,8 @@ model SubDepartment {
   department      Department       @relation(fields: [departmentId], references: [id])
   jobInfos        JobInfo[]        @relation("SubDepartmentJobInfos")
   jobDescriptions JobDescription[] @relation("SubDepartmentJobDescriptions")
+  jobPostings     JobPosting[]     @relation("SubDepartmentJobPostings")
+  headcountExtensionRequests HeadcountExtensionRequest[] @relation("SubDepartmentHeadcountRequests")
 
   @@unique([departmentId, code])
   @@index([departmentId])
@@ -1321,6 +1323,7 @@ model Employee {
   faceTemplate               EmployeeFaceTemplate?
   faceEnrollments            FaceEnrollment[]
   faceSamples                EmployeeFaceSample[]
+  fingerprintEnrollments     FingerprintEnrollment[]
   attendanceSites            EmployeeAttendanceSite[]
   candidateFollowUpsAssigned CandidateFollowUp[] @relation("FollowUpAssignee")
 
@@ -2125,6 +2128,8 @@ model SalaryComponent {
   pmsIncentives         PmsIncentive[]
   pmsIncentiveConfigs   PmsIncentiveConfig[]
   employeeCtcComponents EmployeeCtcComponent[]
+  jobPostingComponents  JobPostingSalaryComponent[]     @relation("JobPostingSalaryComponents")
+  candidateDraftComponents CandidateSalaryDraftComponent[] @relation("CandidateSalaryDraftComponents")
 
   @@unique([companyId, code])
   @@map("SalaryComponent")
@@ -2916,6 +2921,54 @@ model EmployeeFaceSample {
   @@index([employeeId])
   @@index([enrollmentId])
   @@map("EmployeeFaceSample")
+}
+
+/// Fingerprint setup for punching from the mobile app — the same flow as face
+/// photos (FaceEnrollment), kept in this one table. The fingerprint itself never
+/// leaves the phone (Android BiometricPrompt / iOS Touch ID); a row records
+/// which phone it was set up on. Status: pending | approved (in use, at most
+/// one per employee) | rejected | replaced (a newer setup was approved) |
+/// withdrawn (a newer setup was sent before HR looked) | removed.
+/// Changing it: the employee asks (updateRequestedAt/Note on the approved row),
+/// HR/admin allows it once (updateAllowedUntil/ById on that row), the app sends
+/// a new row, and when it is approved the old row becomes "replaced".
+model FingerprintEnrollment {
+  id                 Int       @id @default(autoincrement())
+  companyId          Int
+  employeeId         Int
+  status             String    @default("pending") @db.NVarChar(12)
+  /// self (employee, mobile app) | hr (set up by HR in person)
+  origin             String    @db.NVarChar(12)
+  /// When the employee agreed to use fingerprint for punching.
+  consentAt          DateTime?
+  /// The phone the fingerprint was set up on.
+  deviceId           String?   @db.NVarChar(200)
+  deviceName         String?   @db.NVarChar(200)
+  /// android | ios
+  platform           String?   @db.NVarChar(12)
+  /// Public key from the phone's secure keystore, when punches are signed.
+  publicKey          String?   @db.NVarChar(Max)
+  submittedById      Int?
+  submittedAt        DateTime  @default(now())
+  reviewedById       Int?
+  reviewedAt         DateTime?
+  reviewNote         String?   @db.NVarChar(500)
+  /// A self setup goes into use at once; HR confirms it afterwards (null = still to check).
+  hrCheckedAt        DateTime?
+  hrCheckedById      Int?
+  /// The employee asked to change it, and why.
+  updateRequestedAt  DateTime?
+  updateRequestNote  String?   @db.NVarChar(300)
+  /// HR/admin allowed one change, open until this time.
+  updateAllowedUntil DateTime?
+  updateAllowedById  Int?
+  updatedAt          DateTime  @default(now()) @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([companyId, status])
+  @@index([employeeId, status])
+  @@map("FingerprintEnrollment")
 }
 
 model AttendanceSourceDay {
@@ -3813,6 +3866,18 @@ model PayrollLine {
   // status (e.g. attendance not finalized for this employee yet).
   status     String  @default("OK") @db.NVarChar(20)
   holdReason String? @db.NVarChar(500)
+
+  // What the payslip prints that the masters keep no history of, captured when
+  // the run is approved and again when it is locked (src/lib/payroll/payslip-facts.ts),
+  // so reprinting an old month shows that month's bank account and leave
+  // balances, not today's. Null on runs approved before 2026-11-16 → live values.
+  // bankAccountEnc is AES-GCM ciphertext under its own "pslip:v1:" prefix, so the
+  // shared client's decrypt-on-read leaves it alone and the payroll-line APIs that
+  // return whole rows never carry the number; only the payslip decrypts it.
+  bankAccountEnc   String?   @db.NVarChar(255)
+  bankName         String?   @db.NVarChar(100)
+  leaveBalanceJson String?   @db.NVarChar(500) // [{"label":"CL","days":6}, …]
+  factsCapturedAt  DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -5430,10 +5495,23 @@ model JobPosting {
   // Job opening created from an approved Manpower Requisition (BRD §2/§3).
   requisitionId      Int?
   jobCode            String?   @db.NVarChar(30) // JOB/YYYY/NNNN
+  // Auto job openings (docs/RECRUITMENT_AUTO_OPENINGS_PLAN_2026-11-13.md).
+  // Openings with no sub-department (every opening before this) stay out of
+  // the vacancy count and keep working as Manual openings.
+  subDepartmentId          Int?
+  source                   String    @default("Manual") @db.NVarChar(20) // Manual | Auto | Replacement | Requisition
+  replacementForEmployeeId Int? // Replacement opening: the employee who left
+  // Monthly gross the opening is budgeted at; split into components by the
+  // Gross % Split master (JobPostingSalaryComponent). Annual CTC is stored for display.
+  monthlyGross             Decimal?  @db.Decimal(18, 2)
+  annualCtc                Decimal?  @db.Decimal(18, 2)
+  publishedAt              DateTime?
   deletedAt          DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
+  subDepartment    SubDepartment?              @relation("SubDepartmentJobPostings", fields: [subDepartmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  salaryComponents JobPostingSalaryComponent[]
   department     Department?     @relation(fields: [departmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   designation    Designation?    @relation(fields: [designationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   jobDescription JobDescription? @relation(fields: [jdId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -5447,7 +5525,142 @@ model JobPosting {
   @@index([designationId])
   @@index([createdByUserId])
   @@index([companyId])
+  @@index([subDepartmentId])
+  @@index([replacementForEmployeeId])
   @@map("JobPosting")
+}
+
+/// One component of a job opening's salary breakdown (monthly amounts).
+model JobPostingSalaryComponent {
+  id                Int     @id @default(autoincrement())
+  jobPostingId      Int
+  salaryComponentId Int
+  amount            Decimal @db.Decimal(18, 2)
+
+  jobPosting      JobPosting      @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+  salaryComponent SalaryComponent @relation("JobPostingSalaryComponents", fields: [salaryComponentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([jobPostingId, salaryComponentId])
+  @@map("JobPostingSalaryComponent")
+}
+
+/// An applicant's own draft salary — copied from the job opening when the
+/// applicant is added, changed only by negotiation (never the opening), and
+/// turned into the first EmployeeSalaryRevision at Convert to Employee
+/// (then locked).
+model CandidateSalaryDraft {
+  id           Int       @id @default(autoincrement())
+  candidateId  Int       @unique
+  jobPostingId Int?
+  monthlyGross Decimal   @db.Decimal(18, 2)
+  employerPf   Decimal   @default(0) @db.Decimal(18, 2)
+  employerEsi  Decimal   @default(0) @db.Decimal(18, 2)
+  monthlyCtc   Decimal   @db.Decimal(18, 2)
+  annualCtc    Decimal   @db.Decimal(18, 2)
+  lockedAt     DateTime?
+  employeeId   Int? // set at Convert to Employee
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  candidate  Candidate                       @relation("CandidateSalaryDraft", fields: [candidateId], references: [id], onDelete: Cascade)
+  components CandidateSalaryDraftComponent[]
+
+  @@index([jobPostingId])
+  @@index([employeeId])
+  @@map("CandidateSalaryDraft")
+}
+
+model CandidateSalaryDraftComponent {
+  id                Int     @id @default(autoincrement())
+  draftId           Int
+  salaryComponentId Int
+  amount            Decimal @db.Decimal(18, 2)
+
+  draft           CandidateSalaryDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  salaryComponent SalaryComponent      @relation("CandidateSalaryDraftComponents", fields: [salaryComponentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([draftId, salaryComponentId])
+  @@map("CandidateSalaryDraftComponent")
+}
+
+/// Every change to an applicant's draft salary, kept for future discussion.
+/// Shown on the applicant and, after conversion, read-only on the employee
+/// profile ("Pre-joining negotiation history").
+model SalaryNegotiationLog {
+  id                Int      @id @default(autoincrement())
+  candidateId       Int
+  employeeId        Int? // filled at Convert to Employee
+  jobPostingId      Int?
+  stage             String   @db.NVarChar(100) // "Job opening", interview level name, "Offer v2"…
+  interviewLevelId  Int?
+  offerLetterId     Int?
+  action            String   @db.NVarChar(20) // INITIAL | RESPLIT | ADJUST_OTHERS | CHANGE_GROSS
+  salaryComponentId Int? // the component edited (ADJUST_OTHERS / CHANGE_GROSS)
+  grossBefore       Decimal? @db.Decimal(18, 2)
+  grossAfter        Decimal  @db.Decimal(18, 2)
+  annualCtcBefore   Decimal? @db.Decimal(18, 2)
+  annualCtcAfter    Decimal  @db.Decimal(18, 2)
+  beforeJson        String?  @db.NVarChar(Max) // [{ salaryComponentId, code, name, amount }]
+  afterJson         String   @db.NVarChar(Max)
+  remarks           String?  @db.NVarChar(500)
+  changedByUserId   Int?
+  createdAt         DateTime @default(now())
+
+  candidate Candidate @relation("CandidateSalaryNegotiationLogs", fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@index([candidateId])
+  @@index([employeeId])
+  @@map("SalaryNegotiationLog")
+}
+
+/// A request to raise a sub-department's sanctioned headcount above the
+/// vacancy. Follows the RECRUIT_HEADCOUNT flow on Masters > Approval Chain:
+/// Connected (with approvers) → approvalStage / pending status like other
+/// chain flows; Blocked or no approvers → applied at once (status 'approved').
+model HeadcountExtensionRequest {
+  id                  Int       @id @default(autoincrement())
+  companyId           Int
+  departmentId        Int
+  subDepartmentId     Int
+  currentHeadcount    Int?
+  extendBy            Int
+  reason              String?   @db.NVarChar(500)
+  status              String    @default("pending_hr") @db.NVarChar(20) // pending_manager | pending_hr | approved | rejected | cancelled
+  approvalStage       Int?
+  history             String?   @db.NVarChar(Max) // JSON [{ stage, action, userId, at, remarks }]
+  jobPostingId        Int? // opening to raise once approved
+  requestedByUserId   Int?
+  requesterEmployeeId Int?
+  decidedByUserId     Int?
+  decidedAt           DateTime?
+  rejectReason        String?   @db.NVarChar(500)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  subDepartment SubDepartment @relation("SubDepartmentHeadcountRequests", fields: [subDepartmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([companyId, status])
+  @@index([subDepartmentId])
+  @@map("HeadcountExtensionRequest")
+}
+
+/// Every change to a Department / Sub-Department sanctioned headcount.
+model HeadcountChangeLog {
+  id               Int      @id @default(autoincrement())
+  companyId        Int?
+  departmentId     Int
+  subDepartmentId  Int?
+  oldValue         Int?
+  newValue         Int?
+  reason           String?  @db.NVarChar(500)
+  source           String   @db.NVarChar(30) // MASTER | EXTENSION | EXTENSION_APPROVED
+  requestId        Int? // HeadcountExtensionRequest.id
+  changedByUserId  Int?
+  createdAt        DateTime @default(now())
+
+  @@index([departmentId])
+  @@index([subDepartmentId])
+  @@map("HeadcountChangeLog")
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -5785,6 +5998,9 @@ model NotificationDelivery {
   moduleCode             String?   @db.NVarChar(4)
   sourceEntityType       String?   @db.NVarChar(40)
   sourceEntityId         Int?
+  // The employee the event is about (ctx.subjectEmpId) — so a mail attaches that
+  // person's own documents only when it goes to them (Document Templates → Used in mails).
+  subjectEmployeeId      Int?
   templateId             Int?
   templateVersionNo      Int?
   language               String?   @db.NVarChar(5)
@@ -6913,6 +7129,8 @@ model Candidate {
   convertedEmployeeId Int?
   communications      CommunicationLog[]
   internships         Internship[]
+  salaryDraft         CandidateSalaryDraft?    @relation("CandidateSalaryDraft")
+  salaryNegotiationLogs SalaryNegotiationLog[] @relation("CandidateSalaryNegotiationLogs")
   joiningForm         JoiningForm?
   joiningReport       JoiningReport?
   gratuityNomination  GratuityNomination?
@@ -7739,6 +7957,8 @@ model InterviewProcessLevel {
   mandatory        Boolean  @default(true)
   weightage        Decimal  @default(0) @db.Decimal(5, 2)
   passScore        Decimal? @db.Decimal(5, 2)
+  // Whoever takes this round may change the applicant's draft salary (recruitment auto openings, 2026-11-14).
+  salaryNegotiationAllowed Boolean @default(false)
 
   process        InterviewProcess @relation(fields: [processId], references: [id], onDelete: Cascade)
   interviewLevel InterviewLevel   @relation(fields: [interviewLevelId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -7950,6 +8170,10 @@ model OfferLetter {
   expiredAt          DateTime?
   validUntil         DateTime? @db.Date // the offer lapses after this day (auto-expiry + reminder)
   remarks            String?   @db.NVarChar(Max)
+  // Renegotiation after release: each re-offer is a new row, version + 1,
+  // pointing at the offer it replaces (that one is closed).
+  version            Int       @default(1)
+  supersedesId       Int?
   createdById        Int?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
@@ -9747,6 +9971,94 @@ model BankMailDispatch {
 
   @@index([companyId, payrollRunId])
   @@map("BankMailDispatch")
+}
+
+// The letterhead every generated document prints, per company — logo, name and
+// address block, accent colour, signatory, signature and seal, footer, the
+// reference-number prefix and an optional letterhead background (the
+// company's own artwork, PDF or image). Set in Masters → Communication →
+// Document Templates. Every field is optional: an empty one falls back to
+// MailBranding, then to the Company record (src/lib/doc-templates/branding.ts).
+model DocumentBranding {
+  id                 Int      @id @default(autoincrement())
+  companyId          Int      @unique
+  logoFilePath       String?  @db.NVarChar(500) // null → mail logo → company logo → company name as text
+  showLogo           Boolean  @default(true)
+  accentColor        String?  @db.NVarChar(9)
+  headerName         String?  @db.NVarChar(150)
+  headerAddress      String?  @db.NVarChar(500)
+  headerPhone        String?  @db.NVarChar(30)
+  headerEmail        String?  @db.NVarChar(120)
+  website            String?  @db.NVarChar(120)
+  cin                String?  @db.NVarChar(40)
+  signatoryName      String?  @db.NVarChar(100)
+  signatoryTitle     String?  @db.NVarChar(100) // "Authorised Signatory" when empty
+  signatureFilePath  String?  @db.NVarChar(500)
+  sealFilePath       String?  @db.NVarChar(500)
+  footerNote         String?  @db.NVarChar(300)
+  showFooter         Boolean  @default(true)
+  // Replaces the first part of letter reference numbers ("KAPLHR" in
+  // KAPLHR/Appt/2026/0001); null keeps the built-in prefixes.
+  refPrefix          String?  @db.NVarChar(30)
+  // Letterhead artwork drawn behind every page (PDF page 1, PNG or JPG). The
+  // body keeps clear of the top/bottom bands, in points.
+  letterheadFilePath String?  @db.NVarChar(500)
+  letterheadTopPt    Int?
+  letterheadBottomPt Int?
+  updatedByUserId    Int?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@map("DocumentBranding")
+}
+
+// A company's editable document template — the wording of a letter (sections,
+// placeholders, per-designation variants) or the settings of a form (which
+// fields show, labels, notes). Versioned: a published version is never edited;
+// editing creates a Draft, publishing it closes the previous version
+// (effectiveTo) so a re-issued document can name the version it used.
+// No published row for (companyId, docType) → the uploaded PDF
+// (DocumentTemplateFile) if any, else the built-in layout.
+// contentJson shape: src/lib/doc-templates/content.ts.
+model DocumentTemplate {
+  id                Int       @id @default(autoincrement())
+  companyId         Int
+  docType           String    @db.NVarChar(40) // DOC_TEMPLATE_TYPES code
+  versionNo         Int       @default(1)
+  status            String    @default("Draft") @db.NVarChar(12) // Draft | Published | Archived
+  title             String    @db.NVarChar(150)
+  contentJson       String    @db.NVarChar(Max)
+  sourceFileName    String?   @db.NVarChar(200) // the .docx / PDF it was imported from
+  effectiveFrom     DateTime?
+  effectiveTo       DateTime?
+  publishedAt       DateTime?
+  publishedByUserId Int?
+  updatedByUserId   Int?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([companyId, docType, versionNo])
+  @@index([companyId, docType, status])
+  @@map("DocumentTemplate")
+}
+
+// Which documents a mail trigger attaches (Masters → Mail Templates and
+// Document Templates → Used in mails). triggerCode is a MailTemplate trigger
+// or a notification event code. onFailure: BLOCK = don't send the mail when a
+// document can't be made; SEND = send without it and record that.
+model MailAttachmentRule {
+  id              Int      @id @default(autoincrement())
+  companyId       Int
+  triggerCode     String   @db.NVarChar(60)
+  docTypes        String   @db.NVarChar(300) // comma list of docType codes
+  onFailure       String   @default("BLOCK") @db.NVarChar(10)
+  isEnabled       Boolean  @default(true)
+  updatedByUserId Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([companyId, triggerCode])
+  @@map("MailAttachmentRule")
 }
 
 // The look of every outgoing email, per company: the logo in the header, the

@@ -7,6 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { syncAutoOpenings } from '@/lib/recruitment/auto-openings';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
@@ -88,6 +89,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       : undefined;
 
   const roleCode = request.headers.get('x-role-code') ?? '';
+  const subBefore = (await prisma.jobInfo.findFirst({ where: { employeeId, effectiveTo: null }, select: { subDepartmentId: true } }))?.subDepartmentId ?? null;
   try {
     const row = await changeJob({
       companyId: scope.companyId,
@@ -101,6 +103,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       isAdmin: ctx.isSuperAdmin || ADMIN_ROLE_CODES.has(roleCode),
       remarks: body.remarks ?? null,
     });
+    // Recruitment: a move between sub-departments changes both vacancies (Chart 1).
+    const subAfter = (await prisma.jobInfo.findFirst({ where: { employeeId, effectiveTo: null }, select: { subDepartmentId: true } }))?.subDepartmentId ?? null;
+    if (subAfter !== subBefore) {
+      for (const sub of [subBefore, subAfter]) {
+        if (sub) await syncAutoOpenings(sub, { companyId: scope.companyId, userId: ctx.userId || null }).catch((err) => console.error('[auto-openings] transfer', err));
+      }
+    }
     return NextResponse.json(row, { status: 201 });
   } catch (err) {
     if (err instanceof JobChangeError) return NextResponse.json({ error: err.message }, { status: err.status });

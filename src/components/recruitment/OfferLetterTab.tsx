@@ -5,7 +5,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ConfirmDialog, DataTable, SearchableSelect, StatusBadge, StatusFilterTabs, useConfirm, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Button, ConfirmDialog, DataTable, OverlayModal, SearchableSelect, StatusBadge, StatusFilterTabs, useConfirm, useToast, type BadgeTone, type Column } from '@/components/ui';
+import CandidateSalaryPanel from './CandidateSalaryPanel';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useCandidateIdParam } from './useCandidateOptions';
@@ -17,14 +18,14 @@ import DateInput from '@/components/ui/DateInput';
 
 const OFFER_BADGE_TONES: Record<string, BadgeTone> = {
   Draft: 'info', 'Pending Offer': 'warning', Generated: 'info', Sent: 'warning',
-  Accepted: 'success', Rejected: 'danger', Expired: 'danger', Closed: 'neutral',
+  Accepted: 'success', Rejected: 'danger', Expired: 'danger', Closed: 'neutral', Negotiating: 'warning',
 };
 
-interface TemplateOption { id: number; templateName: string; }
 
 interface OfferRow {
   id: number;
   offerNo: string;
+  version?: number;
   status: string;
   /** Download link of the rendered letter in the Document Module; null until generated. */
   generatedPdfUrl: string | null;
@@ -39,8 +40,8 @@ interface OfferRow {
 }
 
 // OfferLetter.status — 'Pending Offer' is set by final selection before the letter is generated.
-const OFFER_STATUSES = ['Draft', 'Pending Offer', 'Generated', 'Sent', 'Accepted', 'Rejected', 'Expired', 'Closed'];
-const OFFER_TONES = { Draft: 'neutral', 'Pending Offer': 'warning', Generated: 'default', Sent: 'warning', Accepted: 'success', Rejected: 'danger', Expired: 'danger', Closed: 'neutral' } as const;
+const OFFER_STATUSES = ['Draft', 'Pending Offer', 'Generated', 'Sent', 'Negotiating', 'Accepted', 'Rejected', 'Expired', 'Closed'];
+const OFFER_TONES = { Draft: 'neutral', 'Pending Offer': 'warning', Generated: 'default', Sent: 'warning', Negotiating: 'warning', Accepted: 'success', Rejected: 'danger', Expired: 'danger', Closed: 'neutral' } as const;
 const getOfferStatus = (o: OfferRow) => o.status;
 const OFFER_FILTERS: FilterDef<OfferRow>[] = [
   { key: 'month', label: 'Months', get: (o) => monthKey(o.createdAt), format: formatMonthKey, sort: 'desc' },
@@ -65,17 +66,34 @@ export default function OfferLetterTab() {
   // which case the list (which shows its status) is what HR came for.
   const preselect = useCandidateIdParam();
   const employeeTypes = useEmployeeTypes();
-  const [templates, setTemplates] = useState<TemplateOption[]>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({
     candidateId: preselect, offerTemplateId: '', proposedSalary: '', joiningDate: '',
     employmentType: '', probationMonths: '6', remarks: '',
   });
   const [submitting, setSubmitting] = useState(false);
+  // The offer goes out at the applicant's own (negotiated) draft CTC — show it in the form.
+  useEffect(() => {
+    if (!form.candidateId) return;
+    let alive = true;
+    fetch(`/api/recruitment/candidates/${form.candidateId}/salary`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { totals?: { annualCtc: number } | null } | null) => {
+        const ctc = j?.totals?.annualCtc;
+        if (alive && ctc) setForm((f) => ({ ...f, proposedSalary: String(ctc) }));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [form.candidateId]);
   const [pdfBusy, setPdfBusy] = useState<number | null>(null);
   // Send failed because the email could not go out — offer to record it as sent by hand.
   const [manualSend, setManualSend] = useState<{ id: number; reason: string } | null>(null);
   const [sendingId, setSendingId] = useState<number | null>(null);
+  // Salary negotiation after release: the applicant's draft salary + Re-offer.
+  const [negotiating, setNegotiating] = useState<OfferRow | null>(null);
+  const [reoffering, setReoffering] = useState(false);
 
   const fetchOffers = useCallback(async () => {
     setLoading(true);
@@ -97,12 +115,7 @@ export default function OfferLetterTab() {
     fetchOffers().then((list) => {
       if (preselect && !list.some((o) => String(o.candidate?.id) === preselect)) setFormOpen(true);
     });
-    fetch('/api/masters/offer-templates?limit=50')
-      .then((r) => r.json())
-      .then((tpls) => setTemplates(tpls?.data ?? []));
   }, [fetchOffers, preselect]);
-
-  const templateOptions = templates.map((t) => ({ label: t.templateName, value: t.id }));
 
   const submit = async () => {
     if (!form.candidateId || !form.proposedSalary || !form.joiningDate || !form.employmentType) {
@@ -173,6 +186,26 @@ export default function OfferLetterTab() {
     }
   };
 
+  const reoffer = async (row: OfferRow) => {
+    setReoffering(true);
+    try {
+      const res = await fetch(`/api/recruitment/offer-letters/${row.id}/reoffer`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Could not re-offer');
+      toast.success(
+        json.status === 'Draft'
+          ? `Re-offer v${json.version} (${json.offerNo}) sent for approval — generate it once approved.`
+          : `Re-offer v${json.version} (${json.offerNo}) ready — generate and send it.`
+      );
+      setNegotiating(null);
+      await fetchOffers();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not re-offer');
+    } finally {
+      setReoffering(false);
+    }
+  };
+
   // Emails the letter (PDF attached); the offer becomes Sent only if the email went out.
   const sendOffer = async (id: number, skipEmail = false) => {
     setSendingId(id);
@@ -215,7 +248,7 @@ export default function OfferLetterTab() {
   };
 
   const columns: Column<OfferRow>[] = [
-    { key: 'offerNo', label: 'Offer No', className: 'font-medium' },
+    { key: 'offerNo', label: 'Offer No', className: 'font-medium', render: (row) => <>{row.offerNo}{row.version && row.version > 1 ? <span className="ml-1 text-xs" style={{ color: 'var(--text-muted)' }}>v{row.version}</span> : null}</> },
     { key: 'candidate', label: 'Candidate', render: (row) => `${row.candidate?.firstName} ${row.candidate?.lastName}` },
     {
       key: 'status', label: 'Status',
@@ -231,10 +264,14 @@ export default function OfferLetterTab() {
           {row.status === 'Sent' && (
             <>
               <ActionChip tone="success" onClick={() => void updateStatus(row.id, 'Accepted')}>Accept</ActionChip>
+              <ActionChip tone="warning" onClick={() => void updateStatus(row.id, 'Negotiating')}>Negotiating</ActionChip>
               <ActionChip tone="danger" onClick={() => void updateStatus(row.id, 'Rejected')}>Reject</ActionChip>
             </>
           )}
-          {row.status !== 'Generated' && row.status !== 'Sent' && <span style={{ color: 'var(--text-muted)' }}>—</span>}
+          {(row.status === 'Negotiating' || row.status === 'Rejected' || row.status === 'Expired') && (
+            <ActionChip tone="warning" onClick={() => setNegotiating(row)}>Salary &amp; Re-offer</ActionChip>
+          )}
+          {!['Generated', 'Sent', 'Negotiating', 'Rejected', 'Expired'].includes(row.status) && <span style={{ color: 'var(--text-muted)' }}>—</span>}
         </div>
       ),
     },
@@ -285,10 +322,8 @@ export default function OfferLetterTab() {
                 <CandidateChooser value={form.candidateId} onChange={(id) => setForm({ ...form, candidateId: id })} />
               </div>
               {form.candidateId && <>
-              <div>
-                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Offer Template</label>
-                <SearchableSelect value={form.offerTemplateId} options={templateOptions} onChange={(v) => setForm({ ...form, offerTemplateId: String(v) })} placeholder="Select template (optional)" />
-              </div>
+              {/* The offer letter's wording — per designation — comes from Masters → Communication →
+                  Document Templates; the old Offer Template picker never changed the letter and is gone. */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Proposed Salary (CTC) *</label>
@@ -323,6 +358,29 @@ export default function OfferLetterTab() {
             </div>
           </div>
         </div>
+      )}
+      {negotiating && (
+        <OverlayModal
+          open
+          size="xl"
+          title={`Negotiation — ${negotiating.candidate.firstName} ${negotiating.candidate.lastName} (${negotiating.offerNo})`}
+          onClose={() => setNegotiating(null)}
+          footer={
+            <div className="flex w-full items-center justify-between gap-2">
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                Change the salary as agreed, then Re-offer: a new version goes for approval (or straight to Generate when the Offer flow is blocked).
+              </span>
+              <div className="flex gap-2">
+                <Button type="button" onClick={() => setNegotiating(null)}>Close</Button>
+                <Button type="button" variant="primary" loading={reoffering} onClick={() => void reoffer(negotiating)}>Re-offer</Button>
+              </div>
+            </div>
+          }
+        >
+          <div className="pb-2">
+            <CandidateSalaryPanel candidateId={negotiating.candidate.id} />
+          </div>
+        </OverlayModal>
       )}
       <ConfirmDialog
         title="Offer email not sent"

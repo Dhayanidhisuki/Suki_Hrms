@@ -2,8 +2,11 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf
 import { prisma } from '@/lib/prisma';
 import type { PlatformActor } from '@/lib/platform/contracts';
 import { ensureDocumentType, indexGeneratedPdf } from '@/lib/platform/document/index-document';
-import { loadKunFnfStatement, readKunLogoBytes, type KunFnfStatement } from '@/lib/fnf/kun-statement';
+import { loadKunFnfStatement, type KunFnfStatement } from '@/lib/fnf/kun-statement';
 import { stampDeterministicMetadata } from '@/lib/pdf-metadata';
+import { embedCompanyLogo, pdfSafe } from '@/lib/letter-template';
+import { loadFormView } from '@/lib/doc-templates/templates';
+import type { FormSettings } from '@/lib/doc-templates/form-settings';
 import { fillDocumentTemplate } from '@/lib/document-template-fill';
 
 const BLACK = rgb(0.15, 0.15, 0.15);
@@ -46,7 +49,7 @@ export async function generateFnfStatementPdf(settlementId: number): Promise<Uin
  * DB loader so document-template uploads can sit under the same layout (and
  * so a sample statement can be rendered without a real settlement row).
  */
-export async function renderFnfStatementPdf(stmt: KunFnfStatement): Promise<Uint8Array> {
+export async function renderFnfStatementPdf(stmt: KunFnfStatement, opts: { settings?: FormSettings | null } = {}): Promise<Uint8Array> {
   // The company's own statement design with fields (Admin → Document Templates), filled.
   if (stmt.companyId) {
     const amt = (n: number | null | undefined) => (n == null ? '-' : money(n));
@@ -110,8 +113,10 @@ export async function renderFnfStatementPdf(stmt: KunFnfStatement): Promise<Uint
   const page = doc.addPage([595.28, 841.89]);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const logoBytes = await readKunLogoBytes();
-  const logoImg = logoBytes ? await doc.embedPng(logoBytes) : null;
+  const logoImg = await embedCompanyLogo(doc, stmt.companyId);
+  // The company's form settings (Document Templates → Full and final statement).
+  const v = await loadFormView(stmt.companyId, 'FNF_STATEMENT', opts.settings);
+  const T = (label: string) => pdfSafe(v.label(label));
 
   let y = 812;
   const hHeader = 52;
@@ -126,15 +131,15 @@ export async function renderFnfStatementPdf(stmt: KunFnfStatement): Promise<Uint
   });
   page.drawText(stmt.companyName, { x: L + 8, y: y - 18, size: 16, font: bold, color: BLACK });
   page.drawText(stmt.companyAddress, { x: L + 8, y: y - 32, size: 8, font, color: MUTED });
-  page.drawText(stmt.title, { x: L + 8, y: y - 46, size: 11, font: bold, color: BLACK });
+  page.drawText(pdfSafe(v.title(stmt.title)), { x: L + 8, y: y - 46, size: 11, font: bold, color: BLACK });
   y -= hHeader;
 
   const infoTop = y;
   const info = [
-    ['Name of the employee', stmt.employeeName, 'F & F Date', stmt.fnfDate],
-    ['Emp ID', stmt.employeeCode, 'Resignation Date', stmt.resignationDate],
-    ['Designation', stmt.designation, 'Date of Joining', stmt.joinDate],
-    ['Department', stmt.department, 'Date of Leaving', stmt.leavingDate],
+    [T('Name of the employee'), stmt.employeeName, T('F & F Date'), stmt.fnfDate],
+    [T('Emp ID'), stmt.employeeCode, T('Resignation Date'), stmt.resignationDate],
+    [T('Designation'), stmt.designation, T('Date of Joining'), stmt.joinDate],
+    [T('Department'), stmt.department, T('Date of Leaving'), stmt.leavingDate],
   ];
   const infoH = 15 * info.length;
   for (const [l1, v1, l2, v2] of info) {
@@ -162,81 +167,92 @@ export async function renderFnfStatementPdf(stmt: KunFnfStatement): Promise<Uint
     });
   }
 
-  band(page, bold, y, 16, 'Salary Particulars', `For the Month    ${stmt.salaryMonth}`);
+  band(page, bold, y, 16, T('Salary Particulars'), `For the Month    ${stmt.salaryMonth}`);
   y -= 16;
 
   rowBox(page, y, 14);
   vline(page, C.c, y, 14);
   vline(page, C.d, y, 14);
-  left(page, font, 'Total Days in the Month', C.b + 4, y - 10, 8, MUTED, C.c);
+  left(page, font, T('Total Days in the Month'), C.b + 4, y - 10, 8, MUTED, C.c);
   left(page, bold, String(stmt.totalDays), C.c + 4, y - 10, 8, BLACK, C.d);
-  left(page, font, 'Paid days', C.d + 4, y - 10, 8, MUTED, C.e);
+  left(page, font, T('Paid days'), C.d + 4, y - 10, 8, MUTED, C.e);
   left(page, bold, String(stmt.paidDays), C.e + 4, y - 10, 8, BLACK, C.f);
   y -= 14;
 
-  headAmt(page, bold, y, 'Earnings', 'Actual', 'Earned');
+  headAmt(page, bold, y, T('Earnings'), T('Actual'), T('Earned'));
   y -= 14;
   for (const r of stmt.earnings) {
     amtRow(page, font, bold, y, r.label, r.actual, r.earned, false, false);
     y -= 14;
   }
-  amtRow(page, font, bold, y, 'Total', stmt.earningTotalActual, stmt.earningTotalEarned, true, false);
+  amtRow(page, font, bold, y, T('Total'), stmt.earningTotalActual, stmt.earningTotalEarned, true, false);
   y -= 14;
 
-  band(page, bold, y, 16, 'Less Deductions (-)', '');
+  band(page, bold, y, 16, T('Less Deductions (-)'), '');
   y -= 16;
   for (const r of stmt.deductions) {
     amtRow(page, font, bold, y, r.label, r.actual, r.earned, false, true);
     y -= 14;
   }
-  amtRow(page, font, bold, y, 'Total Deductions', stmt.deductionTotalActual, stmt.deductionTotalEarned, true, true);
+  amtRow(page, font, bold, y, T('Total Deductions'), stmt.deductionTotalActual, stmt.deductionTotalEarned, true, true);
   y -= 14;
-  amtRow(page, font, bold, y, 'Net Salary (For Current Month)', stmt.netSalaryActual, stmt.netSalaryEarned, true, false, stmt.salaryStatus);
+  amtRow(page, font, bold, y, T('Net Salary (For Current Month)'), stmt.netSalaryActual, stmt.netSalaryEarned, true, false, stmt.salaryStatus);
   y -= 14;
 
-  band(page, bold, y, 16, 'Other Earnings', '');
+  band(page, bold, y, 16, T('Other Earnings'), '');
   y -= 16;
-  headAmt(page, bold, y, '', 'Eligibility Period', '');
+  headAmt(page, bold, y, '', T('Eligibility Period'), '');
   y -= 14;
 
-  otherRow(page, font, bold, y, 'Earned Leave Encashment (Days)', String(stmt.leaveDays || '-'), stmt.leaveAmount, '');
+  // Optional rows the company can hide; the totals below still include every amount.
+  if (v.shows('Earned Leave Encashment (Days)')) {
+    otherRow(page, font, bold, y, T('Earned Leave Encashment (Days)'), String(stmt.leaveDays || '-'), stmt.leaveAmount, '');
+    y -= 14;
+  }
+  if (v.shows('Gratuity (Eligible)')) {
+    otherRow(page, font, bold, y, T('Gratuity (Eligible)'), stmt.gratuityPeriod || '-', stmt.gratuityAmount, stmt.gratuityRemark);
+    y -= 14;
+  }
+  if (v.shows('Incentives')) {
+    otherRow(
+      page,
+      font,
+      bold,
+      y,
+      T('Incentives'),
+      stmt.incentiveActual != null ? money(stmt.incentiveActual) : '-',
+      stmt.incentiveEarned,
+      stmt.incentiveRemark,
+    );
+    y -= 14;
+  }
+  if (v.shows('Bonus')) {
+    otherRow(page, font, bold, y, T('Bonus'), stmt.bonusPeriod, stmt.bonusAmount, '');
+    y -= 14;
+  }
+  otherRow(page, font, bold, y, T('Total'), '', stmt.otherTotal, '', true);
   y -= 14;
-  otherRow(page, font, bold, y, 'Gratutity (Eligible)', stmt.gratuityPeriod || '-', stmt.gratuityAmount, stmt.gratuityRemark);
-  y -= 14;
-  otherRow(
-    page,
-    font,
-    bold,
-    y,
-    'Incentives',
-    stmt.incentiveActual != null ? money(stmt.incentiveActual) : '-',
-    stmt.incentiveEarned,
-    stmt.incentiveRemark,
-  );
-  y -= 14;
-  otherRow(page, font, bold, y, 'Bonus', stmt.bonusPeriod, stmt.bonusAmount, '');
-  y -= 14;
-  otherRow(page, font, bold, y, 'Total', '', stmt.otherTotal, '', true);
-  y -= 14;
-  otherRow(page, font, bold, y, 'Net Payable (Rs)', '', stmt.netPayable, stmt.netStatus, true);
+  otherRow(page, font, bold, y, T('Net Payable (Rs)'), '', stmt.netPayable, stmt.netStatus, true);
   y -= 14;
 
-  const wordsH = 22;
-  rowBox(page, y, wordsH);
-  vline(page, C.c, y, wordsH);
-  left(page, bold, 'Amount in Words', C.b + 4, y - 13, 8, BLACK);
-  wrap(page, font, stmt.amountInWords, C.c + 4, y - 13, 8, R - C.c - 10);
-  y -= wordsH;
+  if (v.shows('Amount in Words')) {
+    const wordsH = 22;
+    rowBox(page, y, wordsH);
+    vline(page, C.c, y, wordsH);
+    left(page, bold, T('Amount in Words'), C.b + 4, y - 13, 8, BLACK);
+    wrap(page, font, stmt.amountInWords, C.c + 4, y - 13, 8, R - C.c - 10);
+    y -= wordsH;
+  }
 
   const signH = 36;
   rowBox(page, y, signH);
   const signW = (R - L) / 4;
   for (let i = 1; i < 4; i++) vline(page, L + signW * i, y, signH);
   const roles: [string, string][] = [
-    ['Prepared By', 'EXECUTIVE - HR'],
-    ['Verified By', 'MANAGER - HR & ADMIN'],
-    ['Approval 1', 'CEO'],
-    ['Approval 2', 'FINANCE - HEAD'],
+    [T('Prepared By'), T('EXECUTIVE - HR')],
+    [T('Verified By'), T('MANAGER - HR & ADMIN')],
+    [T('Approval 1'), T('CEO')],
+    [T('Approval 2'), T('FINANCE - HEAD')],
   ];
   roles.forEach((r, i) => {
     const x = L + signW * i + 6;
@@ -245,25 +261,34 @@ export async function renderFnfStatementPdf(stmt: KunFnfStatement): Promise<Uint
   });
   y -= signH;
 
-  band(page, bold, y, 16, 'Declaration', '');
-  y -= 16;
-  const declH = 28;
-  rowBox(page, y, declH);
-  wrap(
-    page,
-    font,
-    'I have received full and final settlement of my account with the Company and confirm that all dues to me from the Company are cleared.',
-    L + 6,
-    y - 12,
-    8,
-    R - L - 12,
-  );
-  y -= declH;
+  if (v.note) {
+    const noteH = 28;
+    rowBox(page, y, noteH);
+    wrap(page, font, pdfSafe(v.note), L + 6, y - 12, 8, R - L - 12);
+    y -= noteH;
+  }
+
+  if (v.shows('Declaration')) {
+    band(page, bold, y, 16, T('Declaration'), '');
+    y -= 16;
+    const declH = 28;
+    rowBox(page, y, declH);
+    wrap(
+      page,
+      font,
+      'I have received full and final settlement of my account with the Company and confirm that all dues to me from the Company are cleared.',
+      L + 6,
+      y - 12,
+      8,
+      R - L - 12,
+    );
+    y -= declH;
+  }
 
   const footH = 28;
   rowBox(page, y, footH);
   vline(page, C.d, y, footH);
-  left(page, font, 'Employee Signature', C.b + 4, y - 18, 8, BLACK);
+  left(page, font, T('Employee Signature'), C.b + 4, y - 18, 8, BLACK);
   page.drawLine({ start: { x: C.b + 108, y: y - 20 }, end: { x: C.d - 10, y: y - 20 }, thickness: 0.5, color: LINE });
   left(page, font, 'Date:', C.d + 6, y - 18, 8, BLACK);
   page.drawLine({ start: { x: C.d + 36, y: y - 20 }, end: { x: R - 10, y: y - 20 }, thickness: 0.5, color: LINE });

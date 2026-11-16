@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { decryptResult, encryptArgs } from './fieldEncryption';
 import { initAutoAudit, recordWrite } from './audit/autoAudit';
+import { withDbRetry } from './dbRetry';
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -25,9 +26,20 @@ function createClient() {
   const client = base.$extends({
     name: 'field-encryption',
     query: {
-      async $allOperations({ model, operation, args, query }) {
+      async $allOperations(params) {
+        const { model, operation, args, query } = params;
         encryptArgs(model, operation, args);
-        const result = decryptResult(await query(args));
+        // A short network stall (VPN / Wi-Fi) fails a query before it reaches the server —
+        // retry those (src/lib/dbRetry.ts). Not inside a transaction: there the connection
+        // belongs to the transaction, so the caller's own error handling decides.
+        const inTransaction = Boolean((params as { __internalParams?: { transaction?: unknown } }).__internalParams?.transaction);
+        const raw = inTransaction
+          ? await query(args)
+          : await withDbRetry(() => query(args), {
+              onRetry: (err, n) =>
+                console.warn(`[prisma] ${model ?? ''}.${operation}: database not reachable (${(err as { code?: string }).code}) — retry ${n}`),
+            });
+        const result = decryptResult(raw);
         await recordWrite(model, operation, args, result);
         return result;
       },

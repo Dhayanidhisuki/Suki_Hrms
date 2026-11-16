@@ -25,6 +25,7 @@ interface ProcessLevel {
   mandatory: boolean;
   weightage: number;
   passScore?: number | null;
+  salaryNegotiationAllowed?: boolean;
   interviewLevel?: InterviewLevelOpt;
   interviewType?: InterviewTypeOpt;
 }
@@ -134,6 +135,7 @@ export default function InterviewProcessPage() {
         mandatory: l.mandatory,
         weightage: l.weightage,
         passScore: l.passScore ?? 100 - l.weightage,
+        salaryNegotiationAllowed: Boolean(l.salaryNegotiationAllowed),
       })) as unknown as FieldValue,
     });
     setFormOpen(true);
@@ -153,6 +155,7 @@ export default function InterviewProcessPage() {
         sequence: Number(l.sequence || 1),
         mandatory: Boolean(l.mandatory ?? true),
         weightage: Number(l.weightage || 0),
+        salaryNegotiationAllowed: Boolean(l.salaryNegotiationAllowed),
       }));
     const totalWeightage = levels.reduce((s, l) => s + l.weightage, 0);
     if (levels.length && Math.round(totalWeightage) !== 100) {
@@ -248,7 +251,7 @@ export default function InterviewProcessPage() {
       label: 'Interview Levels',
       type: 'repeater',
       span: 'full',
-      helpText: "Each round's Weightage % must add up to 100% across all rounds.",
+      helpText: "Each round's Weightage % must add up to 100% across all rounds. Tick Salary negotiation on the rounds where the interviewer may change the applicant's salary.",
       repeaterConfig: {
         addLabel: 'Add Level',
         columns: [
@@ -257,6 +260,7 @@ export default function InterviewProcessPage() {
           { name: 'sequence', label: 'Seq', type: 'number', hidden: true },
           { name: 'weightage', label: 'Weightage %', type: 'number', required: true },
           { name: 'passScore', label: 'Pass %', type: 'number', disabled: true, helpText: '100 − Weightage' },
+          { name: 'salaryNegotiationAllowed', label: 'Salary negotiation', type: 'checkbox', defaultValue: false, helpText: 'Whoever takes this round may change the applicant’s draft salary' },
           { name: 'mandatory', label: 'Mandatory', type: 'checkbox', defaultValue: true, hidden: true },
           { name: 'interviewLevelId', label: 'Level record', type: 'number', hidden: true },
         ],

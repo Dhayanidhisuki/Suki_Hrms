@@ -279,8 +279,8 @@ export default function Topbar({ onMenuClick, chatOpen, chatUnread, onChatToggle
                 type="button"
                 onClick={async () => {
                   clearCurrentUser();
-                  // Ends this user's sessions on every device and signs out every open tab.
-                  await signOutEverywhere("everywhere");
+                  // Signs out this browser (every open tab of it) — not other people / devices on the same login.
+                  await signOutEverywhere("device");
                 }}
                 className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-xs font-bold text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950/30"
               >

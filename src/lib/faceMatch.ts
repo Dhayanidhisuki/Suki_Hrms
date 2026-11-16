@@ -346,6 +346,7 @@ export const PHOTO_CHECK_LABEL: Record<string, string> = {
   small: 'Face too small in the photo to check',
   noprofile: 'No face photos or usable profile photo to compare with',
   error: 'Photo could not be checked',
+  fingerprint: 'Verified by fingerprint on the registered phone (no photo)',
 };
 
 /** Punches are refused on a failed face check unless FACE_PUNCH_ENFORCE=off (then HR only sees a warning). */

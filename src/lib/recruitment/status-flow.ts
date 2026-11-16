@@ -4,14 +4,16 @@
  * (skipping the approval chain) or an Accepted appointment back to Draft.
  */
 
-export const OFFER_STATUSES = ['Draft', 'Pending Offer', 'Generated', 'Sent', 'Accepted', 'Rejected', 'Expired', 'Closed'] as const;
+export const OFFER_STATUSES = ['Draft', 'Pending Offer', 'Generated', 'Sent', 'Negotiating', 'Accepted', 'Rejected', 'Expired', 'Closed'] as const;
 
 /** Moves the PATCH route accepts. Draft → Pending Offer / Rejected is the approval chain's; → Sent is the send action's. */
 export const OFFER_TRANSITIONS: Record<string, string[]> = {
   Draft: [],
   'Pending Offer': ['Closed'],
   Generated: ['Closed'],
-  Sent: ['Accepted', 'Rejected', 'Expired', 'Closed'],
+  Sent: ['Accepted', 'Negotiating', 'Rejected', 'Expired', 'Closed'],
+  // Applicant negotiating after release: HR changes the draft salary, then Re-offer (a new version).
+  Negotiating: ['Rejected', 'Closed'],
   Accepted: ['Rejected', 'Closed'],
   Rejected: ['Closed'],
   Expired: ['Closed'],

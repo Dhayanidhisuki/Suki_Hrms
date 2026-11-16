@@ -12,6 +12,7 @@ import { formatDate } from '@/lib/format-date';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import DateInput from '@/components/ui/DateInput';
 import { useEmployeeTypes } from '@/components/recruitment/useEmployeeTypes';
+import OpeningEditorModal from '@/components/recruitment/OpeningEditorModal';
 import { useDepartmentDesignations } from '@/components/recruitment/useDepartmentDesignations';
 
 interface JdOption {
@@ -34,21 +35,25 @@ interface JobPosting {
   department: { id: number; name: string } | null;
   designation: { id: number; name: string } | null;
   jobDescription: { id: number; jdCode: string; title: string } | null;
+  subDepartment: { id: number; name: string } | null;
+  source: string;
   _count?: { candidates: number };
 }
 
 const labelClass = 'mb-1 block text-xs font-medium';
 
-// JobPosting.status: new postings are Open; the hiring approval queue works on Pending / Rejected.
-const POSTING_STATUSES = ['Open', 'Pending', 'Rejected'];
-const POSTING_TONES = { Open: 'success', Pending: 'warning', Rejected: 'danger' } as const;
+// JobPosting.status: Draft (auto openings, or tied to a sub-department) -> HR completes and publishes -> Open.
+// On Hold = a replacement whose employee came back with applicants already in; Filled closes itself.
+const POSTING_STATUSES = ['Draft', 'Open', 'OnHold', 'Pending', 'Filled', 'Cancelled', 'Rejected'];
+const POSTING_TONES = { Draft: 'warning', Open: 'success', OnHold: 'warning', Pending: 'warning', Filled: 'default', Cancelled: 'neutral', Rejected: 'danger' } as const;
+const STATUS_LABEL: Record<string, string> = { OnHold: 'On Hold' };
 const getPostingStatus = (p: JobPosting) => p.status;
 
 export default function JobPostingsPage() {
   const toast = useToast();
   const [records, setRecords] = useState<JobPosting[]>([]);
   // Server-paged + server-filtered (`status` param), so the pills carry no counts.
-  const tabs = useStatusTabs(records, getPostingStatus, { statuses: POSTING_STATUSES, tones: POSTING_TONES, includeUnknown: false, hideCounts: true });
+  const tabs = useStatusTabs(records, getPostingStatus, { statuses: POSTING_STATUSES, labels: STATUS_LABEL, tones: POSTING_TONES, includeUnknown: false, hideCounts: true });
   // The hook lower-cases its value; the API matches the stored casing.
   const status = POSTING_STATUSES.find((s) => s.toLowerCase() === tabs.value) ?? '';
   const [loading, setLoading] = useState(true);
@@ -60,6 +65,7 @@ export default function JobPostingsPage() {
   const [jdOptions, setJdOptions] = useState<JdOption[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [editId, setEditId] = useState<number | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -90,8 +96,20 @@ export default function JobPostingsPage() {
 
   const columns: Column<JobPosting>[] = [
     { key: 'jobCode', label: 'Job ID', render: (row) => row.jobCode ?? '—' },
-    { key: 'title', label: 'Title', className: 'font-medium' },
+    {
+      key: 'title',
+      label: 'Title',
+      className: 'font-medium',
+      render: (row) => (
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          {row.title}
+          {row.source === 'Auto' && <StatusBadge tone="accent">Auto</StatusBadge>}
+          {row.source === 'Replacement' && <StatusBadge tone="accent">Replacement</StatusBadge>}
+        </span>
+      ),
+    },
     { key: 'department', label: 'Department', render: (row) => row.department?.name ?? '—' },
+    { key: 'subDepartment', label: 'Sub Department', render: (row) => row.subDepartment?.name ?? '—' },
     { key: 'designation', label: 'Designation', render: (row) => row.designation?.name ?? '—' },
     {
       key: 'employmentType',
@@ -110,7 +128,15 @@ export default function JobPostingsPage() {
       label: 'Attached JD',
       render: (row) => (row.jobDescription ? `${row.jobDescription.jdCode} — ${row.jobDescription.title}` : '—'),
     },
-    { key: 'status', label: 'Status', render: (row) => <StatusBadge tone={statusTone(row.status)} dot>{row.status}</StatusBadge> },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (row) => (
+        <StatusBadge tone={row.status === 'Filled' ? 'accent' : (POSTING_TONES[row.status as keyof typeof POSTING_TONES] ?? statusTone(row.status)) as 'warning'} dot>
+          {STATUS_LABEL[row.status] ?? row.status}
+        </StatusBadge>
+      ),
+    },
     { key: 'createdAt', label: 'Created', render: (row) => formatDate(row.createdAt) },
   ];
 
@@ -150,17 +176,36 @@ export default function JobPostingsPage() {
           </div>
         }
         onDelete={(row) => setDeleteId(row.id)}
+        onRowClick={(row) => setEditId(row.id)}
+        renderRowActions={(row) =>
+          row.status === 'Draft' || row.status === 'OnHold' ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setEditId(row.id);
+              }}
+              className="mr-3 text-xs font-medium hover:underline"
+              style={{ color: 'var(--primary)' }}
+            >
+              Complete &amp; publish
+            </button>
+          ) : null
+        }
         emptyMessage={status ? `No ${status} job postings.` : 'No job postings yet.'}
       />
       {modalOpen && (
         <CreatePostingModal
           onClose={() => setModalOpen(false)}
-          onSaved={() => {
+          onSaved={(created) => {
             setModalOpen(false);
             fetchData();
+            // Tied to a sub-department -> a Draft: carry straight on to JD, salary and Publish.
+            if (created?.status === 'Draft') setEditId(created.id);
           }}
         />
       )}
+      {editId !== null && <OpeningEditorModal openingId={editId} onClose={() => setEditId(null)} onSaved={fetchData} />}
       <ConfirmDialog
         title="Delete Job Posting"
         message="Remove this posting? The attached JD is not deleted."
@@ -184,10 +229,11 @@ const toOptions = (j: unknown): Option[] =>
   });
 
 /** Post a job directly: its own department, designation, employee type (Intern for an internship) and details. */
-function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved: (created?: { id: number; status: string }) => void }) {
   const [form, setForm] = useState({
     title: '',
     departmentId: '' as string | number | '',
+    subDepartmentId: '' as string | number | '',
     designationId: '' as string | number | '',
     employmentType: '' as string | number | '',
     vacancies: '1',
@@ -201,6 +247,7 @@ function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved
   });
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
   const [departments, setDepartments] = useState<Option[]>([]);
+  const [subDepartments, setSubDepartments] = useState<Option[]>([]);
   const [sites, setSites] = useState<Option[]>([]);
   const desig = useDepartmentDesignations(form.departmentId);
   const employeeTypes = useEmployeeTypes();
@@ -215,6 +262,17 @@ function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved
       .then((r) => r.json())
       .then((json: { data?: JdOption[] }) => setJds(json.data ?? []));
   }, []);
+
+  useEffect(() => {
+    // No department: the select is disabled, and choosing one reloads this list.
+    if (!form.departmentId) return;
+    fetch(`/api/masters/sub-departments?departmentId=${form.departmentId}&limit=100&status=active`)
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((j: { data?: { id: number; name: string; vacant?: number; sanctionedHeadcount?: number | null }[] }) =>
+        setSubDepartments((j.data ?? []).map((sd) => ({ value: sd.id, label: sd.sanctionedHeadcount != null ? `${sd.name} (vacant ${sd.vacant ?? 0})` : sd.name })))
+      )
+      .catch(() => setSubDepartments([]));
+  }, [form.departmentId]);
 
   const isIntern = /\bintern(ship)?\b/i.test(String(form.employmentType));
 
@@ -233,6 +291,7 @@ function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved
         body: JSON.stringify({
           title: form.title.trim(),
           departmentId: Number(form.departmentId),
+          subDepartmentId: form.subDepartmentId ? Number(form.subDepartmentId) : undefined,
           designationId: Number(form.designationId),
           employmentType: String(form.employmentType),
           vacancies: num(form.vacancies) ?? 1,
@@ -247,7 +306,7 @@ function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Save failed');
-      onSaved();
+      onSaved({ id: json.id, status: json.status });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Save failed');
     } finally {
@@ -284,7 +343,20 @@ function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved
             <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
               Department <span style={{ color: 'var(--color-danger)' }}>*</span>
             </label>
-            <SearchableSelect value={form.departmentId} options={departments} onChange={(v) => set({ departmentId: v, designationId: '' })} placeholder="Select department" />
+            <SearchableSelect value={form.departmentId} options={departments} onChange={(v) => set({ departmentId: v, subDepartmentId: '', designationId: '' })} placeholder="Select department" />
+          </div>
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Sub Department</label>
+            <SearchableSelect
+              value={form.subDepartmentId}
+              options={[{ label: 'None', value: '' }, ...subDepartments]}
+              onChange={(v) => set({ subDepartmentId: v })}
+              placeholder={form.departmentId ? 'Select sub department' : 'Choose the department first'}
+              disabled={!form.departmentId}
+            />
+            <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+              Counts against its headcount: saved as a draft, then set the JD and salary and publish.
+            </p>
           </div>
           <div>
             <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>

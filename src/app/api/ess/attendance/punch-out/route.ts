@@ -4,16 +4,18 @@
  * Counterpart to POST /api/ess/attendance/punch-in — see that route's
  * header comment for the shared design (gating, validation, merge).
  *
- * body: { photo, latitude, longitude } — all three required.
+ * body: { latitude, longitude } plus { photo } (face) OR { fingerprint:
+ * { challenge, signature, deviceId } } (mobile app) — src/lib/punchProof.ts.
  */
 import { NextRequest, NextResponse, after } from 'next/server';
 import { prisma, ensureDbConnected } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { Prisma } from '@prisma/client';
-import { isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight, checkPunchGeofence, validatePunchBody } from '@/lib/attendancePunch';
+import { isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight, checkPunchGeofence } from '@/lib/attendancePunch';
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
-import { checkStoredPunchPhoto, punchPhotoRejection } from '@/lib/faceMatch';
+import { checkStoredPunchPhoto } from '@/lib/faceMatch';
+import { FINGERPRINT_CHECK, validatePunchInput, verifyPunchProof, type PunchBody } from '@/lib/punchProof';
 import { refreshMonthlySummary, resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
 
 export async function POST(request: NextRequest) {
@@ -36,15 +38,13 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const body = (await request.json().catch(() => null)) as
-    | { photo?: unknown; latitude?: unknown; longitude?: unknown }
-    | null;
+  const body = (await request.json().catch(() => null)) as PunchBody | null;
   if (!body) return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
 
-  const validationError = validatePunchBody(body);
+  const validationError = validatePunchInput(body);
   if (validationError) return NextResponse.json({ error: validationError }, { status: 400 });
 
-  const { photo, latitude, longitude } = body as { photo: string; latitude: number; longitude: number };
+  const { latitude, longitude } = body as { latitude: number; longitude: number };
 
   // Employees with assigned attendance sites may punch only from within one of them.
   const outsideSite = await checkPunchGeofence(employeeId, latitude, longitude);
@@ -54,15 +54,18 @@ export async function POST(request: NextRequest) {
   const wall = istWallClock(now);
   const today = utcMidnight(wall);
 
-  // Only the account holder may punch: a different person, no face, several faces or a photo of a
-  // photo is refused here, before anything is saved (FACE_PUNCH_ENFORCE=off makes it warn-only).
-  const refused = await punchPhotoRejection(employeeId, photo);
-  if (refused) return NextResponse.json({ error: refused }, { status: 403 });
+  // Only the account holder may punch: face or fingerprint is checked here, before anything is saved.
+  const proof = await verifyPunchProof(employeeId, body);
+  if (!proof.ok) return NextResponse.json({ error: proof.error }, { status: proof.status });
 
   // First in, last out: the day keeps the earliest check-in and the latest check-out. Every punch-out
   // therefore replaces this source's previous out time (the merge also compares it with the biometric and
   // app outs). A single conditional updateMany keeps two simultaneous punches from interleaving.
-  const outData = { outTime: wall, outLatitude: latitude, outLongitude: longitude, outPhoto: photo, lastSeenAt: now };
+  // A fingerprint punch-out has no photo: clear an earlier punch-out's photo result so it isn't shown for this one.
+  const outData = {
+    outTime: wall, outLatitude: latitude, outLongitude: longitude, outPhoto: proof.photo, lastSeenAt: now,
+    ...(proof.via === 'fingerprint' ? { outPhotoCheck: FINGERPRINT_CHECK, outPhotoScore: null, outPhotoMatch: null } : {}),
+  };
   const updated = await prisma.attendanceSourceDay.updateMany({
     where: { employeeId, date: today, source: 'hrms' },
     data: outData,
@@ -95,7 +98,7 @@ export async function POST(request: NextRequest) {
   await refreshMonthlySummary(employeeId, today.getUTCFullYear(), today.getUTCMonth() + 1);
 
   // Record the check result on the day (and learn from a strong match) after the response is sent.
-  after(() => checkStoredPunchPhoto(employeeId, today, 'out').catch(() => {}));
+  if (proof.via === 'face') after(() => checkStoredPunchPhoto(employeeId, today, 'out').catch(() => {}));
 
-  return NextResponse.json({ data: { outTime: now } }, { status: 200 });
+  return NextResponse.json({ data: { outTime: now, verifiedBy: proof.via } }, { status: 200 });
 }

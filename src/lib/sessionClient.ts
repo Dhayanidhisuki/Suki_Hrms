@@ -101,14 +101,17 @@ export function isSigningOut() {
 
 /**
  * Sign out and go to the login page.
- *  - 'everywhere' (Sign Out button): revokes every session of this user on the server.
+ *  - 'device' (Sign Out button): this browser only — its cookie and location
+ *    pass are cleared. Other people / devices signed in with the same login
+ *    keep working (a shared HR login was signing everyone out mid-work).
+ *  - 'everywhere': revokes every session of this user on the server.
  *  - 'browser' (idle timeout, reopened tab): clears this browser's cookie only.
  */
-export async function signOut(mode: 'everywhere' | 'browser', reason?: 'expired') {
+export async function signOut(mode: 'device' | 'everywhere' | 'browser', reason?: 'expired') {
   if (leaving) return;
   leaving = true;
   try {
-    await fetch(mode === 'everywhere' ? '/api/auth/logout' : '/api/auth/logout?scope=browser', { method: 'POST' });
+    await fetch(mode === 'everywhere' ? '/api/auth/logout' : `/api/auth/logout?scope=${mode}`, { method: 'POST' });
   } catch { /* still leave */ }
   clearTabMarker();
   broadcast('signed-out');

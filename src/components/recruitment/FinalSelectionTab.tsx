@@ -67,6 +67,21 @@ function FinalSelectionInner({ candidateId, onDone }: { candidateId: string; onD
   const [managers, setManagers] = useState<ManagerOption[]>([]);
   const [form, setForm] = useState(() => blank(candidateId));
   const [submitting, setSubmitting] = useState(false);
+  // Start from the applicant's own (negotiated) draft salary — its annual CTC is what the offer carries.
+  useEffect(() => {
+    if (!form.candidateId) return;
+    let alive = true;
+    fetch(`/api/recruitment/candidates/${form.candidateId}/salary`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { totals?: { annualCtc: number } | null } | null) => {
+        const ctc = j?.totals?.annualCtc;
+        if (alive && ctc) setForm((f) => (f.proposedSalary === '' ? { ...f, proposedSalary: String(ctc) } : f));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [form.candidateId]);
   const [units, setUnits] = useState<UnitOption[]>([]);
   const [eligibility, setEligibility] = useState<Eligibility | null>(null);
   const [checked, setChecked] = useState(false);

@@ -86,7 +86,8 @@ export default function FnFKunStatement({ statement }: { statement: KunFnfStatem
             <td className={td}>F &amp; F Date</td>
             <td className={`${td} font-semibold`}>{statement.fnfDate}</td>
             <td className={`${td} text-center align-middle`} rowSpan={4}>
-              <img src={statement.logoSrc} alt="KUN Aerospace" className="mx-auto h-10 w-auto" />
+              {/* The company's own logo (Document Branding); none uploaded → nothing, never another company's. */}
+              {statement.logoSrc ? <img src={statement.logoSrc} alt={statement.companyName} className="mx-auto h-10 w-auto" /> : null}
             </td>
           </tr>
           <tr>

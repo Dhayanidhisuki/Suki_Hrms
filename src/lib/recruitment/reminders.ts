@@ -143,6 +143,7 @@ export function startRecruitmentScheduler(): void {
   g[GLOBAL_KEY] = true;
 
   let warned = false;
+  let openingsCheckedOn = '';
   const tick = async () => {
     try {
       const r = await runRecruitmentReminders();
@@ -153,6 +154,18 @@ export function startRecruitmentScheduler(): void {
       // e.g. the reminder table is not migrated yet — say so once, not every hour.
       if (!warned) console.error('[recruitment] reminder run failed:', e instanceof Error ? e.message : e);
       warned = true;
+    }
+    // Once a day: the auto job openings check (docs/RECRUITMENT_AUTO_OPENINGS_PLAN_2026-11-13.md).
+    const today = new Date().toISOString().slice(0, 10);
+    if (openingsCheckedOn !== today && process.env.AUTO_OPENINGS_CHECK !== 'off') {
+      openingsCheckedOn = today;
+      try {
+        const { runAutoOpeningsCheck } = await import('./auto-openings');
+        const r = await runAutoOpeningsCheck();
+        if (r.created + r.raised + r.lowered + r.cancelled > 0) console.log('[recruitment] auto openings', JSON.stringify(r));
+      } catch (e) {
+        console.error('[recruitment] auto openings check failed:', e instanceof Error ? e.message : e);
+      }
     }
   };
   setTimeout(() => void tick(), 90_000).unref?.();

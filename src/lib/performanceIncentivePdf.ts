@@ -10,6 +10,9 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import type { PerformanceIncentiveRow } from './performanceIncentiveReport';
 import { fillDocumentTemplate } from '@/lib/document-template-fill';
+import { pdfSafe } from '@/lib/letter-template';
+import { loadFormView } from '@/lib/doc-templates/templates';
+import type { FormSettings } from '@/lib/doc-templates/form-settings';
 
 const MONTH_NAMES = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -68,7 +71,8 @@ function fmt(row: PerformanceIncentiveRow, key: string, idx: number): string {
 
 export async function generatePerformanceIncentivePdf(
   rows: PerformanceIncentiveRow[],
-  meta: { companyName: string; year: number; month: number; scope: 'employee' | 'overall'; companyId?: number }
+  meta: { companyName: string; year: number; month: number; scope: 'employee' | 'overall'; companyId?: number },
+  opts: { settings?: FormSettings | null } = {},
 ): Promise<Uint8Array> {
   // The company's own register design with fields (Admin → Document Templates), filled.
   if (meta.companyId) {
@@ -91,11 +95,15 @@ export async function generatePerformanceIncentivePdf(
     );
     if (filled) return filled;
   }
+  // The company's form settings (Document Templates → Performance incentive
+  // report): title, column names, hidden columns, totals labels, note.
+  const v = await loadFormView(meta.companyId, 'INCENTIVE_REGISTER', opts.settings);
+  const cols = COLS.filter((c) => v.shows(c.label));
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
 
-  const pageWidth = COLS.reduce((sum, c) => sum + c.width, 0) + 60;
+  const pageWidth = Math.max(cols.reduce((sum, c) => sum + c.width, 0) + 60, 420);
   const pageHeight = 560;
   const marginX = 30;
   const rowHeight = 15;
@@ -105,14 +113,14 @@ export async function generatePerformanceIncentivePdf(
   let y = headerY;
 
   const drawHeader = (p: PDFPage) => {
-    p.drawText(`${meta.companyName} — PMS Incentives Register (Performance Incentive Report)`, { x: marginX, y, size: 12, font: bold, color: rgb(0.1, 0.1, 0.1) });
+    p.drawText(pdfSafe(`${meta.companyName} — ${v.title('PMS Incentives Register (Performance Incentive Report)')}`), { x: marginX, y, size: 12, font: bold, color: rgb(0.1, 0.1, 0.1) });
     y -= 16;
     const scopeLabel = meta.scope === 'employee' ? 'Employee-wise' : 'Overall';
     p.drawText(`For the month of ${MONTH_NAMES[meta.month]}-${String(meta.year).slice(-2)} · ${scopeLabel}`, { x: marginX, y, size: 9.5, font, color: rgb(0.35, 0.35, 0.35) });
     y -= 18;
     let x = marginX;
-    for (const col of COLS) {
-      p.drawText(col.label, { x, y, size: 7, font: bold, color: rgb(0.2, 0.2, 0.2) });
+    for (const col of cols) {
+      p.drawText(pdfSafe(v.label(col.label)), { x, y, size: 7, font: bold, color: rgb(0.2, 0.2, 0.2) });
       x += col.width;
     }
     y -= 3;
@@ -125,7 +133,7 @@ export async function generatePerformanceIncentivePdf(
   const writeRow = (p: PDFPage, cells: string[], f: PDFFont, size: number) => {
     let x = marginX;
     cells.forEach((text, i) => {
-      const col = COLS[i];
+      const col = cols[i];
       const maxChars = Math.floor(col.width / (size * 0.5));
       const clipped = text.length > maxChars ? text.slice(0, maxChars - 1) + '…' : text;
       const w = font.widthOfTextAtSize(clipped, size);
@@ -143,7 +151,7 @@ export async function generatePerformanceIncentivePdf(
       y = headerY;
       drawHeader(page);
     }
-    const cells = COLS.map((c) => fmt(row, c.key as string, idx));
+    const cells = cols.map((c) => pdfSafe(fmt(row, c.key as string, idx)));
     writeRow(page, cells, font, 6.5);
     totalFinal += row.finalAmount;
   });
@@ -154,8 +162,12 @@ export async function generatePerformanceIncentivePdf(
   }
   y -= 6;
   page.drawLine({ start: { x: marginX, y: y + 10 }, end: { x: pageWidth - marginX, y: y + 10 }, thickness: 0.5, color: rgb(0.6, 0.6, 0.6) });
-  page.drawText(`Total Employees: ${rows.length}`, { x: marginX, y, size: 9, font: bold, color: rgb(0.1, 0.1, 0.1) });
-  page.drawText(`Total PMS NET: ${totalFinal.toFixed(2)}`, { x: marginX + 200, y, size: 9, font: bold, color: rgb(0.1, 0.1, 0.1) });
+  page.drawText(pdfSafe(`${v.label('Total Employees')}: ${rows.length}`), { x: marginX, y, size: 9, font: bold, color: rgb(0.1, 0.1, 0.1) });
+  page.drawText(pdfSafe(`${v.label('Total PMS NET')}: ${totalFinal.toFixed(2)}`), { x: marginX + 200, y, size: 9, font: bold, color: rgb(0.1, 0.1, 0.1) });
+  if (v.note && y > 30) {
+    y -= 16;
+    page.drawText(pdfSafe(v.note).slice(0, 220), { x: marginX, y, size: 8, font, color: rgb(0.35, 0.35, 0.35) });
+  }
 
   return doc.save();
 }

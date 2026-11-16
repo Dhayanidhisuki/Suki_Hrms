@@ -392,8 +392,8 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
 
   const signOut = async () => {
     clearCurrentUser();
-    // Ends this user's sessions on every device and signs out every open tab.
-    await signOutEverywhere("everywhere");
+    // Signs out this browser (every open tab of it) — not other people / devices on the same login.
+    await signOutEverywhere("device");
   };
   const userName = me?.name || "Not signed in";
   const userRole = me?.isSuperAdmin

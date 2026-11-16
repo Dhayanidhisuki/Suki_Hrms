@@ -253,7 +253,22 @@ export async function candidateLetterSources(input: CandidateLetterInput): Promi
     out['offer.probationWords'] = probationWords(input.offer.probationMonths ?? 6);
 
     const ctc = input.offer.annualCtc;
-    if (ctc && ctc > 0) {
+    // The applicant's negotiated draft (recruitment auto openings, 2026-11-14): print its own
+    // components when the offer is at the draft's CTC, not a fresh master split.
+    const draft = await prisma.candidateSalaryDraft.findUnique({
+      where: { candidateId: input.candidateId },
+      include: { components: { include: { salaryComponent: { select: { name: true } } } } },
+    });
+    if (ctc && draft && draft.components.length && Math.round(Number(draft.annualCtc)) === Math.round(ctc)) {
+      const rows: [string, number][] = draft.components.map((c) => [c.salaryComponent.name, Number(c.amount)]);
+      if (Number(draft.employerPf) > 0) rows.push(['PF (Employer Contribution)', Number(draft.employerPf)]);
+      if (Number(draft.employerEsi) > 0) rows.push(['ESI (Employer Contribution)', Number(draft.employerEsi)]);
+      out['offer.salaryTable'] = JSON.stringify(rows.map(([name, monthly]) => [name, money(monthly), money(monthly * 12)]));
+      out['offer.monthlyCtc'] = money(Number(draft.monthlyCtc));
+      out['offer.annualCtc'] = money(Number(draft.annualCtc));
+      out['offer.monthlyGrossPlain'] = String(Math.round(Number(draft.monthlyGross)));
+      out['offer.annualCtcPlain'] = String(Math.round(ctc));
+    } else if (ctc && ctc > 0) {
       const setup = await loadSalarySetup(input.companyId);
       const b = salaryBreakup(ctc, setup.rules, setup.pf);
       out['offer.salaryTable'] = JSON.stringify(b.rows.map((r) => [r.name, money(r.monthly), money(r.yearly)]));

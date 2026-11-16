@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { capturePayslipFacts } from '@/lib/payroll/payslip-facts';
 import { calculatePayrollRun } from '@/lib/payrollCalculation';
 
 export async function POST(
@@ -51,6 +52,8 @@ export async function POST(
         data: { status: 'APPROVED', approvedAt: new Date(), approvedByUserId: userId },
       });
       approved = true;
+      // Bank account + leave balances as of approval, for the payslip (never fails the run).
+      await capturePayslipFacts(runId);
     }
   }
 

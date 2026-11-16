@@ -13,6 +13,7 @@ import type { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveActor } from '@/lib/platform/workflow/http';
+import { publishedLetterTemplate } from '@/lib/doc-templates/templates';
 import { issueHrLetter, type LetterFields, type LetterType } from '@/lib/letters/generate-letter';
 import { buildLetterFields } from '@/lib/letters/letter-input';
 import { activePlaceholderTemplate } from '@/lib/letters/letter-template-fill';
@@ -84,6 +85,8 @@ async function scope(request: NextRequest) {
 const NAME_SOURCES = new Set(['person.name', 'person.titledName', 'person.titledNameUpper']);
 
 async function assertTemplateFileAvailable(companyId: number, letterType: LetterType) {
+  // A published Document Template prints the letter; an old upload is not used.
+  if (await publishedLetterTemplate(companyId, letterType)) return;
   const template = await activePlaceholderTemplate(companyId, letterType);
   if (!template) return; // built-in layout, nothing to check
   const label = letterType.replace('_', ' ').toLowerCase();
@@ -91,7 +94,7 @@ async function assertTemplateFileAvailable(companyId: number, letterType: Letter
     await readStoredFile(template.row.filePath);
   } catch {
     throw new LetterPdfError(
-      `The ${label} template is registered but its PDF file is missing on this server (uploads/${template.row.filePath}). Re-upload it under Admin → Document Templates, or deactivate it to use the built-in layout.`,
+      `The ${label} template is registered but its PDF file is missing on this server (uploads/${template.row.filePath}). Re-upload it under Masters → Communication → Document Templates, or deactivate it to use the built-in layout.`,
       409,
     );
   }

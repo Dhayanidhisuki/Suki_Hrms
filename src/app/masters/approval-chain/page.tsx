@@ -161,7 +161,10 @@ export default function ApprovalChainConfigPage() {
     }
   };
 
-  const statusOf = (code: string) => statuses[code] ?? 'LIVE';
+  // Headcount Extension can't be Connected without an approver — with none it behaves as Blocked
+  // (no approval needed; the headcount change applies at once).
+  const statusOf = (code: string) =>
+    code === 'RECRUIT_HEADCOUNT' && !(byFlow.get(code)?.length) ? 'HOLD' : (statuses[code] ?? 'LIVE');
   const toggle = (code: string) =>
     setSelected((prev) => {
       const next = new Set(prev);
@@ -187,6 +190,8 @@ export default function ApprovalChainConfigPage() {
       if (blocked.length) {
         toast.error(`Not blocked — requests still pending: ${blocked.map((b) => `${b.label} (${b.pending})`).join(', ')}. Clear them first.`);
       }
+      const skipped: { label: string; reason: string }[] = j.skipped ?? [];
+      if (skipped.length) toast.error(`Not connected — ${skipped.map((x) => `${x.label} ${x.reason}`).join(', ')}.`);
       setSelected((prev) => {
         const next = new Set(prev);
         for (const c of updated) next.delete(c);
@@ -277,7 +282,8 @@ export default function ApprovalChainConfigPage() {
       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
         <StatusBadge tone="success">Connected</StatusBadge> the approval page shows to that flow's approvers and admin.{' '}
         <StatusBadge tone="danger">Blocked</StatusBadge> the approval page is hidden from everyone (admin too), the employee entry is hidden and no new requests can be raised; a flow with pending requests can't be blocked.{' '}
-        <span className="italic">Greyed</span> approvers are the built-in ones a flow uses until you set it.
+        <span className="italic">Greyed</span> approvers are the built-in ones a flow uses until you set it.{' '}
+        <strong>Headcount Extension</strong> is different: Connected = the extension waits for its approvers; Blocked (or no approvers) = no approval needed, it applies at once. It can only be connected once it has an approver.
       </p>
 
       {loading ? (

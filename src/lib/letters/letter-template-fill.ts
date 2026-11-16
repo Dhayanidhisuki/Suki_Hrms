@@ -10,6 +10,7 @@
 import { prisma } from '@/lib/prisma';
 import { readStoredFile } from '@/lib/file-storage';
 import { loadCompanyProfile } from '@/lib/company-profile';
+import { brandTextValues } from '@/lib/doc-templates/branding';
 import { resolveDocumentTemplate } from '@/lib/document-templates';
 import { fillTemplatePdf, logoTypeOf, placeholdersIn, scanTemplate, type LogoInput, type TemplateScan } from '@/lib/document-placeholders';
 import {
@@ -187,12 +188,21 @@ export async function activePlaceholderTemplate(companyId: number, letterType: s
   return { row, fields: fields.fields };
 }
 
-/** The company logo uploaded on Admin > Document Templates, or null. */
+/**
+ * The logo printed where an uploaded template marks one: the Document
+ * Branding logo (Masters → Communication → Document Templates → Branding),
+ * else the company logo. Null when neither is uploaded.
+ */
 export async function loadCompanyLogo(companyId: number): Promise<LogoInput | null> {
-  const c = await prisma.company.findUnique({ where: { id: companyId }, select: { logoFilePath: true } });
-  if (!c?.logoFilePath) return null;
+  const [b, c] = await Promise.all([
+    prisma.documentBranding.findUnique({ where: { companyId }, select: { logoFilePath: true, showLogo: true } }).catch(() => null),
+    prisma.company.findUnique({ where: { id: companyId }, select: { logoFilePath: true } }),
+  ]);
+  if (b && !b.showLogo) return null;
+  const filePath = b?.logoFilePath || c?.logoFilePath;
+  if (!filePath) return null;
   try {
-    const bytes = new Uint8Array(await readStoredFile(c.logoFilePath));
+    const bytes = new Uint8Array(await readStoredFile(filePath));
     const type = logoTypeOf(bytes);
     return type ? { bytes, type } : null;
   } catch {
@@ -209,10 +219,13 @@ export function logoFromDataUrl(dataUrl: string | null | undefined): LogoInput |
   return type ? { bytes, type } : null;
 }
 
-/** Prefill value for each field, from HRMS data (fixed text as set by the admin). */
-export async function prefillValues(
+/**
+ * Every source value HRMS knows for this letter, by source code (company.*,
+ * person.*, letter.*, offer.*, salary.* …). Shared by uploaded {{placeholder}}
+ * PDFs (prefillValues) and the editable Document Templates renderer.
+ */
+export async function letterSourceValues(
   companyId: number,
-  fields: TemplateField[],
   letter: LetterFields,
   opts: { referenceNo?: string; body?: string } = {}
 ): Promise<Record<string, string>> {
@@ -223,6 +236,7 @@ export async function prefillValues(
     'company.address': profile?.address ?? '',
     'company.phone': profile?.phone ?? '',
     'company.email': profile?.email ?? '',
+    ...(await brandTextValues(companyId)),
     'person.name': letter.personName ?? '',
     'person.code': letter.employeeCode ?? '',
     'person.designation': letter.designation ?? '',
@@ -255,13 +269,29 @@ export async function prefillValues(
   };
   // {{Father Name}} auto-maps to the payslip's source (same alias); in a letter it is the person's father.
   bySource['payslip.father'] ||= bySource['person.fatherName'] ?? '';
+  // Monthly CTC: the offer's breakdown total for a candidate, the salary master's for an employee.
+  bySource['salary.monthlyCtc'] ||= bySource['offer.monthlyCtc'] ?? '';
+  // Annual CTC: what was typed on the letter / the offer's CTC, else the salary master's.
+  bySource['letter.ctc'] ||= bySource['offer.annualCtc'] || bySource['salary.annualCtc'] || '';
+  return bySource;
+}
+
+/** Prefill value for each field, from HRMS data (fixed text as set by the admin). */
+export async function prefillValues(
+  companyId: number,
+  fields: TemplateField[],
+  letter: LetterFields,
+  opts: { referenceNo?: string; body?: string } = {}
+): Promise<Record<string, string>> {
+  const bySource = await letterSourceValues(companyId, letter, opts);
   const out: Record<string, string> = {};
   for (const f of fields) {
     if (f.source === LOGO_SOURCE) continue;
     if (f.source === FIXED_SOURCE) out[f.key] = f.fixed ?? '';
     // Still editable on the letter screen — this only prefills what HRMS already knows.
     else if (f.source === MANUAL_SOURCE) out[f.key] = manualFallbackValue(f, bySource) ?? '';
-    else out[f.key] = bySource[f.source] ?? '';
+    // A source with no value falls back to the field's own text, if the design gave one.
+    else out[f.key] = bySource[f.source] || f.fixed || '';
   }
   return out;
 }

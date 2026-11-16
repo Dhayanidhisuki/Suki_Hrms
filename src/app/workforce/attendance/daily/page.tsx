@@ -305,7 +305,7 @@ function PhotoWarning({ check, score, onView }: { check?: string | null; score?:
 /** One line under each photo in the review popup: what the automatic check found. */
 function PhotoCheckNote({ check, score, matched }: { check?: string | null; score?: number | null; matched?: string | null }) {
   if (!check) return null;
-  const label = PHOTO_WARNINGS[check] ?? (check === 'match' ? "Matches the employee's face photos" : check === 'noprofile' ? 'No face photos or usable profile photo to compare with' : 'Not checked');
+  const label = PHOTO_WARNINGS[check] ?? (check === 'match' ? "Matches the employee's face photos" : check === 'noprofile' ? 'No face photos or usable profile photo to compare with' : check === 'fingerprint' ? 'Verified by fingerprint on the registered phone — no photo' : 'Not checked');
   const warn = !!PHOTO_WARNINGS[check];
   // Which photo the score came from: an enrolled pose, a learned punch, or the profile photo (nothing enrolled yet).
   const against = !matched ? null

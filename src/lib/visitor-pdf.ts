@@ -9,12 +9,17 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import QRCode from 'qrcode';
 import type { VisitorGatePass, Employee, Company } from '@prisma/client';
 import { fillDocumentTemplate } from '@/lib/document-template-fill';
+import { pdfSafe, wrapToWidth } from '@/lib/letter-template';
+import { loadFormView } from '@/lib/doc-templates/templates';
+import type { FormSettings } from '@/lib/doc-templates/form-settings';
 
 type PassWithIncludes = VisitorGatePass & {
   company: Pick<Company, 'name'>;
   personToMeet: Pick<Employee, 'firstName' | 'lastName' | 'employeeCode' | 'oldEmployeeCode'>;
 };
 
+// India time, whatever the server's own time zone — a pass printed on a UTC
+// server must not show the gate times 5½ hours early.
 function formatDateTime(d: Date | null | undefined): string {
   if (!d) return '—';
   return new Date(d).toLocaleString('en-IN', {
@@ -23,6 +28,7 @@ function formatDateTime(d: Date | null | undefined): string {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: 'Asia/Kolkata',
   });
 }
 
@@ -32,6 +38,7 @@ function formatDate(d: Date | null | undefined): string {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
+    timeZone: 'Asia/Kolkata',
   });
 }
 
@@ -78,23 +85,24 @@ async function passTemplateData(pass: PassWithIncludes) {
   };
 }
 
-export async function generateVisitorPassPdf(pass: PassWithIncludes): Promise<Uint8Array> {
-  // The company's own visitor pass design with fields (Admin → Document Templates), filled.
+export async function generateVisitorPassPdf(pass: PassWithIncludes, opts: { settings?: FormSettings | null } = {}): Promise<Uint8Array> {
+  // The company's own visitor pass design with fields (Document Templates → Own designed PDF), filled.
   const t = await passTemplateData(pass);
   const filled = await fillDocumentTemplate(pass.companyId, 'VISITOR_PASS', t.values, { images: t.images, meta: { title: `Visitor pass ${pass.gatePassNo}` } });
   if (filled) return filled;
+  // The company's form settings (Document Templates → Visitor pass): title, labels, hidden rows, note.
+  const v = await loadFormView(pass.companyId, 'VISITOR_PASS', opts.settings);
   const doc = await PDFDocument.create();
   const page = doc.addPage([420, 595]); // A5-ish badge
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const accent = rgb(0.12, 0.62, 0.38); // project green-ish
 
   let y = 560;
   const margin = 30;
   const line = 18;
 
   const write = (text: string, opts?: { size?: number; bold?: boolean }) => {
-    page.drawText(text, {
+    page.drawText(pdfSafe(text), {
       x: margin,
       y,
       size: opts?.size ?? 11,
@@ -103,34 +111,42 @@ export async function generateVisitorPassPdf(pass: PassWithIncludes): Promise<Ui
     });
     y -= opts?.size ? opts.size + 4 : line;
   };
+  /** "Label: value", under the company's label — nothing when the company hid it. */
+  const field = (label: string, value: string, opts?: { size?: number; bold?: boolean }) => {
+    if (v.shows(label)) write(`${v.label(label)}: ${value}`, opts);
+  };
 
-  write(pass.company?.name ?? 'Suki HRMS', { size: 14, bold: true });
+  write(pass.company?.name ?? '', { size: 14, bold: true });
   y -= 10;
-  write('VISITOR PASS', { size: 18, bold: true });
+  write(v.title('VISITOR PASS'), { size: 18, bold: true });
   y -= 15;
 
-  write(`Name: ${pass.visitorName}`, { bold: true });
-  write(`Mobile: ${pass.mobilePrefix} ${pass.mobileNo}`);
-  write(`Type: ${pass.visitorTypeValue ?? '—'}`);
-  write(`Purpose: ${pass.purposeValue ?? '—'}`);
-  write(`To Meet: ${pass.personToMeet?.firstName ?? ''} ${pass.personToMeet?.lastName ?? ''}`);
-  write(`Pass No: ${pass.gatePassNo}`);
-  write(`Valid From: ${formatDateTime(pass.validFrom)}`);
-  write(`Valid To:   ${formatDateTime(pass.validTo)}`);
+  field('Name', pass.visitorName, { bold: true });
+  field('Mobile', `${pass.mobilePrefix} ${pass.mobileNo}`);
+  field('Type', pass.visitorTypeValue ?? '—');
+  field('Purpose', pass.purposeValue ?? '—');
+  field('To Meet', `${pass.personToMeet?.firstName ?? ''} ${pass.personToMeet?.lastName ?? ''}`);
+  field('Pass No', pass.gatePassNo);
+  field('Valid From', formatDateTime(pass.validFrom));
+  field('Valid To', formatDateTime(pass.validTo));
   y -= 10;
 
-  write(`No. of Persons: ${pass.noOfPersons}`);
-  write(`Food Required: ${pass.foodRequired ? 'YES' : 'NO'}`);
-  write(`Food Category: ${pass.foodCategory ?? '—'}`);
-  write(`Food Type: ${pass.foodType ?? '—'}`);
-  write(`Gadgets: ${pass.gadgets ?? '—'}`);
+  field('No. of Persons', String(pass.noOfPersons));
+  field('Food Required', pass.foodRequired ? 'YES' : 'NO');
+  field('Food Category', pass.foodCategory ?? '—');
+  field('Food Type', pass.foodType ?? '—');
+  field('Gadgets', pass.gadgets ?? '—');
   y -= 10;
 
   const qrImg = await embedQrPng(doc, pass.qrToken, 180);
   page.drawImage(qrImg, { x: margin, y: y - 120, width: 120, height: 120 });
   y -= 140;
 
-  write(`QR Token: ${pass.qrToken}`, { size: 8 });
+  field('QR Token', pass.qrToken, { size: 8 });
+  if (v.note) {
+    y -= 6;
+    for (const l of wrapToWidth(font, v.note, 9, 420 - margin * 2).slice(0, 4)) write(l, { size: 9 });
+  }
 
   return doc.save();
 }
@@ -149,7 +165,7 @@ export async function generateVisitorMiniPassPdf(pass: PassWithIncludes): Promis
   const accent = rgb(0.12, 0.62, 0.38);
 
   page.drawRectangle({ x: 0, y: height - 34, width, height: 34, color: accent });
-  page.drawText(pass.company?.name ?? 'Suki HRMS', {
+  page.drawText(pass.company?.name ?? '', {
     x: 14, y: height - 22, size: 11, font: bold, color: rgb(1, 1, 1),
   });
   page.drawText('VISITOR', { x: 14, y: height - 32, size: 7, font, color: rgb(1, 1, 1) });
@@ -202,10 +218,12 @@ export async function generateVisitorMiniPassPdf(pass: PassWithIncludes): Promis
   return doc.save();
 }
 
-export async function generateGatePassPdf(pass: PassWithIncludes): Promise<Uint8Array> {
+export async function generateGatePassPdf(pass: PassWithIncludes, opts: { settings?: FormSettings | null } = {}): Promise<Uint8Array> {
   const t = await passTemplateData(pass);
   const filled = await fillDocumentTemplate(pass.companyId, 'GATE_PASS', t.values, { images: t.images, meta: { title: `Gate pass ${pass.gatePassNo}` } });
   if (filled) return filled;
+  // The company's form settings (Document Templates → Gate pass): title, labels, hidden rows, note.
+  const v = await loadFormView(pass.companyId, 'GATE_PASS', opts.settings);
   const doc = await PDFDocument.create();
   const page = doc.addPage([595, 842]); // A4
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -216,7 +234,7 @@ export async function generateGatePassPdf(pass: PassWithIncludes): Promise<Uint8
   const line = 20;
 
   const write = (text: string, opts?: { size?: number; bold?: boolean }) => {
-    page.drawText(text, {
+    page.drawText(pdfSafe(text), {
       x: margin,
       y,
       size: opts?.size ?? 11,
@@ -225,48 +243,56 @@ export async function generateGatePassPdf(pass: PassWithIncludes): Promise<Uint8
     });
     y -= opts?.size ? opts.size + 6 : line;
   };
+  /** "Label: value", under the company's label — nothing when the company hid it. */
+  const field = (label: string, value: string, opts?: { size?: number; bold?: boolean }) => {
+    if (v.shows(label)) write(`${v.label(label)}: ${value}`, opts);
+  };
+  const hostCode = pass.personToMeet?.oldEmployeeCode?.trim() || pass.personToMeet?.employeeCode || '';
 
-  write(pass.company?.name ?? 'Suki HRMS', { size: 16, bold: true });
-  write('GATE PASS', { size: 14, bold: true });
+  write(pass.company?.name ?? '', { size: 16, bold: true });
+  write(v.title('GATE PASS'), { size: 14, bold: true });
   y -= 10;
 
-  write(`Gate Pass No: ${pass.gatePassNo}`, { bold: true });
-  write(`Pass Type: ${pass.passType === 'GATE_PASS' ? 'GATE PASS' : 'WORK PERMIT'}`);
-  write(`Status: ${pass.status}`);
-  write(`Date: ${formatDate(pass.visitDate)}`);
-  write(`Valid From: ${formatDateTime(pass.validFrom)}`);
-  write(`Valid To:   ${formatDateTime(pass.validTo)}`);
+  field('Gate Pass No', pass.gatePassNo, { bold: true });
+  field('Pass Type', pass.passType === 'GATE_PASS' ? 'GATE PASS' : 'WORK PERMIT');
+  field('Status', pass.status);
+  field('Date', formatDate(pass.visitDate));
+  field('Valid From', formatDateTime(pass.validFrom));
+  field('Valid To', formatDateTime(pass.validTo));
   y -= 5;
 
-  write('VISITOR DETAILS', { bold: true });
-  write(`Name: ${pass.visitorName}`);
-  write(`Mobile: ${pass.mobilePrefix} ${pass.mobileNo}`);
-  write(`Visitor Type: ${pass.visitorTypeValue ?? '—'}`);
-  write(`Party: ${pass.partyName ?? '—'}`);
-  write(`Email: ${pass.email ?? '—'}`);
-  write(`Address: ${pass.address ?? '—'}`);
-  write(`Purpose: ${pass.purposeValue ?? '—'}`);
+  write(v.label('VISITOR DETAILS'), { bold: true });
+  field('Name', pass.visitorName);
+  field('Mobile', `${pass.mobilePrefix} ${pass.mobileNo}`);
+  field('Visitor Type', pass.visitorTypeValue ?? '—');
+  field('Party', pass.partyName ?? '—');
+  field('Email', pass.email ?? '—');
+  field('Address', pass.address ?? '—');
+  field('Purpose', pass.purposeValue ?? '—');
   y -= 5;
 
-  write('HOST & LOGISTICS', { bold: true });
-  write(`Person To Meet: ${pass.personToMeet?.firstName ?? ''} ${pass.personToMeet?.lastName ?? ''}` +
-        ` (${pass.personToMeet?.oldEmployeeCode ?? ''})`);
-  write(`No. of Persons: ${pass.noOfPersons}`);
-  write(`Planned In: ${pass.plannedInTime ?? '—'}`);
-  write(`Planned Out: ${pass.plannedOutTime ?? '—'}`);
-  write(`Food Required: ${pass.foodRequired ? 'YES' : 'NO'}`);
-  write(`Food Category: ${pass.foodCategory ?? '—'}`);
-  write(`Food Type: ${pass.foodType ?? '—'}`);
-  write(`Gadgets: ${pass.gadgets ?? '—'}`);
+  write(v.label('HOST & LOGISTICS'), { bold: true });
+  field('Person To Meet', `${pass.personToMeet?.firstName ?? ''} ${pass.personToMeet?.lastName ?? ''}`.trim() + (hostCode ? ` (${hostCode})` : ''));
+  field('No. of Persons', String(pass.noOfPersons));
+  field('Planned In', pass.plannedInTime ?? '—');
+  field('Planned Out', pass.plannedOutTime ?? '—');
+  field('Food Required', pass.foodRequired ? 'YES' : 'NO');
+  field('Food Category', pass.foodCategory ?? '—');
+  field('Food Type', pass.foodType ?? '—');
+  field('Gadgets', pass.gadgets ?? '—');
   y -= 5;
 
-  write('GATE MOVEMENT', { bold: true });
-  write(`Check-In:  ${formatDateTime(pass.checkInTime)}`);
-  write(`Check-Out: ${formatDateTime(pass.checkOutTime)}`);
+  write(v.label('GATE MOVEMENT'), { bold: true });
+  field('Check-In', formatDateTime(pass.checkInTime));
+  field('Check-Out', formatDateTime(pass.checkOutTime));
   y -= 10;
 
   const qrImg = await embedQrPng(doc, pass.qrToken, 160);
   page.drawImage(qrImg, { x: margin, y: y - 120, width: 100, height: 100 });
+  y -= 135;
+  if (v.note) {
+    for (const l of wrapToWidth(font, v.note, 10, 595 - margin * 2).slice(0, 5)) write(l, { size: 10 });
+  }
 
   return doc.save();
 }

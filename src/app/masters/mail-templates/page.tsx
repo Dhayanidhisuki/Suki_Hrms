@@ -20,6 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, History, Mail, Monitor, Palette, RotateCcw, Search, Send, Smartphone } from 'lucide-react';
 import { Alert, Button, PageHeader, SectionCard, Spinner, StatusBadge, Tabs, useConfirm, useToast } from '@/components/ui';
 import MailBrandingPanel from '@/components/masters/MailBrandingPanel';
+import MailAttachedDocuments from '@/components/masters/doc-templates/MailAttachedDocuments';
 
 /* ------------------------------------------------------------------ types */
 
@@ -658,6 +659,7 @@ export default function MailTemplatesPage() {
 
                     {tab === 'trigger' && (
                       <>
+                        <MailAttachedDocuments triggerCode={detail.code} />
                         {detail.cycle.length > 0 && (
                           <SectionCard title="Mails in the same cycle" description="Click one to open it.">
                             <div className="flex flex-wrap gap-2">

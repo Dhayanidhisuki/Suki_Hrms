@@ -11,6 +11,7 @@
  * email did.
  */
 
+import { documentsForMail, isCandidateMail } from '@/lib/doc-templates/mail-attachments';
 import path from 'path';
 import { readFile } from 'fs/promises';
 import { prisma } from '@/lib/prisma';
@@ -219,7 +220,17 @@ export async function sendRecruitmentEmail(input: SendRecruitmentEmailInput): Pr
 
     let status: 'Sent' | 'Failed' = 'Failed';
     let error: string | null = null;
-    if (!(await isMailConfigured())) {
+    // Documents this trigger attaches (Document Templates → Used in mails) — only on
+    // a mail that goes to the candidate themself, never to an interviewer or HR.
+    const docs = code && built.companyId != null && (await isCandidateMail(code))
+      ? await documentsForMail({ companyId: built.companyId, triggerCode: code, candidateId: input.candidateId, already: input.attachments ?? [] })
+      : null;
+    const blocked = docs && docs.failed.length && docs.onFailure === 'BLOCK'
+      ? `Not sent — ${docs.failed.join(', ')} could not be attached (issue it first, or set this mail to send without it)`
+      : null;
+    if (blocked) {
+      error = blocked;
+    } else if (!(await isMailConfigured())) {
       error = MAIL_NOT_CONFIGURED;
     } else {
       const res = await sendEmail({
@@ -230,10 +241,11 @@ export async function sendRecruitmentEmail(input: SendRecruitmentEmailInput): Pr
         replyTo: finished.replyTo,
         text: finished.textWithFooter,
         html: finished.html,
-        attachments: [...(input.attachments ?? []), ...(extra?.file ? [extra.file] : []), ...finished.inline],
+        attachments: [...(input.attachments ?? []), ...(docs?.attachments ?? []), ...(extra?.file ? [extra.file] : []), ...finished.inline],
       });
       if (res.ok) status = 'Sent';
       else error = res.error;
+      if (res.ok && docs?.failed.length) error = `Sent without ${docs.failed.join(', ')} (not found)`;
     }
 
     const log = await prisma.communicationLog.create({

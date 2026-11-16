@@ -17,6 +17,8 @@ export interface ConfirmationLetterData {
   department: string;
   joinDate: Date;
   confirmationDate: Date;
+  /** The issuing company — its Document Branding prints the letterhead. */
+  companyId?: number;
   /** From the Company record via loadCompanyProfile(). */
   companyAddress?: string | null;
   companyPhone?: string | null;
@@ -36,7 +38,7 @@ export async function generateConfirmationLetterPdf(data: ConfirmationLetterData
     title: `Confirmation letter — ${data.employeeCode}`,
   });
   const page = doc.addPage([PAGE.width, PAGE.height]);
-  const chrome = await prepareChrome(doc);
+  const chrome = await prepareChrome(doc, data.companyId);
   const bodyWidth = M.right - M.left;
 
   let y = drawLetterhead(page, chrome, {
@@ -101,9 +103,11 @@ export async function archiveConfirmationLetter(employeeId: number, actor: impor
     maxFileSizeMb: 10,
   });
 
-  const displayCode = employee.oldEmployeeCode ?? '';
+  // The code people know them by: the old (legacy) code when set, else the system code.
+  const displayCode = employee.oldEmployeeCode?.trim() || employee.employeeCode;
   const profile = await loadCompanyProfile(employee.companyId);
   const pdfBytes = await generateConfirmationLetterPdf({
+    companyId: employee.companyId,
     companyName: profile?.name ?? employee.company.name,
     companyAddress: profile?.address ?? null,
     companyPhone: profile?.phone ?? null,

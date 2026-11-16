@@ -9,6 +9,7 @@ import { empId } from '@/lib/employeeId';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import LetterTemplateEditor, { type EditorField, type TemplateEdits } from './LetterTemplateEditor';
+import EditableLetterPanel, { type EditableLetter, type LetterWording } from './EditableLetterPanel';
 import DateInput from '@/components/ui/DateInput';
 
 type LetterRow = {
@@ -115,8 +116,14 @@ function LetterIssuePageInner({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [previewRow, setPreviewRow] = useState<LetterRow | null>(null);
-  // The company's own template for this letter (Admin > Document Templates), when it has fields.
+  // The company's uploaded template for this letter (Document Templates → Own designed PDF), when it has fields.
   const [template, setTemplate] = useState<{ fields: EditorField[]; hasCompanyLogo: boolean; fileName: string } | null>(null);
+  // A published Document Template (Masters → Communication → Document Templates) — wins over an upload.
+  const [editable, setEditable] = useState<EditableLetter | null>(null);
+  const wording = useRef<LetterWording | null>(null);
+  const onWording = useCallback((w: LetterWording) => {
+    wording.current = w;
+  }, []);
   const edits = useRef<TemplateEdits>({ values: {}, logoDataUrl: null });
   const onEdits = useCallback((e: TemplateEdits) => {
     edits.current = e;
@@ -233,6 +240,7 @@ function LetterIssuePageInner({
   useEffect(() => {
     if (!baseBody) {
       setTemplate(null);
+      setEditable(null);
       return;
     }
     const ctl = new AbortController();
@@ -247,6 +255,8 @@ function LetterIssuePageInner({
         const json = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(json.error ?? 'Could not load the letter template');
         setTemplate(json.template ?? null);
+        setEditable(json.editable ?? null);
+        wording.current = null;
       } catch (err) {
         if (!ctl.signal.aborted) setError(err instanceof Error ? err.message : 'Could not load the letter template');
       }
@@ -266,7 +276,9 @@ function LetterIssuePageInner({
     setBusy(true);
     try {
       const body: Record<string, unknown> = { ...baseBody };
-      if (template) {
+      if (editable) {
+        if (wording.current) body.wording = wording.current;
+      } else if (template) {
         body.values = edits.current.values;
         body.logoDataUrl = edits.current.logoDataUrl;
       }
@@ -384,7 +396,13 @@ function LetterIssuePageInner({
             ))}
           </div>
 
-          {template && baseBody && (
+          {editable && baseBody && (
+            <div className="space-y-3 border-t pt-4" style={{ borderColor: 'var(--border-main)' }}>
+              <EditableLetterPanel key={`${ownerKind}-${ownerId}-${editable.versionNo}`} letter={editable} baseBody={baseBody} onChange={onWording} />
+            </div>
+          )}
+
+          {!editable && template && baseBody && (
             <div className="space-y-3 border-t pt-4" style={{ borderColor: 'var(--border-main)' }}>
               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 Using your company template <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>{template.fileName}</span> — edit any field; the preview updates as you type.
@@ -403,7 +421,7 @@ function LetterIssuePageInner({
 
           <div className="flex justify-end border-t pt-4" style={{ borderColor: 'var(--border-main)' }}>
             <Button type="button" variant="primary" loading={busy} onClick={issue}>
-              {template ? 'Generate, archive and download' : 'Generate and archive'}
+              {template || editable ? 'Generate, archive and download' : 'Generate and archive'}
             </Button>
           </div>
         </div>

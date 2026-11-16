@@ -8,18 +8,20 @@
  * today, then reconciles it into the merged DailyAttendance row the same
  * way an app/biometric sync does.
  *
- * body: { photo, latitude, longitude } — all three required; no location
- * or no camera-liveness capture means no punch (enforced in
- * validatePunchBody, not just by the ESS page's own camera/GPS flow).
+ * body: { latitude, longitude } plus { photo } (face) OR { fingerprint:
+ * { challenge, signature, deviceId } } (mobile app, see
+ * src/lib/fingerprintEnrollment.ts). No location, or neither a camera
+ * capture nor a valid fingerprint, means no punch (src/lib/punchProof.ts).
  */
 import { NextRequest, NextResponse, after } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma, ensureDbConnected } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
-import { SOURCE_LABEL, fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight, checkPunchGeofence, validatePunchBody } from '@/lib/attendancePunch';
+import { SOURCE_LABEL, fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight, checkPunchGeofence } from '@/lib/attendancePunch';
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
-import { checkStoredPunchPhoto, punchPhotoRejection } from '@/lib/faceMatch';
+import { checkStoredPunchPhoto } from '@/lib/faceMatch';
+import { FINGERPRINT_CHECK, validatePunchInput, verifyPunchProof, type PunchBody } from '@/lib/punchProof';
 import { refreshMonthlySummary, resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
 
 export async function POST(request: NextRequest) {
@@ -42,15 +44,13 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const body = (await request.json().catch(() => null)) as
-    | { photo?: unknown; latitude?: unknown; longitude?: unknown }
-    | null;
+  const body = (await request.json().catch(() => null)) as PunchBody | null;
   if (!body) return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
 
-  const validationError = validatePunchBody(body);
+  const validationError = validatePunchInput(body);
   if (validationError) return NextResponse.json({ error: validationError }, { status: 400 });
 
-  const { photo, latitude, longitude } = body as { photo: string; latitude: number; longitude: number };
+  const { latitude, longitude } = body as { latitude: number; longitude: number };
 
   // Employees with assigned attendance sites may punch only from within one of them.
   const outsideSite = await checkPunchGeofence(employeeId, latitude, longitude);
@@ -74,10 +74,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Only the account holder may punch: a different person, no face, several faces or a photo of a
-  // photo is refused here, before anything is saved (FACE_PUNCH_ENFORCE=off makes it warn-only).
-  const refused = await punchPhotoRejection(employeeId, photo);
-  if (refused) return NextResponse.json({ error: refused }, { status: 403 });
+  // Only the account holder may punch: face or fingerprint is checked here, before anything is saved.
+  const proof = await verifyPunchProof(employeeId, body);
+  if (!proof.ok) return NextResponse.json({ error: proof.error }, { status: proof.status });
 
   // Atomic: the (employeeId, date, source) unique constraint is the lock —
   // a plain create() either wins outright or fails with P2002, so two
@@ -92,7 +91,8 @@ export async function POST(request: NextRequest) {
         inTime: wall,
         inLatitude: latitude,
         inLongitude: longitude,
-        inPhoto: photo,
+        inPhoto: proof.photo,
+        ...(proof.via === 'fingerprint' ? { inPhotoCheck: FINGERPRINT_CHECK } : {}),
         lastSeenAt: now,
       },
     });
@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
 
   // Record the check result on the day (and learn from a strong match) after the
   // response is sent; HR sees it on Daily Attendance.
-  after(() => checkStoredPunchPhoto(employeeId, today, 'in').catch(() => {}));
+  if (proof.via === 'face') after(() => checkStoredPunchPhoto(employeeId, today, 'in').catch(() => {}));
 
-  return NextResponse.json({ data: { inTime: now } }, { status: 201 });
+  return NextResponse.json({ data: { inTime: now, verifiedBy: proof.via } }, { status: 201 });
 }

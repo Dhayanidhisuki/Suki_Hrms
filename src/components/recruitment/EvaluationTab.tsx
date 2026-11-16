@@ -11,6 +11,7 @@ import { useSearchParams } from 'next/navigation';
 import { useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { useCandidateIdParam } from './useCandidateOptions';
+import CandidateSalaryPanel from './CandidateSalaryPanel';
 
 interface CriteriaItem {
   criteriaId: number;
@@ -91,6 +92,7 @@ function EvaluationInner() {
   const [finalRemarks, setFinalRemarks] = useState('');
   const [overrideRemarks, setOverrideRemarks] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [salaryOpen, setSalaryOpen] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams({ limit: '50' });
@@ -269,6 +271,17 @@ function EvaluationInner() {
               Only the assigned interviewer can submit this evaluation. You are viewing it read-only.
             </div>
           )}
+          {/* Salary negotiation — editable only on rounds whose process level allows it (Masters → Interview Process). */}
+          <div className="card p-4">
+            <button type="button" onClick={() => setSalaryOpen((o) => !o)} className="text-sm font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+              {salaryOpen ? 'Hide salary negotiation' : 'Salary negotiation'}
+            </button>
+            {salaryOpen && (
+              <div className="mt-3">
+                <CandidateSalaryPanel key={data.schedule.id} candidateId={data.schedule.candidateId} interviewScheduleId={data.schedule.id} />
+              </div>
+            )}
+          </div>
           {/* Live score summary */}
           <div className="card p-4">
             <div className="flex items-center justify-between">
