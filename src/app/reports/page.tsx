@@ -26,9 +26,7 @@ import Icon, { type IconName } from '@/components/layout/NavIcons';
 import type { NavGroup, NavLeaf } from '@/components/layout/navigation';
 import { navigationFor, canSeeLeaf, type NavViewer } from '@/components/layout/navAccess';
 import { fetchCurrentUser, type CurrentUser } from '@/lib/currentUser';
-import {
-  Button, CardSkeleton, EmptyState, KPICard, KPIGrid, MasterSearchInput, PageHeader, SectionCard, StatusBadge, StatusPillTabs,
-} from '@/components/ui';
+import { Button, CardSkeleton, EmptyState, KPICard, KPIGrid, MasterSearchInput, PageHeader, SectionCard, StatusBadge, StatusPillTabs } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 
 const REPORTS_HREF = '/reports';
@@ -419,12 +417,14 @@ export default function ReportsHomePage() {
         title="Reports"
         description="Every report you can open, grouped by area. Star the ones you use most to keep them at the top."
         actions={
-          total > 0 ? (
-            <Button variant="secondary" size="sm" onClick={exportList}>
-              <Icon name="download" size={15} />
-              Export list
-            </Button>
-          ) : undefined
+          <>
+            {total > 0 && (
+              <Button variant="secondary" size="sm" onClick={exportList}>
+                <Icon name="download" size={15} />
+                Export list
+              </Button>
+            )}
+          </>
         }
       />
 

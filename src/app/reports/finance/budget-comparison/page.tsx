@@ -8,8 +8,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { MonthlyRunPeriod, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 import { inr } from '@/lib/payrollSummaryTypes';
 
 interface Run { id: number; year: number; month: number; status: string }
@@ -149,6 +149,10 @@ export default function BudgetComparisonPage() {
     },
   ], []);
 
+  // The CSV follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
+  const csvUrl = arrangeExport.url(`/api/reports/finance/budget-comparison?runId=${runId}&format=csv`);
+
   const runOptions = runs.map((r) => ({ label: `${MONTHS[r.month - 1]} ${r.year} · ${r.status}`, value: r.id }));
 
   return (
@@ -161,16 +165,15 @@ export default function BudgetComparisonPage() {
         <div className="w-72">
           <SearchableSelect options={runOptions} value={runId ?? undefined} onChange={(v) => setRunId(v === '' ? null : Number(v))} placeholder="Select payroll run" />
         </div>
+        <MonthlyRunPeriod run={runs.find((r) => r.id === Number(runId))} />
         <PreviewButton
           size="md"
           disabled={!runId}
-          source={`/api/reports/finance/budget-comparison?runId=${runId}&format=csv`}
+          source={xlsxPreviewSource(csvUrl, { title: `Budget Comparison${run ? ` — ${MONTHS[run.month - 1]} ${run.year}` : ''}`, fileName: `budget-comparison-${runId}.xlsx` })}
           title={`Budget Comparison${run ? ` — ${MONTHS[run.month - 1]} ${run.year}` : ''}`}
-          fileName={`budget-comparison-${runId}.csv`}
+          fileName={`budget-comparison-${runId}.xlsx`}
         />
-        <Button variant="secondary" disabled={!runId} onClick={() => downloadUrl(`/api/reports/finance/budget-comparison?runId=${runId}&format=csv`)}>
-          Export CSV
-        </Button>
+        <ExportExcelButton source={csvUrl} title={`Budget Comparison${run ? ` — ${MONTHS[run.month - 1]} ${run.year}` : ''}`} fileName={`budget-comparison-${runId}.xlsx`} variant="secondary" disabled={!runId} size="md" />
       </div>
 
       <SectionCard title={run ? `${MONTHS[run.month - 1]} ${run.year}` : 'Budget vs Actual'}>

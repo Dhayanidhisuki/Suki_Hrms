@@ -13,10 +13,10 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
 import {
-  Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, useToast, type Column,
+  Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, useToast, ExportExcelButton, xlsxPreviewSource, type Column,
 } from '@/components/ui';
+import type { Cell } from '@/lib/reportXlsx';
 import { ReportChartCard } from '@/components/ui/ReportCharts';
 import { ReportRankedList } from '@/components/ui/ReportRanked';
 import { downloadUrl } from '@/lib/downloadUrl';
@@ -200,21 +200,15 @@ export default function PerformanceIncentiveReportPage() {
   };
   const downloadPdf = () => downloadUrl(pdfUrl());
 
-  const downloadExcel = () => {
-    const data = exportRows.map((r) => {
-      const out: Record<string, string | number> = {};
-      for (const col of EXCEL_COLUMNS) {
-        const v = r[col.key] as string | number | null;
-        out[col.label] = v === null ? '' : v;
-      }
-      return out;
-    });
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Performance Incentive');
-    const scopeTag = view === 'employee' && employeeId !== '' ? `-emp${employeeId}` : visibleSelectedCount > 0 ? '-selected' : '';
-    XLSX.writeFile(wb, `performance-incentive-${year}-${String(month).padStart(2, '0')}${scopeTag}.xlsx`);
-  };
+  const scopeTag = view === 'employee' && employeeId !== '' ? `-emp${employeeId}` : visibleSelectedCount > 0 ? '-selected' : '';
+  const excelName = `performance-incentive-${year}-${String(month).padStart(2, '0')}${scopeTag}.xlsx`;
+  const buildSheet = (): readonly [string[], Cell[][]] => [
+    EXCEL_COLUMNS.map((c) => c.label),
+    exportRows.map((r) => EXCEL_COLUMNS.map((col) => {
+      const v = r[col.key] as string | number | boolean | null;
+      return v === null ? null : (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : v);
+    })),
+  ];
 
   const tableRows = useMemo(() => displayRows.map((r, i) => ({ ...r, slNo: i + 1 })), [displayRows]);
   const columns = useMemo<Column<Row & { slNo: number }>[]>(() => {
@@ -265,9 +259,22 @@ export default function PerformanceIncentiveReportPage() {
               title={`Performance Incentive — ${month}/${year}`}
               fileName={`performance-incentive-${year}-${String(month).padStart(2, '0')}.pdf`}
             />
-            <Button variant="primary" size="sm" onClick={downloadExcel} disabled={exportRows.length === 0}>
-              Download Excel
-            </Button>
+            <PreviewButton
+              label="Preview Excel"
+              disabled={exportRows.length === 0}
+              source={xlsxPreviewSource(buildSheet, { title: `Performance Incentive — ${month}/${year}`, fileName: excelName })}
+              title={`Performance Incentive — ${month}/${year}`}
+              fileName={excelName}
+            />
+            <ExportExcelButton
+              source={buildSheet}
+              title={`Performance Incentive — ${month}/${year}`}
+              fileName={excelName}
+              variant="primary"
+              size="sm"
+              label="Download Excel"
+              disabled={exportRows.length === 0}
+            />
             <Button variant="secondary" size="sm" onClick={downloadPdf} disabled={exportRows.length === 0}>
               Download PDF
             </Button>

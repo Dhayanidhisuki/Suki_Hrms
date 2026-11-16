@@ -7,12 +7,14 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { MonthlyRunPeriod, Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { exportMatch } from '@/lib/reportXlsx';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 interface Run { id: number; year: number; month: number; status: string }
 
@@ -30,6 +32,7 @@ interface AtmRow {
 export default function AtmListPage() {
   const toast = useToast();
   const [runs, setRuns] = useState<Run[]>([]);
+  const arrangeExport = useReportExportOrder();
   const [runId, setRunId] = useState<number | ''>('');
   const [rows, setRows] = useState<AtmRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -118,14 +121,17 @@ export default function AtmListPage() {
                 placeholder="Select a run…"
               />
             </div>
-            {runId && (
-              <>
-                <PreviewButton source={`/api/reports/payroll/atm-list?runId=${runId}&format=csv`} title="ATM List" fileName={`atm-list-${runId}.csv`} />
-                <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/atm-list?runId=${runId}&format=csv`)}>
-                  Export CSV
-                </Button>
-              </>
-            )}
+            <MonthlyRunPeriod run={runs.find((r) => r.id === Number(runId))} />
+            {runId && (() => {
+              const exportHref = arrangeExport.url(`/api/reports/payroll/atm-list?runId=${runId}&format=csv`);
+              return (
+                <>
+                  <PreviewButton source={xlsxPreviewSource(exportHref, { title: 'ATM List', fileName: `atm-list-${runId}.xlsx` , filters: tableFilters.active, match: exportMatch(rows, tableFilters.filtered) })} title="ATM List" fileName={`atm-list-${runId}.xlsx`} />
+                  <ExportExcelButton source={exportHref} title={'ATM List'} fileName={`atm-list-${runId}.xlsx`} variant="primary" size="sm" filters={tableFilters.active} match={exportMatch(rows, tableFilters.filtered)} />
+                  <Button variant="secondary" size="sm" onClick={() => downloadUrl(exportHref)}>CSV</Button>
+                </>
+              );
+            })()}
           </>
         }
       />

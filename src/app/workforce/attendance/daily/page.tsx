@@ -10,7 +10,7 @@ import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Camera, ChevronLeft, ChevronRight, CircleHelp, CircleX, Clock, ExternalLink, LogIn, TriangleAlert } from 'lucide-react';
-import { DataTable, FormModal, KPICard, OverlayModal, StatusBadge, PageHeader, Button, SearchableSelect, useToast, attendanceStatusTone, leaveStatusTone, toneColors, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, PersonPhoto, FormModal, KPICard, OverlayModal, StatusBadge, PageHeader, Button, SearchableSelect, useToast, attendanceStatusTone, leaveStatusTone, toneColors, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { computeAttendanceMetrics, deriveAttendanceStatus } from '@/lib/attendanceCalc';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -1005,13 +1005,15 @@ export default function DailyAttendancePage() {
       label: 'Employee',
       render: (r) => (
         <div className="flex min-w-[200px] items-center gap-2.5">
-          <span
-            className="grid h-8 w-8 flex-none place-items-center rounded-full text-[11px] font-semibold"
-            style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
-            aria-hidden
-          >
-            {initials(r.employee)}
-          </span>
+          <PersonPhoto employeeId={r.employee.id} employeeCode={r.employee.employeeCode} name={fullName(r.employee)} size={32}>
+            <span
+              className="grid h-8 w-8 flex-none place-items-center rounded-full text-[11px] font-semibold"
+              style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
+              aria-hidden
+            >
+              {initials(r.employee)}
+            </span>
+          </PersonPhoto>
           <span className="min-w-0">
             <span className="block truncate font-medium capitalize" style={{ color: 'var(--text-primary)' }}>
               {fullName(r.employee).toLowerCase()}

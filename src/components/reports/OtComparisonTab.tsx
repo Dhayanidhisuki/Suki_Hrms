@@ -11,9 +11,10 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, DataTable, KPICard, KPIGrid, PreviewButton, SectionCard, Spinner, Tabs, useToast, type Column, type KPITrend } from '@/components/ui';
+import { DataTable, KPICard, KPIGrid, PreviewButton, SectionCard, Spinner, Tabs, useToast, type Column, type KPITrend, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
 import { ReportChartCard, ReportGroupedBarChart } from '@/components/ui/ReportCharts';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
+import { monthPeriod, periodLabel, periodQuery, shiftPeriod, type ReportPeriod } from '@/lib/reportPeriod';
 
 interface CompRow {
   id: number;
@@ -76,17 +77,27 @@ function Delta({ delta, color }: { delta: number; color: string }) {
   );
 }
 
-async function fetchMonth(year: number, month: number): Promise<MonthData> {
-  const res = await fetch(`/api/reports/attendance/ot-comparison?year=${year}&month=${month}`);
+async function fetchPeriod(p: ReportPeriod): Promise<MonthData> {
+  const res = await fetch(`/api/reports/attendance/ot-comparison?${periodQuery(p)}`);
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(j.error ?? 'Failed to load OT comparison');
   return { rows: j.rows ?? [], totals: j.totals ?? null, analysis: j.analysis ?? null };
 }
 
-export default function OtComparisonTab({ year, month }: { year: number; month: number }) {
+/**
+ * `period` is the page's Monthly / Weekly / Day choice; the comparison is with
+ * the period before it (last month, last week or the previous day).
+ * `year` / `month` still work for a plain monthly caller.
+ */
+export default function OtComparisonTab({ period: periodProp, year, month }: { period?: ReportPeriod; year?: number; month?: number }) {
+  const period = periodProp ?? monthPeriod(year ?? new Date().getFullYear(), month ?? new Date().getMonth() + 1);
+  const qs = periodQuery(period);
+  const prevPeriod = shiftPeriod(period, -1);
+  const prevQs = periodQuery(prevPeriod);
   const toast = useToast();
-  const prevYear = month === 1 ? year - 1 : year;
-  const prevMonth = month === 1 ? 12 : month - 1;
+  // The file follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
+  const csvUrl = arrangeExport.url(`/api/reports/attendance/ot-comparison?${qs}&format=csv`);
   const [cur, setCur] = useState<MonthData>(EMPTY);
   const [prev, setPrev] = useState<MonthData>(EMPTY);
   const [loading, setLoading] = useState(false);
@@ -95,7 +106,7 @@ export default function OtComparisonTab({ year, month }: { year: number; month: 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [c, p] = await Promise.all([fetchMonth(year, month), fetchMonth(prevYear, prevMonth).catch(() => EMPTY)]);
+      const [c, p] = await Promise.all([fetchPeriod(period), fetchPeriod(prevPeriod).catch(() => EMPTY)]);
       setCur(c);
       setPrev(p);
     } catch (err) {
@@ -105,15 +116,21 @@ export default function OtComparisonTab({ year, month }: { year: number; month: 
     } finally {
       setLoading(false);
     }
-  }, [year, month, prevYear, prevMonth, toast]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qs, prevQs, toast]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const monthLabel = `${MONTH_NAMES[month - 1]} ${year}`;
-  const prevLabel = `${MONTH_NAMES[prevMonth - 1]} ${prevYear}`;
-  const vsLabel = `vs ${SHORT(prevMonth)} ${prevYear}`;
+  const monthLabel = periodLabel(period);
+  const prevLabel = periodLabel(prevPeriod);
+  // Short column / legend names: "Oct 2026" for a month, the full label for a week or day.
+  const shortOf = (p: ReportPeriod) => (p.mode === 'month' ? `${SHORT(p.month)} ${p.year}` : periodLabel(p));
+  const curShort = shortOf(period);
+  const prevShort = shortOf(prevPeriod);
+  const unitWord = period.mode === 'month' ? 'month' : period.mode === 'week' ? 'week' : 'day';
+  const vsLabel = `vs ${prevShort}`;
   const compare = view === 'compare' && !!prev.totals;
 
   const prevByDept = useMemo(() => new Map(prev.rows.map((r) => [r.department, r])), [prev.rows]);
@@ -181,8 +198,8 @@ export default function OtComparisonTab({ year, month }: { year: number; month: 
 
   const deptLabels = cur.rows.filter((r) => r.mandaysWorked > 0 || r.lop > 0 || (prevByDept.get(r.department)?.mandaysWorked ?? 0) > 0).map((r) => r.department);
   const series = (key: NumKey) => [
-    { name: `${SHORT(prevMonth)} ${prevYear}`, values: deptLabels.map((d) => prevByDept.get(d)?.[key] ?? 0), color: '#94a3b8' },
-    { name: `${SHORT(month)} ${year}`, values: deptLabels.map((d) => cur.rows.find((r) => r.department === d)?.[key] ?? 0), color: COL_COLOR[key] },
+    { name: prevShort, values: deptLabels.map((d) => prevByDept.get(d)?.[key] ?? 0), color: '#94a3b8' },
+    { name: curShort, values: deptLabels.map((d) => cur.rows.find((r) => r.department === d)?.[key] ?? 0), color: COL_COLOR[key] },
   ];
 
   const a = cur.analysis;
@@ -204,8 +221,8 @@ export default function OtComparisonTab({ year, month }: { year: number; month: 
   const analysisHead = (
     <div className="grid grid-cols-[1fr_5.5rem_5.5rem] gap-3 pb-1 text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
       <span />
-      <span className="text-right">{SHORT(prevMonth)} {prevYear}</span>
-      <span className="text-right">{SHORT(month)} {year}</span>
+      <span className="text-right">{prevShort}</span>
+      <span className="text-right">{curShort}</span>
     </div>
   );
 
@@ -235,14 +252,12 @@ export default function OtComparisonTab({ year, month }: { year: number; month: 
           <div className="flex flex-wrap items-center gap-2">
             <Tabs
               variant="segmented"
-              tabs={[{ key: 'month', label: 'This month' }, { key: 'compare', label: `Compare ${vsLabel}` }]}
+              tabs={[{ key: 'month', label: `This ${unitWord}` }, { key: 'compare', label: `Compare ${vsLabel}` }]}
               active={view}
               onChange={setView}
             />
-            <PreviewButton source={`/api/reports/attendance/ot-comparison?year=${year}&month=${month}&format=csv`} title={`OT Comparison — ${month}/${year}`} fileName={`ot-comparison-${year}-${month}.csv`} />
-            <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/reports/attendance/ot-comparison?year=${year}&month=${month}&format=csv`)}>
-              Export CSV
-            </Button>
+            <PreviewButton source={xlsxPreviewSource(csvUrl, { title: `OT Comparison — ${month}/${year}`, fileName: `ot-comparison-${year}-${month}.xlsx` })} title={`OT Comparison — ${month}/${year}`} fileName={`ot-comparison-${year}-${month}.xlsx`} />
+            <ExportExcelButton source={csvUrl} title={`OT Comparison — ${month}/${year}`} fileName={`ot-comparison-${year}-${month}.xlsx`} variant="secondary" size="sm" />
           </div>
         }
         flush
@@ -256,13 +271,13 @@ export default function OtComparisonTab({ year, month }: { year: number; month: 
 
       {!loading && cur.totals && prev.totals && (
         <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <SectionCard title="Month-on-month summary" description={`${prevLabel} → ${monthLabel}, all departments`} flush>
+          <SectionCard title={`${unitWord[0].toUpperCase()}${unitWord.slice(1)}-on-${unitWord} summary`} description={`${prevLabel} → ${monthLabel}, all departments`} flush>
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-left text-[11px] uppercase" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
                   <th className="px-4 py-2">Metric</th>
-                  <th className="px-3 py-2 text-right">{SHORT(prevMonth)}</th>
-                  <th className="px-3 py-2 text-right">{SHORT(month)}</th>
+                  <th className="px-3 py-2 text-right">{prevShort}</th>
+                  <th className="px-3 py-2 text-right">{curShort}</th>
                   <th className="px-4 py-2 text-right">Change</th>
                 </tr>
               </thead>

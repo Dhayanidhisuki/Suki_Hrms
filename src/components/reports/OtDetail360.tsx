@@ -12,7 +12,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { KPICard, KPIGrid, SectionCard } from '@/components/ui';
+import { DataTable, KPICard, KPIGrid, SectionCard, type Column } from '@/components/ui';
 import { empId } from '@/lib/employeeId';
 import { usePersistedState } from '@/hooks/usePersistedState';
 
@@ -121,51 +121,58 @@ function statusText(d: OtDay, eligible: boolean): string {
 const dateLabel = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
 
-const TH = 'px-3 py-2.5 text-xs font-semibold';
-
-/** One employee's OT days: start, end, OT Raw, OT Pay, coloured status, note. Shared by the OT 360 view and the HR per-employee table. */
+/**
+ * One employee's OT days: start, end, OT Raw, OT Pay, coloured status, note.
+ * Shared by the OT 360 view and the HR per-employee table. A DataTable, so on
+ * the Reports pages its columns can be moved and hidden like any report table.
+ */
 export function OtDayTable({ person, days }: { person: OtPerson; days: OtDay[] }) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b text-left" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
-            <th className={TH}>Date</th>
-            <th className={TH}>OT Start</th>
-            <th className={TH}>OT End</th>
-            <th className={`${TH} text-right`}>OT Raw (min)</th>
-            <th className={`${TH} text-right`}>OT Pay (min)</th>
-            <th className={TH}>Status</th>
-            <th className={TH}>Note</th>
-          </tr>
-        </thead>
-        <tbody>
-          {days.map((d) => {
-            const k = keyOf(d);
-            const pay = payOf(d);
-            return (
-              <tr key={d.id} className="border-b last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
-                <td className="px-3 py-2.5">
-                  <span className="tabular-nums">{dateLabel(d.date)}</span>{' '}
-                  <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{d.dayOfWeek}</span>
-                </td>
-                <td className="px-3 py-2.5 tabular-nums">{clock(d.otStart)}</td>
-                <td className="px-3 py-2.5 tabular-nums">{clock(d.outTime)}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{d.otMinutesCalculated}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums" title={k === 'HOLD' ? 'Expected — not yet approved' : undefined} style={k === 'HOLD' ? { color: 'var(--text-muted)' } : undefined}>
-                  {pay === null ? '—' : pay}
-                </td>
-                <td className="px-3 py-2.5 font-semibold" style={{ color: COLOR[k] }}>{statusText(d, person.overtimeAllowed)}</td>
-                <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-                  {k === 'DECLINED' ? d.rejectionReason ?? 'No reason recorded' : d.dayType === 'holiday' ? 'Holiday' : d.dayType === 'weeklyOff' ? 'Weekly off' : ''}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
+  const eligible = person.overtimeAllowed;
+  const columns = useMemo<Column<OtDay>[]>(() => [
+    {
+      key: 'date',
+      label: 'Date',
+      render: (d) => (
+        <span className="whitespace-nowrap">
+          <span className="tabular-nums">{dateLabel(d.date)}</span>{' '}
+          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{d.dayOfWeek}</span>
+        </span>
+      ),
+    },
+    { key: 'otStart', label: 'OT Start', render: (d) => <span className="tabular-nums">{clock(d.otStart)}</span> },
+    { key: 'outTime', label: 'OT End', render: (d) => <span className="tabular-nums">{clock(d.outTime)}</span> },
+    { key: 'otMinutesCalculated', label: 'OT Raw (min)', numeric: true },
+    {
+      key: 'otPay',
+      label: 'OT Pay (min)',
+      numeric: true,
+      numericValue: (d) => payOf(d) ?? 0,
+      render: (d) => {
+        const pay = payOf(d);
+        const hold = keyOf(d) === 'HOLD';
+        return (
+          <span title={hold ? 'Expected — not yet approved' : undefined} style={hold ? { color: 'var(--text-muted)' } : undefined}>
+            {pay === null ? '—' : pay}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (d) => <span className="font-semibold" style={{ color: COLOR[keyOf(d)] }}>{statusText(d, eligible)}</span>,
+    },
+    {
+      key: 'note',
+      label: 'Note',
+      render: (d) => {
+        const k = keyOf(d);
+        const note = k === 'DECLINED' ? d.rejectionReason ?? 'No reason recorded' : d.dayType === 'holiday' ? 'Holiday' : d.dayType === 'weeklyOff' ? 'Weekly off' : '';
+        return <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{note}</span>;
+      },
+    },
+  ], [eligible]);
+  return <DataTable columns={columns} data={days} rowKey={(d) => d.id} />;
 }
 
 export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPerson[]; viewer: OtViewer; periodLabel: string }) {
@@ -201,6 +208,34 @@ export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPer
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rows, statusFilter, hasTeam]
   );
+
+  type SummaryRow = (typeof summary)[number];
+  const ownId = own?.id;
+  const countColumn = (key: 'approved' | 'hold' | 'declined', label: string, color: string): Column<SummaryRow> => ({
+    key,
+    label,
+    numeric: true,
+    numericValue: (s) => s[key],
+    render: (s) => <span className="font-semibold" style={{ color: s[key] ? color : 'var(--text-muted)' }}>{s[key]}</span>,
+  });
+  const summaryColumns: Column<SummaryRow>[] = [
+    {
+      key: 'employee',
+      label: 'Employee',
+      render: (s) => (
+        <span title="Open this employee's OT 360">
+          <span className="font-medium" style={{ color: 'var(--primary)' }}>{s.person.employeeName}</span>
+          <span className="ml-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>{empId(s.person)}{s.person.id === ownId ? ' · me' : ''}</span>
+        </span>
+      ),
+    },
+    { key: 'days', label: 'OT days', numeric: true },
+    { key: 'raw', label: 'OT Raw', numeric: true, numericValue: (s) => s.raw, render: (s) => fmtMin(s.raw) },
+    { key: 'pay', label: 'Approved OT Pay', numeric: true, numericValue: (s) => s.pay, render: (s) => (s.pay > 0 ? fmtMin(s.pay) : '—') },
+    countColumn('approved', 'Approved', COLOR.APPROVED),
+    countColumn('hold', 'Hold', COLOR.HOLD),
+    countColumn('declined', 'Declined', COLOR.DECLINED),
+  ];
 
   // Which employee is open: me, one team member, or none (team roll-up).
   const selected =
@@ -298,46 +333,17 @@ export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPer
           {summary.length === 0 ? (
             <p className="p-5 text-sm" style={{ color: 'var(--text-muted)' }}>No overtime in {periodLabel}{statusFilter !== 'ALL' ? ' for this status' : ''}.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b text-left" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
-                    <th className={TH}>Employee</th>
-                    <th className={`${TH} text-right`}>OT days</th>
-                    <th className={`${TH} text-right`}>OT Raw</th>
-                    <th className={`${TH} text-right`}>Approved OT Pay</th>
-                    <th className={`${TH} text-right`}>Approved</th>
-                    <th className={`${TH} text-right`}>Hold</th>
-                    <th className={`${TH} text-right`}>Declined</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {summary.map((s) => (
-                    <tr
-                      key={s.person.id}
-                      className="cursor-pointer border-b last:border-b-0 hover:bg-[var(--bg-hover)]"
-                      style={{ borderColor: 'var(--border-main)' }}
-                      onClick={() => {
-                        setView('TEAM');
-                        setMember(s.person.id);
-                      }}
-                      title="Open this employee's OT 360"
-                    >
-                      <td className="px-3 py-2.5">
-                        <span className="font-medium" style={{ color: 'var(--primary)' }}>{s.person.employeeName}</span>
-                        <span className="ml-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>{empId(s.person)}{s.person.id === own?.id ? ' · me' : ''}</span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{s.days}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{fmtMin(s.raw)}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{s.pay > 0 ? fmtMin(s.pay) : '—'}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums font-semibold" style={{ color: s.approved ? COLOR.APPROVED : 'var(--text-muted)' }}>{s.approved}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums font-semibold" style={{ color: s.hold ? COLOR.HOLD : 'var(--text-muted)' }}>{s.hold}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums font-semibold" style={{ color: s.declined ? COLOR.DECLINED : 'var(--text-muted)' }}>{s.declined}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              columns={summaryColumns}
+              data={summary}
+              rowKey={(s) => s.person.id}
+              // A row click opens this person's OT 360 here, not their profile.
+              employeeLinks={false}
+              onRowClick={(s) => {
+                setView('TEAM');
+                setMember(s.person.id);
+              }}
+            />
           )}
         </SectionCard>
       )}

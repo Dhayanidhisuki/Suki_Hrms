@@ -7,13 +7,13 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { ReportBreakdownCard, ReportDonutCard, groupBreakdown, BREAKDOWN_GOOD, BREAKDOWN_WARN, BREAKDOWN_BAD, type BreakdownDimension, type BreakdownSegment } from '@/components/ui/ReportBreakdown';
-import { Button, CodePill, DataTable, FlagChip, Highlight, KPICard, KPIGrid, PageHeader, PersonCell, PreviewButton, SectionCard, Spinner, StatusBadge, ValueChip, statusTone, useToast, type Column } from '@/components/ui';
+import { PeriodBadge, CodePill, DataTable, FlagChip, Highlight, KPICard, KPIGrid, PageHeader, PersonCell, PreviewButton, SectionCard, Spinner, StatusBadge, ValueChip, statusTone, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
-import { csvTableBlob, exportCsv } from '@/lib/downloadUrl';
 import EmployeeDossier from '@/components/reports/EmployeeDossier';
 import { useTableFilters, yearKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 export type EmployeeReportType = 'summary' | 'kyc' | 'birthday';
 
@@ -51,6 +51,23 @@ function tenure(join: unknown): string | null {
   if (months < 0) return 'Joins soon';
   const y = Math.floor(months / 12), m = months % 12;
   return y > 0 ? `${y}y ${m}m` : `${m}m`;
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** Next-birthday display pieces from 'YYYY-MM-DD' strings — "18 Nov", 2026, "Wed", turns 23. */
+function birthdayParts(next: unknown, dob: unknown) {
+  const n = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(next ?? ''));
+  if (!n) return null;
+  const [y, m, d] = [Number(n[1]), Number(n[2]), Number(n[3])];
+  const b = /^(\d{4})/.exec(String(dob ?? ''));
+  const dayMonth = formatDate(String(next)).split(' ').slice(0, 2).join(' ');
+  return {
+    dayMonth,
+    year: y,
+    weekday: WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()],
+    turns: b ? y - Number(b[1]) : null,
+  };
 }
 
 /** Fields the search box looks in, per report. */
@@ -137,6 +154,8 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
     [rows, q, type],
   );
   const tableFilters = useTableFilters(searchedRows, filterDefs);
+  // What the export names: the dropdowns plus the search text.
+  const exportFilters = [...tableFilters.active, ...(query.trim() ? [{ label: 'Search', value: query.trim() }] : [])];
   const shownRows = tableFilters.filtered;
 
   // Workforce Overview — summary report only. Every figure here is derived
@@ -182,11 +201,11 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
 
   const columns = useMemo<Column<Row>[]>(() => {
     const name: Column<Row>[] = [
-      { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <CodePill value={r.employeeCode as string} query={q} /> },
+      { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, render: (r) => <CodePill value={r.employeeCode as string} query={q} /> },
       {
         key: 'employeeName', label: 'Employee',
         render: (r) => (
-          <PersonCell name={String(r.employeeName ?? '')} query={q} />
+          <PersonCell name={String(r.employeeName ?? '')} query={q} employeeCode={r.employeeCode as string} matchByName />
         ),
       },
     ];
@@ -219,8 +238,33 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
       return [
         ...name,
         { key: 'department', label: 'Department', render: (r) => <ValueChip value={r.department as string} query={q} /> },
-        { key: 'dateOfBirth', label: 'Date of Birth', render: (r) => formatDate(String(r.dateOfBirth)) },
-        { key: 'nextBirthday', label: 'Next Birthday', render: (r) => formatDate(String(r.nextBirthday)) },
+        {
+          key: 'dateOfBirth', label: 'Date of Birth',
+          // Past date — kept quiet so the upcoming birthday stands out.
+          render: (r) => (
+            <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>{formatDate(String(r.dateOfBirth))}</span>
+          ),
+        },
+        {
+          key: 'nextBirthday', label: 'Next Birthday',
+          render: (r) => {
+            const nb = birthdayParts(r.nextBirthday, r.dateOfBirth);
+            if (!nb) return '—';
+            const d = Number(r.daysUntil);
+            const tone = d === 0 ? 'var(--success)' : d <= 7 ? 'var(--warning)' : 'var(--primary)';
+            return (
+              <span className="flex flex-col leading-tight">
+                <span className="tabular-nums">
+                  <span className="font-semibold" style={{ color: tone }}>{nb.dayMonth}</span>
+                  <span className="ml-1" style={{ color: 'var(--text-muted)' }}>{nb.year}</span>
+                </span>
+                <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  {nb.weekday}{nb.turns !== null ? ` · Turns ${nb.turns}` : ''}
+                </span>
+              </span>
+            );
+          },
+        },
         {
           key: 'daysUntil', label: 'In', numeric: true, numericValue: (r) => Number(r.daysUntil),
           render: (r) => {
@@ -252,12 +296,18 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
     ];
   }, [type, q]);
 
+  // Export follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
   const exportHeaders = () => columns.map((c) => String(c.label));
   const exportRows = () => shownRows.map((r) => columns.map((c) => (r[c.key] === null || r[c.key] === undefined ? '' : String(r[c.key]))));
+  const exportFile = () => {
+    const t = arrangeExport.table(exportHeaders(), exportRows());
+    return [t.headers, t.rows] as const;
+  };
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Reports · Employee" title={cfg.title} description={cfg.description} />
+      <PageHeader eyebrow="Reports · Employee" title={cfg.title} description={cfg.description} actions={<PeriodBadge kind="snapshot" />} />
       {overview && (
         <>
           <KPIGrid columns={4}>
@@ -283,16 +333,11 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
       <SectionCard title={cfg.title} actions={
           <>
             <PreviewButton
-              source={async () => csvTableBlob(exportHeaders(), exportRows())} disabled={!shownRows.length}
+              source={xlsxPreviewSource(exportFile, { title: cfg.title, fileName: `employee_${type}.xlsx` , filters: exportFilters })} disabled={!shownRows.length}
               title={cfg.title}
-              fileName={`employee_${type}.csv`}
+              fileName={`employee_${type}.xlsx`}
             />
-            <Button
-              variant="primary" size="sm"
-              onClick={() => exportCsv(`employee_${type}`, exportHeaders(), exportRows())}
-            >
-              Export CSV
-            </Button>
+            <ExportExcelButton source={exportFile} title={cfg.title} fileName={`employee_${type}.xlsx`} variant="primary" size="sm" filters={exportFilters} />
           </>
         }>
         {loading ? (

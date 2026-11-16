@@ -11,7 +11,7 @@ import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Search, ShieldCheck, TriangleAlert, Users } from 'lucide-react';
-import { FormModal, KPICard, OverlayModal, useToast, type FieldDef, PageHeader, Button, PreviewButton, SearchableSelect, Checkbox, EmptyState, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
+import { FormModal, PersonPhoto, KPICard, OverlayModal, useToast, type FieldDef, PageHeader, Button, PreviewButton, SearchableSelect, Checkbox, EmptyState, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { dayStatus, type DayStatusBucket } from '@/lib/attendanceDayStatus';
@@ -923,13 +923,15 @@ export default function MonthlyAttendancePage() {
                       <td className="border-b border-r px-3 py-2 group-hover:!bg-[var(--bg-hover)]" style={{ ...stickyEmp, zIndex: 2, ...rowBg, borderColor: 'var(--border-main)' }}>
                         <div className="flex items-center gap-2.5">
                           <Checkbox checked={isSel} onChange={() => toggleOne(emp.employeeId)} disabled={locked} aria-label={`Select ${emp.name}`} />
-                          <span
-                            className="grid h-[30px] w-[30px] flex-none place-items-center rounded-full text-[11px] font-semibold"
-                            style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
-                            aria-hidden
-                          >
-                            {initials(emp.name)}
-                          </span>
+                          <PersonPhoto employeeId={emp.employeeId} employeeCode={emp.employeeCode} name={emp.name} size={30}>
+                            <span
+                              className="grid h-[30px] w-[30px] flex-none place-items-center rounded-full text-[11px] font-semibold"
+                              style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
+                              aria-hidden
+                            >
+                              {initials(emp.name)}
+                            </span>
+                          </PersonPhoto>
                           <div className="min-w-0">
                             <Link
                               href={`/workforce/attendance/overview?employeeId=${emp.employeeId}&year=${year}&month=${month}`}

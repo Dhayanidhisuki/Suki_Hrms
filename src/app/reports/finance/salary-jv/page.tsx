@@ -9,10 +9,11 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, useToast, type Column } from '@/components/ui';
+import { MonthlyRunPeriod, Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import RunStatusNotice from '@/components/payroll/RunStatusNotice';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 interface Run { id: number; year: number; month: number; status: string }
 interface JvRow { id: number; glCode: string; glName: string; dr: number; cr: number }
@@ -102,6 +103,7 @@ function GlMappingEditor({ onSaved }: { onSaved: () => void }) {
 
 export default function SalaryJvPage() {
   const toast = useToast();
+  const arrangeExport = useReportExportOrder();
   const [runs, setRuns] = useState<Run[]>([]);
   const [runId, setRunId] = useState<number | null>(null);
   const [rows, setRows] = useState<JvRow[]>([]);
@@ -159,10 +161,17 @@ export default function SalaryJvPage() {
         <div className="w-72">
           <SearchableSelect options={runOptions} value={runId ?? undefined} onChange={(v) => setRunId(v === '' ? null : Number(v))} placeholder="Select payroll run" />
         </div>
-        <PreviewButton size="md" disabled={!runId} source={`/api/reports/finance/salary-jv?runId=${runId}&format=csv`} title="Salary JV (COPY-TABLE)" fileName={`salary-jv-${runId}.csv`} />
-        <Button variant="secondary" disabled={!runId} onClick={() => downloadUrl(`/api/reports/finance/salary-jv?runId=${runId}&format=csv`)}>
-          Export CSV
-        </Button>
+        <MonthlyRunPeriod run={runs.find((r) => r.id === Number(runId))} />
+        {(() => {
+          const exportHref = arrangeExport.url(`/api/reports/finance/salary-jv?runId=${runId}&format=csv`);
+          return (
+            <>
+              <PreviewButton size="md" disabled={!runId} source={xlsxPreviewSource(exportHref, { title: 'Salary JV (COPY-TABLE)', fileName: `salary-jv-${runId}.xlsx` })} title="Salary JV (COPY-TABLE)" fileName={`salary-jv-${runId}.xlsx`} />
+              <ExportExcelButton source={exportHref} title={'Salary JV (COPY-TABLE)'} fileName={`salary-jv-${runId}.xlsx`} variant="secondary" disabled={!runId} size="md" />
+              <Button variant="secondary" disabled={!runId} onClick={() => downloadUrl(exportHref)}>CSV</Button>
+            </>
+          );
+        })()}
       </div>
 
       {unmapped > 0 && (

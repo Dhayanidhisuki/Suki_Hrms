@@ -9,13 +9,14 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast, type Column } from '@/components/ui';
+import { PeriodFilter, Button, DataTable, PageHeader, PreviewButton, SectionCard, Spinner, StatusBadge, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { exportMatch } from '@/lib/reportXlsx';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 import Icon from '@/components/layout/NavIcons';
-import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
-import { usePersistedState } from '@/hooks/usePersistedState';
+import { useReportPeriod } from '@/hooks/useReportPeriod';
 
 interface DailyRow {
   id: number;
@@ -92,10 +93,6 @@ interface ReportData {
   rows: EmpRow[];
 }
 
-const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => ({
-  value: i + 1,
-  label: new Date(2000, i, 1).toLocaleString('default', { month: 'long' }),
-}));
 
 const statusColor: Record<string, string> = {
   Present: '#166534',
@@ -110,9 +107,14 @@ const statusColor: Record<string, string> = {
   Permission: '#b45309',
 };
 
+type RowWithDays = { summary: { otMinutesTotal: number; lateMinutesTotal: number } | null; dailyBreakdown: Array<{ otMinutesCalculated: number; lateMinutes: number }> };
+const otMinOf = (r: RowWithDays) => r.summary?.otMinutesTotal ?? r.dailyBreakdown.reduce((a, d) => a + (d.otMinutesCalculated ?? 0), 0);
+const lateMinOf = (r: RowWithDays) => r.summary?.lateMinutesTotal ?? r.dailyBreakdown.reduce((a, d) => a + (d.lateMinutes ?? 0), 0);
+
 export default function AttendanceStatementReportPage() {
-  const [year, setYear] = usePersistedState('year', new Date().getFullYear());
-  const [month, setMonth] = usePersistedState('month', new Date().getMonth() + 1);
+  const { period, setPeriod, query: periodQs, label: periodText, fileTag: periodTag } = useReportPeriod();
+  // Excel drops the columns hidden on screen (the file's own names differ for two of them).
+  const arrangeCsv = useReportExportOrder().csv({ aliases: { 'Employee Name': 'Name', Department: 'Dept' } });
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
   const toast = useToast();
@@ -121,7 +123,7 @@ export default function AttendanceStatementReportPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/reports/attendance/statement?year=${year}&month=${month}`);
+      const res = await fetch(`/api/reports/attendance/statement?${periodQs}`);
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
         throw new Error(j.error ?? 'Failed to load report');
@@ -133,7 +135,7 @@ export default function AttendanceStatementReportPage() {
     } finally {
       setLoading(false);
     }
-  }, [year, month, toast]);
+  }, [periodQs, toast]);
 
   useEffect(() => { void fetchData(); }, [fetchData]);
 
@@ -197,8 +199,9 @@ export default function AttendanceStatementReportPage() {
     { key: 'lopDays', label: 'LOP', numeric: true, numericValue: (r) => r.lopDays, render: (r) => <span className="text-red-500">{r.lopDays}</span> },
     { key: 'weeklyOffDays', label: 'W/Off', numeric: true, numericValue: (r) => r.weeklyOffDays },
     { key: 'holidayDays', label: 'Holiday', numeric: true, numericValue: (r) => r.holidayDays },
-    { key: 'otMin', label: 'OT Min', numeric: true, numericValue: (r) => r.summary?.otMinutesTotal ?? 0, render: (r) => r.summary?.otMinutesTotal ?? 0 },
-    { key: 'lateMin', label: 'Late Min', numeric: true, numericValue: (r) => r.summary?.lateMinutesTotal ?? 0, render: (r) => r.summary?.lateMinutesTotal ?? 0 },
+    // A week / day has no monthly summary: total the days shown instead.
+    { key: 'otMin', label: 'OT Min', numeric: true, numericValue: (r) => otMinOf(r), render: (r) => otMinOf(r) },
+    { key: 'lateMin', label: 'Late Min', numeric: true, numericValue: (r) => lateMinOf(r), render: (r) => lateMinOf(r) },
     {
       key: 'status',
       label: 'Status',
@@ -277,30 +280,17 @@ export default function AttendanceStatementReportPage() {
     </>
   );
 
-  const handleExport = () => {
-    downloadUrl(`/api/reports/attendance/statement?year=${year}&month=${month}&format=csv`);
-  };
-
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="Attendance Reports"
         title="Attendance Statement"
-        description="Per-employee daily attendance for a month — shift, in/out times, late and early-out minutes, OT and approval status, with the monthly summary per employee."
+        description="Per-employee daily attendance for a month, week or day — shift, in/out times, late and early-out minutes, OT and approval status, with the monthly summary per employee when a month is picked."
         actions={
           <>
-            <div className="w-44">
-              <SearchableSelect
-                value={month}
-                options={MONTH_OPTIONS}
-                onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
-              />
-            </div>
-            <div className="w-24">
-              <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control" />
-            </div>
-            <PreviewButton size="md" source={`/api/reports/attendance/statement?year=${year}&month=${month}&format=csv`} title={`Attendance Statement — ${month}/${year}`} fileName={`attendance-statement-${year}-${month}.csv`} />
-            <Button variant="primary" onClick={handleExport}>Export CSV</Button>
+            <PeriodFilter value={period} onChange={setPeriod} />
+            <PreviewButton size="md" source={xlsxPreviewSource(`/api/reports/attendance/statement?${periodQs}&format=csv`, { title: `Attendance Statement — ${periodText}`, fileName: `attendance-statement-${periodTag}.xlsx` , filters: tableFilters.active, match: exportMatch(data?.rows ?? [], tableFilters.filtered), arrange: arrangeCsv })} title={`Attendance Statement — ${periodText}`} fileName={`attendance-statement-${periodTag}.xlsx`} />
+            <ExportExcelButton source={`/api/reports/attendance/statement?${periodQs}&format=csv`} title={`Attendance Statement — ${periodText}`} fileName={`attendance-statement-${periodTag}.xlsx`} variant="primary" size="md" filters={tableFilters.active} match={exportMatch(data?.rows ?? [], tableFilters.filtered)} arrange={arrangeCsv} />
           </>
         }
       />

@@ -9,7 +9,7 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Alert, Button, ConfirmDialog, PageHeader, SearchableSelect, SectionCard, useToast } from '@/components/ui';
+import { MonthlyRunPeriod, Alert, Button, ConfirmDialog, PageHeader, SearchableSelect, SectionCard, useToast } from '@/components/ui';
 
 interface Run {
   id: number;
@@ -77,6 +77,7 @@ export default function PayslipBulkPage() {
               placeholder="Select a run…"
             />
           </div>
+          <MonthlyRunPeriod run={runs.find((r) => r.id === Number(runId))} />
           <Button variant="primary" onClick={() => setConfirming(true)} disabled={!runId}>
             Archive All Payslips
           </Button>

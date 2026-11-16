@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { arrangeSheet, screenTablesFrom } from '@/lib/reportExportOrder';
 
 const PAYABLE = ['OK', 'PROCESSED', 'PAID'];
 
@@ -61,8 +62,11 @@ export async function GET(request: NextRequest) {
   if (format === 'csv') {
     const head = ['PT Deducted', 'No. of Employees', 'Total Gross'];
     const body: (string | number)[][] = rows.map((r) => [r.ptAmount, r.count, r.totalGross]);
-    body.push(['TOTAL', lines.length, Math.round(lines.reduce((s, l) => s + Number(l.grossEarnings), 0) * 100) / 100]);
-    return new NextResponse([head.join(','), ...body.map((r) => r.join(','))].join('\n'), {
+    const totalRow: (string | number)[] = ['TOTAL', lines.length, Math.round(lines.reduce((s, l) => s + Number(l.grossEarnings), 0) * 100) / 100];
+    // Same column order / hidden columns as the table on screen (?cols=), TOTAL row
+    // included; unchanged without it.
+    const out = arrangeSheet({ header: head, rows: body, totalRow }, screenTablesFrom(searchParams), { table: 'PT Slabs' });
+    return new NextResponse([out.header.join(','), ...[...out.rows, out.totalRow ?? []].map((r) => r.join(','))].join('\n'), {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="pt_slab_${run.year}_${run.month}.csv"`,

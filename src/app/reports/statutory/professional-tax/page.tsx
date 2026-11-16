@@ -8,7 +8,7 @@
 'use client';
 
 import { Fragment, useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { PeriodBadge, Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { ReportChartCard, ReportLineChart } from '@/components/ui/ReportCharts';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -176,7 +176,7 @@ export default function ProfessionalTaxReportPage() {
           eyebrow="Statutory Reports"
           title="Professional Tax Report"
           description="Half-yearly PT summary, employee-wise detail and the slab table — read-only over payroll data already computed in Payroll Phase 1."
-          actions={<Button variant="primary" onClick={() => window.print()}>Print</Button>}
+          actions={<><PeriodBadge kind="half" /><Button variant="primary" onClick={() => window.print()}>Print</Button></>}
         />
       </div>
 

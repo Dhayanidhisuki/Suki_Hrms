@@ -13,6 +13,9 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
+// Payable lines: calculated (OK) plus those already marked Processed / Paid.
+const PAYABLE = new Set(['OK', 'PROCESSED', 'PAID']);
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -80,8 +83,8 @@ export async function GET(
 
     const empName = `${line.employee.firstName} ${line.employee.lastName}`.trim();
 
-    // Check: missing bank details (for OK lines with net > 0).
-    if (line.status === 'OK' && Number(line.netSalary) > 0 && !line.employee.bankDetail?.accountNumber) {
+    // Check: missing bank details (for payable lines with net > 0).
+    if (PAYABLE.has(line.status) && Number(line.netSalary) > 0 && !line.employee.bankDetail?.accountNumber) {
       discrepancies.push({
         employeeCode: line.employee.oldEmployeeCode ?? '',
         name: empName,
@@ -130,7 +133,7 @@ export async function GET(
   const totalEarningsAll = totalGross + totalOtherEarnings;
   const summary = {
     headcount: lines.length,
-    okCount: lines.filter((l) => l.status === 'OK').length,
+    okCount: lines.filter((l) => PAYABLE.has(l.status)).length,
     holdCount: lines.filter((l) => l.status === 'HOLD').length,
     totalGross: totalGross.toFixed(2),
     totalOtherEarnings: totalOtherEarnings.toFixed(2),

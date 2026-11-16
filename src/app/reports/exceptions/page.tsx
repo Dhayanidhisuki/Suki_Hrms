@@ -6,19 +6,19 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, EmptyState, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
+import { MonthlyAmountsNote, PeriodFilter, DataTable, EmptyState, KPICard, KPIGrid, PageHeader, PreviewButton, SectionCard, StatusBadge, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { exportMatch } from '@/lib/reportXlsx';
 import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
 import { ReportRankedList } from '@/components/ui/ReportRanked';
-import Icon from '@/components/layout/NavIcons';
-import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
-import { usePersistedState } from '@/hooks/usePersistedState';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
+import { useReportPeriod } from '@/hooks/useReportPeriod';
 
 interface ReportData {
   period: { year: number; month: number };
-  runStatus: string;
+  runStatus: string | null;
   totalLines: number;
   totalExceptions: number;
   errorCount: number;
@@ -30,14 +30,9 @@ interface ReportData {
 
 type ExceptionRow = ReportData['exceptions'][number];
 
-const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
-  value: m,
-  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
-}));
 
 export default function ExceptionReportPage() {
-  const [year, setYear] = usePersistedState('year', new Date().getFullYear());
-  const [month, setMonth] = usePersistedState('month', new Date().getMonth() + 1);
+  const { period, setPeriod, query: periodQs, label: periodText, fileTag: periodTag, isRange } = useReportPeriod();
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
   const toast = useToast();
@@ -45,15 +40,17 @@ export default function ExceptionReportPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/reports/exceptions?year=${year}&month=${month}`);
+      const res = await fetch(`/api/reports/exceptions?${periodQs}`);
       if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error ?? 'Failed'); }
       setData(await res.json());
     } catch (err) { toast.error(err instanceof Error ? err.message : 'Error'); }
     finally { setLoading(false); }
-  }, [year, month, toast]);
+  }, [periodQs, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
-  const handleExport = () => { downloadUrl(`/api/reports/exceptions?year=${year}&month=${month}&format=csv`); };
+  // The file follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
+  const csvUrl = arrangeExport.url(`/api/reports/exceptions?${periodQs}&format=csv`);
 
   // Exception type / severity from the row; org dimensions from the employee directory.
   const directory = useEmployeeDirectory();
@@ -75,7 +72,7 @@ export default function ExceptionReportPage() {
 
   const rowIndex = useMemo(() => new Map((data?.exceptions ?? []).map((e, i) => [e, i] as const)), [data]);
   const columns = useMemo<Column<ExceptionRow>[]>(() => [
-    { key: 'employeeCode', label: EMP_ID_LABEL, render: (e) => empId(e) },
+    { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, sortValue: (e) => empId(e) || null, render: (e) => empId(e) },
     { key: 'name', label: 'Name' },
     { key: 'exceptionType', label: 'Type', render: (e) => <span className="font-medium">{e.exceptionType}</span> },
     { key: 'details', label: 'Details', render: (e) => <span style={{ color: 'var(--text-secondary)' }}>{e.details}</span> },
@@ -100,28 +97,17 @@ export default function ExceptionReportPage() {
         description="Payroll issues (HOLD, negative net, zero gross, high deductions) and the attendance issues that decide pay — pending leave, missing punches, paid days that differ from attendance, and people with no payroll line."
         actions={
           <>
-            <div className="w-40">
-              <SearchableSelect
-                value={month}
-                options={MONTH_OPTIONS}
-                onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
-                placeholder="Month"
-              />
-            </div>
-            <div className="w-24">
-              <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control" aria-label="Year" />
-            </div>
-            <PreviewButton source={`/api/reports/exceptions?year=${year}&month=${month}&format=csv`} title={`Exception Report — ${month}/${year}`} fileName={`exceptions-${year}-${month}.csv`} />
-            <Button variant="primary" size="sm" onClick={handleExport} leftIcon={<Icon name="export" size={14} />}>
-              Export CSV
-            </Button>
+            <PeriodFilter value={period} onChange={setPeriod} />
+            <PreviewButton source={xlsxPreviewSource(csvUrl, { title: `Exception Report — ${periodText}`, fileName: `exceptions-${periodTag}.xlsx` , filters: tableFilters.active, match: exportMatch(data?.exceptions ?? [], tableFilters.filtered) })} title={`Exception Report — ${periodText}`} fileName={`exceptions-${periodTag}.xlsx`} />
+            <ExportExcelButton source={csvUrl} title={`Exception Report — ${periodText}`} fileName={`exceptions-${periodTag}.xlsx`} variant="primary" size="sm" filters={tableFilters.active} match={exportMatch(data?.exceptions ?? [], tableFilters.filtered)} />
           </>
         }
       />
       {loading ? <div className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div> : data ? (
         <div className="space-y-4">
+          {isRange && <MonthlyAmountsNote what="Payroll-line checks (hold, negative net, zero gross, high deductions, paid-days mismatch)" />}
           <KPIGrid columns={4}>
-            <KPICard label="Total Lines" value={data.totalLines} tone="info" />
+            <KPICard label={isRange ? 'Payroll Lines (Month)' : 'Total Lines'} value={data.totalLines} tone="info" />
             <KPICard label="Exceptions" value={data.totalExceptions} tone="accent" />
             <KPICard label="Errors" value={data.errorCount} tone="danger" />
             <KPICard label="Warnings" value={data.warningCount} tone="warning" />

@@ -20,6 +20,21 @@ import { prisma } from '@/lib/prisma';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
+
+/** Export header → on-screen column label (Per-Employee Payroll table), where they differ. */
+const SCREEN_ALIASES: Record<string, string> = {
+  'Employee Name': 'Name',
+  Department: 'Dept',
+  'Payable Days (paid)': 'Payable',
+  'LOP Days (paid)': 'LOP',
+  'OT Amount': 'OT',
+  'Other Earnings': 'Other Earn',
+  'PF Employee': 'PF',
+  'ESI Employee': 'ESI',
+  'Professional Tax': 'PT',
+  'Other Deductions': 'Other Ded',
+};
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'payroll.processing.view');
@@ -262,16 +277,18 @@ export async function GET(request: NextRequest) {
         EMP_ID_LABEL, 'Employee Name', 'Department', 'Component Code', 'Component Name',
         'Type', 'Amount', 'Is Adhoc',
       ];
-      const csvRows: string[] = [];
+      const csvRows: unknown[][] = [];
       for (const r of rows) {
         for (const c of r.computedComponents) {
           csvRows.push([
             empId(r), r.employeeName, r.department, c.code, c.name,
             c.type, c.amount.toFixed(2), c.isAdhoc ? 'Yes' : 'No',
-          ].map((v) => `"${v}"`).join(','));
+          ]);
         }
       }
-      const csv = [headers.join(','), ...csvRows].join('\n');
+      // Same column order / hidden columns as the table on screen (?cols=); unchanged without it.
+      const out = arrangeTable(headers, csvRows, screenTablesFrom(searchParams), { aliases: SCREEN_ALIASES, table: 'Per-Employee' });
+      const csv = [out.headers.join(','), ...out.rows.map((r) => r.map((v) => `"${v}"`).join(','))].join('\n');
       return new NextResponse(csv, {
         headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="payroll_detail_${year}_${month}.csv"` },
       });
@@ -296,7 +313,9 @@ export async function GET(request: NextRequest) {
       r.professionalTax.toFixed(2), r.tds.toFixed(2), r.lomAmount.toFixed(2), r.lwfAmount.toFixed(2), r.healthInsurance.toFixed(2),
       r.licAmount.toFixed(2), r.otherDeductionsTotal.toFixed(2), r.netSalary.toFixed(2),
     ]);
-    const csv = [headers.join(','), ...csvRows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))].join('\n');
+    // Same column order / hidden columns as the table on screen (?cols=); unchanged without it.
+    const out = arrangeTable(headers, csvRows, screenTablesFrom(searchParams), { aliases: SCREEN_ALIASES, table: 'Per-Employee' });
+    const csv = [out.headers.join(','), ...out.rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))].join('\n');
     return new NextResponse(csv, {
       headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="payroll_summary_${year}_${month}.csv"` },
     });

@@ -7,13 +7,15 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast, type Column } from '@/components/ui';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { PeriodFilter, DataTable, PageHeader, PreviewButton, SectionCard, Spinner, StatusBadge, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { exportMatch } from '@/lib/reportXlsx';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { monthPeriod } from '@/lib/reportPeriod';
 
 interface ComparisonRow {
   id: number;
@@ -32,10 +34,6 @@ interface ComparisonRow {
   revisedPct: number | null;
 }
 
-const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
-  value: m,
-  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
-}));
 
 export default function SalaryComparisonPage() {
   const toast = useToast();
@@ -101,6 +99,10 @@ export default function SalaryComparisonPage() {
     },
   ], []);
 
+  // The CSV follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
+  const csvUrl = arrangeExport.url(`/api/reports/payroll/salary-comparison?year=${year}&month=${month}&format=csv`);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -109,14 +111,9 @@ export default function SalaryComparisonPage() {
         description="Per-employee salary comparison against the previous month — gross and incentive with differences and revised %."
         actions={
           <>
-            <div className="w-40">
-              <SearchableSelect value={month} options={MONTH_OPTIONS} onChange={(v) => setMonth(Number(v))} placeholder="Month" />
-            </div>
-            <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control w-24" aria-label="Year" />
-            <PreviewButton source={`/api/reports/payroll/salary-comparison?year=${year}&month=${month}&format=csv`} title={`Salary Comparison — ${month}/${year}`} fileName={`salary-comparison-${year}-${month}.csv`} />
-            <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/salary-comparison?year=${year}&month=${month}&format=csv`)}>
-              Export CSV
-            </Button>
+            <PeriodFilter value={monthPeriod(year, month)} onChange={(p) => { setYear(p.year); setMonth(p.month); }} modes={['month']} />
+            <PreviewButton source={xlsxPreviewSource(csvUrl, { title: `Salary Comparison — ${month}/${year}`, fileName: `salary-comparison-${year}-${month}.xlsx` , filters: tableFilters.active, match: exportMatch(rows, tableFilters.filtered) })} title={`Salary Comparison — ${month}/${year}`} fileName={`salary-comparison-${year}-${month}.xlsx`} />
+            <ExportExcelButton source={csvUrl} title={`Salary Comparison — ${month}/${year}`} fileName={`salary-comparison-${year}-${month}.xlsx`} variant="primary" size="sm" filters={tableFilters.active} match={exportMatch(rows, tableFilters.filtered)} />
           </>
         }
       />

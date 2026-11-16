@@ -8,7 +8,7 @@
 import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { PageHeader, SectionCard, SearchableSelect, Button, Alert, PreviewButton, useToast } from '@/components/ui';
+import { MonthlyRunPeriod, PageHeader, SectionCard, SearchableSelect, Button, Alert, PreviewButton, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -124,6 +124,7 @@ function BankFileContent() {
                 options={runs.map((r) => ({ value: r.id, label: `${r.year}-${String(r.month).padStart(2, '0')} (${r.status})` }))}
               />
             </div>
+            <MonthlyRunPeriod run={runs.find((r) => r.id === Number(selectedRun))} />
           </div>
           <div>
             <label className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Template</label>

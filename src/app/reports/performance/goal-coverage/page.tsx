@@ -12,17 +12,15 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import * as XLSX from 'xlsx';
-import {
-  Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, Spinner,
-  type BadgeTone, type Column,
-} from '@/components/ui';
+import { Alert, DataTable, ExportExcelButton, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, Spinner, xlsxPreviewSource, type BadgeTone, type Column } from '@/components/ui';
+import type { Cell } from '@/lib/reportXlsx';
 import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 interface Row {
   // DataTable keys rows by `id`; coverage is per employee, and an employee
@@ -89,6 +87,16 @@ const STATUS_TONE: Record<string, BadgeTone> = {
 
 const titleCase = (s: string) => s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 const day = (s: string | null) => s?.slice(0, 10) ?? '';
+
+/** Excel header → on-screen column, where the names differ (for the export order). */
+const GOAL_EXPORT_ALIASES: Record<string, string> = {
+  'Employee Name': 'Employee',
+  'Reporting Manager': 'Manager',
+  KRAs: 'KRAs / KPIs',
+  KPIs: 'KRAs / KPIs',
+  'Assigned On': 'Assigned',
+  'Days Pending': 'Waiting',
+};
 
 export default function GoalCoverageReportPage() {
   const [cycles, setCycles] = useState<Cycle[]>([]);
@@ -172,39 +180,36 @@ export default function GoalCoverageReportPage() {
   const tableFilters = useTableFilters(rows, filterDefs);
   const shownRows = tableFilters.filtered;
 
-  // One workbook for both Export Excel and its Preview.
-  const buildWorkbook = () => {
-    const sheet = shownRows.map((r) => ({
-      [EMP_ID_LABEL]: r.employeeCode,
-      'Employee Name': r.employeeName,
-      Designation: r.designation ?? '',
-      Department: r.department ?? '',
-      'Join Date': day(r.joinDate),
-      'Reporting Manager': r.reportingManager ?? '',
-      Status: titleCase(r.status),
-      'From Template': r.goalSetId ? (r.fromTemplate ? 'Yes' : 'No') : '',
-      KRAs: r.goalSetId ? r.kraCount : '',
-      KPIs: r.goalSetId ? r.kpiCount : '',
-      'Assigned On': day(r.submittedAt),
-      'Accepted On': day(r.acceptedAt),
-      'Returned On': day(r.returnedAt),
-      'Days Pending': r.pendingDays ?? '',
-      'Employee Remark': r.employeeRemark ?? '',
-    }));
-    const ws = XLSX.utils.json_to_sheet(sheet);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Goal Coverage');
-    return wb;
-  };
+  // Export follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
+  // Headers + rows for both Export Excel and its Preview (the shared formatted workbook).
+  const buildSheet = useCallback((): readonly [string[], Cell[][]] => {
+    const headers = [
+      EMP_ID_LABEL, 'Employee Name', 'Designation', 'Department', 'Join Date', 'Reporting Manager',
+      'Status', 'From Template', 'KRAs', 'KPIs', 'Assigned On', 'Accepted On', 'Returned On',
+      'Days Pending', 'Employee Remark',
+    ];
+    const sheetRows: Cell[][] = shownRows.map((r) => [
+      r.employeeCode,
+      r.employeeName,
+      r.designation ?? '',
+      r.department ?? '',
+      day(r.joinDate),
+      r.reportingManager ?? '',
+      titleCase(r.status),
+      r.goalSetId ? (r.fromTemplate ? 'Yes' : 'No') : '',
+      r.goalSetId ? r.kraCount : '',
+      r.goalSetId ? r.kpiCount : '',
+      day(r.submittedAt),
+      day(r.acceptedAt),
+      day(r.returnedAt),
+      r.pendingDays ?? '',
+      r.employeeRemark ?? '',
+    ]);
+    const { headers: arranged, rows: arrangedRows } = arrangeExport.table(headers, sheetRows, { aliases: GOAL_EXPORT_ALIASES });
+    return [arranged, arrangedRows] as const;
+  }, [shownRows, arrangeExport]);
   const excelName = `goal-coverage-${cycle?.code ?? cycleId}.xlsx`;
-  const exportExcel = () => {
-    if (shownRows.length === 0) return;
-    XLSX.writeFile(buildWorkbook(), excelName);
-  };
-  const excelBlob = async () =>
-    new Blob([XLSX.write(buildWorkbook(), { bookType: 'xlsx', type: 'array' }) as ArrayBuffer], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
 
   const byStatusChartData = useMemo(
     () => Object.entries(summary.byStatus).map(([name, value]) => ({ name: titleCase(name), value })),
@@ -277,8 +282,14 @@ export default function GoalCoverageReportPage() {
         description="Who has goals for a cycle, who has accepted, and who has nothing yet. Counted against the employees eligible for that cycle."
         actions={
           <>
-            <PreviewButton size="md" disabled={shownRows.length === 0} source={excelBlob} title="Goal Coverage" fileName={excelName} onDownload={exportExcel} />
-            <Button variant="primary" onClick={exportExcel} disabled={shownRows.length === 0}>Export Excel</Button>
+            <PreviewButton
+              size="md"
+              disabled={shownRows.length === 0}
+              source={xlsxPreviewSource(buildSheet, { title: 'Goal Coverage', fileName: excelName, filters: tableFilters.active })}
+              title="Goal Coverage"
+              fileName={excelName}
+            />
+            <ExportExcelButton source={buildSheet} title="Goal Coverage" fileName={excelName} filters={tableFilters.active} variant="primary" size="md" disabled={shownRows.length === 0} />
           </>
         }
       />

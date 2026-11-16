@@ -3,7 +3,9 @@
 import { Pencil, Trash2 } from 'lucide-react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useToast, PreviewButton, RowAction, StatusFilterTabs } from '@/components/ui';
+import { useToast, PreviewButton, RowAction, StatusFilterTabs, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import type { Cell } from '@/lib/reportXlsx';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import DataTable, { type Column, type Pagination } from '@/components/ui/DataTable';
 import { formatGnrStatus, gnrStatusTone } from '@/lib/gnr-helpers';
@@ -240,16 +242,28 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
   };
 
   // Shared by Export CSV and its Preview, so the preview is the saved file.
-  const csvBlob = () => {
-    const headers = ['gnrNo', 'dcNo', 'dcDate', 'movementType', 'status', 'counterpartyName', 'vehicleNumber', 'lineItems'];
-    const rows = gnrs.map((g) => headers.map((h) => {
+  const exportOrder = useReportExportOrder();
+  /** Field key → screen column label, for matching the CSV to the table on screen. */
+  const columnLabels = () => Object.fromEntries(columns.filter((c) => typeof c.label === 'string').map((c) => [String(c.key), c.label as string]));
+  // Raw header + row values (unquoted), arranged like the on-screen table — shared by the CSV and Excel exports.
+  const exportTable = (): readonly [string[], Cell[][]] => {
+    const allHeaders = ['gnrNo', 'dcNo', 'dcDate', 'movementType', 'status', 'counterpartyName', 'vehicleNumber', 'lineItems'];
+    const cells: Cell[][] = gnrs.map((g) => allHeaders.map((h) => {
       const v = h === 'lineItems' ? (g.lineItems?.length ?? 0) : (g as unknown as Record<string, unknown>)[h];
-      return `"${String(v ?? '').replace(/"/g, "'")}"`;
-    }).join(','));
-    const csv = [headers.join(','), ...rows].join('\n');
+      return v == null ? null : (v as Cell);
+    }));
+    // On a Reports page, drop the columns hidden on screen (file headers are field keys → map them to the screen labels).
+    const { headers, rows } = exportOrder.table(allHeaders, cells, { aliases: columnLabels() });
+    return [headers, rows];
+  };
+  const csvBlob = () => {
+    const [headers, rows] = exportTable();
+    const csv = [headers.join(','), ...rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, "'")}"`).join(','))].join('\n');
     return new Blob([csv], { type: 'text/csv' });
   };
-  const csvName = `${title.replace(/\s+/g, '_')}.csv`;
+  const exportFileBase = title.replace(/\s+/g, '_');
+  const csvName = `${exportFileBase}.csv`;
+  const excelMeta = { title, fileName: `${exportFileBase}.xlsx` };
 
   const exportCSV = () => {
     const url = URL.createObjectURL(csvBlob());
@@ -292,7 +306,8 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
           {headerAction}
           {showExport && (
             <>
-              <PreviewButton size="md" source={async () => csvBlob()} title={`${title} — export`} fileName={csvName} />
+              <PreviewButton size="md" source={xlsxPreviewSource(exportTable, excelMeta)} title={`${title} — export`} fileName={excelMeta.fileName} />
+              <ExportExcelButton size="md" source={exportTable} {...excelMeta} />
               <button onClick={exportCSV} className="rounded-lg border px-3 py-2 text-sm font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                 Export CSV
               </button>

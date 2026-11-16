@@ -7,8 +7,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { MonthlyRunPeriod, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 interface Run { id: number; year: number; month: number; status: string }
 
@@ -71,6 +71,10 @@ export default function DepartmentSalaryBandsPage() {
     { key: 'total', label: 'Total', numeric: true, numericValue: (r) => r.total, render: (r) => <span className="font-semibold">{r.total}</span> },
   ], [bandLabels]);
 
+  // The CSV follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
+  const csvUrl = arrangeExport.url(`/api/reports/payroll/salary-bands?runId=${runId}&format=csv`);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -87,12 +91,11 @@ export default function DepartmentSalaryBandsPage() {
                 placeholder="Select a run…"
               />
             </div>
+            <MonthlyRunPeriod run={runs.find((r) => r.id === Number(runId))} />
             {runId && (
               <>
-                <PreviewButton source={`/api/reports/payroll/salary-bands?runId=${runId}&format=csv`} title="Department-wise Salary Details" fileName={`salary-bands-${runId}.csv`} />
-                <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/salary-bands?runId=${runId}&format=csv`)}>
-                  Export CSV
-                </Button>
+                <PreviewButton source={xlsxPreviewSource(csvUrl, { title: 'Department-wise Salary Details', fileName: `salary-bands-${runId}.xlsx` })} title="Department-wise Salary Details" fileName={`salary-bands-${runId}.xlsx`} />
+                <ExportExcelButton source={csvUrl} title={'Department-wise Salary Details'} fileName={`salary-bands-${runId}.xlsx`} variant="primary" size="sm" />
               </>
             )}
           </>

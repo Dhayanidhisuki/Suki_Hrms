@@ -6,17 +6,17 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, periodStatusTone, useToast, type Column } from '@/components/ui';
+import { PeriodFilter, DataTable, PageHeader, PreviewButton, SectionCard, StatusBadge, periodStatusTone, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { exportMatch } from '@/lib/reportXlsx';
 import {
   ReportBreakdownCard, ReportDonutCard, BREAKDOWN_GOOD, BREAKDOWN_WARN, BREAKDOWN_BAD,
   type BreakdownDimension, type BreakdownRow, type BreakdownSegment,
 } from '@/components/ui/ReportBreakdown';
-import Icon from '@/components/layout/NavIcons';
-import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
-import { usePersistedState } from '@/hooks/usePersistedState';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
+import { useReportPeriod } from '@/hooks/useReportPeriod';
 
 interface ReportData {
   period: { year: number; month: number; calendarDays?: number; daysElapsed?: number };
@@ -31,10 +31,6 @@ interface ReportData {
 
 type EmployeeRow = ReportData['employees'][number];
 
-const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
-  value: m,
-  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
-}));
 
 const ATTENDANCE_SEGMENTS: BreakdownSegment[] = [
   { key: 'payable', label: 'Payable', color: BREAKDOWN_GOOD },
@@ -51,8 +47,7 @@ const rowStyle = (i: number): React.CSSProperties => ({
 });
 
 export default function AttendanceSummaryReportPage() {
-  const [year, setYear] = usePersistedState('year', new Date().getFullYear());
-  const [month, setMonth] = usePersistedState('month', new Date().getMonth() + 1);
+  const { period, setPeriod, query: periodQs, label: periodText, fileTag: periodTag } = useReportPeriod();
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
   const toast = useToast();
@@ -60,12 +55,12 @@ export default function AttendanceSummaryReportPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/reports/attendance-summary?late=afterGrace&year=${year}&month=${month}`);
+      const res = await fetch(`/api/reports/attendance-summary?late=afterGrace&${periodQs}`);
       if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error ?? 'Failed'); }
       setData(await res.json());
     } catch (err) { toast.error(err instanceof Error ? err.message : 'Error'); }
     finally { setLoading(false); }
-  }, [year, month, toast]);
+  }, [periodQs, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -96,7 +91,9 @@ export default function AttendanceSummaryReportPage() {
     ];
   }, [directory]);
   const tableFilters = useTableFilters(data?.employees ?? [], filterDefs);
-  const handleExport = () => { downloadUrl(`/api/reports/attendance-summary?late=afterGrace&year=${year}&month=${month}&format=csv`); };
+  // The file follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
+  const csvUrl = arrangeExport.url(`/api/reports/attendance-summary?late=afterGrace&${periodQs}&format=csv`, { table: 'Employee' });
 
   const deptChartData = useMemo(
     () => (data?.byDepartment ?? []).map((d) => ({ name: d.department, value: d.count })),
@@ -179,21 +176,9 @@ export default function AttendanceSummaryReportPage() {
         description="Company-level attendance totals for the selected period, with per-employee breakdown."
         actions={
           <>
-            <div className="w-40">
-              <SearchableSelect
-                value={month}
-                options={MONTH_OPTIONS}
-                onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
-                placeholder="Month"
-              />
-            </div>
-            <div className="w-24">
-              <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control" aria-label="Year" />
-            </div>
-            <PreviewButton source={`/api/reports/attendance-summary?late=afterGrace&year=${year}&month=${month}&format=csv`} title={`Attendance Summary — ${month}/${year}`} fileName={`attendance-summary-${year}-${month}.csv`} />
-            <Button variant="primary" size="sm" onClick={handleExport} leftIcon={<Icon name="export" size={14} />}>
-              Export CSV
-            </Button>
+            <PeriodFilter value={period} onChange={setPeriod} />
+            <PreviewButton source={xlsxPreviewSource(csvUrl, { title: `Attendance Summary — ${periodText}`, fileName: `attendance-summary-${periodTag}.xlsx` , filters: tableFilters.active, match: exportMatch(data?.employees ?? [], tableFilters.filtered) })} title={`Attendance Summary — ${periodText}`} fileName={`attendance-summary-${periodTag}.xlsx`} />
+            <ExportExcelButton source={csvUrl} title={`Attendance Summary — ${periodText}`} fileName={`attendance-summary-${periodTag}.xlsx`} variant="primary" size="sm" filters={tableFilters.active} match={exportMatch(data?.employees ?? [], tableFilters.filtered)} />
           </>
         }
       />

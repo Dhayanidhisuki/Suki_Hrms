@@ -8,6 +8,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
@@ -65,7 +66,12 @@ export async function GET(request: NextRequest) {
     const head = ['Sl.No', 'Department Wise', ...BANDS.map((b) => b.label), 'Total'];
     const body = rows.map((r, i) => [i + 1, r.department, ...r.bands, r.total]);
     body.push(['', 'TOTAL', ...totals, totals.reduce((s, c) => s + c, 0)]);
-    return new NextResponse([head.join(','), ...body.map((r) => r.join(','))].join('\n'), {
+    // Same column order / hidden columns as the table on screen (?cols=); unchanged
+    // without it. The screen labels bands "0-20k" … "100-150k", "above 150".
+    const out = arrangeTable(head, body, screenTablesFrom(searchParams), {
+      aliases: Object.fromEntries(BANDS.slice(0, -1).map((b) => [b.label, `${b.label}k`])),
+    });
+    return new NextResponse([out.headers.join(','), ...out.rows.map((r) => r.join(','))].join('\n'), {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="salary_bands_${run.year}_${run.month}.csv"`,

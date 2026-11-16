@@ -66,6 +66,21 @@
         "BIOMETRIC_SYNC_ENABLED": "false",
         "ESSL_SYNC_ENABLED": "false"
       }
+    },
+    {
+      "name": "hrms-3004",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "node_modules/next/dist/bin/next",
+        "dev",
+        "-p",
+        "3004"
+      ],
+      "port": 3004,
+      "autoPort": false,
+      "env": {
+        "NEXT_DIST_DIR": ".next-3004"
+      }
     }
   ]
 }

@@ -1,5 +1,7 @@
 /**
  * GET /api/reports/attendance/leave-summary?year=X&month=Y&format=csv
+ *     or ?period=week|day&from=&to= — applications overlapping those days, with
+ *     `daysInMonth` holding the days inside the period. Balances stay per year.
  *
  * Leave Report — leave applications per employee for a selected period
  * with leave type, dates, days, status, and current leave balances.
@@ -11,7 +13,9 @@ import { prisma } from '@/lib/prisma';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
-import { generateReportTablePdf } from '@/lib/reportTablePdf';
+import { isPeriodError, parseReportPeriod } from '@/lib/reportPeriod';
+import { generateReportTablePdf, type PdfColumn } from '@/lib/reportTablePdf';
+import { arrangeList, screenTablesFrom } from '@/lib/reportExportOrder';
 
 const MONTH_NAMES = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -22,16 +26,20 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   const { searchParams } = new URL(request.url);
-  const year = parseInt(searchParams.get('year') ?? '0');
-  const month = parseInt(searchParams.get('month') ?? '0');
   const format = searchParams.get('format');
 
-  if (!year || !month) {
+  const per = parseReportPeriod(searchParams);
+  if (isPeriodError(per)) return NextResponse.json({ error: per.error }, { status: 400 });
+  if (!per) {
     return NextResponse.json({ error: 'year and month are required' }, { status: 400 });
   }
+  const { year, month } = per;
+  /** File-name part: "2026_11" for a month, "2026-11-09_to_2026-11-15" for a week / day. */
+  const fileTag = per.isRange ? `${per.from}_to_${per.to}` : `${year}_${month}`;
 
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1));
+  // Period bounds: the whole month, or the week / day picked (?from=&to=).
+  const monthStart = per.start;
+  const monthEnd = per.endExclusive;
 
   // ── Fetch leave applications for the month ──
   const applications = await prisma.leaveApplication.findMany({
@@ -164,8 +172,9 @@ export async function GET(request: NextRequest) {
     const company = await prisma.company.findUnique({ where: { id: scope.companyId }, select: { name: true } });
     const pdfBytes = await generateReportTablePdf({
       title: `${company?.name ?? 'Company'} — Leave Report`,
-      subtitle: `For the month of ${MONTH_NAMES[month]} ${year}`,
-      columns: [
+      subtitle: per.isRange ? `For ${per.label}` : `For the month of ${MONTH_NAMES[month]} ${year}`,
+      // Same column order / hidden columns as the Leave Applications table on screen (?cols=); unchanged without it.
+      columns: arrangeList([
         { label: 'Sl No', width: 30, value: (_r, i) => String(i + 1) },
         { label: EMP_ID_LABEL, width: 58, value: (r) => empId(r) },
         { label: 'Employee Name', width: 118, value: (r) => r.employeeName },
@@ -178,7 +187,10 @@ export async function GET(request: NextRequest) {
         { label: 'Status', width: 70, value: (r) => r.status },
         { label: 'Reason', width: 110, value: (r) => r.reason ?? '' },
         { label: 'Applied At', width: 62, value: (r) => r.appliedAt },
-      ],
+      ] satisfies PdfColumn<(typeof appRows)[number]>[], (c) => c.label, screenTablesFrom(searchParams), {
+        table: 'Leave Applications',
+        aliases: { 'Employee Name': 'Name', Department: 'Dept', 'Half Day': 'Half', 'Applied At': 'Applied On' },
+      }),
       rows: appRows,
       footer: [
         { label: 'Applications', value: String(appRows.length) },
@@ -191,7 +203,7 @@ export async function GET(request: NextRequest) {
     return new NextResponse(Buffer.from(pdfBytes), {
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `attachment; filename="leave_report_${year}_${String(month).padStart(2, '0')}.pdf"`,
+        'Content-Disposition': `attachment; filename="leave_report_${fileTag}.pdf"`,
       },
     });
   }
@@ -199,7 +211,7 @@ export async function GET(request: NextRequest) {
   if (format === 'csv') {
     const headers = [
       EMP_ID_LABEL, 'Employee Name', 'Department', 'Leave Type',
-      'From Date', 'To Date', 'Number of Days', 'Days in this Month', 'Half Day',
+      'From Date', 'To Date', 'Number of Days', per.isRange ? 'Days in this Period' : 'Days in this Month', 'Half Day',
       'Status', 'Reason', 'Applied At', 'Approved At',
     ];
     const csvRows = appRows.map((a) => [
@@ -209,12 +221,12 @@ export async function GET(request: NextRequest) {
     ]);
     const csv = [headers.join(','), ...csvRows.map((r) => r.map((v) => `"${v}"`).join(','))].join('\n');
     return new NextResponse(csv, {
-      headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="leave_report_${year}_${month}.csv"` },
+      headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="leave_report_${fileTag}.csv"` },
     });
   }
 
   return NextResponse.json({
-    period: { year, month },
+    period: { year, month, mode: per.mode, from: per.from, to: per.to, label: per.label },
     statusSummary,
     byLeaveType: Array.from(byLeaveType.values()),
     applications: appRows,

@@ -14,6 +14,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { buildBankLetter, loadRunBankRows } from '@/lib/payroll/bank-mail-data';
+import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'payroll.processing.view');
@@ -52,9 +53,10 @@ export async function GET(request: NextRequest) {
 
   if (format === 'csv') {
     const head = ['Bank', 'Employees', 'Total Net Payable'];
-    const body = rows.map((r) => [r.bank, r.count, r.totalNet]);
+    const body: (string | number)[][] = rows.map((r) => [r.bank, r.count, r.totalNet]);
     body.push(['TOTAL', total.count, total.net]);
-    return new NextResponse([head.join(','), ...body.map((r) => r.join(','))].join('\n'), {
+    const arranged = arrangeTable(head, body, screenTablesFrom(searchParams));
+    return new NextResponse([arranged.headers.join(','), ...arranged.rows.map((r) => r.join(','))].join('\n'), {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="bank_statement_${run.year}_${run.month}.csv"`,

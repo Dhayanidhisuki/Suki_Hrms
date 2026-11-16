@@ -7,14 +7,24 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { PageHeader, SectionCard, SearchableSelect, StatusBadge, KPICard, KPIGrid, Alert, statusTone, useToast } from '@/components/ui';
+import { MonthlyRunPeriod, PageHeader, SectionCard, SearchableSelect, StatusBadge, KPICard, KPIGrid, Alert, statusTone, useToast, ValueChip } from '@/components/ui';
 import { useTableFilters } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 interface SummaryData {
-  run: { id: number; year: number; month: number; status: string };
+  run: {
+    id: number; year: number; month: number; status: string;
+    calculatedAt?: string | null; validatedAt?: string | null; submittedAt?: string | null;
+    approvedAt?: string | null; lockedAt?: string | null; postedAt?: string | null;
+  };
   headcount: { total: number; ok: number; hold: number; other?: number };
+  breakdown?: {
+    otIncentive: number; performanceIncentive: number; arrears: number; bonus: number; otherAdditions: number;
+    arrearDeductions: number; loanRecovery: number; salaryAdvance: number; otherDeductionsRest: number;
+  };
+  days?: { payableDays: number; lopDays: number };
+  pendingLines?: Array<{ employeeCode: string; name: string; status: string }>;
   totals: Record<string, number>;
   byEmployeeType: Array<{ employeeTypeId: number; employeeTypeName: string; count: number; gross: number; earnings?: number; net: number }>;
   holdReasons: Array<{ employeeCode: string; name: string; holdReason: string | null }>;
@@ -109,10 +119,19 @@ function PayrollSummaryContent() {
         const earnings = t.totalEarnings ?? v('grossEarnings') + v('otherEarnings');
         const deductions = t.employeeDeductions ?? v('pfEmployee') + v('esiEmployee') + v('professionalTax') + v('tds') + v('otherDeductions');
         const employer = t.employerContributions ?? v('pfEmployer') + v('epsEmployer') + v('esiEmployer');
+        const b = summary.breakdown;
+        // Itemised "of which" rows; a zero row is dropped so the card stays short.
+        const sub = (label: string, value: number | undefined): TotalRow[] =>
+          value ? [{ label, value, kind: 'sub' }] : [];
         return [
           { label: 'Gross Earnings', value: v('grossEarnings'), kind: 'earn' },
           { label: 'Other Earnings', value: v('otherEarnings'), kind: 'earn' },
           { label: 'of which Overtime', value: v('otAmount'), kind: 'sub' },
+          ...sub('of which OT Incentive', b?.otIncentive),
+          ...sub('of which Performance Incentive', b?.performanceIncentive),
+          ...sub('of which Arrears', b?.arrears),
+          ...sub('of which Bonus', b?.bonus),
+          ...sub('of which Additions & other', b?.otherAdditions),
           { label: 'Total Earnings', value: earnings, kind: 'total' },
           { label: 'PF Employee', value: v('pfEmployee'), kind: 'ded' },
           { label: 'ESI Employee', value: v('esiEmployee'), kind: 'ded' },
@@ -123,6 +142,10 @@ function PayrollSummaryContent() {
           { label: 'of which LWF', value: v('lwfAmount'), kind: 'sub' },
           { label: 'of which Health Insurance', value: v('healthInsurance'), kind: 'sub' },
           { label: 'of which LIC', value: v('licAmount'), kind: 'sub' },
+          ...sub('of which Loan Recovery', b?.loanRecovery),
+          ...sub('of which Salary Advance', b?.salaryAdvance),
+          ...sub('of which Arrear Deductions', b?.arrearDeductions),
+          ...sub('of which Deductions & other', b?.otherDeductionsRest),
           { label: 'Employee Deductions', value: deductions, kind: 'total' },
           { label: 'Net Salary', value: v('netSalary'), kind: 'total' },
           { label: 'PF Employer', value: v('pfEmployer'), kind: 'employer' },
@@ -132,6 +155,16 @@ function PayrollSummaryContent() {
         ];
       })()
     : [];
+
+  // Card figures come from the same rows the Totals card lists, so the two always agree.
+  const inr = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const moneyLabel: Record<string, string> = {
+    totalEarnings: 'Total Earnings',
+    employeeDeductions: 'Employee Deductions',
+    netSalary: 'Net Salary',
+    employerContributions: 'Employer Contributions',
+  };
+  const moneyOf = (key: string) => totalRows.find((r) => r.label === moneyLabel[key])?.value ?? 0;
 
   return (
     <div className="space-y-4">
@@ -150,6 +183,7 @@ function PayrollSummaryContent() {
                 options={runs.map((r) => ({ value: r.id, label: `${r.year}-${String(r.month).padStart(2, '0')} (${r.status})` }))}
               />
             </div>
+            <MonthlyRunPeriod run={runs.find((r) => r.id === Number(selectedRun))} />
           </div>
         }
       />
@@ -161,21 +195,81 @@ function PayrollSummaryContent() {
       {summary && !loading && !error && (
         <div className="space-y-4">
           {/* Headcount */}
-          <KPIGrid columns={3}>
+          <KPIGrid columns={4}>
+            <KPICard label="Total Employees" value={summary.headcount.total} tone="info" subtitle="All lines in this run" />
+            <KPICard label="Payable" value={summary.headcount.ok} tone="success" subtitle="OK, Processed or Paid — counted in totals" />
             <KPICard
-              label="Total Employees"
-              value={summary.headcount.total}
-              tone="info"
-              subtitle={(summary.headcount.other ?? 0) > 0 ? `${summary.headcount.other} pending (neither OK nor hold)` : undefined}
+              label="Pending"
+              value={summary.headcount.other ?? 0}
+              tone={(summary.headcount.other ?? 0) > 0 ? 'warning' : 'success'}
+              subtitle="Neither payable nor on hold"
             />
-            <KPICard label="Processed (OK)" value={summary.headcount.ok} tone="success" />
-            <KPICard label="On Hold" value={summary.headcount.hold} tone={summary.headcount.hold > 0 ? 'warning' : 'success'} />
+            <KPICard
+              label="On Hold"
+              value={summary.headcount.hold}
+              tone={summary.headcount.hold > 0 ? 'warning' : 'success'}
+              subtitle="Not included in totals"
+            />
           </KPIGrid>
+
+          {/* Money */}
+          <KPIGrid columns={4}>
+            <KPICard label="Total Earnings" value={`₹${inr(moneyOf('totalEarnings'))}`} tone="info" subtitle="Gross + other earnings (incl. OT)" />
+            <KPICard label="Employee Deductions" value={`₹${inr(moneyOf('employeeDeductions'))}`} tone="danger" subtitle="PF + ESI + PT + TDS + other" />
+            <KPICard label="Net Salary" value={`₹${inr(moneyOf('netSalary'))}`} tone="success" subtitle="Paid to employees" />
+            <KPICard label="Employer Contributions" value={`₹${inr(moneyOf('employerContributions'))}`} tone="accent" subtitle="PF + EPS + ESI employer, on top of pay" />
+          </KPIGrid>
+
+          {/* Activities inside this run */}
+          {summary.breakdown && (
+            <KPIGrid columns={4}>
+              <KPICard label="Arrears" value={`₹${inr(summary.breakdown.arrears)}`} tone="info" subtitle="Salary + manual arrears paid" />
+              <KPICard label="Bonus" value={`₹${inr(summary.breakdown.bonus)}`} tone="info" subtitle="Bonus applied to this run" />
+              <KPICard
+                label="Incentives"
+                value={`₹${inr(summary.totals.otAmount + summary.breakdown.otIncentive + summary.breakdown.performanceIncentive)}`}
+                tone="info"
+                subtitle={`OT ₹${inr(summary.totals.otAmount)} · OT inc. ₹${inr(summary.breakdown.otIncentive)} · Perf. ₹${inr(summary.breakdown.performanceIncentive)}`}
+              />
+              <KPICard
+                label="Loan Recovery"
+                value={`₹${inr(summary.breakdown.loanRecovery + summary.breakdown.salaryAdvance)}`}
+                tone="warning"
+                subtitle={`Loan ₹${inr(summary.breakdown.loanRecovery)} · Advance ₹${inr(summary.breakdown.salaryAdvance)}`}
+              />
+            </KPIGrid>
+          )}
+
+          {/* Days + run timeline */}
+          {(summary.days || summary.run.calculatedAt) && (
+            <SectionCard title="Run Details">
+              <div className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                {summary.days && (
+                  <>
+                    <Detail label="Payable Days" value={summary.days.payableDays.toLocaleString('en-IN')} />
+                    <Detail label="LOP Days" value={summary.days.lopDays.toLocaleString('en-IN')} />
+                  </>
+                )}
+                {([
+                  ['Calculated', summary.run.calculatedAt],
+                  ['Validated', summary.run.validatedAt],
+                  ['Submitted', summary.run.submittedAt],
+                  ['Approved', summary.run.approvedAt],
+                  ['Locked', summary.run.lockedAt],
+                  ['Posted', summary.run.postedAt],
+                ] as const)
+                  .filter(([, at]) => at)
+                  .map(([label, at]) => (
+                    <Detail key={label} label={label} value={new Date(at as string).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })} />
+                  ))}
+              </div>
+            </SectionCard>
+          )}
 
           {/* Totals */}
           <SectionCard title="Totals">
             <p className="mb-3 text-xs" style={{ color: 'var(--text-muted)' }}>
-              Processed (OK) lines only. Indented rows are already included in the line above.
+              Payable lines only (OK, Processed or Paid). Indented rows are already included in the line above.
             </p>
             <div className="max-w-xl space-y-1.5">
               {totalRows.map((r) => (
@@ -237,7 +331,7 @@ function PayrollSummaryContent() {
 
           {/* Hold Reasons */}
           {summary.holdReasons.length > 0 && (
-            <SectionCard title="On Hold" count={summary.holdReasons.length} flush>
+            <SectionCard title="On Hold" count={hf.filtered.length} flush>
               {holdDefs.length > 0 && <div className="flex flex-wrap items-center gap-2 px-3 py-2">{hf.controls}</div>}
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -245,6 +339,8 @@ function PayrollSummaryContent() {
                     <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
                       <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Emp ID</th>
                       <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Name</th>
+                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Department</th>
+                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Designation</th>
                       <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Reason</th>
                     </tr>
                   </thead>
@@ -253,7 +349,35 @@ function PayrollSummaryContent() {
                       <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
                         <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{h.employeeCode}</td>
                         <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{h.name}</td>
+                        <td className="px-3 py-2"><ValueChip value={dir.byCode.get(h.employeeCode)?.department} /></td>
+                        <td className="px-3 py-2"><ValueChip value={dir.byCode.get(h.employeeCode)?.designation} variant="outline" /></td>
                         <td className="px-3 py-2" style={{ color: 'var(--color-warning)' }}>{h.holdReason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </SectionCard>
+          )}
+
+          {/* Pending — neither payable nor on hold */}
+          {(summary.pendingLines?.length ?? 0) > 0 && (
+            <SectionCard title="Pending" count={summary.pendingLines!.length} flush>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Emp ID</th>
+                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Name</th>
+                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Line Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summary.pendingLines!.map((p, i) => (
+                      <tr key={`${p.employeeCode}-${i}`} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
+                        <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{p.employeeCode}</td>
+                        <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{p.name}</td>
+                        <td className="px-3 py-2"><StatusBadge tone={statusTone(p.status)} size="sm">{p.status}</StatusBadge></td>
                       </tr>
                     ))}
                   </tbody>
@@ -263,6 +387,15 @@ function PayrollSummaryContent() {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-3 sm:block">
+      <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{label}</div>
+      <div className="font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{value}</div>
     </div>
   );
 }

@@ -9,6 +9,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
@@ -118,7 +119,17 @@ export async function GET(request: NextRequest) {
     ]);
     // Quote every cell: a comma in a name/department/designation shifted columns.
     const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    return new NextResponse([head.map(cell).join(','), ...body.map((r) => r.map(cell).join(','))].join('\n'), {
+    // Same column order / hidden columns as the table on screen (?cols=); unchanged without it.
+    const out = arrangeTable(head, body, screenTablesFrom(searchParams), {
+      aliases: {
+        'Emp. Name': 'Employee',
+        [`Gross ${pm.month}/${pm.year}`]: 'Gross (Prev)',
+        [`Incentive ${pm.month}/${pm.year}`]: 'Inc. (Prev)',
+        [`Gross ${month}/${year}`]: 'Gross (Cur)',
+        [`Incentive ${month}/${year}`]: 'Inc. (Cur)',
+      },
+    });
+    return new NextResponse([out.headers.map(cell).join(','), ...out.rows.map((r) => r.map(cell).join(','))].join('\n'), {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="salary_comparison_${year}_${month}.csv"`,

@@ -20,6 +20,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
 import { prisma } from '@/lib/prisma';
 
 const PAYABLE = ['OK', 'PROCESSED', 'PAID'];
@@ -168,7 +169,8 @@ export async function GET(request: NextRequest) {
       r.glCode, r.glName, r.dr ? r.dr.toFixed(2) : '', r.cr ? r.cr.toFixed(2) : '',
     ]);
     body.push(['', 'TOTAL', finalDr.toFixed(2), finalCr.toFixed(2)]);
-    return csvResponse(`salary-jv-${month}.csv`, ['GL CODE NO', 'GL NAME', 'Dr', 'Cr'], body);
+    const arranged = arrangeTable(['GL CODE NO', 'GL NAME', 'Dr', 'Cr'], body, screenTablesFrom(searchParams));
+    return csvResponse(`salary-jv-${month}.csv`, arranged.headers, arranged.rows);
   }
 
   return NextResponse.json({

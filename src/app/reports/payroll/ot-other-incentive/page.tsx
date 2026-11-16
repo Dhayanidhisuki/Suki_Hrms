@@ -20,24 +20,15 @@
 
 import { Fragment, useState, useEffect, useCallback, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
 import { downloadXlsx, buildCsv, csvBlob, downloadCsv, type Cell } from '@/lib/payroll/incentiveExport';
-import {
-  Alert,
-  Button,
-  DataTable,
-  OverlayModal,
-  PageHeader,
-  PreviewButton,
-  SearchableSelect,
-  SectionCard,
-  Spinner,
-  type Column,
-} from '@/components/ui';
+import { PeriodFilter, Alert, Button, DataTable, OverlayModal, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, type Column } from '@/components/ui';
 import { ReportChartCard, ReportStackedBarChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
+import { monthPeriod } from '@/lib/reportPeriod';
 
 type OcSource = 'payroll' | 'manual' | 'none';
 
@@ -431,6 +422,7 @@ export default function OtOtherIncentiveReportPage() {
   const registerDateCols = [REGISTER_COLUMNS.findIndex((c) => c.key === 'dateOfJoining')].filter((i) => i >= 0);
 
   /** One spec drives both the .xlsx and the .csv, so they cannot disagree. */
+  const arrangeExport = useReportExportOrder();
   const buildExportSpec = () => {
     const titleRows = [
       ['KUN AEROSPACE PVT LTD'],
@@ -496,9 +488,11 @@ export default function OtOtherIncentiveReportPage() {
       freezeColumns: 3,
     };
   };
+  // Exports follow the table as the user arranged it (Columns menu / header drag).
+  const exportSpec = () => arrangeExport.sheet(buildExportSpec());
 
   const downloadExcel = async () => {
-    const spec = buildExportSpec();
+    const spec = exportSpec();
     try {
       await downloadXlsx(
         `overtime-salary-${spec.tag}-${year}-${String(month).padStart(2, '0')}.xlsx`,
@@ -515,16 +509,15 @@ export default function OtOtherIncentiveReportPage() {
    * totals row, and honour the filters currently applied on screen.
    */
   const downloadCsvFile = () => {
-    const spec = buildExportSpec();
+    const spec = exportSpec();
     downloadCsv(
       `overtime-salary-${spec.tag}-${year}-${String(month).padStart(2, '0')}.csv`,
       buildCsv(spec)
     );
   };
   // The same CSV as Download CSV, for the in-app Preview.
-  const previewCsv = async () => csvBlob(buildCsv(buildExportSpec()));
+  const previewCsv = async () => csvBlob(buildCsv(exportSpec()));
 
-  const yearOptions = Array.from({ length: 6 }, (_, i) => now.getFullYear() - 4 + i);
 
   const clearFilters = () => {
     setDepartment('');
@@ -647,22 +640,11 @@ export default function OtOtherIncentiveReportPage() {
 
       <SectionCard>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5 items-end">
-          <Field label="Year">
-            <SearchableSelect
-              value={year}
-              options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
-              onChange={(v) => { if (v !== '') setYear(Number(v)); }}
-              placeholder="Year"
-            />
-          </Field>
-          <Field label="Month">
-            <SearchableSelect
-              value={month}
-              options={MONTH_OPTIONS}
-              onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
-              placeholder="Month"
-            />
-          </Field>
+          <div className="sm:col-span-2">
+            <Field label="Period">
+              <PeriodFilter value={monthPeriod(year, month)} onChange={(p) => { setYear(p.year); setMonth(p.month); }} modes={['month']} />
+            </Field>
+          </div>
           <Field label="View">
             <SearchableSelect
               value={view}

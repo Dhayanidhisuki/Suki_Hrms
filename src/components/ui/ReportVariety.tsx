@@ -151,6 +151,7 @@ export function ReportPieChart({
   colors,
   shades = false,
   centerText,
+  onSliceClick,
 }: {
   data: Row[];
   nameKey?: string;
@@ -162,10 +163,12 @@ export function ReportPieChart({
   shades?: boolean;
   /** Optional caption under the chart, e.g. "47 employees". */
   centerText?: string;
+  /** Receives the original data row (not the derived {name,value,color} shape). */
+  onSliceClick?: (row: Row, index: number) => void;
 }) {
   const accent = useAccent();
   const rows = data
-    .map((r) => ({ name: String(r[nameKey] ?? "—"), value: num(r[valueKey]), color: colorKey ? (r[colorKey] as string | undefined) : undefined }))
+    .map((r, i) => ({ name: String(r[nameKey] ?? "—"), value: num(r[valueKey]), color: colorKey ? (r[colorKey] as string | undefined) : undefined, sourceIndex: i }))
     .filter((r) => r.value > 0)
     .sort((a, b) => (shades ? b.value - a.value : 0));
   const palette = colors ?? (shades ? accentRamp(accent, rows.length) : [accent, ...SERIES]);
@@ -189,6 +192,11 @@ export function ReportPieChart({
               stroke="var(--bg-card)"
               strokeWidth={2}
               isAnimationActive={false}
+              cursor={onSliceClick ? "pointer" : undefined}
+              onClick={onSliceClick ? (_entry: unknown, index: number) => {
+                const i = rows[index]?.sourceIndex;
+                if (Number.isInteger(i) && data[i as number] != null) onSliceClick(data[i as number], i as number);
+              } : undefined}
               label={({ percent, x, y }) =>
                 (percent ?? 0) >= 0.06 ? (
                   <text x={x} y={y} fill="#fff" textAnchor="middle" dominantBaseline="central" style={{ fontSize: 11, fontWeight: 700 }}>

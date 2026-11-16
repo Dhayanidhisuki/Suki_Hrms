@@ -6,16 +6,15 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, useToast, type Column } from '@/components/ui';
+import { PeriodFilter, Alert, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SectionCard, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
 import {
   ReportBreakdownCard, ReportDonutCard, BREAKDOWN_GOOD, BREAKDOWN_BAD, BREAKDOWN_INFO, BREAKDOWN_MUTED,
   type BreakdownDimension, type BreakdownSegment,
 } from '@/components/ui/ReportBreakdown';
-import Icon from '@/components/layout/NavIcons';
-import { downloadUrl } from '@/lib/downloadUrl';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import RunStatusNotice from '@/components/payroll/RunStatusNotice';
+import { monthPeriod } from '@/lib/reportPeriod';
 
 interface ReportData {
   run: { id: number; year: number; month: number; status: string };
@@ -70,14 +69,10 @@ const PAYROLL_SEGMENTS: BreakdownSegment[] = [
   { key: 'deductions', label: 'Deductions', color: BREAKDOWN_BAD },
 ];
 
-const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
-  value: m,
-  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
-}));
 
 type HoldRow = { employeeCode: string; oldEmployeeCode?: string | null; name: string; holdReason: string | null };
 const HOLD_COLUMNS: Column<HoldRow>[] = [
-  { key: 'employeeCode', label: EMP_ID_LABEL, render: (h) => empId(h) },
+  { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, sortValue: (h) => empId(h) || null, render: (h) => empId(h) },
   { key: 'name', label: 'Name' },
   { key: 'holdReason', label: 'Reason', render: (h) => <span style={{ color: 'var(--color-danger)' }}>{h.holdReason ?? 'N/A'}</span> },
 ];
@@ -115,8 +110,6 @@ export default function PayrollSummaryReportPage() {
   }, [year, month, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
-
-  const handleExport = () => { downloadUrl(`/api/reports/payroll-summary?year=${year}&month=${month}&format=csv`); };
 
   const headcountChartData = useMemo(() => {
     if (!data) return [];
@@ -169,21 +162,9 @@ export default function PayrollSummaryReportPage() {
         description="Company-level totals by component type, headcount, gross/net, and statutory breakdown."
         actions={
           <>
-            <div className="w-40">
-              <SearchableSelect
-                value={month}
-                options={MONTH_OPTIONS}
-                onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
-                placeholder="Month"
-              />
-            </div>
-            <div className="w-24">
-              <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control" aria-label="Year" />
-            </div>
-            <PreviewButton source={`/api/reports/payroll-summary?year=${year}&month=${month}&format=csv`} title={`Payroll Summary — ${month}/${year}`} fileName={`payroll-summary-${year}-${month}.csv`} />
-            <Button variant="primary" size="sm" onClick={handleExport} leftIcon={<Icon name="export" size={14} />}>
-              Export CSV
-            </Button>
+            <PeriodFilter value={monthPeriod(year, month)} onChange={(p) => { setYear(p.year); setMonth(p.month); }} modes={['month']} />
+            <PreviewButton source={xlsxPreviewSource(`/api/reports/payroll-summary?year=${year}&month=${month}&format=csv`, { title: `Payroll Summary — ${month}/${year}`, fileName: `payroll-summary-${year}-${month}.xlsx` })} title={`Payroll Summary — ${month}/${year}`} fileName={`payroll-summary-${year}-${month}.xlsx`} />
+            <ExportExcelButton source={`/api/reports/payroll-summary?year=${year}&month=${month}&format=csv`} title={`Payroll Summary — ${month}/${year}`} fileName={`payroll-summary-${year}-${month}.xlsx`} variant="primary" size="sm" />
           </>
         }
       />

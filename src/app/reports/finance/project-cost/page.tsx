@@ -9,8 +9,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusPillTabs, useToast, type Column, type StatusPillItem } from '@/components/ui';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { MonthlyRunPeriod, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusPillTabs, useToast, type Column, type StatusPillItem, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { exportMatch } from '@/lib/reportXlsx';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
@@ -89,7 +90,7 @@ export default function ProjectCostReportPage() {
   const tableFilters = useTableFilters(rows, filterDefs);
 
   const employeeColumns = useMemo<Column<EmployeeViewRow>[]>(() => [
-    { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
+    { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
     { key: 'employeeName', label: 'Employee' },
     { key: 'department', label: 'Department' },
     { key: 'project', label: 'Project' },
@@ -115,6 +116,10 @@ export default function ProjectCostReportPage() {
     { key: 'totalCost', label: 'Total Cost', numeric: true, numericValue: (r) => r.totalCost, render: (r) => inr(r.totalCost) },
   ], []);
 
+  // The CSV follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
+  const csvUrl = arrangeExport.url(`/api/reports/finance/project-cost?runId=${runId}&view=${view}&format=csv`);
+
   const runOptions = runs.map((r) => ({ label: `${MONTHS[r.month - 1]} ${r.year} · ${r.status}`, value: r.id }));
 
   return (
@@ -127,21 +132,16 @@ export default function ProjectCostReportPage() {
         <div className="w-72">
           <SearchableSelect options={runOptions} value={runId ?? undefined} onChange={(v) => setRunId(v === '' ? null : Number(v))} placeholder="Select payroll run" />
         </div>
+        <MonthlyRunPeriod run={runs.find((r) => r.id === Number(runId))} />
         <StatusPillTabs items={VIEW_TABS} value={view} onChange={(v) => setView(v)} />
         <PreviewButton
           size="md"
           disabled={!runId}
-          source={`/api/reports/finance/project-cost?runId=${runId}&view=${view}&format=csv`}
+          source={xlsxPreviewSource(csvUrl, { title: `Project Cost${run ? ` — ${MONTHS[run.month - 1]} ${run.year}` : ''}`, fileName: `project-cost-${view}-${runId}.xlsx` , filters: tableFilters.active, match: exportMatch(rows, tableFilters.filtered) })}
           title={`Project Cost${run ? ` — ${MONTHS[run.month - 1]} ${run.year}` : ''}`}
-          fileName={`project-cost-${view}-${runId}.csv`}
+          fileName={`project-cost-${view}-${runId}.xlsx`}
         />
-        <Button
-          variant="secondary"
-          disabled={!runId}
-          onClick={() => downloadUrl(`/api/reports/finance/project-cost?runId=${runId}&view=${view}&format=csv`)}
-        >
-          Export CSV
-        </Button>
+        <ExportExcelButton source={csvUrl} title={`Project Cost${run ? ` — ${MONTHS[run.month - 1]} ${run.year}` : ''}`} fileName={`project-cost-${view}-${runId}.xlsx`} variant="secondary" disabled={!runId} size="md" filters={tableFilters.active} match={exportMatch(rows, tableFilters.filtered)} />
       </div>
 
       <SectionCard title={run ? `${MONTHS[run.month - 1]} ${run.year}` : 'Project Cost'}>

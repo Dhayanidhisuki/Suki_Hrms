@@ -7,11 +7,11 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { MonthlyRunPeriod, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import RunStatusNotice from '@/components/payroll/RunStatusNotice';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 interface Run { id: number; year: number; month: number; status: string }
 
@@ -62,6 +62,10 @@ export default function PtSlabPage() {
     if (runId) void load(Number(runId));
   }, [runId, load]);
 
+  // The file follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
+  const csvUrl = arrangeExport.url(`/api/reports/payroll/pt-slab?runId=${runId}&format=csv`, { table: 'PT Slabs' });
+
   const columns = useMemo<Column<PtGroup>[]>(() => [
     { key: 'ptAmount', label: 'PT Deducted', sortable: true, render: (r) => <span className="font-semibold">{inr(r.ptAmount)}</span> },
     { key: 'count', label: 'No. of Employees', numeric: true, numericValue: (r) => r.count },
@@ -92,12 +96,11 @@ export default function PtSlabPage() {
                 placeholder="Select a run…"
               />
             </div>
+            <MonthlyRunPeriod run={runs.find((r) => r.id === Number(runId))} />
             {runId && (
               <>
-                <PreviewButton source={`/api/reports/payroll/pt-slab?runId=${runId}&format=csv`} title="PT Slab Report" fileName={`pt-slab-${runId}.csv`} />
-                <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/pt-slab?runId=${runId}&format=csv`)}>
-                  Export CSV
-                </Button>
+                <PreviewButton source={xlsxPreviewSource(csvUrl, { title: 'PT Slab Report', fileName: `pt-slab-${runId}.xlsx` })} title="PT Slab Report" fileName={`pt-slab-${runId}.xlsx`} />
+                <ExportExcelButton source={csvUrl} title={'PT Slab Report'} fileName={`pt-slab-${runId}.xlsx`} variant="primary" size="sm" />
               </>
             )}
           </>
@@ -128,7 +131,7 @@ export default function PtSlabPage() {
                 clientPaging
                 zebra
                 columns={[
-                  { key: 'code', label: EMP_ID_LABEL, render: (e: { id: number; code: string }) => <span className="font-mono text-xs">{e.code}</span> },
+                  { key: 'code', label: EMP_ID_LABEL, sortable: true, render: (e: { id: number; code: string }) => <span className="font-mono text-xs">{e.code}</span> },
                   { key: 'name', label: 'Employee' },
                   { key: 'gross', label: 'Gross', numeric: true, numericValue: (e: { id: number; gross: number }) => e.gross, render: (e: { id: number; gross: number }) => inr(e.gross) },
                 ] as Column<{ id: number; code: string; name: string; gross: number }>[]}

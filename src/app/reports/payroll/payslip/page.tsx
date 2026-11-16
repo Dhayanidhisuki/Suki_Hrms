@@ -9,7 +9,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, DataTable, PageHeader, PreviewButton, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
+import { PeriodBadge, Alert, Button, DataTable, PageHeader, PreviewButton, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
 import { ReportDonutCard, BREAKDOWN_GOOD, BREAKDOWN_MUTED, BREAKDOWN_WARN } from '@/components/ui/ReportBreakdown';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
@@ -244,6 +244,7 @@ export default function PayslipReportPage() {
         eyebrow="Reports"
         title="Payslip Report"
         description="Every active employee for the selected month — download each FORM-25B payslip as a PDF."
+        actions={<PeriodBadge kind="monthly" label="Monthly · each month in the range" title="Payslips are monthly — every calendar month the Date range touches is listed. There are no weekly or daily payslips." />}
       />
 
       {/* z-20: the Date popover must open over the cards below, as on the Dashboard's sticky filter bar. */}

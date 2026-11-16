@@ -1,5 +1,7 @@
 /**
  * GET /api/reports/payroll/double-machine?year=X&month=Y&format=csv&detail=1
+ *     or ?period=week|day&from=&to= — entries in those days only; incentive
+ *     amounts are monthly and left out (`period.amountsMonthly`).
  *
  * Complete Double Machine Report — source + computed data side-by-side.
  *
@@ -20,6 +22,20 @@ import { prisma } from '@/lib/prisma';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { isPeriodError, parseReportPeriod } from '@/lib/reportPeriod';
+import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
+
+/** Export header → on-screen column label (Per-Employee Double Machine table), where they differ. */
+const SCREEN_ALIASES: Record<string, string> = {
+  'Employee Name': 'Name',
+  Department: 'Dept',
+  'Total Entries': 'Entries',
+  'Total Working Hours': 'Work Hrs',
+  'Total Calculated Incentive': 'Calc Incentive (Source)',
+  'Total Approved Incentive': 'Approved Incentive (Source)',
+  'Legacy Double Machine': 'Legacy DM',
+  'Computed DM Incentive (Payroll)': 'DM Incentive (Payroll)',
+};
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'payroll.processing.view');
@@ -28,20 +44,26 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   const { searchParams } = new URL(request.url);
-  const year = parseInt(searchParams.get('year') ?? '0');
-  const month = parseInt(searchParams.get('month') ?? '0');
   const format = searchParams.get('format');
   const detail = searchParams.get('detail') === '1';
 
-  if (!year || !month) {
+  const per = parseReportPeriod(searchParams);
+  if (isPeriodError(per)) return NextResponse.json({ error: per.error }, { status: 400 });
+  if (!per) {
     return NextResponse.json({ error: 'year and month are required' }, { status: 400 });
   }
+  const { year, month } = per;
+  /** File-name part: "2026_11" for a month, "2026-11-09_to_2026-11-15" for a week / day. */
+  const fileTag = per.isRange ? `${per.from}_to_${per.to}` : `${year}_${month}`;
 
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1));
+  // Period bounds: the whole month, or the week / day picked (?from=&to=).
+  const monthStart = per.start;
+  const monthEnd = per.endExclusive;
+  const periodInfo = { year, month, mode: per.mode, from: per.from, to: per.to, label: per.label, amountsMonthly: per.isRange };
 
   // ── Fetch the payroll run (computed side) ──
-  const run = await prisma.payrollRun.findFirst({
+  // The incentive is paid per month: a week or a day shows entries only.
+  const run = per.isRange ? null : await prisma.payrollRun.findFirst({
     where: { companyId: scope.companyId, year, month },
   });
 
@@ -84,7 +106,7 @@ export async function GET(request: NextRequest) {
   }
 
   // ── Fetch DoubleMachineIncentive rows (source: legacy manual HR entry) ──
-  const dmIncentives = await prisma.doubleMachineIncentive.findMany({
+  const dmIncentives = per.isRange ? [] : await prisma.doubleMachineIncentive.findMany({
     where: {
       companyId: scope.companyId,
       year,
@@ -209,7 +231,7 @@ export async function GET(request: NextRequest) {
         'Machine 1', 'Machine 2', 'Num Machines', 'Working Hours',
         'Incentive Rate', 'Calculated Incentive', 'Status', 'HR Remarks',
       ];
-      const csvRows: string[] = [];
+      const csvRows: unknown[][] = [];
       for (const r of rowsWithData) {
         for (const d of r.dailyBreakdown) {
           csvRows.push([
@@ -217,12 +239,14 @@ export async function GET(request: NextRequest) {
             d.machine1, d.machine2, d.numMachines, d.workingHours.toFixed(2),
             d.incentiveRate.toFixed(2), d.calculatedIncentive.toFixed(2),
             d.status, d.hrRemarks ?? '',
-          ].map((v) => `"${v}"`).join(','));
+          ]);
         }
       }
-      const csv = [headers.join(','), ...csvRows].join('\n');
+      // Same column order / hidden columns as the table on screen (?cols=); unchanged without it.
+      const out = arrangeTable(headers, csvRows, screenTablesFrom(searchParams), { aliases: SCREEN_ALIASES, table: 'Per-Employee' });
+      const csv = [out.headers.join(','), ...out.rows.map((r) => r.map((v) => `"${v}"`).join(','))].join('\n');
       return new NextResponse(csv, {
-        headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="double_machine_detail_${year}_${month}.csv"` },
+        headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="double_machine_detail_${fileTag}.csv"` },
       });
     }
 
@@ -245,9 +269,11 @@ export async function GET(request: NextRequest) {
       r.legacyOtWeeklyInc.toFixed(2), r.legacyEmployeeR.toFixed(2), r.legacyStatus,
       r.computedDmIncentive.toFixed(2), r.sourceVsComputedDiff.toFixed(2), r.sourceVsComputedMatch ? 'Yes' : 'No',
     ]);
-    const csv = [headers.join(','), ...csvRows.map((r) => r.map((v) => `"${v}"`).join(','))].join('\n');
+    // Same column order / hidden columns as the table on screen (?cols=); unchanged without it.
+    const out = arrangeTable(headers, csvRows, screenTablesFrom(searchParams), { aliases: SCREEN_ALIASES, table: 'Per-Employee' });
+    const csv = [out.headers.join(','), ...out.rows.map((r) => r.map((v) => `"${v}"`).join(','))].join('\n');
     return new NextResponse(csv, {
-      headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="double_machine_summary_${year}_${month}.csv"` },
+      headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="double_machine_summary_${fileTag}.csv"` },
     });
   }
 
@@ -289,6 +315,7 @@ export async function GET(request: NextRequest) {
     }
     return NextResponse.json({
       run: run ? { id: run.id, year: run.year, month: run.month, status: run.status } : null,
+      period: periodInfo,
       rows: flatDaily,
       totals,
     });
@@ -296,6 +323,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     run: run ? { id: run.id, year: run.year, month: run.month, status: run.status } : null,
+    period: periodInfo,
     rows: rowsWithData,
     totals,
   });

@@ -12,7 +12,7 @@
 
 import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Alert, Button, FormModal, useToast, type FieldDef } from '@/components/ui';
+import { MonthlyRunPeriod, Alert, Button, FormModal, useToast, type FieldDef } from '@/components/ui';
 import { PayslipView, type PayrollLineDetail } from '@/components/payroll/PayslipView';
 
 interface ComponentOption {
@@ -126,9 +126,12 @@ function PayslipContent() {
         canEdit={editable}
         onRemoveAdhoc={handleRemoveAdhoc}
         headerActions={
-          editable && (
-            <Button onClick={() => setModalOpen(true)}>+ Add Earning/Deduction</Button>
-          )
+          <>
+            <MonthlyRunPeriod run={line.payrollRun} />
+            {editable && (
+              <Button onClick={() => setModalOpen(true)}>+ Add Earning/Deduction</Button>
+            )}
+          </>
         }
       />
 

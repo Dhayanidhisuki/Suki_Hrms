@@ -7,13 +7,14 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { MonthlyRunPeriod, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { formatDate } from '@/lib/format-date';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { Download } from 'lucide-react';
 import RunStatusNotice from '@/components/payroll/RunStatusNotice';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 interface Run { id: number; year: number; month: number; status: string }
 
@@ -29,6 +30,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 
 export default function BankStatementPage() {
   const toast = useToast();
+  const arrangeExport = useReportExportOrder();
   const [runs, setRuns] = useState<Run[]>([]);
   const [runId, setRunId] = useState<number | ''>('');
   const [run, setRun] = useState<Run | null>(null);
@@ -102,7 +104,7 @@ export default function BankStatementPage() {
   interface EmpRow { id: number; code: string; name: string; account: string | null; ifsc: string | null; net: number }
   const empColumns = useMemo<Column<EmpRow>[]>(
     () => [
-      { key: 'code', label: EMP_ID_LABEL, render: (e) => <span className="font-mono text-xs">{e.code}</span> },
+      { key: 'code', label: EMP_ID_LABEL, sortable: true, render: (e) => <span className="font-mono text-xs">{e.code}</span> },
       { key: 'name', label: 'Employee' },
       { key: 'account', label: 'Account No.', render: (e) => <span className="font-mono text-xs">{e.account ?? '—'}</span> },
       { key: 'ifsc', label: 'IFSC', render: (e) => <span className="font-mono text-xs">{e.ifsc ?? '—'}</span> },
@@ -129,14 +131,17 @@ export default function BankStatementPage() {
                 placeholder="Select a run…"
               />
             </div>
-            {runId && (
-              <>
-                <PreviewButton source={`/api/reports/payroll/bank-letters?runId=${runId}&format=csv`} title="Bank Statement" fileName={`bank-statement-${runId}.csv`} />
-                <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/bank-letters?runId=${runId}&format=csv`)}>
-                  Export CSV
-                </Button>
-              </>
-            )}
+            <MonthlyRunPeriod run={runs.find((r) => r.id === Number(runId))} />
+            {runId && (() => {
+              const exportHref = arrangeExport.url(`/api/reports/payroll/bank-letters?runId=${runId}&format=csv`);
+              return (
+                <>
+                  <PreviewButton source={xlsxPreviewSource(exportHref, { title: 'Bank Statement', fileName: `bank-statement-${runId}.xlsx` })} title="Bank Statement" fileName={`bank-statement-${runId}.xlsx`} />
+                  <ExportExcelButton source={exportHref} title={'Bank Statement'} fileName={`bank-statement-${runId}.xlsx`} variant="primary" size="sm" />
+                  <Button variant="secondary" size="sm" onClick={() => downloadUrl(exportHref)}>CSV</Button>
+                </>
+              );
+            })()}
           </>
         }
       />

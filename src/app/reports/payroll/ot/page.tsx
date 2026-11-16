@@ -11,12 +11,12 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard,
-  Spinner, StatusBadge, useToast, type Column,
+  Spinner, StatusBadge, useToast, ExportExcelButton, xlsxPreviewSource, type Column,
 } from '@/components/ui';
 import { ReportChartCard } from '@/components/ui/ReportCharts';
 import { ReportLollipopChart } from '@/components/ui/ReportVariety';
 import Icon from '@/components/layout/NavIcons';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { exportMatch } from '@/lib/reportXlsx';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
@@ -278,7 +278,6 @@ export default function OtReportPage() {
     if (detail) params.set('detail', '1');
     return `/api/reports/payroll/ot?${params.toString()}`;
   };
-  const handleExport = (detail: boolean) => downloadUrl(exportUrl(detail));
 
   const topOtAmountChartData = useMemo(
     () =>
@@ -313,14 +312,36 @@ export default function OtReportPage() {
               onChange={(e) => setYear(Number(e.target.value))}
               className="form-control w-24"
             />
-            <PreviewButton label="Preview Summary" source={exportUrl(false)} title={`OT Summary — ${month}/${year}`} fileName={`payroll-ot-summary-${year}-${month}.csv`} />
-            <Button variant="primary" size="sm" onClick={() => handleExport(false)}>
-              Export Summary CSV
-            </Button>
-            <PreviewButton label="Preview Detail" source={exportUrl(true)} title={`OT Detail — ${month}/${year}`} fileName={`payroll-ot-detail-${year}-${month}.csv`} />
-            <Button variant="secondary" size="sm" onClick={() => handleExport(true)}>
-              Export Detail CSV
-            </Button>
+            <PreviewButton
+              label="Preview Summary"
+              source={xlsxPreviewSource(exportUrl(false), { title: `OT Summary — ${month}/${year}`, fileName: `payroll-ot-summary-${year}-${month}.xlsx`, filters: tableFilters.active, match: exportMatch(data?.rows ?? [], shownRows) })}
+              title={`OT Summary — ${month}/${year}`}
+              fileName={`payroll-ot-summary-${year}-${month}.xlsx`}
+            />
+            <ExportExcelButton
+              source={exportUrl(false)}
+              title={`OT Summary — ${month}/${year}`}
+              fileName={`payroll-ot-summary-${year}-${month}.xlsx`}
+              variant="primary"
+              size="sm"
+              label="Export Summary"
+              filters={tableFilters.active}
+              match={exportMatch(data?.rows ?? [], shownRows)}
+            />
+            <PreviewButton
+              label="Preview Detail"
+              source={xlsxPreviewSource(exportUrl(true), { title: `OT Detail — ${month}/${year}`, fileName: `payroll-ot-detail-${year}-${month}.xlsx` })}
+              title={`OT Detail — ${month}/${year}`}
+              fileName={`payroll-ot-detail-${year}-${month}.xlsx`}
+            />
+            <ExportExcelButton
+              source={exportUrl(true)}
+              title={`OT Detail — ${month}/${year}`}
+              fileName={`payroll-ot-detail-${year}-${month}.xlsx`}
+              variant="secondary"
+              size="sm"
+              label="Export Detail"
+            />
           </>
         }
       />

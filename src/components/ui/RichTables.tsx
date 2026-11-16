@@ -59,6 +59,44 @@ export function isCompactColumn(key: string, label: unknown) {
   return kindOf(key, label) === 'code';
 }
 
+/** Not employees — never look these names up in the employee directory. */
+const NON_EMPLOYEE = /^(candidate|candidatename|visitor|visitorname|trainer|trainername)$/i;
+const NON_EMPLOYEE_LABEL = /^(candidate|visitor|visitor name|trainer)$/i;
+/** The row's own employee (not a manager / approver named in another column). */
+const ROW_EMPLOYEE = /^(employeename|employee|name)$/i;
+const ROW_EMPLOYEE_LABEL = /^(employee|employee name|name)$/i;
+
+/** How a person cell finds the employee's profile photo: the row's own id/code for the row's employee, else a unique-name match. */
+function personPhotoProps(key: string, label: unknown, row?: Record<string, unknown>) {
+  const l = typeof label === 'string' ? label.trim() : '';
+  if (NON_EMPLOYEE.test(key) || (l && NON_EMPLOYEE_LABEL.test(l))) return { photo: null };
+  if (row && (ROW_EMPLOYEE.test(key) || (l && ROW_EMPLOYEE_LABEL.test(l)))) {
+    const code = row.employeeCode ?? row.empCode ?? row.empId;
+    const id = row.employeeId;
+    return {
+      employeeId: typeof id === 'number' ? id : null,
+      employeeCode: typeof code === 'string' ? code : null,
+      matchByName: true,
+    };
+  }
+  return { matchByName: true };
+}
+
+/**
+ * Outside rich mode: a plain-text employee name column (Employee / Employee Name /
+ * Name, or a manager / approver column) still gets the person's photo next to
+ * it. Anything a page renders itself (JSX) is left alone.
+ */
+export function personPlainCell(key: string, label: unknown, content: ReactNode, query: string | undefined, row?: Record<string, unknown>): ReactNode {
+  if (typeof content !== 'string') return content;
+  const text = content.trim();
+  if (!text || text.length > 60 || EMPTY.has(text.toLowerCase())) return content;
+  if (kindOf(key, label) !== 'person') return content;
+  const props = personPhotoProps(key, label, row);
+  if ('photo' in props) return content; // candidates / visitors: no employee photo
+  return <PersonCell name={text} query={query} {...props} />;
+}
+
 const EMPTY = new Set(['', '—', '-', '–', 'n/a', 'na', 'null', 'undefined', 'not set', 'none']);
 const LOOKS_NUMERIC = /^[\s₹+\-−]*[\d,]+(\.\d+)?\s*%?$/;
 const LOOKS_DATE = /^\d{1,4}[-/ ]\w{2,9}[-/ ]\d{1,4}/;
@@ -67,7 +105,7 @@ const LOOKS_DATE = /^\d{1,4}[-/ ]\w{2,9}[-/ ]\d{1,4}/;
  * Turns a cell's plain content into its rich look. Returns the content
  * unchanged when it isn't plain text or the column shouldn't be badged.
  */
-export function richCell(key: string, label: unknown, numeric: boolean | undefined, content: ReactNode, query: string | undefined): ReactNode {
+export function richCell(key: string, label: unknown, numeric: boolean | undefined, content: ReactNode, query: string | undefined, row?: Record<string, unknown>): ReactNode {
   if (numeric) return content;
   if (typeof content !== 'string' && typeof content !== 'number') return content;
   const text = String(content);
@@ -77,7 +115,7 @@ export function richCell(key: string, label: unknown, numeric: boolean | undefin
     case 'code':
       return <CodePill value={text} query={query} />;
     case 'person':
-      return text.length <= 60 ? <PersonCell name={text} query={query} /> : <Highlight text={text} query={query} />;
+      return text.length <= 60 ? <PersonCell name={text} query={query} {...personPhotoProps(key, label, row)} /> : <Highlight text={text} query={query} />;
     case 'status': {
       // "HOLD · No attendance record…" → badge for the state, reason after it.
       const m = text.match(/^(.{1,24}?)\s*[·—:-]\s+(.+)$/);

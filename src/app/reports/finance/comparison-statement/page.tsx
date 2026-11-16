@@ -7,8 +7,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { PeriodBadge, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { usePersistedState } from '@/hooks/usePersistedState';
 
@@ -74,6 +74,10 @@ export default function ComparisonStatementPage() {
     { key: 'diffIncentive', label: 'Diff. Incentive', render: (r) => r.diffIncentive === null ? '—' : diff(r.diffIncentive) },
   ], []);
 
+  // The CSV follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
+  const csvUrl = arrangeExport.url(`/api/reports/payroll/comparison-statement?financialYear=${fy}&format=csv`);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -82,6 +86,7 @@ export default function ComparisonStatementPage() {
         description="Month-wise employee count, earned gross, net and incentive across the financial year, with month-over-month differences."
         actions={
           <>
+            <PeriodBadge kind="fy" />
             <div className="w-48">
               <SearchableSelect
                 options={[CURRENT_FY, CURRENT_FY - 1].map((y) => ({ label: `FY ${y}–${(y + 1) % 100}`, value: y }))}
@@ -89,10 +94,8 @@ export default function ComparisonStatementPage() {
                 onChange={(v) => setFy(Number(v))}
               />
             </div>
-            <PreviewButton source={`/api/reports/payroll/comparison-statement?financialYear=${fy}&format=csv`} title={`Comparison Statement — FY ${fy}–${(fy + 1) % 100}`} fileName={`comparison-statement-${fy}.csv`} />
-            <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/comparison-statement?financialYear=${fy}&format=csv`)}>
-              Export CSV
-            </Button>
+            <PreviewButton source={xlsxPreviewSource(csvUrl, { title: `Comparison Statement — FY ${fy}–${(fy + 1) % 100}`, fileName: `comparison-statement-${fy}.xlsx` })} title={`Comparison Statement — FY ${fy}–${(fy + 1) % 100}`} fileName={`comparison-statement-${fy}.xlsx`} />
+            <ExportExcelButton source={csvUrl} title={`Comparison Statement — FY ${fy}–${(fy + 1) % 100}`} fileName={`comparison-statement-${fy}.xlsx`} variant="primary" size="sm" />
           </>
         }
       />

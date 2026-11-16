@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import ReportColumnPicker from '@/components/ui/ReportColumnPicker';
 import { ReportHideScope } from '@/components/ui/HiddenPanels';
 import { RichTables } from '@/components/ui/RichTables';
+import { ReportEmployeeLinks } from '@/components/ui/ReportEmployeeLinks';
 
 /**
  * Every report gets the dashboard's per-card "−": KPI tiles, chart cards and
@@ -17,7 +18,10 @@ export default function ReportsLayout({ children }: { children: ReactNode }) {
     <ReportColumnPicker>
       {/* Every report table: badges by column type, striped rows, search highlight. */}
       <RichTables>
-        <ReportHideScope scope={`report ${pathname}`}>{children}</ReportHideScope>
+        {/* Employee / Emp ID cells open the employee's page that fits the report. */}
+        <ReportEmployeeLinks>
+          <ReportHideScope scope={`report ${pathname}`}>{children}</ReportHideScope>
+        </ReportEmployeeLinks>
       </RichTables>
     </ReportColumnPicker>
   );

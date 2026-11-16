@@ -16,6 +16,7 @@ import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { decryptField } from '@/lib/crypto';
+import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
 
 const PAYABLE = ['OK', 'PROCESSED', 'PAID'];
 const FY_MONTHS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3];
@@ -100,8 +101,9 @@ export async function GET(request: NextRequest) {
     const panHeader = canRevealPan ? 'PAN' : 'PAN (hidden — needs KYC reveal permission)';
     const panCell = (r: (typeof rows)[number]) => (!r.pan ? 'PANNOTAVBL' : canRevealPan ? r.pan : '');
     const head = [EMP_ID_LABEL, 'Employee', panHeader, 'Gross Q1', 'Gross Q2', 'Gross Q3', 'Gross Q4', 'Total Gross', 'TDS Q1', 'TDS Q2', 'TDS Q3', 'TDS Q4', 'Total TDS'];
-    const body = rows.map((r) => [r.employeeCode, `"${r.employeeName.replace(/"/g, '""')}"`, panCell(r), r.Q1, r.Q2, r.Q3, r.Q4, r.totalGross, r.tdsQ1, r.tdsQ2, r.tdsQ3, r.tdsQ4, r.totalTds].join(','));
-    return new NextResponse([head.join(','), ...body].join('\n'), {
+    const body = rows.map((r) => [r.employeeCode, `"${r.employeeName.replace(/"/g, '""')}"`, panCell(r), r.Q1, r.Q2, r.Q3, r.Q4, r.totalGross, r.tdsQ1, r.tdsQ2, r.tdsQ3, r.tdsQ4, r.totalTds]);
+    const arranged = arrangeTable(head, body, screenTablesFrom(searchParams), { aliases: { [panHeader]: 'PAN' } });
+    return new NextResponse([arranged.headers.join(','), ...arranged.rows.map((r) => r.join(','))].join('\n'), {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="tds_24q_fy${fy}.csv"`,

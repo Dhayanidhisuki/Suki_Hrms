@@ -1,5 +1,7 @@
 /**
  * GET /api/reports/attendance/statement?year=X&month=Y&employeeId=Z&format=csv
+ *     or ?period=week|day&from=YYYY-MM-DD&to=YYYY-MM-DD (rows for those days only;
+ *     the monthly summary header is left out, since it covers a whole month)
  *
  * Attendance Statement Report — per-employee daily attendance detail for
  * a selected month. One row per employee per day showing date, shift,
@@ -19,6 +21,8 @@ import { loadLateAfterGrace } from '@/lib/lateGrace';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { isPeriodError, parseReportPeriod } from '@/lib/reportPeriod';
+import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
@@ -27,17 +31,17 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   const { searchParams } = new URL(request.url);
-  const year = parseInt(searchParams.get('year') ?? '0');
-  const month = parseInt(searchParams.get('month') ?? '0');
   const format = searchParams.get('format');
   const employeeIdParam = searchParams.get('employeeId');
 
-  if (!year || !month) {
+  const per = parseReportPeriod(searchParams);
+  if (isPeriodError(per)) return NextResponse.json({ error: per.error }, { status: 400 });
+  if (!per) {
     return NextResponse.json({ error: 'year and month are required' }, { status: 400 });
   }
-
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1));
+  const { year, month } = per;
+  const monthStart = per.start;
+  const monthEnd = per.endExclusive;
 
   // ── Fetch employees ──
   const employeeFilter: Record<string, unknown> = {
@@ -90,7 +94,8 @@ export async function GET(request: NextRequest) {
   }
 
   // ── Fetch monthly attendance summaries ──
-  const summaries = await prisma.monthlyAttendanceSummary.findMany({
+  // A week or a day has no monthly summary of its own.
+  const summaries = per.isRange ? [] : await prisma.monthlyAttendanceSummary.findMany({
     where: {
       employeeId: { in: employees.map((e) => e.id) },
       year,
@@ -193,10 +198,10 @@ export async function GET(request: NextRequest) {
       'Holiday Worked', 'Weekly Off Worked',
       'Source', 'Remarks',
     ];
-    const csvRows: string[] = [];
+    const bodyRows: (string | number)[][] = [];
     for (const r of rows) {
       for (const d of r.dailyBreakdown) {
-        csvRows.push([
+        bodyRows.push([
           empId(r), r.employeeName, r.department, d.date, d.dayOfWeek,
           d.shiftCode, d.shiftTime, d.status,
           d.inTime, d.outTime, d.workingHours.toFixed(2),
@@ -205,17 +210,18 @@ export async function GET(request: NextRequest) {
           d.lomApprovalStatus, d.lomApprovedMinutes ?? '',
           d.isHolidayWorked ? 'Yes' : 'No', d.isWeeklyOffWorked ? 'Yes' : 'No',
           d.source, d.remarks ?? '',
-        ].map((v) => `"${v}"`).join(','));
+        ]);
       }
     }
-    const csv = [headers.join(','), ...csvRows].join('\n');
+    const arranged = arrangeTable(headers, bodyRows, screenTablesFrom(searchParams));
+    const csv = [arranged.headers.join(','), ...arranged.rows.map((row) => row.map((v) => `"${v}"`).join(','))].join('\n');
     return new NextResponse(csv, {
-      headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="attendance_statement_${year}_${month}.csv"` },
+      headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="attendance_statement_${per.isRange ? `${per.from}_to_${per.to}` : `${year}_${month}`}.csv"` },
     });
   }
 
   return NextResponse.json({
-    period: { year, month },
+    period: { year, month, mode: per.mode, from: per.from, to: per.to, label: per.label },
     employees: rows.length,
     rows,
   });

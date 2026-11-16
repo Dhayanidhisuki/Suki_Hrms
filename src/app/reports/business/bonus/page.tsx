@@ -7,13 +7,13 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
-import { csvTableBlob, exportCsv, downloadUrl } from '@/lib/downloadUrl';
-import Icon from '@/components/layout/NavIcons';
+import { PeriodBadge, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { exportMatch } from '@/lib/reportXlsx';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 interface BonusRow {
   id: number;
@@ -82,7 +82,7 @@ export default function BonusReportPage() {
   const shownRows = tableFilters.filtered;
 
   const columns: Column<BonusRow>[] = useMemo(() => [
-    { key: 'code', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{empId(r.employee) || '—'}</span> },
+    { key: 'code', label: EMP_ID_LABEL, sortable: true, sortValue: (r) => empId(r.employee) || null, render: (r) => <span className="font-mono text-xs">{empId(r.employee) || '—'}</span> },
     { key: 'employee', label: 'Employee', render: (r) => `${r.employee.firstName} ${r.employee.lastName}`.trim() },
     { key: 'gross', label: 'Gross', numeric: true, numericValue: (r) => r.currentGross, render: (r) => inr(r.currentGross) },
     { key: 'basic', label: 'Basic', numeric: true, numericValue: (r) => r.currentBasic, render: (r) => inr(r.currentBasic) },
@@ -94,8 +94,20 @@ export default function BonusReportPage() {
 
   const total = useMemo(() => shownRows.reduce((s, r) => s + (r.eligibilityStatus === 'ELIGIBLE' ? r.bonusAmount : 0), 0), [shownRows]);
 
+  // Export follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
   const exportHeaders = [EMP_ID_LABEL, 'Employee', 'Gross', 'Basic', 'Bonus', 'Eligibility', 'Basis', 'Status'];
   const exportRows = () => shownRows.map((r) => [empId(r.employee), `${r.employee.firstName} ${r.employee.lastName}`.trim(), r.currentGross, r.currentBasic, r.bonusAmount, r.eligibilityStatus, r.calculationType, r.status]);
+  // Earned Basic Sheet (server CSV, header under two title lines): its own
+  // names for the screen columns. STATUS there is the employee's active
+  // status, not the bonus status, so it is mapped away from Status.
+  const arrangeEarnedBasic = arrangeExport.csv({
+    aliases: { STATUS: 'Employee Status', 'Name of the Employee': 'Employee', 'Current Month Gross': 'Gross', 'Basic Salary': 'Basic', 'Net Bonus Payable': 'Bonus' },
+  });
+  const exportFile = () => {
+    const t = arrangeExport.table(exportHeaders, exportRows());
+    return [t.headers, t.rows] as const;
+  };
 
   return (
     <div className="space-y-6">
@@ -103,18 +115,15 @@ export default function BonusReportPage() {
         eyebrow="Reports · Business"
         title="Bonus Report"
         description="Accounting-year bonus register — eligibility, basis and amount per employee."
+        actions={<PeriodBadge kind="fy" label="Accounting year" />}
       />
 
       <SectionCard title="Accounting Year" actions={
           <div className="flex gap-2">
-            <PreviewButton source={`/api/bonus/records?acYear=${acYear}&format=csv`} title={`Earned Basic Sheet — AY ${acYear}`} fileName={`earned-basic-ay${acYear}.csv`} />
-            <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/bonus/records?acYear=${acYear}&format=csv`)} leftIcon={<Icon name="export" size={14} />}>
-              Earned Basic Sheet (KUN)
-            </Button>
-            <PreviewButton source={async () => csvTableBlob(exportHeaders, exportRows())} disabled={!shownRows.length} title={`Bonus Report — AY ${acYear}`} fileName={`bonus_ay${acYear}.csv`} />
-            <Button variant="primary" size="sm" onClick={() => exportCsv(`bonus_ay${acYear}`, exportHeaders, exportRows())}>
-              Export CSV
-            </Button>
+            <PreviewButton source={xlsxPreviewSource(`/api/bonus/records?acYear=${acYear}&format=csv`, { title: `Earned Basic Sheet — AY ${acYear}`, fileName: `earned-basic-ay${acYear}.xlsx`, arrange: arrangeEarnedBasic , filters: tableFilters.active, match: exportMatch(rows, tableFilters.filtered) })} title={`Earned Basic Sheet — AY ${acYear}`} fileName={`earned-basic-ay${acYear}.xlsx`} />
+            <ExportExcelButton source={`/api/bonus/records?acYear=${acYear}&format=csv`} arrange={arrangeEarnedBasic} title={`Earned Basic Sheet — AY ${acYear}`} fileName={`earned-basic-ay${acYear}.xlsx`} variant="secondary" size="sm" filters={tableFilters.active} match={exportMatch(rows, tableFilters.filtered)} />
+            <PreviewButton source={xlsxPreviewSource(exportFile, { title: `Bonus Report — AY ${acYear}`, fileName: `bonus_ay${acYear}.xlsx` , filters: tableFilters.active })} disabled={!shownRows.length} title={`Bonus Report — AY ${acYear}`} fileName={`bonus_ay${acYear}.xlsx`} />
+            <ExportExcelButton source={exportFile} title={`Bonus Report — AY ${acYear}`} fileName={`bonus_ay${acYear}.xlsx`} variant="primary" size="sm" filters={tableFilters.active} />
           </div>
         }>
         <div className="w-48">

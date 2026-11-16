@@ -7,13 +7,15 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { PeriodBadge, Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { exportMatch } from '@/lib/reportXlsx';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 interface Row {
   id: number;
@@ -33,6 +35,7 @@ const CURRENT_FY = (() => {
 
 export default function Tds24qPage() {
   const toast = useToast();
+  const arrangeExport = useReportExportOrder();
   const [fy, setFy] = usePersistedState('fy', CURRENT_FY);
   const [rows, setRows] = useState<Row[]>([]);
   const [panRevealed, setPanRevealed] = useState(true);
@@ -96,6 +99,7 @@ export default function Tds24qPage() {
         description="Per-employee quarterly salary gross and TDS deducted across the financial year — the 24Q quarterly workings."
         actions={
           <>
+            <PeriodBadge kind="fy" />
             <div className="w-48">
               <SearchableSelect
                 options={[CURRENT_FY, CURRENT_FY - 1].map((y) => ({ label: `FY ${y}–${(y + 1) % 100}`, value: y }))}
@@ -103,10 +107,16 @@ export default function Tds24qPage() {
                 onChange={(v) => setFy(Number(v))}
               />
             </div>
-            <PreviewButton source={`/api/reports/payroll/tds-24q?financialYear=${fy}&format=csv`} title={`TDS 24Q Statement — FY ${fy}–${(fy + 1) % 100}`} fileName={`tds-24q-${fy}.csv`} />
-            <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/tds-24q?financialYear=${fy}&format=csv`)}>
-              Export CSV
-            </Button>
+            {(() => {
+              const exportHref = arrangeExport.url(`/api/reports/payroll/tds-24q?financialYear=${fy}&format=csv`);
+              return (
+                <>
+                  <PreviewButton source={xlsxPreviewSource(exportHref, { title: `TDS 24Q Statement — FY ${fy}–${(fy + 1) % 100}`, fileName: `tds-24q-${fy}.xlsx` , filters: tableFilters.active, match: exportMatch(rows, tableFilters.filtered) })} title={`TDS 24Q Statement — FY ${fy}–${(fy + 1) % 100}`} fileName={`tds-24q-${fy}.xlsx`} />
+                  <ExportExcelButton source={exportHref} title={`TDS 24Q Statement — FY ${fy}–${(fy + 1) % 100}`} fileName={`tds-24q-${fy}.xlsx`} variant="primary" size="sm" filters={tableFilters.active} match={exportMatch(rows, tableFilters.filtered)} />
+                  <Button variant="secondary" size="sm" onClick={() => downloadUrl(exportHref)}>CSV</Button>
+                </>
+              );
+            })()}
           </>
         }
       />

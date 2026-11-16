@@ -7,8 +7,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { MonthlyRunPeriod, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { exportMatch } from '@/lib/reportXlsx';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -100,6 +101,10 @@ const TITLES: Record<FinanceReportType, { title: string; description: string }> 
 export default function FinanceReportPage({ type }: { type: FinanceReportType }) {
   const cfg = TITLES[type];
   const toast = useToast();
+  // The CSV follows the table as the user arranged it (Columns menu / header
+  // drag) — except Salary to Bank, a bank file whose layout is fixed.
+  const arrangeExport = useReportExportOrder();
+  const csvUrl = (href: string) => (type === 'salary-to-bank' ? href : arrangeExport.url(href));
   const [runs, setRuns] = useState<Run[]>([]);
   const [runId, setRunId] = useState<number | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
@@ -184,7 +189,7 @@ export default function FinanceReportPage({ type }: { type: FinanceReportType })
   const tableFilters = useTableFilters(rows, filterDefs);
 
   const bankColumns = useMemo<Column<BankRow>[]>(() => [
-    { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
+    { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
     { key: 'employeeName', label: 'Employee' },
     { key: 'bankName', label: 'Bank', render: (r) => r.bankName ?? '—' },
     { key: 'accountNumber', label: 'Account', render: (r) => <span className="font-mono text-xs">{r.accountNumber ?? '—'}</span> },
@@ -194,7 +199,7 @@ export default function FinanceReportPage({ type }: { type: FinanceReportType })
   ], []);
 
   const unpaidColumns = useMemo<Column<UnpaidRow>[]>(() => [
-    { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
+    { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
     { key: 'employeeName', label: 'Employee' },
     { key: 'department', label: 'Department', render: (r) => r.department ?? '—' },
     { key: 'status', label: 'Status' },
@@ -249,12 +254,11 @@ export default function FinanceReportPage({ type }: { type: FinanceReportType })
               placeholder="Select a run…"
             />
           </div>
+          <MonthlyRunPeriod run={runs.find((r) => r.id === Number(runId))} />
           {run && (
             <>
-              <PreviewButton source={`/api/reports/finance/${type}?runId=${run.id}&format=csv`} title={`${cfg.title} — ${MONTHS[run.month - 1]} ${run.year}`} fileName={`${type}-${run.year}-${run.month}.csv`} />
-              <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/reports/finance/${type}?runId=${run.id}&format=csv`)}>
-                Download CSV
-              </Button>
+              <PreviewButton source={xlsxPreviewSource(csvUrl(`/api/reports/finance/${type}?runId=${run.id}&format=csv`), { title: `${cfg.title} — ${MONTHS[run.month - 1]} ${run.year}`, fileName: `${type}-${run.year}-${run.month}.xlsx` , filters: tableFilters.active, match: exportMatch(rows, tableFilters.filtered) })} title={`${cfg.title} — ${MONTHS[run.month - 1]} ${run.year}`} fileName={`${type}-${run.year}-${run.month}.xlsx`} />
+              <ExportExcelButton source={csvUrl(`/api/reports/finance/${type}?runId=${run.id}&format=csv`)} title={`${cfg.title} — ${MONTHS[run.month - 1]} ${run.year}`} fileName={`${type}-${run.year}-${run.month}.xlsx`} variant="secondary" size="sm" filters={tableFilters.active} match={exportMatch(rows, tableFilters.filtered)} />
             </>
           )}
         </div>

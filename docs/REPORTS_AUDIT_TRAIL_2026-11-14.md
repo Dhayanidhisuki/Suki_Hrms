@@ -580,6 +580,190 @@ the 2 known `StageGuide.tsx` errors.
 
 ---
 
+## Part 9 — Business reports (checked 2026-11-16, code trace only — no live DB run)
+
+**How this was checked:** read the 4 report routes (`attrition`, `bonus`
+records + `bonusCalculation.ts`, `budget`, `increment`) and their pages;
+compared the logic against the checklist and against the date/scope bugs
+already found in Parts 1–8. No snapshot/restore this round — numbers were
+not hand-verified against `hrmsdemo`.
+
+### 9.1 Findings
+| # | Report | Finding | Type | Proof |
+|---|---|---|---|---|
+| BU1 | **Attrition** | Same gap as Headcount (E3): exits only count through `ExitInterview`. Someone deactivated without one never shows as exited, so they stay in every month's headcount forever and attrition is understated. | RPT/SRC | `route.ts` reads only `exitInterview.exitDate` |
+| BU2 | Attrition | One row per employee — a rehire's second join/exit can't show. Same limitation as Headcount MIS (E3). | RPT | code |
+| BU3 | **Bonus calculate** | `calculateBonusRecords` only looks at `isActive: true` employees. Anyone who exited during the accounting year gets **no bonus record at all**, even for months they worked and were otherwise eligible. | RPT/SRC · HIGH | `bonusCalculation.ts` employee `where` has `isActive: true` |
+| BU4 | Bonus CSV export | DOJ and D.O.L (exit date) are sliced from the raw UTC ISO string with no IST adjustment — same class as E5: a date stored at Indian midnight shows one day early. | RPT | `route.ts`: `r.doj.toISOString().slice(0,10)...` |
+| BU5 | **Increment report** | `effectiveMonth`, `effectiveFrom` and `doj` use `getUTCMonth()`/`toISOString()` with no IST adjustment. A revision effective 1 Apr (stored ~18:30 UTC on 31 Mar) shows as "Mar/&lt;year&gt;" and can land in the wrong period/FY bucket. | RPT · HIGH | same E5 class; `route.ts` lines 113-117 |
+| BU6 | Increment report | `fromMonth`/`toMonth` period boundaries are built with `new Date(year, month-1, 1)` (server-local time), unlike every other report here which uses `Date.UTC(...)`. On a server not running in IST this shifts the window and can drop or add the first/last day's revisions. | RPT | `route.ts` lines 41-42 |
+| BU7 | Increment report | Department/designation shown is the employee's **current** job info, not their job at the time of the increment — same "today's data for a historical row" issue as Headcount MIS (E3) and Cost Centre (F8/DATA). | RPT | `route.ts` line 108 |
+| — | **Budget report** | No findings — like-for-like variance (budget vs "budgeted months" actual) is handled carefully, with the mismatched-months problem already called out in its own comments. | OK | code |
+
+### 9.2 Status per report
+| Report | Result |
+|---|---|
+| Attrition | BU1, BU2 |
+| Bonus | **BU3**, BU4 |
+| Budget | OK |
+| Increment | **BU5**, BU6, BU7 |
+
+---
+
+## Part 10 — Performance + Visitor reports (checked 2026-11-16, code trace only)
+
+**How this was checked:** read Goal Coverage's route, and the 4 files behind
+the 8 Visitor reports (`gate-passes`, `audit`, `gnr`, and the shared
+`visitor/reports?type=` route for gate-register/duplicate-dc/user-activity/
+lifecycle). No snapshot/restore — not hand-verified against `hrmsdemo`.
+
+**Mapping:** 4 of the 8 Visitor reports (Gate register, Duplicate DC, User
+activity, Lifecycle) are tabs on one page (`gate-audit/page.tsx`) sharing one
+API file; they're listed separately below to match the original coverage
+sheet.
+
+### 10.1 Findings
+| # | Report | Finding | Type | Proof |
+|---|---|---|---|---|
+| — | **Goal Coverage** | No findings. Deliberately excludes employees who joined after the cycle ended (reported separately, not dropped), and the summary denominator doesn't shift when the table is filtered. Best-documented route of the audit so far. | OK | code |
+| — | Visitor Register / Current Inside | No findings. `visitDate` is a true `@db.Date` column (no IST/UTC shift risk), "Current Inside" is the same `CHECKED_IN` status the check-out flow clears — consistent with itself. | OK | code |
+| — | Gate Audit / GNR Register / Gate register / Duplicate DC / User activity | No findings. Duplicate-DC already filters out NULL `dcNo` before flagging duplicates (a SQL `GROUP BY` would otherwise treat every NULL as one group); User-activity excludes its own `EXPORT_VIEWED` audit event so opening the report doesn't inflate the viewer's own count. | OK | code |
+| VR1 | **Lifecycle (API)** | Hard `take: 500` with no total count returned and no truncation notice. A date range with more than 500 gate passes silently drops the oldest ones in that range from the report — the user has no way to tell. | RPT | `src/app/api/visitor/reports/route.ts` line 106 |
+
+### 10.2 Status per report
+| Report | Result |
+|---|---|
+| Goal Coverage | OK |
+| Visitor Register | OK |
+| Current Inside | OK |
+| Gate Audit | OK |
+| GNR Register | OK |
+| Gate register (API) | OK |
+| Duplicate DC (API) | OK |
+| User activity (API) | OK |
+| Lifecycle (API) | **VR1** |
+
+---
+
+## Part 11 — Learning reports (checked 2026-11-16, code trace only)
+
+**How this was checked:** all 20 Learning reports share one page
+(`src/app/learning/reports/page.tsx`) and one API route
+(`src/app/api/training-reports/route.ts`, a `switch (type)` block), plus
+`src/lib/learning/shared.ts`. Read the whole route end to end and the page's
+filter UI. No snapshot/restore — not hand-verified against `hrmsdemo`.
+
+### 11.1 Findings
+| # | Report(s) | Finding | Type | Proof |
+|---|---|---|---|---|
+| L1 | **Assessment Results** | "Submitted" is sliced from the raw UTC `submittedAt` timestamp (a real DateTime, not `@db.Date` like the other date fields here) with no IST adjustment — the same class as E5. An attempt submitted before 5:30am IST shows as the previous day. | RPT | `route.ts` line 195 |
+| L2 | **TNA** | Same bug on `createdAt` ("Created" column) — also a real timestamp sliced raw. | RPT | `route.ts` line 299 |
+| L3 | **Pending / Overdue / Upcoming** | Only a `REJECTED`/`CANCELLED` **nomination** is excluded. A **schedule** that gets cancelled doesn't clear its nominees' status, so a cancelled session's nominees keep showing as pending/overdue forever — they never flip to "done" because `done` only checks for `COMPLETED`. | RPT/SRC | `route.ts` lines 318-323: `done = status === 'COMPLETED'` |
+| L4 | **Most of the 20** — Budget, Effectiveness, Certification, Assessment Results, Attendance, Planned vs Actual, TNA, Pending, Overdue, Upcoming, Annual, Monthly, Feedback, Department-wise | The page always shows a From/To date picker and always sends `from`/`to`, for every report type. The API only honors them for Schedule List, Employee History, Hours, Cost, Trainer Performance and ROI — the other 14 types silently ignore the range and return all-time data, with nothing telling the user the filter did nothing. | RPT · HIGH | `page.tsx` lines 157-161 (unconditional); `route.ts` — only 6 of 20 `case`s call `dateRange()` or filter `scheduledDate` |
+| L5 | **Budget, Planned vs Actual, Annual, Monthly** | These 4 are scoped by a `year` (and `month` for Monthly) query param with **no control for it anywhere on the page** — `financialYear()` always defaults to the current FY (current month for Monthly) when `year`/`month` is absent. A user can only ever see this year's budget/plan from the UI; last year's isn't reachable without hand-editing the URL. | RPT · HIGH | `page.tsx` has no `year`/`month` input; `route.ts` `financialYear()` |
+| L6 | Department-wise | `where: { ...(departmentId ? {} : {}) }` — both branches are `{}`; the department filter is dead code at the query level. The filter still works correctly (it's re-applied in the JS loop below), so this is inefficiency only — fetches every department's nominations even when one department was asked for. | low | `route.ts` line 94 |
+
+### 11.2 Status per report
+| Report | Result |
+|---|---|
+| Schedule List | OK |
+| Employee History | OK |
+| Department-wise | L4, L6 |
+| Hours | OK |
+| Cost | OK |
+| Budget | **L4, L5** |
+| Effectiveness | L4 |
+| Certification | L4 |
+| Assessment Results | **L1**, L4 |
+| Attendance | L4 |
+| Planned vs Actual | **L4, L5** |
+| Trainer Performance | OK |
+| ROI | OK |
+| TNA | **L2**, L4 |
+| Pending | **L3**, L4 |
+| Overdue | **L3**, L4 |
+| Upcoming | **L3**, L4 |
+| Annual | **L4, L5** |
+| Monthly | **L4, L5** |
+| Feedback | L4 |
+
+---
+
+## Part 12 — Recruitment reports (checked 2026-11-16, code trace only)
+
+**How this was checked:** all 9 Recruitment reports share one page
+(`src/app/recruitment/reports/page.tsx`) and one API route
+(`src/app/api/recruitment/reports/route.ts`, a `switch (type)` of 9
+functions). Read the whole route end to end and the page's tabs. No
+snapshot/restore — not hand-verified against `hrmsdemo`. No `from`/`to`
+filter exists on any of these 9 (unlike Learning/Visitor) — every report
+always returns its full history, so Part 11's date-filter findings don't
+apply here.
+
+### 12.1 Findings
+| # | Report | Finding | Type | Proof |
+|---|---|---|---|---|
+| # | Report | Finding | Type | Proof |
+|---|---|---|---|---|
+| RC1 | **SLA Breach** | "Days in stage" is read from the candidate's single most-recent activity-log entry, whatever it recorded — not filtered to the log that actually moved them into their *current* stage — and falls back to the candidate's own `createdAt` when there's no log at all. A note logged for an unrelated reason, or simply no log, can silently over- or understate whether someone has breached SLA. | RPT/SRC | `route.ts` line 109: `c.activityLogs[0]?.createdAt ?? c.createdAt` |
+| ~~RC2~~ | ~~Time to Hire~~ | **Retracted by Part 13's live check** — `Candidate.applicantDate` is non-nullable (`DateTime @default(now())`), so it can never actually be missing; the `: 0` fallback this flagged is dead, unreachable code, not a real data gap. | — | see Part 13 |
+| RC3 | **Source-wise** | Fully implemented and returns a working applications/conversion-by-source report, but has **no tab on the Recruitment Reports page** — the only way to reach it is to call the API URL directly. | RPT | page has 8 tabs, route has 9 types; `source-wise` missing from `page.tsx` |
+| — | SLA Breach, Source-wise | `SlaConfig` and `SourcingChannel` have no `companyId` column at all, so these two queries aren't scoped — but that matches the already-known, deliberately-deferred "global masters aren't tenanted" limitation, not a new bug. | — | schema: neither model has `companyId` |
+| — | Pipeline, Offer Acceptance, Rejection, Interviewer Performance, Joining, BGV | No findings — straightforward reads, and Rejection correctly filters its activity log to `toStatus: 'REJECTED'` (contrast with SLA Breach's RC1, which doesn't filter at all). | OK | code |
+
+### 12.2 Status per report
+| Report | Result |
+|---|---|
+| Pipeline | OK |
+| Time to Hire | OK (RC2 retracted — see Part 13) |
+| SLA Breach | **RC1** |
+| Source-wise | **RC3** |
+| Offer Acceptance | OK |
+| Rejection | OK |
+| Interviewer Performance | OK |
+| Joining | OK |
+| BGV | OK |
+
+---
+
+## All 91 reports traced (2026-11-16)
+
+Parts 3–12 cover every report in the Part 2 coverage sheet. Parts 3–8
+(Payroll, Statutory, Finance, Attendance, Employee) were checked live
+against the `hrmsdemo` DB on 2026-11-14; Parts 9–12 (Business, Performance,
+Visitor, Learning, Recruitment) were code-trace only on 2026-11-16. Part 13
+below is the live-DB verification pass over those findings.
+
+---
+
+## Part 13 — Live-DB verification of Parts 9-12 (2026-11-16)
+
+**How this was checked:** read-only Prisma queries against `hrmsdemo`
+(company DEMO, id 1), one targeted query per finding — no writes, so no
+snapshot/restore was needed (unlike Parts 3–8, nothing here was tested by
+creating a record through a screen). Refused to run unless connected to
+`hrmsdemo`.
+
+| # | Finding | Live result | Verdict |
+|---|---|---|---|
+| BU1 | Attrition: exited-without-ExitInterview | 1 employee (`TEST-AUTO-LEAVE01`) is `isActive=false` with no `ExitInterview` row | **CONFIRMED — real, currently affecting the report** |
+| BU3 | Bonus calc skips exited employees | 5 exited employees total; 0 of them have a `BonusRecord` for the one `acYear` (2026) that has data, exactly as the `isActive: true` filter predicts | **CONFIRMED — structural**, every exited employee is excluded by construction |
+| BU5 | Increment/revision dates stored at IST midnight | 24 of 56 sampled `EmployeeSalaryRevision.effectiveFrom` rows have a non-`00:00`-UTC time (e.g. `2021-12-31T18:30:00.000Z` = 1 Jan IST) | **CONFIRMED — real** |
+| VR1 | Lifecycle report's 500-row cap | DEMO has 15 total `VisitorGatePass` rows, nowhere near 500 | **Correct as code, not yet observed** — the bug is real but this data is too small to trigger it |
+| L1/L2 | Submitted/Created dates sliced from a real UTC timestamp | 30 of 32 `AssessmentAttempt.submittedAt` rows fall in the 00:00–05:30 UTC window that shifts a day early once IST-adjusted | **CONFIRMED — real**, and L2 (`TrainingNeedRequest.createdAt`) is the identical pattern on the identical field type |
+| L3 | Cancelled schedule's nominations never excluded | 0 nominations currently sit on a cancelled schedule in a non-rejected state | **Correct as code, not yet observed** — no cancelled session has live nominees right now |
+| L5 | Budget/Plan stuck on current FY, no UI control | `TrainingBudget` has real rows for **both** 2026-27 and 2025-26; the Learning Reports page can only ever request the current FY | **CONFIRMED — real impact today**: 2025-26's budget exists and is already unreachable from the UI |
+| RC1 | SLA Breach's days-in-stage falls back to `candidate.createdAt` | 7 candidates have a current pipeline stage with zero `activityLog` rows | **CONFIRMED — real** |
+| RC2 | Time to Hire: missing `applicantDate` defaults to 0 | **Retracted.** `Candidate.applicantDate` is `DateTime @default(now())` — **not nullable** in the schema, so it can never actually be `null`. The `: 0` fallback in `route.ts` is dead code, not a live gap. | **NOT A REAL FINDING** — downgrade to "defensive code, unreachable" |
+
+**Net effect on Parts 9–12:** 6 of 9 checked findings confirmed with real
+rows in `hrmsdemo` today (BU1, BU3, BU5, L1, L5, RC1 — plus L2 by the same
+mechanism as L1). VR1 and L3 are correct bugs that this dataset is too
+small/clean to have triggered yet. RC2 should be struck — see the coverage
+sheet and Part 12 note below.
+
+---
+
 ## Part 2 — Coverage sheet (91 reports)
 Status: ☐ not started · ◐ in progress · ✔ done. Results use the codes above.
 
@@ -653,35 +837,67 @@ Status: ☐ not started · ◐ in progress · ✔ done. Results use the codes ab
 | Headcount / MIS | today's flags (shared with dashboard); MIS: join/exit dates | ✔ | **E1, E2**, E3 |
 
 ### Business (4)
+"Live-checked" = that report's finding was re-run against `hrmsdemo` (Part 13).
 | Report | Main sources | Status | Result |
 |---|---|---|---|
-| Attrition | JobInfo, exits | ☐ | |
-| Bonus | BonusRecord | ☐ | |
-| Budget | budget, PayrollLine | ☐ | |
-| Increment | revisions | ☐ | |
+| Attrition | JobInfo, exits | ✔ live-checked (BU1) | BU1, BU2 |
+| Bonus | BonusRecord, bonusCalculation.ts | ✔ live-checked (BU3) | **BU3**, BU4 |
+| Budget | budget, PayrollLine | ◐ code-trace only | OK |
+| Increment | revisions | ✔ live-checked (BU5) | **BU5**, BU6, BU7 |
 
 ### Performance (1) · Visitor (8)
 | Report | Main sources | Status | Result |
 |---|---|---|---|
-| Goal Coverage | goal sets, JobInfo | ☐ | |
-| Visitor Register | gate passes | ☐ | |
-| Current Inside | gate passes | ☐ | |
-| Gate Audit | visitor audit log | ☐ | |
-| GNR Register | gate number register | ☐ | |
-| Gate register (API) | gate passes, GNR | ☐ | |
-| Duplicate DC (API) | GNR | ☐ | |
-| User activity (API) | visitor audit log | ☐ | |
-| Lifecycle (API) | gate passes | ☐ | |
+| Goal Coverage | goal sets, JobInfo | ◐ code-trace only | OK |
+| Visitor Register | gate passes | ◐ code-trace only | OK |
+| Current Inside | gate passes | ◐ code-trace only | OK |
+| Gate Audit | visitor audit log | ◐ code-trace only | OK |
+| GNR Register | gate number register | ◐ code-trace only | OK |
+| Gate register (API) | gate passes, GNR | ◐ code-trace only | OK |
+| Duplicate DC (API) | GNR | ◐ code-trace only | OK |
+| User activity (API) | visitor audit log | ◐ code-trace only | OK |
+| Lifecycle (API) | gate passes | ✔ live-checked (VR1 — not yet observed, see Part 13) | **VR1** |
 
 ### Learning (20)
-Annual · Assessment results · Attendance · Budget · Certification · Cost ·
-Department-wise · Effectiveness · Employee history · Feedback · Hours ·
-Monthly · Overdue · Pending · Planned vs actual · ROI · Schedule list · TNA ·
-Trainer performance · Upcoming — all ☐
+All 20 share one route (`/api/training-reports?type=`) — see Part 11.
+| Report | Status | Result |
+|---|---|---|
+| Schedule list | ◐ code-trace only | OK |
+| Employee history | ◐ code-trace only | OK |
+| Department-wise | ◐ code-trace only | L4, L6 |
+| Hours | ◐ code-trace only | OK |
+| Cost | ◐ code-trace only | OK |
+| Budget | ✔ live-checked (L5) | **L4, L5** |
+| Effectiveness | ◐ code-trace only | L4 |
+| Certification | ◐ code-trace only | L4 |
+| Assessment results | ✔ live-checked (L1) | **L1**, L4 |
+| Attendance | ◐ code-trace only | L4 |
+| Planned vs actual | ✔ live-checked (L5) | **L4, L5** |
+| Trainer performance | ◐ code-trace only | OK |
+| ROI | ◐ code-trace only | OK |
+| TNA | ✔ live-checked (L2, same mechanism as L1) | **L2**, L4 |
+| Pending | ✔ live-checked (L3 — not yet observed, see Part 13) | **L3**, L4 |
+| Overdue | ✔ live-checked (L3 — not yet observed, see Part 13) | **L3**, L4 |
+| Upcoming | ✔ live-checked (L3 — not yet observed, see Part 13) | **L3**, L4 |
+| Annual | ✔ live-checked (L5) | **L4, L5** |
+| Monthly | ✔ live-checked (L5) | **L4, L5** |
+| Feedback | ◐ code-trace only | L4 |
 
 ### Recruitment (9)
-Pipeline · Time to hire · SLA breach · Source-wise · Offer acceptance ·
-Rejection · Interviewer performance · Joining · BGV — all ☐
+All 9 share one route (`/api/recruitment/reports?type=`) — see Parts 12-13.
+"Live-checked" below means its specific finding was re-run against
+`hrmsdemo`; the other OKs are code-trace only, not separately re-verified.
+| Report | Status | Result |
+|---|---|---|
+| Pipeline | ◐ code-trace only | OK |
+| Time to hire | ✔ live-checked | OK — RC2 retracted, see Part 13 |
+| SLA breach | ✔ live-checked | **RC1** confirmed |
+| Source-wise | ◐ code-trace only | **RC3** |
+| Offer acceptance | ◐ code-trace only | OK |
+| Rejection | ◐ code-trace only | OK |
+| Interviewer performance | ◐ code-trace only | OK |
+| Joining | ◐ code-trace only | OK |
+| BGV | ◐ code-trace only | OK |
 
 ---
 

@@ -1,5 +1,7 @@
 /**
  * GET /api/reports/attendance/comp-off?year=X&month=Y&format=csv&detail=1
+ *     or ?period=week|day&from=&to= — transactions, requests and OT matches in those days;
+ *     balances are always as of today.
  *
  * Comp-Off Report — comp-off balances, transactions, and requests
  * matching with OT payroll (COMP_OFF settlements).
@@ -21,9 +23,34 @@ import { prisma } from '@/lib/prisma';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
-import { generateReportTablePdf } from '@/lib/reportTablePdf';
+import { isPeriodError, parseReportPeriod } from '@/lib/reportPeriod';
+import { generateReportTablePdf, type PdfColumn } from '@/lib/reportTablePdf';
+import { arrangeList, arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
 
 const MONTH_NAMES = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/**
+ * Summary export header → on-screen column ("Per-Employee Comp-Off" table),
+ * where the names differ — so the summary CSV/PDF can follow the screen.
+ * The transaction-detail CSV drops the same hidden identity columns; the detail PDF stays as it is.
+ */
+const SUMMARY_SCREEN = {
+  aliases: {
+    'Employee Name': 'Name',
+    Department: 'Dept',
+    'Current Balance': 'Current Bal',
+    Balance: 'Current Bal',
+    Earned: 'Total Earned',
+    Used: 'Total Used',
+    'Credits (This Month)': 'Credits (Month)',
+    'Cr (Mth)': 'Credits (Month)',
+    'Debits (This Month)': 'Debits (Month)',
+    'Dr (Mth)': 'Debits (Month)',
+    Reqs: 'Requests',
+    Pend: 'Pending',
+    'OT C-Off Days': 'OT Comp-Off Days',
+  },
+};
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
@@ -32,17 +59,21 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   const { searchParams } = new URL(request.url);
-  const year = parseInt(searchParams.get('year') ?? '0');
-  const month = parseInt(searchParams.get('month') ?? '0');
   const format = searchParams.get('format');
   const detail = searchParams.get('detail') === '1';
 
-  if (!year || !month) {
+  const per = parseReportPeriod(searchParams);
+  if (isPeriodError(per)) return NextResponse.json({ error: per.error }, { status: 400 });
+  if (!per) {
     return NextResponse.json({ error: 'year and month are required' }, { status: 400 });
   }
+  const { year, month } = per;
+  /** File-name part: "2026_11" for a month, "2026-11-09_to_2026-11-15" for a week / day. */
+  const fileTag = per.isRange ? `${per.from}_to_${per.to}` : `${year}_${month}`;
 
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1));
+  // Period bounds: the whole month, or the week / day picked (?from=&to=).
+  const monthStart = per.start;
+  const monthEnd = per.endExclusive;
 
   // ── Fetch comp-off policy ──
   const policy = await prisma.compOffPolicy.findUnique({
@@ -239,7 +270,7 @@ export async function GET(request: NextRequest) {
   // ── CSV export ──
   if (format === 'pdf') {
     const company = await prisma.company.findUnique({ where: { id: scope.companyId }, select: { name: true } });
-    const period = `For the month of ${MONTH_NAMES[month]} ${year}`;
+    const period = per.isRange ? `For ${per.label}` : `For the month of ${MONTH_NAMES[month]} ${year}`;
 
     if (detail) {
       // Same flattening the detail CSV/JSON use — one row per transaction,
@@ -269,7 +300,7 @@ export async function GET(request: NextRequest) {
       return new NextResponse(Buffer.from(pdfBytes), {
         headers: {
           'Content-Type': 'application/pdf',
-          'Content-Disposition': `attachment; filename="comp_off_detail_${year}_${String(month).padStart(2, '0')}.pdf"`,
+          'Content-Disposition': `attachment; filename="comp_off_detail_${fileTag}.pdf"`,
         },
       });
     }
@@ -277,7 +308,8 @@ export async function GET(request: NextRequest) {
     const pdfBytes = await generateReportTablePdf({
       title: `${company?.name ?? 'Company'} — Comp-Off Report (Summary)`,
       subtitle: period,
-      columns: [
+      // Same column order / hidden columns as the table on screen (?cols=); unchanged without it.
+      columns: arrangeList([
         { label: 'Sl No', width: 30, value: (_r, i) => String(i + 1) },
         { label: EMP_ID_LABEL, width: 58, value: (r) => empId(r) },
         { label: 'Employee Name', width: 118, value: (r) => r.employeeName },
@@ -295,7 +327,7 @@ export async function GET(request: NextRequest) {
         { label: 'Rejtd', width: 36, align: 'right', value: (r) => String(r.rejectedRequests) },
         { label: 'OT C-Off Days', width: 62, align: 'right', value: (r) => String(r.otCompOffCount) },
         { label: 'OT C-Off Mins', width: 62, align: 'right', value: (r) => String(r.otCompOffMinutes) },
-      ],
+      ] satisfies PdfColumn<(typeof rowsWithData)[number]>[], (c) => c.label, screenTablesFrom(searchParams), SUMMARY_SCREEN),
       rows: rowsWithData,
       footer: [
         { label: 'Employees', value: String(rowsWithData.length) },
@@ -306,7 +338,7 @@ export async function GET(request: NextRequest) {
     return new NextResponse(Buffer.from(pdfBytes), {
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `attachment; filename="comp_off_summary_${year}_${String(month).padStart(2, '0')}.pdf"`,
+        'Content-Disposition': `attachment; filename="comp_off_summary_${fileTag}.pdf"`,
       },
     });
   }
@@ -318,19 +350,21 @@ export async function GET(request: NextRequest) {
         EMP_ID_LABEL, 'Employee Name', 'Department', 'Date',
         'Type', 'Days', 'Balance After', 'Source Type', 'Reason',
       ];
-      const csvRows: string[] = [];
+      const csvRows: string[][] = [];
       for (const r of rowsWithData) {
         for (const t of r.txnBreakdown) {
           csvRows.push([
             empId(r), r.employeeName, r.department, t.date,
             t.type, t.days.toFixed(2), t.balanceAfter.toFixed(2),
             t.sourceType ?? '', t.reason ?? '',
-          ].map((v) => `"${v}"`).join(','));
+          ]);
         }
       }
-      const csv = [headers.join(','), ...csvRows].join('\n');
+      // Columns hidden on the summary table (Emp ID / Name / Dept) drop here too (?cols=); unchanged without it.
+      const out = arrangeTable(headers, csvRows, screenTablesFrom(searchParams), SUMMARY_SCREEN);
+      const csv = [out.headers.join(','), ...out.rows.map((r) => r.map((v) => `"${v}"`).join(','))].join('\n');
       return new NextResponse(csv, {
-        headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="comp_off_detail_${year}_${month}.csv"` },
+        headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="comp_off_detail_${fileTag}.csv"` },
       });
     }
 
@@ -351,9 +385,11 @@ export async function GET(request: NextRequest) {
       r.requestCount, r.approvedRequests, r.pendingRequests, r.rejectedRequests,
       r.otCompOffCount, r.otCompOffMinutes,
     ]);
-    const csv = [headers.join(','), ...csvRows.map((r) => r.map((v) => `"${v}"`).join(','))].join('\n');
+    // Same column order / hidden columns as the table on screen (?cols=); unchanged without it.
+    const out = arrangeTable(headers, csvRows, screenTablesFrom(searchParams), SUMMARY_SCREEN);
+    const csv = [out.headers.join(','), ...out.rows.map((r) => r.map((v) => `"${v}"`).join(','))].join('\n');
     return new NextResponse(csv, {
-      headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="comp_off_summary_${year}_${month}.csv"` },
+      headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="comp_off_summary_${fileTag}.csv"` },
     });
   }
 
@@ -377,6 +413,7 @@ export async function GET(request: NextRequest) {
         encashmentRatePerDay: policy.encashmentRatePerDay ? Number(policy.encashmentRatePerDay) : null,
         autoCreditOnApproval: policy.autoCreditOnApproval,
       } : null,
+      period: { year, month, mode: per.mode, from: per.from, to: per.to, label: per.label },
       rows: flatTxns,
       totals,
     });
@@ -391,6 +428,7 @@ export async function GET(request: NextRequest) {
       encashmentRatePerDay: policy.encashmentRatePerDay ? Number(policy.encashmentRatePerDay) : null,
       autoCreditOnApproval: policy.autoCreditOnApproval,
     } : null,
+    period: { year, month, mode: per.mode, from: per.from, to: per.to, label: per.label },
     rows: rowsWithData,
     totals,
   });

@@ -7,20 +7,19 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import {
-  Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner,
-  StatusBadge, useToast, type BadgeTone, type Column,
-} from '@/components/ui';
+import { MonthlyAmountsNote, PeriodFilter, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
 import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
 import { ReportRankedList } from '@/components/ui/ReportRanked';
 import Icon from '@/components/layout/NavIcons';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { exportMatch } from '@/lib/reportXlsx';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 import OtDetail360, { OtDayTable, type OtDay, type OtPerson, type OtViewer } from '@/components/reports/OtDetail360';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
+import { useReportPeriod } from '@/hooks/useReportPeriod';
 
 interface DailyOtRow {
   id: number;
@@ -113,10 +112,6 @@ interface ReportData {
 
 const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
-  value: m,
-  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
-}));
 
 const payableStatusTone: Record<string, BadgeTone> = {
   payable_cash: 'success',
@@ -133,9 +128,11 @@ const dayTypeColor: Record<string, string> = {
   holiday: 'var(--color-danger)',
 };
 
+/** Columns that come from the month's payroll / summary — hidden when the report is viewed by week or day. */
+const MONTHLY_ONLY_COLUMNS = new Set(['otHoursSource', 'otAmountComputed', 'otIncentiveAmountComputed', 'matchedSlabCode', 'lineStatus']);
+
 export default function AttendanceOtReportPage() {
-  const [year, setYear] = usePersistedState('year', new Date().getFullYear());
-  const [month, setMonth] = usePersistedState('month', new Date().getMonth() + 1);
+  const { period, setPeriod, query: periodQs, label: periodText, fileTag: periodTag, isRange } = useReportPeriod();
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
   const toast = useToast();
@@ -157,7 +154,7 @@ export default function AttendanceOtReportPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/reports/attendance/overtime?year=${year}&month=${month}`);
+      const res = await fetch(`/api/reports/attendance/overtime?${periodQs}`);
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
         throw new Error(j.error ?? 'Failed to load report');
@@ -169,7 +166,7 @@ export default function AttendanceOtReportPage() {
     } finally {
       setLoading(false);
     }
-  }, [year, month, toast]);
+  }, [periodQs, toast]);
 
   useEffect(() => { void fetchData(); }, [fetchData]);
 
@@ -214,12 +211,15 @@ export default function AttendanceOtReportPage() {
 
   const collapseAll = () => setExpandedRows(new Set());
 
+  // The summary file follows the table as the user arranged it; the per-day detail has no matching table.
+  const arrangeExport = useReportExportOrder();
   const exportUrl = (detail: boolean) => {
-    const params = new URLSearchParams({ year: String(year), month: String(month), format: 'csv' });
+    const params = new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(periodQs)), format: 'csv' });
     if (detail) params.set('detail', '1');
-    return `/api/reports/attendance/overtime?${params.toString()}`;
+    const href = `/api/reports/attendance/overtime?${params.toString()}`;
+    // Both files drop the columns hidden on the summary table (the detail file keeps its own extra columns).
+    return arrangeExport.url(href);
   };
-  const handleExport = (detail: boolean) => downloadUrl(exportUrl(detail));
 
   const dispositionChartData = useMemo(() => {
     if (!data) return [];
@@ -242,7 +242,7 @@ export default function AttendanceOtReportPage() {
     [data]
   );
 
-  const columns = useMemo<Column<OtRow>[]>(() => [
+  const columns = useMemo<Column<OtRow>[]>(() => ([
     {
       key: 'expand',
       label: '',
@@ -276,7 +276,8 @@ export default function AttendanceOtReportPage() {
       ) : '—'),
     },
     { key: 'lineStatus', label: 'Line', render: (r) => <StatusBadge tone={r.lineStatus === 'OK' ? 'success' : 'danger'}>{r.lineStatus}</StatusBadge> },
-  ], [expandedRows]);
+  // A week or a day: payroll amounts, slab and line status are monthly — hide them.
+  ] as Column<OtRow>[]).filter((c) => !isRange || !MONTHLY_ONLY_COLUMNS.has(String(c.key))), [expandedRows, isRange]);
 
   // HR / admin: the full report. Anyone else: the OT 360 view only — their own OT, and
   // their team's when they manage people (the API already limits the rows).
@@ -294,30 +295,39 @@ export default function AttendanceOtReportPage() {
         }
         actions={
           <>
-            <div className="w-40">
-              <SearchableSelect
-                value={month}
-                options={MONTH_OPTIONS}
-                onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
-                placeholder="Month"
-              />
-            </div>
-            <input
-              type="number" step="any"
-              value={year}
-              onChange={(e) => setYear(Number(e.target.value))}
-              className="form-control w-24"
-            />
+            <PeriodFilter value={period} onChange={setPeriod} />
             {isHr && (
               <>
-                <PreviewButton label="Preview Summary" source={exportUrl(false)} title={`OT Report Summary — ${month}/${year}`} fileName={`ot-summary-${year}-${month}.csv`} />
-                <Button variant="primary" size="sm" onClick={() => handleExport(false)}>
-                  Export Summary CSV
-                </Button>
-                <PreviewButton label="Preview Detail" source={exportUrl(true)} title={`OT Report Detail — ${month}/${year}`} fileName={`ot-detail-${year}-${month}.csv`} />
-                <Button variant="secondary" size="sm" onClick={() => handleExport(true)}>
-                  Export Detail CSV
-                </Button>
+                <PreviewButton
+                  label="Preview Summary"
+                  source={xlsxPreviewSource(exportUrl(false), { title: `OT Report Summary — ${periodText}`, fileName: `ot-summary-${periodTag}.xlsx`, filters: tableFilters.active, match: exportMatch(data?.rows ?? [], shownRows) })}
+                  title={`OT Report Summary — ${periodText}`}
+                  fileName={`ot-summary-${periodTag}.xlsx`}
+                />
+                <ExportExcelButton
+                  source={exportUrl(false)}
+                  title={`OT Report Summary — ${periodText}`}
+                  fileName={`ot-summary-${periodTag}.xlsx`}
+                  variant="primary"
+                  size="sm"
+                  label="Export Summary"
+                  filters={tableFilters.active}
+                  match={exportMatch(data?.rows ?? [], shownRows)}
+                />
+                <PreviewButton
+                  label="Preview Detail"
+                  source={xlsxPreviewSource(exportUrl(true), { title: `OT Report Detail — ${periodText}`, fileName: `ot-detail-${periodTag}.xlsx` })}
+                  title={`OT Report Detail — ${periodText}`}
+                  fileName={`ot-detail-${periodTag}.xlsx`}
+                />
+                <ExportExcelButton
+                  source={exportUrl(true)}
+                  title={`OT Report Detail — ${periodText}`}
+                  fileName={`ot-detail-${periodTag}.xlsx`}
+                  variant="secondary"
+                  size="sm"
+                  label="Export Detail"
+                />
               </>
             )}
           </>
@@ -335,13 +345,14 @@ export default function AttendanceOtReportPage() {
               <OtDetail360
                 rows={data.rows as unknown as OtPerson[]}
                 viewer={data.viewer ?? { scope: 'all', ownEmployeeId: null }}
-                periodLabel={`${MONTH_OPTIONS.find((m) => m.value === month)?.label ?? ''} ${year}`}
+                periodLabel={periodText}
               />
             </SectionCard>
           )}
 
           {isHr && (
             <>
+          {isRange && <MonthlyAmountsNote what="OT amounts, incentive slabs and the payroll line" />}
           {/* OT Plan Config */}
           {data.otPlan && (
             <SectionCard title="OT Plan Config Used">
@@ -353,7 +364,7 @@ export default function AttendanceOtReportPage() {
                 <div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>Max/Day (hrs)</div><div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{data.otPlan.maxOtHoursPerDay ?? 'No cap'}</div></div>
                 <div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>Max/Week (hrs)</div><div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{data.otPlan.maxOtHoursPerWeek ?? 'No cap'}</div></div>
                 <div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>Max/Month (hrs)</div><div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{data.otPlan.maxOtHoursPerMonth ?? 'No cap'}</div></div>
-                <div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>Payroll Run</div><div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{data.run?.status ?? 'No run'}</div></div>
+                <div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>Payroll Run</div><div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{isRange ? 'Monthly only' : data.run?.status ?? 'No run'}</div></div>
               </div>
             </SectionCard>
           )}
@@ -362,7 +373,7 @@ export default function AttendanceOtReportPage() {
           <KPIGrid columns={4}>
             <KPICard label="Employees with OT" value={data.totals.employeesWithOt} tone="info" />
             <KPICard label="Payable OT Hours (Source)" value={data.totals.totalPayableOtHours.toFixed(2)} tone="accent" />
-            <KPICard label="OT Amount (Payroll)" value={money(data.totals.otAmountComputed)} tone="success" />
+            {!isRange && <KPICard label="OT Amount (Payroll)" value={money(data.totals.otAmountComputed)} tone="success" />}
             <KPICard label="Approved Days" value={data.totals.approvedCashDays} tone="success" />
             <KPICard label="Comp-Off Days" value={data.totals.compOffDays} tone="accent" />
             <KPICard label="Hold Days" value={data.totals.pendingDays} tone="warning" />
@@ -429,10 +440,10 @@ export default function AttendanceOtReportPage() {
             {data.rows.length > 0 && (
               <div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-1 border-t px-4 py-3 text-sm font-bold tabular-nums" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-hover)', color: 'var(--text-primary)' }}>
                 <span style={{ color: 'var(--text-muted)' }}>Totals</span>
-                <span>OT Hrs (Summary): {data.totals.otHoursSource.toFixed(2)}</span>
+                {!isRange && <span>OT Hrs (Summary): {data.totals.otHoursSource.toFixed(2)}</span>}
                 <span>Payable OT Hrs: {data.totals.totalPayableOtHours.toFixed(2)}</span>
-                <span>OT Amount: {money(data.totals.otAmountComputed)}</span>
-                <span>OT Incentive: {money(data.totals.otIncentiveAmountComputed)}</span>
+                {!isRange && <span>OT Amount: {money(data.totals.otAmountComputed)}</span>}
+                {!isRange && <span>OT Incentive: {money(data.totals.otIncentiveAmountComputed)}</span>}
               </div>
             )}
           </SectionCard>

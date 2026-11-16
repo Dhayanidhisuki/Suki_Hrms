@@ -8,15 +8,15 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SectionCard, Spinner, StatusBadge, StatusPillTabs, statusTone, useToast, type Column } from '@/components/ui';
+import { PeriodBadge, DataTable, PageHeader, PreviewButton, SectionCard, Spinner, StatusBadge, StatusPillTabs, statusTone, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { exportMatch } from '@/lib/reportXlsx';
 import { formatDate } from '@/lib/format-date';
-import { csvTableBlob, exportCsv, downloadUrl } from '@/lib/downloadUrl';
-import Icon from '@/components/layout/NavIcons';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 interface ArrearRow {
   id: number;
@@ -82,6 +82,8 @@ export default function ArrearsReportPage() {
   }, [directory]);
   const tableFilters = useTableFilters(filtered, filterDefs);
   const shown = tableFilters.filtered;
+  // What the export names and keeps: the status pill plus the dropdowns.
+  const exportFilters = [...(statusFilter !== 'All' ? [{ label: 'Status', value: statusFilter }] : []), ...tableFilters.active];
 
   const totals = useMemo(() => shown.reduce(
     // Decimal columns arrive as JSON strings — `0 + "8000"` concatenated into
@@ -103,7 +105,7 @@ export default function ArrearsReportPage() {
 
   const columns: Column<ArrearRow>[] = useMemo(() => [
     { key: 'employee', label: 'Employee', render: (r) => `${r.employee.firstName} ${r.employee.lastName}`.trim() },
-    { key: 'code', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{empId(r.employee) || '—'}</span> },
+    { key: 'code', label: EMP_ID_LABEL, sortable: true, sortValue: (r) => empId(r.employee) || null, render: (r) => <span className="font-mono text-xs">{empId(r.employee) || '—'}</span> },
     { key: 'revision', label: 'Source', render: (r) => r.salaryRevisionRequest?.revisionType ?? '—' },
     { key: 'period', label: 'Arrear Period', render: (r) => `${ym(r.arrearFromYear, r.arrearFromMonth)} → ${ym(r.arrearToYear, r.arrearToMonth)}` },
     { key: 'oldGross', label: 'Old Gross', numeric: true, numericValue: (r) => r.oldGross, render: (r) => inr(r.oldGross) },
@@ -116,8 +118,18 @@ export default function ArrearsReportPage() {
     { key: 'calculatedAt', label: 'Calculated', render: (r) => formatDate(r.calculatedAt) },
   ], []);
 
+  // Export follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
   const exportHeaders = ['Employee', EMP_ID_LABEL, 'Source', 'From', 'To', 'Old Gross', 'Revised Gross', 'Gross Arrear', 'PF', 'ESI', 'Net Arrear', 'Status', 'Calculated'];
   const exportRows = () => shown.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), empId(r.employee), r.salaryRevisionRequest?.revisionType ?? '', ym(r.arrearFromYear, r.arrearFromMonth), ym(r.arrearToYear, r.arrearToMonth), r.oldGross, r.revisedGross, r.grossArrearTotal, r.pfArrearTotal, r.esiArrearTotal, r.netArrearTotal, r.status, formatDate(r.calculatedAt)]);
+  // Arrear Sheet (KUN, server CSV under a title line): its own names for the screen columns.
+  const arrangeKun = arrangeExport.csv({
+    aliases: { 'Employee Name': 'Employee', 'Arrear Month': 'Arrear Period', 'Arr Earning Total': 'Gross Arrear', 'Arr.PF': 'PF', 'Arr.ESI': 'ESI', 'Arr Net Amount': 'Net Arrear' },
+  });
+  const exportFile = () => {
+    const t = arrangeExport.table(exportHeaders, exportRows(), { aliases: { From: 'Arrear Period', To: 'Arrear Period' } });
+    return [t.headers, t.rows] as const;
+  };
 
   return (
     <div className="space-y-6">
@@ -125,18 +137,15 @@ export default function ArrearsReportPage() {
         eyebrow="Reports · Payroll"
         title="Arrears Report"
         description="Every arrear calculated from salary revisions — period covered, gross/PF/ESI/net splits, and whether it's been applied to payroll."
+        actions={<PeriodBadge kind="monthly" label="Monthly · all months" title="Arrears are worked out per payroll month; this list covers every month with an arrear." />}
       />
 
       <SectionCard title="Salary Arrears" actions={
           <div className="flex gap-2">
-            <PreviewButton source="/api/payroll/arrears?format=csv" title="Arrear Sheet (KUN)" fileName="arrear-sheet.csv" />
-            <Button variant="secondary" size="sm" onClick={() => downloadUrl('/api/payroll/arrears?format=csv')} leftIcon={<Icon name="export" size={14} />}>
-              Arrear Sheet (KUN)
-            </Button>
-            <PreviewButton source={async () => csvTableBlob(exportHeaders, exportRows())} disabled={!shown.length} title="Arrears Report" fileName="arrears.csv" />
-            <Button variant="primary" size="sm" onClick={() => exportCsv('arrears', exportHeaders, exportRows())}>
-              Export CSV
-            </Button>
+            <PreviewButton source={xlsxPreviewSource('/api/payroll/arrears?format=csv', { title: 'Arrear Sheet (KUN)', fileName: 'arrear-sheet.xlsx' , filters: exportFilters, match: exportMatch(rows, tableFilters.filtered), arrange: arrangeKun })} title="Arrear Sheet (KUN)" fileName={'arrear-sheet.xlsx'} />
+            <ExportExcelButton source={'/api/payroll/arrears?format=csv'} arrange={arrangeKun} title={'Arrear Sheet (KUN)'} fileName={'arrear-sheet.xlsx'} variant="secondary" size="sm" filters={exportFilters} match={exportMatch(rows, tableFilters.filtered)} />
+            <PreviewButton source={xlsxPreviewSource(exportFile, { title: 'Arrears Report', fileName: 'arrears.xlsx' , filters: exportFilters })} disabled={!shown.length} title="Arrears Report" fileName={'arrears.xlsx'} />
+            <ExportExcelButton source={exportFile} title={'Arrears Report'} fileName={'arrears.xlsx'} variant="primary" size="sm" filters={exportFilters} />
           </div>
         }>
         {loading ? (

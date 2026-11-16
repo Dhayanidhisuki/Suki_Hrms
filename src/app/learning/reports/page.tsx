@@ -15,6 +15,7 @@ import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
 import { ReportChartCard, ReportLineChart, ReportBulletChart, ReportDonutChart } from '@/components/ui/ReportCharts';
 import { ReportRankedList, ReportShareBar } from '@/components/ui/ReportRanked';
 import DateInput from '@/components/ui/DateInput';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 type Cell = string | number | null;
 interface ReportData { type: string; columns: string[]; rows: Cell[][] }
@@ -130,7 +131,7 @@ export default function TrainingReportsPage() {
     return o;
   });
   const cols: Column<RowObj>[] = (report?.columns ?? []).map((c) => ({
-    key: c, label: c, render: (row) => String(row[c] ?? '—'),
+    key: c, label: c, sortable: c === EMP_ID_LABEL, render: (row) => String(row[c] ?? '—'),
   }));
   const exportRows = () => tableData.map((row) => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'id')));
 

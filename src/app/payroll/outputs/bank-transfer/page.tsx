@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Alert, Button, PageHeader, PreviewButton, SearchableSelect, SectionCard, useToast } from '@/components/ui';
+import { MonthlyRunPeriod, Alert, Button, PageHeader, PreviewButton, SearchableSelect, SectionCard, useToast } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { fetchAllMaster, type OptionList } from '@/lib/employee-form-fields';
 
@@ -88,6 +88,7 @@ export default function BankTransferPage() {
               placeholder="Select a run…"
             />
           </div>
+          <MonthlyRunPeriod run={runs.find((r) => r.id === Number(runId))} />
           <div className="w-64">
             <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Bank Template</div>
             <SearchableSelect

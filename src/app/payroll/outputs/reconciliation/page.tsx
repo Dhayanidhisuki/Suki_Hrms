@@ -7,7 +7,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { PageHeader, SectionCard, SearchableSelect, StatusBadge, KPICard, KPIGrid, Alert, statusTone, useToast, type BadgeTone } from '@/components/ui';
+import { MonthlyRunPeriod, PageHeader, SectionCard, SearchableSelect, StatusBadge, KPICard, KPIGrid, Alert, statusTone, useToast, type BadgeTone } from '@/components/ui';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
@@ -132,6 +132,7 @@ function ReconciliationContent() {
                 options={runs.map((r) => ({ value: r.id, label: `${r.year}-${String(r.month).padStart(2, '0')} (${r.status})` }))}
               />
             </div>
+            <MonthlyRunPeriod run={runs.find((r) => r.id === Number(selectedRun))} />
           </div>
         }
       />

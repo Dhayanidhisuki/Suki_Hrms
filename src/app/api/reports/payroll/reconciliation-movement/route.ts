@@ -14,6 +14,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { arrangeSheet, screenTablesFrom } from '@/lib/reportExportOrder';
 
 const PAYABLE = ['OK', 'PROCESSED', 'PAID'];
 
@@ -109,10 +110,18 @@ export async function GET(request: NextRequest) {
   };
 
   if (format === 'csv') {
-    const head = ['Pay Head', 'Type', `As per ${pm.month}/${pm.year} (A)`, 'Additions (Joined)', 'Deletions (Left)', 'Increments/Changes', `As per ${month}/${year} (B)`];
+    const prevHead = `As per ${pm.month}/${pm.year} (A)`;
+    const curHead = `As per ${month}/${year} (B)`;
+    const head = ['Pay Head', 'Type', prevHead, 'Additions (Joined)', 'Deletions (Left)', 'Increments/Changes', curHead];
     const body = rows.map((r) => [r.component, r.type, r.prevTotal, r.additions, r.deletions, r.changes, r.currentTotal]);
-    body.push(['TOTAL', '', totals.prevTotal, totals.additions, totals.deletions, totals.changes, totals.currentTotal]);
-    return new NextResponse([head.join(','), ...body.map((r) => r.join(','))].join('\n'), {
+    const totalRow = ['TOTAL', '', totals.prevTotal, totals.additions, totals.deletions, totals.changes, totals.currentTotal];
+    // Same column order / hidden columns as the table on screen (?cols=), TOTAL row
+    // included; unchanged without it.
+    const out = arrangeSheet({ header: head, rows: body, totalRow }, screenTablesFrom(searchParams), {
+      aliases: { [prevHead]: 'Prev Month (A)', [curHead]: 'Current Month (B)' },
+      table: 'Pay-head movement',
+    });
+    return new NextResponse([out.header.join(','), ...[...out.rows, out.totalRow ?? []].map((r) => r.join(','))].join('\n'), {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="salary_reconciliation_${year}_${month}.csv"`,

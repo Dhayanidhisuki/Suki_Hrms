@@ -8,9 +8,9 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { Button, PreviewButton, SearchableSelect, SectionCard, useToast } from '@/components/ui';
-import Icon from '@/components/layout/NavIcons';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { Button, PreviewButton, SearchableSelect, SectionCard, useToast, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { exportMatch } from '@/lib/reportXlsx';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -55,6 +55,15 @@ export default function IncrementKunSection() {
   const [toMonth, setToMonth] = usePersistedState('toMonth', ym(now));
   const [data, setData] = useState<IncrementData | null>(null);
   const [loading, setLoading] = useState(false);
+  // Excel drops the columns hidden on screen. The file splits each head into
+  // Old / New columns; both follow the one "HEAD (old → new)" screen column.
+  const exportOrder = useReportExportOrder();
+  const arrangeCsv = exportOrder.csv({
+    aliases: Object.fromEntries([
+      ['Effective from', 'Effective'],
+      ...(data?.heads ?? []).flatMap((h) => [[`Old ${h}`, `${h} (old → new)`], [`New ${h}`, `${h} (old → new)`]]),
+    ]),
+  });
 
   const monthOptions = useMemo(() => {
     const opts: { label: string; value: string }[] = [];
@@ -107,10 +116,8 @@ export default function IncrementKunSection() {
           <Button variant="secondary" size="sm" onClick={() => void load(fromMonth, toMonth)}>Load</Button>
           {data && (
             <>
-              <PreviewButton source={`/api/reports/business/increment?fromMonth=${fromMonth}&toMonth=${toMonth}&format=csv`} title={`Increment Report — ${fromMonth} to ${toMonth}`} fileName={`increment-${fromMonth}-${toMonth}.csv`} />
-              <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/reports/business/increment?fromMonth=${fromMonth}&toMonth=${toMonth}&format=csv`)} leftIcon={<Icon name="export" size={14} />}>
-                CSV
-              </Button>
+              <PreviewButton source={xlsxPreviewSource(`/api/reports/business/increment?fromMonth=${fromMonth}&toMonth=${toMonth}&format=csv`, { title: `Increment Report — ${fromMonth} to ${toMonth}`, fileName: `increment-${fromMonth}-${toMonth}.xlsx` , filters: tableFilters.active, match: exportMatch(data?.rows ?? [], tableFilters.filtered), arrange: arrangeCsv })} title={`Increment Report — ${fromMonth} to ${toMonth}`} fileName={`increment-${fromMonth}-${toMonth}.xlsx`} />
+              <ExportExcelButton source={`/api/reports/business/increment?fromMonth=${fromMonth}&toMonth=${toMonth}&format=csv`} title={`Increment Report — ${fromMonth} to ${toMonth}`} fileName={`increment-${fromMonth}-${toMonth}.xlsx`} variant="secondary" size="sm" filters={tableFilters.active} match={exportMatch(data?.rows ?? [], tableFilters.filtered)} arrange={arrangeCsv} />
             </>
           )}
         </div>

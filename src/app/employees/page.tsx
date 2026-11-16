@@ -96,7 +96,7 @@ const STATUS_TONE: Record<string, BadgeTone> = {
 /** Sort fields exposed as clickable column headers — must match the API's
  * allowlist in GET /api/employees (department/designation/unit excluded,
  * see that route's comment for why). */
-type SortKey = 'employeeCode' | 'name' | 'status';
+type SortKey = 'oldEmployeeCode' | 'employeeCode' | 'name' | 'status';
 
 /** A deactivated, terminated or resigned employee cannot be a reporting manager, so they are not shown as one. */
 function activeManager(m: { isActive?: boolean; status?: string } | null): boolean {
@@ -296,6 +296,7 @@ function EmployeeListPageInner() {
       label: EMP_ID_LABEL,
       className: 'font-medium',
       stickyWidth: 120,
+      sortable: true,
       render: (row) => empId(row) || '—',
     },
     { key: 'employeeCode', label: REFERENCE_ID_LABEL, sortable: true },

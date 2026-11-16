@@ -7,13 +7,14 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { PeriodBadge, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { exportMatch } from '@/lib/reportXlsx';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 interface FyRow {
   id: number;
@@ -34,6 +35,8 @@ const CURRENT_FY = (() => {
 
 export default function StatutoryFyPage({ kind }: { kind: 'esi-pf' | 'tds-quarterly' }) {
   const toast = useToast();
+  // The CSV follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
   const [fy, setFy] = usePersistedState<number>('fy', CURRENT_FY);
   const [rows, setRows] = useState<FyRow[]>([]);
   const [runCount, setRunCount] = useState(0);
@@ -86,7 +89,7 @@ export default function StatutoryFyPage({ kind }: { kind: 'esi-pf' | 'tds-quarte
 
   const columns = useMemo<Column<FyRow>[]>(() => {
     const base: Column<FyRow>[] = [
-      { key: 'code', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{r.code}</span> },
+      { key: 'code', label: EMP_ID_LABEL, sortable: true, render: (r) => <span className="font-mono text-xs">{r.code}</span> },
       { key: 'name', label: 'Employee' },
     ];
     if (kind === 'esi-pf') {
@@ -112,7 +115,7 @@ export default function StatutoryFyPage({ kind }: { kind: 'esi-pf' | 'tds-quarte
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Reports · Finance" title={title} description={description} />
+      <PageHeader eyebrow="Reports · Finance" title={title} description={description} actions={<PeriodBadge kind="fy" />} />
 
       <SectionCard title="Financial Year">
         <div className="flex flex-wrap items-end gap-3">
@@ -120,10 +123,8 @@ export default function StatutoryFyPage({ kind }: { kind: 'esi-pf' | 'tds-quarte
             <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Financial Year</div>
             <SearchableSelect options={fyOptions} value={fy} onChange={(v) => setFy(Number(v))} />
           </div>
-          <PreviewButton source={`/api/reports/statutory/${type}?financialYear=${fy}&format=csv`} title={`${title} — FY ${fy}–${(fy + 1) % 100}`} fileName={`${type}-fy${fy}.csv`} />
-          <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/reports/statutory/${type}?financialYear=${fy}&format=csv`)}>
-            Download CSV
-          </Button>
+          <PreviewButton source={xlsxPreviewSource(arrangeExport.url(`/api/reports/statutory/${type}?financialYear=${fy}&format=csv`), { title: `${title} — FY ${fy}–${(fy + 1) % 100}`, fileName: `${type}-fy${fy}.xlsx` , filters: tableFilters.active, match: exportMatch(rows, tableFilters.filtered) })} title={`${title} — FY ${fy}–${(fy + 1) % 100}`} fileName={`${type}-fy${fy}.xlsx`} />
+          <ExportExcelButton source={arrangeExport.url(`/api/reports/statutory/${type}?financialYear=${fy}&format=csv`)} title={`${title} — FY ${fy}–${(fy + 1) % 100}`} fileName={`${type}-fy${fy}.xlsx`} variant="secondary" size="sm" filters={tableFilters.active} match={exportMatch(rows, tableFilters.filtered)} />
           <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{runCount} processed run(s) in FY</span>
         </div>
       </SectionCard>

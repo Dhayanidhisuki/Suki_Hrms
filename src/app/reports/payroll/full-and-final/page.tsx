@@ -9,11 +9,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
 import {
-  Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, Spinner,
+  Alert, DataTable, ExportExcelButton, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, Spinner, xlsxPreviewSource,
   type BadgeTone, type Column,
 } from '@/components/ui';
+import type { Cell } from '@/lib/reportXlsx';
 import { FNF_STATUS_TONE } from '@/lib/fnf/workflow';
 import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
 import { ReportShareBar } from '@/components/ui/ReportRanked';
@@ -23,6 +23,7 @@ import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import DateInput from '@/components/ui/DateInput';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 interface Row {
   // DataTable keys rows by `id`; the register's identity is the settlement.
@@ -66,11 +67,22 @@ const STATUSES = [
 const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const titleCase = (s: string) => s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
+/** Excel register header → on-screen column, where the names differ (for the export order). */
+const FNF_EXPORT_ALIASES: Record<string, string> = {
+  'Employee Name': 'Employee',
+  'Exit Type': 'Exit',
+  'Last Working Day': 'LWD',
+  'Total Payable': 'Payable',
+  'Total Recovery': 'Recovery',
+  'Net Payable': 'Net',
+};
+
 export default function FullAndFinalRegisterPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [totals, setTotals] = useState<Totals>({ count: 0, totalPayable: 0, totalRecovery: 0, netPayable: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Last working day in the month, week or day picked (sent as ?from=&to=).
   const [from, setFrom] = usePersistedState('from', '');
   const [to, setTo] = usePersistedState('to', '');
   const [status, setStatus] = usePersistedState('status', '');
@@ -131,51 +143,51 @@ export default function FullAndFinalRegisterPage() {
     [tableFilters.activeCount, totals, shownRows],
   );
 
-  // One workbook for both Export Excel and its Preview.
-  const buildWorkbook = () => {
-    const sheet = shownRows.map((r) => ({
-      'Settlement ID': r.settlementId,
-      [EMP_ID_LABEL]: r.employeeCode,
-      'Employee Name': r.employeeName,
-      Designation: r.designation ?? '',
-      Department: r.department ?? '',
-      'Exit Type': r.exitType ? titleCase(r.exitType) : '',
-      'Last Working Day': r.lastWorkingDay?.slice(0, 10) ?? '',
-      Status: titleCase(r.status),
-      'Unpaid Salary': r.unpaidSalary,
-      'Leave Encashment': r.leaveEncashment,
-      Gratuity: r.gratuity,
-      Bonus: r.bonusProportion,
-      Arrears: r.arrearsAmount,
-      Incentive: r.incentiveAmount,
-      'Other Payments': r.otherPayments,
-      'Notice Pay': r.noticePay,
-      'Loan Recovery': r.loanRecovery,
-      'Asset Recovery': r.assetRecovery,
-      TDS: r.tdsDeduction,
-      PF: r.pfDeduction,
-      ESI: r.esiDeduction,
-      PT: r.ptDeduction,
-      'Other Deductions': r.otherDeductions,
-      'Total Payable': r.totalPayable,
-      'Total Recovery': r.totalRecovery,
-      'Net Payable': r.netPayable,
-      'Payment Date': r.paymentDate?.slice(0, 10) ?? '',
-    }));
-    const ws = XLSX.utils.json_to_sheet(sheet);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'F&F Register');
-    return wb;
-  };
+  // Export follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
+  // Headers + rows for both Export Excel and its Preview (the shared formatted workbook).
+  const buildSheet = useCallback((): readonly [string[], Cell[][]] => {
+    const headers = [
+      'Settlement ID', EMP_ID_LABEL, 'Employee Name', 'Designation', 'Department', 'Exit Type',
+      'Last Working Day', 'Status', 'Unpaid Salary', 'Leave Encashment', 'Gratuity', 'Bonus',
+      'Arrears', 'Incentive', 'Other Payments', 'Notice Pay', 'Loan Recovery', 'Asset Recovery',
+      'TDS', 'PF', 'ESI', 'PT', 'Other Deductions', 'Total Payable', 'Total Recovery', 'Net Payable',
+      'Payment Date',
+    ];
+    const sheetRows: Cell[][] = shownRows.map((r) => [
+      r.settlementId,
+      r.employeeCode,
+      r.employeeName,
+      r.designation ?? '',
+      r.department ?? '',
+      r.exitType ? titleCase(r.exitType) : '',
+      r.lastWorkingDay?.slice(0, 10) ?? '',
+      titleCase(r.status),
+      r.unpaidSalary,
+      r.leaveEncashment,
+      r.gratuity,
+      r.bonusProportion,
+      r.arrearsAmount,
+      r.incentiveAmount,
+      r.otherPayments,
+      r.noticePay,
+      r.loanRecovery,
+      r.assetRecovery,
+      r.tdsDeduction,
+      r.pfDeduction,
+      r.esiDeduction,
+      r.ptDeduction,
+      r.otherDeductions,
+      r.totalPayable,
+      r.totalRecovery,
+      r.netPayable,
+      r.paymentDate?.slice(0, 10) ?? '',
+    ]);
+    const { headers: arranged, rows: arrangedRows } = arrangeExport.table(headers, sheetRows, { aliases: FNF_EXPORT_ALIASES });
+    return [arranged, arrangedRows] as const;
+  }, [shownRows, arrangeExport]);
   const excelName = `fnf-register-${[from, to].filter(Boolean).join('_to_') || 'all'}.xlsx`;
-  const exportExcel = () => {
-    if (shownRows.length === 0) return;
-    XLSX.writeFile(buildWorkbook(), excelName);
-  };
-  const excelBlob = async () =>
-    new Blob([XLSX.write(buildWorkbook(), { bookType: 'xlsx', type: 'array' }) as ArrayBuffer], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
+  const excelTitle = 'F&F Settlement Register';
 
   const compositionChartData = useMemo(
     () => [
@@ -227,8 +239,14 @@ export default function FullAndFinalRegisterPage() {
         description="Settlements by last working day, with the component breakdown behind each net. Figures are as stored — never recalculated."
         actions={
           <>
-            <PreviewButton size="md" disabled={rows.length === 0} source={excelBlob} title="F&F Settlement Register" fileName={excelName} onDownload={exportExcel} />
-            <Button variant="primary" onClick={exportExcel} disabled={rows.length === 0}>Export Excel</Button>
+            <PreviewButton
+              size="md"
+              disabled={rows.length === 0}
+              source={xlsxPreviewSource(buildSheet, { title: excelTitle, fileName: excelName, filters: tableFilters.active })}
+              title={excelTitle}
+              fileName={excelName}
+            />
+            <ExportExcelButton source={buildSheet} title={excelTitle} fileName={excelName} filters={tableFilters.active} variant="primary" size="md" disabled={rows.length === 0} />
           </>
         }
       />

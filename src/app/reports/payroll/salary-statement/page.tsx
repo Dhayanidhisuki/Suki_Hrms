@@ -22,22 +22,13 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { downloadXlsx, buildCsv, csvBlob, downloadCsv, type Cell } from '@/lib/payroll/incentiveExport';
-import {
-  Alert,
-  Button,
-  DataTable,
-  PageHeader,
-  PreviewButton,
-  SearchableSelect,
-  SectionCard,
-  Spinner,
-  useToast,
-  type Column,
-} from '@/components/ui';
+import { PeriodFilter, Alert, Button, DataTable, PageHeader, PreviewButton, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import RunStatusNotice from '@/components/payroll/RunStatusNotice';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
+import { monthPeriod } from '@/lib/reportPeriod';
 
 interface RegisterRow {
   employeeId: number;
@@ -191,17 +182,14 @@ const NOW = new Date();
 
 export default function SalaryRegisterPage() {
   const toast = useToast();
+  // Exports follow the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
   const [year, setYear] = usePersistedState('year', NOW.getUTCFullYear());
   const [month, setMonth] = usePersistedState('month', NOW.getUTCMonth() + 1);
   const [search, setSearch] = usePersistedState('search', '');
   const [data, setData] = useState<RegisterData | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
-
-  const yearOptions = useMemo(
-    () => Array.from({ length: 6 }, (_, i) => ({ value: NOW.getUTCFullYear() - i, label: String(NOW.getUTCFullYear() - i) })),
-    []
-  );
 
   const load = useCallback(async (y: number, m: number, s: string) => {
     setLoading(true);
@@ -280,7 +268,7 @@ export default function SalaryRegisterPage() {
     if (!spec) return;
     setExporting(true);
     try {
-      await downloadXlsx(`salary_register_${year}_${String(month).padStart(2, '0')}.xlsx`, {
+      await downloadXlsx(`salary_register_${year}_${String(month).padStart(2, '0')}.xlsx`, arrangeExport.sheet({
         name: 'Salary Export',
         titleRows: spec.titleRows,
         header: REGISTER_COLUMNS.map((c) => c.label),
@@ -288,7 +276,7 @@ export default function SalaryRegisterPage() {
         totalRow: spec.totalRow,
         widths: REGISTER_COLUMNS.map((c) => c.width),
         numericColumns: REGISTER_COLUMNS.map((c, i) => (c.numeric ? i : -1)).filter((i) => i >= 0),
-      });
+      }));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not build the Excel file');
     } finally {
@@ -300,12 +288,12 @@ export default function SalaryRegisterPage() {
   function csvText() {
     const spec = exportSpec();
     if (!spec) return null;
-    return buildCsv({
+    return buildCsv(arrangeExport.sheet({
       titleRows: spec.titleRows,
       header: REGISTER_COLUMNS.map((c) => c.label),
       rows: spec.rows,
       totalRow: spec.totalRow,
-    });
+    }));
   }
   const csvName = `salary_register_${year}_${String(month).padStart(2, '0')}.csv`;
 
@@ -359,13 +347,9 @@ export default function SalaryRegisterPage() {
 
       <SectionCard title="Period" description="One register per payroll period. The latest processed run for the month is used.">
         <div className="flex flex-wrap items-end gap-4">
-          <div className="w-40">
-            <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Month</div>
-            <SearchableSelect options={MONTH_OPTIONS} value={month} onChange={(v) => setMonth(Number(v))} />
-          </div>
-          <div className="w-28">
-            <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Year</div>
-            <SearchableSelect options={yearOptions} value={year} onChange={(v) => setYear(Number(v))} />
+          <div>
+            <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Period</div>
+            <PeriodFilter value={monthPeriod(year, month)} onChange={(p) => { setYear(p.year); setMonth(p.month); }} modes={['month']} />
           </div>
           <div className="min-w-56 flex-1">
             <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Search employee</div>

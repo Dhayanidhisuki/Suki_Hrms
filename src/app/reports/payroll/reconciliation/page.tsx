@@ -8,10 +8,11 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { PeriodFilter, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SectionCard, Spinner, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
+import { monthPeriod } from '@/lib/reportPeriod';
 
 interface MovementRow {
   id: number;
@@ -32,10 +33,6 @@ interface MovementData {
   totals: { prevTotal: number; additions: number; deletions: number; changes: number; currentTotal: number };
 }
 
-const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
-  value: m,
-  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
-}));
 
 export default function SalaryReconciliationPage() {
   const toast = useToast();
@@ -63,6 +60,10 @@ export default function SalaryReconciliationPage() {
     void load();
   }, [load]);
 
+  // The file follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
+  const csvUrl = arrangeExport.url(`/api/reports/payroll/reconciliation-movement?year=${year}&month=${month}&format=csv`, { table: 'Pay-head movement' });
+
   const columns = useMemo<Column<MovementRow>[]>(() => [
     { key: 'component', label: 'Pay Head', sortable: true },
     { key: 'type', label: 'Type', render: (r) => <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{r.type.replace(/_/g, ' ')}</span> },
@@ -81,14 +82,9 @@ export default function SalaryReconciliationPage() {
         description="Month-over-month movement of every pay head — previous month, additions from joiners, deletions from leavers, increments and changes, arriving at the current month."
         actions={
           <>
-            <div className="w-40">
-              <SearchableSelect value={month} options={MONTH_OPTIONS} onChange={(v) => setMonth(Number(v))} placeholder="Month" />
-            </div>
-            <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control w-24" aria-label="Year" />
-            <PreviewButton source={`/api/reports/payroll/reconciliation-movement?year=${year}&month=${month}&format=csv`} title={`Salary Reconciliation — ${month}/${year}`} fileName={`salary-reconciliation-${year}-${month}.csv`} />
-            <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/reconciliation-movement?year=${year}&month=${month}&format=csv`)}>
-              Export CSV
-            </Button>
+            <PeriodFilter value={monthPeriod(year, month)} onChange={(p) => { setYear(p.year); setMonth(p.month); }} modes={['month']} />
+            <PreviewButton source={xlsxPreviewSource(csvUrl, { title: `Salary Reconciliation — ${month}/${year}`, fileName: `salary-reconciliation-${year}-${month}.xlsx` })} title={`Salary Reconciliation — ${month}/${year}`} fileName={`salary-reconciliation-${year}-${month}.xlsx`} />
+            <ExportExcelButton source={csvUrl} title={`Salary Reconciliation — ${month}/${year}`} fileName={`salary-reconciliation-${year}-${month}.xlsx`} variant="primary" size="sm" />
           </>
         }
       />

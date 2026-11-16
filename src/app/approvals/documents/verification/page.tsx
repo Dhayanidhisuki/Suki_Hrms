@@ -28,6 +28,7 @@ import {
   KPICard,
   KPIGrid,
   MasterSearchInput,
+  PersonPhoto,
   PageHeader,
   SearchableSelect,
   SectionCard,
@@ -247,12 +248,14 @@ export default function DocumentVerificationPage() {
       label: 'Employee',
       render: (r) => (
         <div className="flex items-center gap-3">
-          <span
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
-            style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
-          >
-            {initials(r.employee?.name ?? '')}
-          </span>
+          <PersonPhoto employeeId={r.employee?.id} employeeCode={r.employee?.employeeCode} name={r.employee?.name} size={36}>
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+              style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
+            >
+              {initials(r.employee?.name ?? '')}
+            </span>
+          </PersonPhoto>
           <div className="min-w-0 leading-tight">
             <div className="truncate font-medium">{r.employee?.name ?? '—'}</div>
             <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>

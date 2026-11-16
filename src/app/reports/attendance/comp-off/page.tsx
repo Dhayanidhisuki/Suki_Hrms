@@ -10,13 +10,14 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import {
   Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner,
-  StatusBadge, statusTone, useToast, type BadgeTone, type Column,
+  StatusBadge, statusTone, useToast, ExportExcelButton, xlsxPreviewSource, type BadgeTone, type Column,
 } from '@/components/ui';
 import { ReportChartCard } from '@/components/ui/ReportCharts';
 import { ReportRankedList } from '@/components/ui/ReportRanked';
 import { ReportLollipopChart } from '@/components/ui/ReportVariety';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { exportMatch } from '@/lib/reportXlsx';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
@@ -194,7 +195,6 @@ export default function CompOffReportPage() {
     return `/api/reports/attendance/comp-off?${params.toString()}`;
   };
   const openExport = (format: 'csv' | 'pdf', detail: boolean) => downloadUrl(exportUrl(format, detail));
-  const handleExport = (detail: boolean) => openExport('csv', detail);
 
   // One workbook covering both views: the per-employee summary and the flat
   // transaction log the detail export uses, built from the loaded rows.
@@ -419,14 +419,42 @@ export default function CompOffReportPage() {
               onChange={(e) => setYear(Number(e.target.value))}
               className="form-control w-24"
             />
-            <PreviewButton label="Preview Summary" disabled={!hasRows} source={exportUrl('pdf', false)} title={`Comp-Off Summary — ${month}/${year}`} fileName={`comp-off-summary-${year}-${month}.pdf`} />
-            <Button variant="primary" size="sm" onClick={() => handleExport(false)} disabled={!hasRows}>
-              Export Summary CSV
-            </Button>
-            <PreviewButton label="Preview Detail" disabled={!hasRows} source={exportUrl('pdf', true)} title={`Comp-Off Detail — ${month}/${year}`} fileName={`comp-off-detail-${year}-${month}.pdf`} />
-            <Button variant="secondary" size="sm" onClick={() => handleExport(true)} disabled={!hasRows}>
-              Export Detail CSV
-            </Button>
+            <PreviewButton label="Preview Summary PDF" disabled={!hasRows} source={exportUrl('pdf', false)} title={`Comp-Off Summary — ${month}/${year}`} fileName={`comp-off-summary-${year}-${month}.pdf`} />
+            <PreviewButton
+              label="Preview Summary"
+              disabled={!hasRows}
+              source={xlsxPreviewSource(exportUrl('csv', false), { title: `Comp-Off Summary — ${month}/${year}`, fileName: `comp-off-summary-${year}-${month}.xlsx`, filters: tableFilters.active, match: exportMatch(data?.rows ?? [], shownRows) })}
+              title={`Comp-Off Summary — ${month}/${year}`}
+              fileName={`comp-off-summary-${year}-${month}.xlsx`}
+            />
+            <ExportExcelButton
+              source={exportUrl('csv', false)}
+              title={`Comp-Off Summary — ${month}/${year}`}
+              fileName={`comp-off-summary-${year}-${month}.xlsx`}
+              variant="primary"
+              size="sm"
+              label="Export Summary"
+              disabled={!hasRows}
+              filters={tableFilters.active}
+              match={exportMatch(data?.rows ?? [], shownRows)}
+            />
+            <PreviewButton label="Preview Detail PDF" disabled={!hasRows} source={exportUrl('pdf', true)} title={`Comp-Off Detail — ${month}/${year}`} fileName={`comp-off-detail-${year}-${month}.pdf`} />
+            <PreviewButton
+              label="Preview Detail"
+              disabled={!hasRows}
+              source={xlsxPreviewSource(exportUrl('csv', true), { title: `Comp-Off Detail — ${month}/${year}`, fileName: `comp-off-detail-${year}-${month}.xlsx` })}
+              title={`Comp-Off Detail — ${month}/${year}`}
+              fileName={`comp-off-detail-${year}-${month}.xlsx`}
+            />
+            <ExportExcelButton
+              source={exportUrl('csv', true)}
+              title={`Comp-Off Detail — ${month}/${year}`}
+              fileName={`comp-off-detail-${year}-${month}.xlsx`}
+              variant="secondary"
+              size="sm"
+              label="Export Detail"
+              disabled={!hasRows}
+            />
             <Button variant="secondary" size="sm" onClick={handleExportExcel} disabled={!hasRows}>
               Download Excel
             </Button>

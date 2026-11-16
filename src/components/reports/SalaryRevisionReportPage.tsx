@@ -7,14 +7,14 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SectionCard, Spinner, StatusBadge, StatusPillTabs, statusTone, useToast, type Column } from '@/components/ui';
+import { type PeriodBadgeKind, PeriodBadge, DataTable, PageHeader, PreviewButton, SectionCard, Spinner, StatusBadge, StatusPillTabs, statusTone, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
-import { csvTableBlob, exportCsv } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 interface RevisionRow {
   id: number;
@@ -38,10 +38,12 @@ const TYPE_LABELS: Record<string, string> = {
   DIRECT: 'Direct (Salary tab)',
 };
 
-export default function SalaryRevisionReportPage({ eyebrow, title, description }: {
+export default function SalaryRevisionReportPage({ eyebrow, title, description, periodBadge = 'snapshot' }: {
   eyebrow: string;
   title: string;
   description: string;
+  /** Read-only period label in the header — revisions are not a month / week / day report. */
+  periodBadge?: PeriodBadgeKind;
 }) {
   const toast = useToast();
   const [rows, setRows] = useState<RevisionRow[]>([]);
@@ -88,6 +90,8 @@ export default function SalaryRevisionReportPage({ eyebrow, title, description }
   }, [directory]);
   const tableFilters = useTableFilters(filtered, filterDefs);
   const shown = tableFilters.filtered;
+  // What the export names: the status pill plus the dropdowns.
+  const exportFilters = [...(statusFilter !== 'All' ? [{ label: 'Status', value: statusFilter }] : []), ...tableFilters.active];
 
   const tabs = useMemo(() => {
     const counts = new Map<string, number>();
@@ -97,7 +101,7 @@ export default function SalaryRevisionReportPage({ eyebrow, title, description }
 
   const columns: Column<RevisionRow>[] = useMemo(() => [
     { key: 'employee', label: 'Employee', render: (r) => `${r.employee.firstName} ${r.employee.lastName}`.trim() },
-    { key: 'code', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{empId(r.employee) || '—'}</span> },
+    { key: 'code', label: EMP_ID_LABEL, sortable: true, sortValue: (r) => empId(r.employee) || null, render: (r) => <span className="font-mono text-xs">{empId(r.employee) || '—'}</span> },
     { key: 'revisionType', label: 'Type', render: (r) => TYPE_LABELS[r.revisionType] ?? r.revisionType },
     { key: 'currentGross', label: 'Old Gross', numeric: true, numericValue: (r) => r.currentGross, render: (r) => inr(r.currentGross) },
     { key: 'incrementPercent', label: 'Inc %', numeric: true, numericValue: (r) => r.incrementPercent ?? 0, render: (r) => (r.incrementPercent !== null ? `${r.incrementPercent}%` : '—') },
@@ -112,19 +116,23 @@ export default function SalaryRevisionReportPage({ eyebrow, title, description }
     { key: 'createdAt', label: 'Raised', render: (r) => formatDate(r.createdAt) },
   ], []);
 
+  // Export follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
   const exportHeaders = ['Employee', EMP_ID_LABEL, 'Type', 'Old Gross', 'Inc %', 'Increment', 'Revised Gross', 'Effective', 'Arrear', 'Status'];
   const exportRows = () => shown.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), empId(r.employee), TYPE_LABELS[r.revisionType] ?? r.revisionType, r.currentGross, r.incrementPercent ?? '', r.incrementAmount ?? '', r.revisedGross, formatDate(r.effectiveFrom), r.arrear ? r.arrear.netArrearTotal : '', r.status]);
+  const exportFile = () => {
+    const t = arrangeExport.table(exportHeaders, exportRows());
+    return [t.headers, t.rows] as const;
+  };
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow={eyebrow} title={title} description={description} />
+      <PageHeader eyebrow={eyebrow} title={title} description={description} actions={<PeriodBadge kind={periodBadge} label={periodBadge === 'snapshot' ? 'All revisions' : undefined} title={periodBadge === 'snapshot' ? 'Every salary revision on record, not a period.' : undefined} />} />
 
       <SectionCard title={title} actions={
           <>
-            <PreviewButton source={async () => csvTableBlob(exportHeaders, exportRows())} disabled={!shown.length} title={title} fileName="salary_revisions.csv" />
-            <Button variant="primary" size="sm" onClick={() => exportCsv('salary_revisions', exportHeaders, exportRows())}>
-              Export CSV
-            </Button>
+            <PreviewButton source={xlsxPreviewSource(exportFile, { title: title, fileName: 'salary_revisions.xlsx' , filters: exportFilters })} disabled={!shown.length} title={title} fileName={'salary_revisions.xlsx'} />
+            <ExportExcelButton source={exportFile} title={title} fileName={'salary_revisions.xlsx'} variant="primary" size="sm" filters={exportFilters} />
           </>
         }>
         {loading ? (

@@ -45,7 +45,11 @@ export async function GET(
     orderBy: { employeeId: 'asc' },
   });
 
-  const okLines = lines.filter((l) => l.status === 'OK');
+  // Payable lines: calculated (OK) plus those already marked Processed / Paid —
+  // the same set the payroll reports total. Counting OK only made every total
+  // read 0 once the lines were marked Processed.
+  const PAYABLE = new Set(['OK', 'PROCESSED', 'PAID']);
+  const okLines = lines.filter((l) => PAYABLE.has(l.status));
   const holdLines = lines.filter((l) => l.status === 'HOLD');
 
   // Totals.
@@ -79,7 +83,7 @@ export async function GET(
     }
   );
 
-  // Shared KPI definitions (OK lines only):
+  // Shared KPI definitions (payable lines — OK / PROCESSED / PAID):
   //   Total Earnings      = grossEarnings + otherEarnings (OT is inside otherEarnings)
   //   Employee Deductions = PF ee + ESI ee + PT + TDS + otherDeductions
   //                         (LOM/LWF/health/LIC already inside otherDeductions)
@@ -88,6 +92,60 @@ export async function GET(
   const totalEarnings = totals.grossEarnings + totals.otherEarnings;
   const employeeDeductions = totals.pfEmployee + totals.esiEmployee + totals.professionalTax + totals.tds + totals.otherDeductions;
   const employerContributions = totals.pfEmployer + totals.epsEmployer + totals.esiEmployer;
+
+  // Per-activity breakdown. Every one of these already sits inside
+  // otherEarnings / otherDeductions above — this only itemises them so the
+  // summary shows where "Other" comes from. Read-only, payable lines only.
+  const BREAKDOWN_CODES = [
+    'ARREAR_GROSS', 'MANUAL_ARREAR_EARN', 'BONUS',
+    'ARREAR_PF', 'ARREAR_ESI', 'MANUAL_ARREAR_DED', 'LOAN', 'SALARY_ADVANCE',
+  ];
+  const comps = okLines.length > 0
+    ? await prisma.payrollLineComponent.findMany({
+        where: {
+          payrollLineId: { in: okLines.map((l) => l.id) },
+          salaryComponent: { code: { in: BREAKDOWN_CODES } },
+        },
+        select: { amount: true, salaryComponent: { select: { code: true } } },
+      })
+    : [];
+  const byCode = new Map<string, number>();
+  for (const c of comps) byCode.set(c.salaryComponent.code, (byCode.get(c.salaryComponent.code) ?? 0) + Number(c.amount));
+  const code = (k: string) => byCode.get(k) ?? 0;
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+
+  const otIncentive = okLines.reduce((s, l) => s + Number(l.otIncentiveAmount), 0);
+  const performanceIncentive = okLines.reduce((s, l) => s + Number(l.performanceIncentive), 0);
+  const arrears = code('ARREAR_GROSS') + code('MANUAL_ARREAR_EARN');
+  const bonus = code('BONUS');
+  const otherAdditions = totals.otherEarnings - totals.otAmount - otIncentive - performanceIncentive - arrears - bonus;
+
+  const arrearDeductions = code('ARREAR_PF') + code('ARREAR_ESI') + code('MANUAL_ARREAR_DED');
+  const loanRecovery = code('LOAN');
+  const salaryAdvance = code('SALARY_ADVANCE');
+  const otherDeductionsRest = totals.otherDeductions - totals.lomAmount - totals.lwfAmount
+    - totals.healthInsurance - totals.licAmount - loanRecovery - salaryAdvance - arrearDeductions;
+
+  const breakdown = {
+    otIncentive: r2(otIncentive),
+    performanceIncentive: r2(performanceIncentive),
+    arrears: r2(arrears),
+    bonus: r2(bonus),
+    otherAdditions: r2(otherAdditions),
+    arrearDeductions: r2(arrearDeductions),
+    loanRecovery: r2(loanRecovery),
+    salaryAdvance: r2(salaryAdvance),
+    otherDeductionsRest: r2(otherDeductionsRest),
+  };
+
+  const days = okLines.reduce(
+    (acc, l) => {
+      acc.payableDays += Number(l.payableDays);
+      acc.lopDays += l.lopDays;
+      return acc;
+    },
+    { payableDays: 0, lopDays: 0 },
+  );
 
   // Per-employee-type breakdown.
   const byType = new Map<string, { count: number; gross: number; earnings: number; net: number }>();
@@ -110,7 +168,20 @@ export async function GET(
   const typeName = new Map(types.map((t) => [String(t.id), t.name]));
 
   return NextResponse.json({
-    run: { id: run.id, year: run.year, month: run.month, status: run.status },
+    run: {
+      id: run.id, year: run.year, month: run.month, status: run.status,
+      calculatedAt: run.calculatedAt, validatedAt: run.validatedAt, submittedAt: run.submittedAt,
+      approvedAt: run.approvedAt, lockedAt: run.lockedAt, postedAt: run.postedAt,
+    },
+    breakdown,
+    days: { payableDays: r2(days.payableDays), lopDays: days.lopDays },
+    pendingLines: lines
+      .filter((l) => !PAYABLE.has(l.status) && l.status !== 'HOLD')
+      .map((l) => ({
+        employeeCode: l.employee.oldEmployeeCode?.trim() || l.employee.employeeCode || '',
+        name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
+        status: l.status,
+      })),
     headcount: {
       total: lines.length,
       ok: okLines.length,

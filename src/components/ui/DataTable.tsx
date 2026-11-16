@@ -5,7 +5,10 @@ import Icon, { type IconName } from '@/components/layout/NavIcons';
 import { guessColumnIcon } from '@/lib/columnIcon';
 import EmptyState from './EmptyState';
 import Checkbox from './Checkbox';
-import { isCompactColumn, richCell, useRichTables } from './RichTables';
+import { isCompactColumn, personPlainCell, richCell, useRichTables } from './RichTables';
+import { useReportColumnOrder } from './ReportColumnPicker';
+import { useReportEmployeeLink } from './ReportEmployeeLinks';
+import { useRouter } from 'next/navigation';
 
 export interface Column<T> {
   key: string;
@@ -21,6 +24,8 @@ export interface Column<T> {
    * needs the plain 2 to compare against 0.
    */
   numericValue?: (row: T) => number;
+  /** Raw value to sort `sortable`/`rich` columns by, for a cell whose `render` reads a nested or computed field the column's flat `key` can't reach (e.g. `row.employee.oldEmployeeCode`). Takes priority over the plain `row[key]` lookup. */
+  sortValue?: (row: T) => string | number | null;
   /** Pin this column while the rest of the table scrolls horizontally. Pass a pixel width so header and body cells line up; only leading columns (in array order) should be pinned. */
   stickyWidth?: number;
   /** Highlight this cell as a genuine exception (subtle warning background) when true. */
@@ -148,15 +153,85 @@ interface DataTableProps<T> {
    */
   sortState?: { key: string; dir: SortDir } | null;
   onSortChange?: (next: { key: string; dir: SortDir } | null) => void;
+  /**
+   * Reports only: an Employee / Name / Emp ID cell opens that employee's page
+   * (see ReportEmployeeLinks). On by default; pass false where the row click
+   * already opens something for that person.
+   */
+  employeeLinks?: boolean;
 }
 
 type SortDir = 'asc' | 'desc';
 
-/** Column value for sorting: numericValue() if the column has one, else the raw field. */
-function sortValueOf<T>(row: T, col: Column<T>): string | number {
+type SortKind = 'number' | 'date';
+
+const MONTHS: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+
+/**
+ * Timestamp for a date-looking value, or null. Accepts Date, ISO
+ * ("2026-11-16", "2026-11"), "16-11-2026"/"16/11/2026" (day first, Indian
+ * style), "16 Nov 2026", "Nov 2026" and "November 2026".
+ */
+function dateValue(raw: unknown): number | null {
+  if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw.getTime();
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  let m = /^(\d{4})-(\d{2})(?:-(\d{2}))?(?:[T ].*)?$/.exec(s);
+  if (m) {
+    const full = s.length > 10 ? new Date(s).getTime() : NaN;
+    return Number.isNaN(full) ? Date.UTC(+m[1], +m[2] - 1, m[3] ? +m[3] : 1) : full;
+  }
+  m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(s);
+  if (m) return Date.UTC(+m[3], +m[2] - 1, +m[1]);
+  m = /^(?:(\d{1,2})[ -])?([A-Za-z]{3})[a-z]*[ -,']*(\d{2}|\d{4})$/.exec(s);
+  if (m && MONTHS[m[2].toLowerCase()] != null) {
+    const y = m[3].length === 2 ? 2000 + +m[3] : +m[3];
+    return Date.UTC(y, MONTHS[m[2].toLowerCase()], m[1] ? +m[1] : 1);
+  }
+  return null;
+}
+
+/** Number from a raw cell (number, or a formatted string like "₹1,234.50" / "2.00h"), or null. */
+function numberValue(raw: unknown): number | null {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.replace(/[₹,\s%]|Rs\.?|h$|hrs?$/gi, '');
+  if (!/^-?\d+(\.\d+)?$/.test(cleaned)) return null;
+  return Number(cleaned);
+}
+
+const DATE_LABEL = /date|month|period|\bdob\b|\bdoj\b|joined|joining|birth|from|to\b|\bon\b|created|updated|time|expiry|valid|year/i;
+
+/**
+ * Reports: which columns get ascending/descending arrows on their own —
+ * numbers (declared `numeric`, or every sampled value is a number) and dates
+ * (every sampled value parses as a date). Text columns stay unsortable unless
+ * the page marks them `sortable`.
+ */
+function detectSortKind<T>(col: Column<T>, rows: T[]): SortKind | null {
+  if (col.numeric || col.numericValue) return 'number';
+  const sample: unknown[] = [];
+  for (const row of rows) {
+    const v = (row as Record<string, unknown>)[col.key];
+    if (v != null && v !== '' && v !== '—') sample.push(v);
+    if (sample.length >= 25) break;
+  }
+  if (sample.length === 0) return null;
+  if (sample.every((v) => typeof v === 'number')) return 'number';
+  const label = typeof col.label === 'string' ? col.label : '';
+  if (sample.every((v) => dateValue(v) != null) && (DATE_LABEL.test(label) || DATE_LABEL.test(col.key) || sample.every((v) => v instanceof Date || /^\d{4}-\d{2}-\d{2}/.test(String(v))))) return 'date';
+  return null;
+}
+
+/** Column value for sorting: sortValue()/numericValue() if the column has one, else the raw field (parsed when it's a number/date column). */
+function sortValueOf<T>(row: T, col: Column<T>, kind?: SortKind | null): string | number | null {
+  if (col.sortValue) return col.sortValue(row);
   if (col.numericValue) return col.numericValue(row);
   const raw = (row as Record<string, unknown>)[col.key];
-  return typeof raw === 'number' ? raw : String(raw ?? '');
+  if (kind === 'date') return dateValue(raw);
+  if (kind === 'number') return numberValue(raw);
+  if (raw == null || raw === '') return null;
+  return typeof raw === 'number' ? raw : String(raw);
 }
 
 /** Cumulative left offsets for columns carrying `stickyWidth`, keyed by column key. Only leading columns should be pinned — a sticky column after a non-sticky one would overlap it while scrolling. */
@@ -169,6 +244,24 @@ function stickyOffsets<T>(columns: Column<T>[]): Map<string, { left: number; wid
     left += c.stickyWidth!;
   });
   return map;
+}
+
+/**
+ * Apply a saved column order (column keys). Pinned columns stay first in their
+ * own order; a column the saved order doesn't know (new since it was saved)
+ * goes back to its default position; keys that no longer exist are ignored.
+ */
+function applyColumnOrder<T>(columns: Column<T>[], order: string[] | null): Column<T>[] {
+  if (!order?.length) return columns;
+  const pinned = columns.filter((c) => c.stickyWidth != null);
+  const free = columns.filter((c) => c.stickyWidth == null);
+  const byKey = new Map(free.map((c) => [c.key, c]));
+  const out = order.map((k) => byKey.get(k)).filter((c): c is Column<T> => Boolean(c));
+  const placed = new Set(out.map((c) => c.key));
+  free.forEach((c, i) => {
+    if (!placed.has(c.key)) out.splice(Math.min(i, out.length), 0, c);
+  });
+  return [...pinned, ...out];
 }
 
 /** Builds the page-number strip: 1 2 3 4 5 … (with ellipsis) around the current page. */
@@ -270,6 +363,7 @@ export default function DataTable<T extends object>({
   statusFilterKey,
   sortState,
   onSortChange,
+  employeeLinks = true,
 }: DataTableProps<T>) {
   const richCtx = useRichTables();
   const rich = richCells ?? richCtx;
@@ -281,13 +375,43 @@ export default function DataTable<T extends object>({
   const selectable = Boolean(selectedKeys && onToggleRow);
   const sticky = useMemo(() => stickyOffsets(columns), [columns]);
 
+  // ── Column order (Reports only) ─────────────────────────────────────────
+  // Inside the Reports layout the user can rearrange columns (Columns menu or
+  // header drag); everywhere else `orderApi` is null and nothing changes.
+  const orderApi = useReportColumnOrder();
+  const linkApi = useReportEmployeeLink();
+  const linkFor = employeeLinks ? linkApi : null;
+  const router = useRouter();
+  const [tableEl, setTableEl] = useState<HTMLTableElement | null>(null);
+  const viewColumns = applyColumnOrder(columns, orderApi?.orderFor(tableEl) ?? null);
+  const draggable = Boolean(orderApi?.canReorder(tableEl));
+  const defaultIndex = useMemo(() => new Map(columns.map((c, i) => [c.key, i])), [columns]);
+  const [drag, setDrag] = useState<{ from: string; over?: string; after?: boolean } | null>(null);
+  const dropColumn = () => {
+    if (!drag?.over || drag.over === drag.from) return setDrag(null);
+    const keys = viewColumns.filter((c) => c.stickyWidth == null).map((c) => c.key).filter((k) => k !== drag.from);
+    const at = keys.indexOf(drag.over);
+    keys.splice(at + (drag.after ? 1 : 0), 0, drag.from);
+    orderApi?.setOrder(tableEl, keys);
+    setDrag(null);
+  };
+
   // ── Client-side search/sort/status-filter/pagination (opt-in) ──────────
   const [clientSearch, setClientSearch] = useState('');
   const [clientPage, setClientPage] = useState(1);
   const [internalSort, setInternalSort] = useState<{ key: string; dir: SortDir } | null>(null);
   // Server sort is controlled by the caller (`sortState`/`onSortChange`);
   // client sort stays internal state, same as before this prop existed.
-  const sort = clientPaging ? internalSort : (onSortChange ? (sortState ?? null) : null);
+  // Report tables (rich) that hold every row locally — not server-sorted and
+  // not split across server pages — sort in the browser too, so their number
+  // and date columns get ascending/descending arrows without page changes.
+  const localSort = clientPaging || (rich && !onSortChange && !(pagination && pagination.totalPages > 1));
+  const sortKinds = useMemo(() => {
+    const map = new Map<string, SortKind | null>();
+    for (const col of columns) map.set(col.key, rich ? detectSortKind(col, data) : (col.numeric || col.numericValue ? 'number' : null));
+    return map;
+  }, [columns, data, rich]);
+  const sort = localSort ? internalSort : (onSortChange ? (sortState ?? null) : null);
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
 
   const byStatus = useMemo(() => {
@@ -308,22 +432,25 @@ export default function DataTable<T extends object>({
   }, [clientPaging, byStatus, clientSearch, columns]);
 
   const sorted = useMemo(() => {
-    if (!clientPaging || !sort) return bySearch;
+    if (!localSort || !sort) return bySearch;
     const col = columns.find((c) => c.key === sort.key);
     if (!col) return bySearch;
+    const kind = sortKinds.get(col.key);
     const dir = sort.dir === 'asc' ? 1 : -1;
     return [...bySearch].sort((a, b) => {
-      const va = sortValueOf(a, col);
-      const vb = sortValueOf(b, col);
+      const va = sortValueOf(a, col, kind);
+      const vb = sortValueOf(b, col, kind);
+      // Blanks always sink to the bottom, whichever way the column is sorted.
+      if (va == null || vb == null) return va == null ? (vb == null ? 0 : 1) : -1;
       if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
-      return String(va).localeCompare(String(vb)) * dir;
+      return String(va).localeCompare(String(vb), undefined, { numeric: true }) * dir;
     });
-  }, [clientPaging, sort, bySearch, columns]);
+  }, [localSort, sort, bySearch, columns, sortKinds]);
 
   const clientTotalPages = Math.max(1, Math.ceil(sorted.length / clientPageSize));
   const effectiveClientPage = Math.min(clientPage, clientTotalPages);
 
-  const displayedData = clientPaging ? sorted.slice((effectiveClientPage - 1) * clientPageSize, effectiveClientPage * clientPageSize) : data;
+  const displayedData = clientPaging ? sorted.slice((effectiveClientPage - 1) * clientPageSize, effectiveClientPage * clientPageSize) : localSort ? sorted : data;
   const effectivePagination: Pagination | undefined = clientPaging
     ? { page: effectiveClientPage, limit: clientPageSize, total: sorted.length, totalPages: clientTotalPages }
     : pagination;
@@ -342,7 +469,7 @@ export default function DataTable<T extends object>({
   const toggleSort = (key: string) => {
     const next: { key: string; dir: SortDir } | null =
       sort?.key === key ? (sort.dir === 'asc' ? { key, dir: 'desc' } : null) : { key, dir: 'asc' };
-    if (clientPaging) {
+    if (localSort) {
       setInternalSort(next);
       setClientPage(1);
     } else {
@@ -419,7 +546,7 @@ export default function DataTable<T extends object>({
   }
 
   const table = (
-    <table className="min-w-full text-sm">
+    <table ref={setTableEl} className="min-w-full text-sm">
       <thead>
         <tr style={{ backgroundColor: headBg, ...(rich ? { boxShadow: 'inset 0 -2px 0 color-mix(in srgb, var(--primary) 35%, transparent)' } : undefined) }}>
           {selectable && (
@@ -432,27 +559,65 @@ export default function DataTable<T extends object>({
               />
             </th>
           )}
-          {columns.map((col, i) => {
-            const canSort = Boolean(col.sortable && (clientPaging || onSortChange));
+          {viewColumns.map((col, i) => {
+            // Reports: number/date columns sort on their own; elsewhere only `sortable` ones.
+            const canSort = localSort
+              ? Boolean(col.sortable || (rich && sortKinds.get(col.key)))
+              : Boolean(col.sortable && onSortChange);
             const active = sort?.key === col.key;
+            const canDrag = draggable && col.stickyWidth == null;
+            const dropMark = drag?.over === col.key && drag.from !== col.key
+              ? (drag.after ? 'inset -3px 0 0 var(--primary)' : 'inset 3px 0 0 var(--primary)')
+              : undefined;
             const headerIcon = col.icon === false ? undefined : col.icon ?? (typeof col.label === 'string' ? guessColumnIcon(col.label) : undefined);
             return (
               <th
                 key={col.key}
+                data-col-id={col.key}
+                data-col-index={defaultIndex.get(col.key)}
+                data-col-pinned={col.stickyWidth != null ? '' : undefined}
+                draggable={canDrag || undefined}
+                onDragStart={canDrag ? (e) => {
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', col.key);
+                  setDrag({ from: col.key });
+                } : undefined}
+                onDragOver={canDrag ? (e) => {
+                  if (!drag) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  const r = e.currentTarget.getBoundingClientRect();
+                  const after = e.clientX > r.left + r.width / 2;
+                  if (drag.over !== col.key || drag.after !== after) setDrag({ ...drag, over: col.key, after });
+                } : undefined}
+                onDrop={canDrag ? (e) => {
+                  e.preventDefault();
+                  dropColumn();
+                } : undefined}
+                onDragEnd={canDrag ? () => setDrag(null) : undefined}
                 onClick={canSort ? () => toggleSort(col.key) : undefined}
-                className={`px-3 ${rich ? 'py-2.5 text-[13.5px] font-semibold tracking-[0.01em]' : 'py-2 text-xs font-semibold'} ${col.numeric || sticky.has(col.key) || (rich && isCompactColumn(col.key, col.label)) ? 'whitespace-nowrap' : ''} ${rich && isCompactColumn(col.key, col.label) && !col.stickyWidth ? 'w-px' : ''} ${col.numeric ? 'text-right' : 'text-left'} ${canSort ? 'cursor-pointer select-none' : ''} ${i > 0 ? 'border-l' : ''} ${col.className ?? ''}`}
-                style={{ color: rich ? 'var(--text-primary)' : 'var(--text-secondary)', zIndex: sticky.has(col.key) ? 2 : undefined, borderColor: 'var(--border-main)', ...stickyCellStyle(col, headBg) }}
+                className={`px-3 ${rich ? 'py-2.5 text-[13.5px] font-semibold tracking-[0.01em]' : 'py-2 text-xs font-semibold'} ${col.numeric || sticky.has(col.key) || (rich && isCompactColumn(col.key, col.label)) ? 'whitespace-nowrap' : ''} ${rich && isCompactColumn(col.key, col.label) && !col.stickyWidth ? 'w-px' : ''} ${col.numeric ? 'text-right' : 'text-left'} ${canSort ? 'cursor-pointer select-none' : canDrag ? 'cursor-grab select-none' : ''} ${i > 0 ? 'border-l' : ''} ${col.className ?? ''}`}
+                style={{
+                  color: rich ? 'var(--text-primary)' : 'var(--text-secondary)',
+                  zIndex: sticky.has(col.key) ? 2 : undefined,
+                  borderColor: 'var(--border-main)',
+                  ...stickyCellStyle(col, headBg),
+                  ...(drag?.from === col.key ? { opacity: 0.45 } : undefined),
+                  ...(dropMark ? { boxShadow: dropMark } : undefined),
+                }}
               >
                 <span className={`inline-flex items-center gap-1.5 ${col.numeric ? 'justify-end' : ''}`}>
                   {headerIcon && <Icon name={headerIcon} size={rich ? 15 : 13} strokeWidth={2} style={rich ? { color: 'var(--primary)' } : { opacity: 0.6 }} />}
                   {col.label}
                   {canSort && (
-                    <Icon
-                      name={active && sort!.dir === 'desc' ? 'arrow-down' : 'arrow-up'}
-                      size={12}
-                      strokeWidth={2}
-                      style={{ opacity: active ? 1 : 0.3 }}
-                    />
+                    <span
+                      className="inline-flex items-center -space-x-1"
+                      title={active ? (sort!.dir === 'asc' ? 'Ascending — click for descending' : 'Descending — click to clear') : 'Click to sort ascending'}
+                      aria-label={active ? (sort!.dir === 'asc' ? 'Sorted ascending' : 'Sorted descending') : 'Not sorted'}
+                    >
+                      <Icon name="arrow-up" size={12} strokeWidth={2.25} style={{ opacity: active && sort!.dir === 'asc' ? 1 : 0.3, color: active && sort!.dir === 'asc' ? 'var(--primary)' : undefined }} />
+                      <Icon name="arrow-down" size={12} strokeWidth={2.25} style={{ opacity: active && sort!.dir === 'desc' ? 1 : 0.3, color: active && sort!.dir === 'desc' ? 'var(--primary)' : undefined }} />
+                    </span>
                   )}
                 </span>
               </th>
@@ -528,16 +693,32 @@ export default function DataTable<T extends object>({
                   />
                 </td>
               )}
-              {columns.map((col) => {
+              {viewColumns.map((col) => {
                 const raw = (row as Record<string, unknown>)[col.key];
                 const numericVal = col.numericValue ? col.numericValue(row) : typeof raw === 'number' ? raw : undefined;
                 const isZero = col.numeric && numericVal === 0;
                 const isWarn = col.warn?.(row) ?? false;
                 const cellBg = isWarn ? 'var(--color-warning-bg)' : sticky.has(col.key) ? (zebra && idx % 2 === 1 ? 'var(--bg-subtle)' : 'var(--bg-card)') : undefined;
+                const href = linkFor?.(row as Record<string, unknown>, col.key, col.label) ?? null;
+                const open = (e: React.SyntheticEvent) => {
+                  e.stopPropagation();
+                  router.push(href!);
+                };
                 return (
                   <td
                     key={col.key}
-                    className={`px-3 py-2 align-middle text-[13px] ${col.numeric || sticky.has(col.key) || (rich && isCompactColumn(col.key, col.label)) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right tabular-nums' : ''} ${col.className ?? ''}`}
+                    {...(href
+                      ? {
+                          role: 'link',
+                          tabIndex: 0,
+                          title: 'Open this employee',
+                          onClick: open,
+                          onKeyDown: (e: React.KeyboardEvent) => {
+                            if (e.key === 'Enter') open(e);
+                          },
+                        }
+                      : {})}
+                    className={`px-3 py-2 align-middle text-[13px] ${col.numeric || sticky.has(col.key) || (rich && isCompactColumn(col.key, col.label)) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right tabular-nums' : ''} ${href ? 'cursor-pointer hover:underline hover:decoration-[var(--primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--primary)]' : ''} ${col.className ?? ''}`}
                     style={{
                       color: isZero ? 'var(--text-muted)' : 'var(--text-primary)',
                       opacity: isZero ? 0.55 : 1,
@@ -546,8 +727,8 @@ export default function DataTable<T extends object>({
                     }}
                   >
                     {rich
-                      ? richCell(col.key, col.label, col.numeric, col.render ? col.render(row) : (raw == null ? '—' : typeof raw === 'number' ? raw : String(raw)), effectiveSearchValue)
-                      : col.render ? col.render(row) : String(raw ?? '—')}
+                      ? richCell(col.key, col.label, col.numeric, col.render ? col.render(row) : (raw == null ? '—' : typeof raw === 'number' ? raw : String(raw)), effectiveSearchValue, row as Record<string, unknown>)
+                      : personPlainCell(col.key, col.label, col.render ? col.render(row) : String(raw ?? '—'), effectiveSearchValue, row as Record<string, unknown>)}
                   </td>
                 );
               })}

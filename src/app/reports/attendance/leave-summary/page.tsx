@@ -10,7 +10,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import {
   Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner,
-  StatusBadge, leaveStatusTone, useToast, type Column,
+  StatusBadge, leaveStatusTone, useToast, ExportExcelButton, xlsxPreviewSource, type Column,
 } from '@/components/ui';
 import {
   ReportBreakdownCard, ReportDonutCard, groupBreakdown,
@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/ReportBreakdown';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
-import { exportCsv } from '@/lib/exportCsv';
+import type { Cell } from '@/lib/reportXlsx';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
@@ -257,16 +257,16 @@ export default function LeaveReportPage() {
   const shownApps = appFilters.filtered;
   const shownBalances = balanceFilters.filtered;
 
-  // CSV = exactly the rows on screen (the whole From..To range, after the
+  // Excel = exactly the rows on screen (the whole From..To range, after the
   // filters). The server CSV only ever covered the From month.
-  const handleExport = () => {
-    exportCsv(`leave_report_${year}_${month}${toYear * 12 + toMonth !== year * 12 + month ? `_to_${toYear}_${toMonth}` : ''}.csv`,
-      shownApps.map((a) => ({
-        [EMP_ID_LABEL]: empId(a), 'Employee Name': a.employeeName, Department: a.department, 'Leave Type': a.leaveTypeName,
-        'From Date': a.fromDate, 'To Date': a.toDate, 'Number of Days': a.numberOfDays, 'Half Day': a.isHalfDay ? 'Yes' : 'No',
-        Status: a.status, Reason: a.reason ?? '', 'Applied At': a.appliedAt, 'Approved At': a.approvedAt ?? '',
-      })));
-  };
+  const appsExportName = `leave_report_${year}_${month}${toYear * 12 + toMonth !== year * 12 + month ? `_to_${toYear}_${toMonth}` : ''}.xlsx`;
+  const buildAppsTable = (): readonly [string[], Cell[][]] => [
+    [EMP_ID_LABEL, 'Employee Name', 'Department', 'Leave Type', 'From Date', 'To Date', 'Number of Days', 'Half Day', 'Status', 'Reason', 'Applied At', 'Approved At'],
+    shownApps.map((a) => [
+      empId(a), a.employeeName, a.department, a.leaveTypeName, a.fromDate, a.toDate, a.numberOfDays,
+      a.isHalfDay ? 'Yes' : 'No', a.status, a.reason ?? '', a.appliedAt, a.approvedAt ?? '',
+    ]),
+  ];
   const handleExportPdf = () => {
     downloadUrl(`/api/reports/attendance/leave-summary?year=${year}&month=${month}&format=pdf`);
   };
@@ -447,9 +447,23 @@ export default function LeaveReportPage() {
               aria-label="To year"
             />
             <PreviewButton disabled={!hasRows} source={`/api/reports/attendance/leave-summary?year=${year}&month=${month}&format=pdf`} title={`Leave Report — ${month}/${year}`} fileName={`leave-report-${year}-${month}.pdf`} />
-            <Button variant="primary" size="sm" onClick={handleExport} disabled={!hasRows}>
-              Export CSV
-            </Button>
+            <PreviewButton
+              label="Preview Applications"
+              disabled={!hasRows}
+              source={xlsxPreviewSource(buildAppsTable, { title: `Leave Applications — ${month}/${year}`, fileName: appsExportName, filters: appFilters.active })}
+              title={`Leave Applications — ${month}/${year}`}
+              fileName={appsExportName}
+            />
+            <ExportExcelButton
+              source={buildAppsTable}
+              title={`Leave Applications — ${month}/${year}`}
+              fileName={appsExportName}
+              variant="primary"
+              size="sm"
+              label="Export Applications"
+              disabled={!hasRows}
+              filters={appFilters.active}
+            />
             <Button variant="secondary" size="sm" onClick={handleExportExcel} disabled={!hasRows}>
               Download Excel
             </Button>

@@ -16,20 +16,12 @@
  * color-mix, so they read in both light and dark mode.
  */
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useEmployeeDirectory, nameKey } from '@/hooks/useEmployeeDirectory';
 import Icon, { type IconName } from '@/components/layout/NavIcons';
+import { chipColor } from '@/lib/chipColor';
 
-const PALETTE = ['#5b6cd9', '#d9733f', '#2b9fd6', '#c99a12', '#a24fc2', '#1f9e74', '#d1477a', '#3f8f9e'];
-
-function hashIndex(value: string, size: number) {
-  let h = 0;
-  for (let i = 0; i < value.length; i++) h = (h * 31 + value.charCodeAt(i)) >>> 0;
-  return h % size;
-}
-
-export function chipColor(value: string) {
-  return PALETTE[hashIndex(value.trim().toUpperCase(), PALETTE.length)];
-}
+export { chipColor };
 
 /** Wraps every case-insensitive match of `query` in a highlight. */
 export function Highlight({ text, query }: { text: string | null | undefined; query?: string }) {
@@ -106,19 +98,29 @@ export function CodePill({ value, query, tone = 'neutral' }: { value: string | n
   );
 }
 
-/** Initials avatar + name, with an optional muted second line. */
-export function PersonCell({ name, sub, query }: { name: string; sub?: ReactNode; query?: string }) {
+interface PersonCellProps {
+  name: string;
+  sub?: ReactNode;
+  query?: string;
+  /** Photo URL when the row already has it; `null` = known to have none (skips the lookup). */
+  photo?: string | null;
+  /** Finds the employee's photo in the shared employee directory. */
+  employeeId?: number | null;
+  employeeCode?: string | null;
+  /** Fall back to matching the name (only names no other employee shares). Off for candidates / visitors. */
+  matchByName?: boolean;
+}
+
+/** Profile photo (or initials when there's none) + name, with an optional muted second line. */
+export function PersonCell({ name, sub, query, photo, employeeId, employeeCode, matchByName = false }: PersonCellProps) {
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('') || '?';
   const c = chipColor(name);
+  const wantsLookup = photo === undefined && (!!employeeId || !!employeeCode || matchByName);
   return (
     <span className="flex min-w-0 items-center gap-2.5">
-      <span
-        aria-hidden
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
-        style={{ backgroundColor: `color-mix(in srgb, ${c} 16%, transparent)`, color: `color-mix(in srgb, ${c} 85%, var(--text-primary))` }}
-      >
-        {initials}
-      </span>
+      {wantsLookup
+        ? <DirectoryAvatar name={name} initials={initials} color={c} employeeId={employeeId} employeeCode={employeeCode} matchByName={matchByName} />
+        : <AvatarDisc name={name} initials={initials} color={c} photo={photo ?? null} />}
       <span className="min-w-0">
         <span className="block truncate font-medium" style={{ color: 'var(--text-primary)' }}>
           <Highlight text={name} query={query} />
@@ -126,6 +128,74 @@ export function PersonCell({ name, sub, query }: { name: string; sub?: ReactNode
         {sub && <span className="block truncate text-[11.5px]" style={{ color: 'var(--text-muted)' }}>{sub}</span>}
       </span>
     </span>
+  );
+}
+
+/** 28px round avatar: the photo, or tinted initials when there's none or it fails to load. */
+function AvatarDisc({ name, initials, color, photo }: { name: string; initials: string; color: string; photo: string | null }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  if (photo && broken !== photo) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- photo served by our own API route, arbitrary size
+      <img
+        src={photo}
+        alt=""
+        title={name}
+        loading="lazy"
+        onError={() => setBroken(photo)}
+        className="h-7 w-7 shrink-0 rounded-full object-cover"
+        style={{ boxShadow: '0 0 0 1px var(--border-main)' }}
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
+      style={{ backgroundColor: `color-mix(in srgb, ${color} 16%, transparent)`, color: `color-mix(in srgb, ${color} 85%, var(--text-primary))` }}
+    >
+      {initials}
+    </span>
+  );
+}
+
+/** Avatar whose photo comes from the shared employee directory (by id, then code, then unique name). */
+function DirectoryAvatar({ name, initials, color, employeeId, employeeCode, matchByName }: {
+  name: string; initials: string; color: string; employeeId?: number | null; employeeCode?: string | null; matchByName: boolean;
+}) {
+  const dir = useEmployeeDirectory();
+  const emp = (employeeId ? dir.byId.get(employeeId) : undefined)
+    ?? (employeeCode ? dir.byCode.get(employeeCode) : undefined)
+    ?? (matchByName ? dir.byName.get(nameKey(name)) : undefined);
+  return <AvatarDisc name={name} initials={initials} color={color} photo={emp?.photo ?? null} />;
+}
+
+/**
+ * For tables that draw their own avatar: shows the employee's profile photo
+ * (from the shared employee directory) at `size` px, else the page's own
+ * avatar passed as `children`.
+ */
+export function PersonPhoto({ employeeId, employeeCode, name, size, children }: {
+  employeeId?: number | null; employeeCode?: string | null; name?: string; size: number; children: ReactNode;
+}) {
+  const dir = useEmployeeDirectory();
+  const [broken, setBroken] = useState<string | null>(null);
+  const emp = (employeeId ? dir.byId.get(employeeId) : undefined)
+    ?? (employeeCode ? dir.byCode.get(employeeCode) : undefined)
+    ?? (name ? dir.byName.get(nameKey(name)) : undefined);
+  const photo = emp?.photo;
+  if (!photo || broken === photo) return <>{children}</>;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- photo served by our own API route, arbitrary size
+    <img
+      src={photo}
+      alt=""
+      title={name}
+      loading="lazy"
+      onError={() => setBroken(photo)}
+      className="shrink-0 rounded-full object-cover"
+      style={{ width: size, height: size, boxShadow: '0 0 0 1px var(--border-main)' }}
+    />
   );
 }
 

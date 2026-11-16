@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
-import { csvTableBlob, exportCsv } from '@/lib/downloadUrl';
+import { PeriodBadge, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 interface MonthRow {
   id: number;
@@ -77,8 +77,14 @@ export default function BudgetReportPage() {
     },
   ], []);
 
+  // Export follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
   const exportHeaders = ['Month', 'Headcount', 'Budget', 'Actual Cost', 'Variance', 'Variance %'];
   const exportRows = () => months.map((m) => [m.label, m.headcount, m.budget ?? '', m.actual, m.variance ?? '', m.variancePct ?? '']);
+  const exportFile = () => {
+    const t = arrangeExport.table(exportHeaders, exportRows());
+    return [t.headers, t.rows] as const;
+  };
 
   return (
     <div className="space-y-6">
@@ -86,14 +92,13 @@ export default function BudgetReportPage() {
         eyebrow="Reports · Business"
         title="Budget Report"
         description="Company-level budget vs actual salary cost, month by month across the financial year."
+        actions={<PeriodBadge kind="fy" />}
       />
 
       <SectionCard title="Financial Year" actions={
           <>
-            <PreviewButton source={async () => csvTableBlob(exportHeaders, exportRows())} disabled={!months.length} title={`Budget vs Actual — FY ${fy}–${(fy + 1) % 100}`} fileName={`budget_report_fy${fy}.csv`} />
-            <Button variant="primary" size="sm" onClick={() => exportCsv(`budget_report_fy${fy}`, exportHeaders, exportRows())}>
-              Export CSV
-            </Button>
+            <PreviewButton source={xlsxPreviewSource(exportFile, { title: `Budget vs Actual — FY ${fy}–${(fy + 1) % 100}`, fileName: `budget_report_fy${fy}.xlsx` })} disabled={!months.length} title={`Budget vs Actual — FY ${fy}–${(fy + 1) % 100}`} fileName={`budget_report_fy${fy}.xlsx`} />
+            <ExportExcelButton source={exportFile} title={`Budget vs Actual — FY ${fy}–${(fy + 1) % 100}`} fileName={`budget_report_fy${fy}.xlsx`} variant="primary" size="sm" />
           </>
         }>
         <div className="w-48">

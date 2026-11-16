@@ -14,6 +14,10 @@
  *     indicator.
  *
  * `?detail=1` returns per-day rows for all employees (flat list).
+ *
+ * `?period=week|day&from=&to=` limits the day rows to that range. OT pay is
+ * worked out per month, so a range leaves out the monthly summary, payroll
+ * amounts and slab match (`period.amountsMonthly` tells the page to hide them).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -21,8 +25,22 @@ import { prisma } from '@/lib/prisma';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { isPeriodError, parseReportPeriod } from '@/lib/reportPeriod';
 import { otPayMinutes } from '@/lib/otPayable';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
+
+/** CSV header → summary-table label, where the two names differ (for ?cols=). */
+const SUMMARY_ALIASES = {
+  'Employee Name': 'Name',
+  Department: 'Dept',
+  'OT Hours (Summary)': 'OT Hrs (Summary)',
+  'Payable OT Hours (Per-Day)': 'Payable OT Hrs (Per-Day)',
+  'Approved Cash': 'Approved',
+  Pending: 'Hold',
+  'Slab Code': 'Slab',
+  'Line Status': 'Line',
+};
 
 export async function GET(request: NextRequest) {
   // OT 360: HR / admin (workforce.attendance.view) see every employee; anyone else
@@ -51,17 +69,22 @@ export async function GET(request: NextRequest) {
   const viewer = { scope: viewerScope, ownEmployeeId, canSeeAmounts: isHr };
 
   const { searchParams } = new URL(request.url);
-  const year = parseInt(searchParams.get('year') ?? '0');
-  const month = parseInt(searchParams.get('month') ?? '0');
   const format = searchParams.get('format');
   const detail = searchParams.get('detail') === '1';
 
-  if (!year || !month) {
+  const per = parseReportPeriod(searchParams);
+  if (isPeriodError(per)) return NextResponse.json({ error: per.error }, { status: 400 });
+  if (!per) {
     return NextResponse.json({ error: 'year and month are required' }, { status: 400 });
   }
+  const { year, month } = per;
+  /** File-name part: "2026_11" for a month, "2026-11-09_to_2026-11-15" for a week / day. */
+  const fileTag = per.isRange ? `${per.from}_to_${per.to}` : `${year}_${month}`;
 
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1));
+  // Period bounds: the whole month, or the week / day picked (?from=&to=).
+  const monthStart = per.start;
+  const monthEnd = per.endExclusive;
+  const periodInfo = { year, month, mode: per.mode, from: per.from, to: per.to, label: per.label, amountsMonthly: per.isRange };
 
   // ── Fetch OT plan config ──
   const otPlans = await prisma.oTPlan.findMany({
@@ -99,7 +122,8 @@ export async function GET(request: NextRequest) {
   });
 
   // ── Fetch monthly attendance summaries ──
-  const summaries = await prisma.monthlyAttendanceSummary.findMany({
+  // A week or a day has no monthly summary — totals then come from the day rows.
+  const summaries = per.isRange ? [] : await prisma.monthlyAttendanceSummary.findMany({
     where: {
       employeeId: { in: employees.map((e) => e.id) },
       year,
@@ -155,7 +179,8 @@ export async function GET(request: NextRequest) {
   }
 
   // ── Fetch payroll run + lines (computed side) ──
-  const run = await prisma.payrollRun.findFirst({
+  // OT is paid per month: no payroll amounts for a week or a day.
+  const run = per.isRange ? null : await prisma.payrollRun.findFirst({
     where: { companyId: scope.companyId, year, month },
   });
 
@@ -185,7 +210,9 @@ export async function GET(request: NextRequest) {
     );
     const payrollLine = payrollLineByEmp.get(emp.id);
 
-    const otMinutesTotal = Number(summary?.otMinutesTotal ?? 0);
+    const otMinutesTotal = per.isRange
+      ? dailyRows.reduce((a, d) => a + Number(d.otMinutesCalculated ?? 0), 0)
+      : Number(summary?.otMinutesTotal ?? 0);
     const otHoursSource = otMinutesTotal / 60;
 
     // Per-day detail — ALL OT rows (not just payable)
@@ -277,7 +304,8 @@ export async function GET(request: NextRequest) {
     });
 
     // Match OT incentive slab
-    const matchedSlab = otIncentiveSlabs.find(
+    // Slabs are on a month's OT hours — not matched for a week or a day.
+    const matchedSlab = per.isRange ? null : otIncentiveSlabs.find(
       (s) => otHoursSource >= Number(s.minOtHours) && (s.maxOtHours === null || otHoursSource < Number(s.maxOtHours))
     ) ?? null;
 
@@ -370,6 +398,7 @@ export async function GET(request: NextRequest) {
       })),
       totals: { ...totals, otAmountComputed: 0, otIncentiveAmountComputed: 0 },
       viewer,
+      period: periodInfo,
     });
   }
 
@@ -382,7 +411,7 @@ export async function GET(request: NextRequest) {
         'OT Calc Min', 'OT Approved Min', 'Approval Status', 'Settlement Type',
         'Day Type', 'Factor', 'Payable OT Min', 'Payable Status',
       ];
-      const csvRows: string[] = [];
+      const csvRows: (string | number)[][] = [];
       for (const r of rows) {
         for (const d of r.dailyBreakdown) {
           csvRows.push([
@@ -390,12 +419,14 @@ export async function GET(request: NextRequest) {
             d.shiftCode, d.status, d.inTime, d.outTime,
             d.otMinutesCalculated, d.otMinutesApproved ?? '', d.otApprovalStatus, d.otSettlementType,
             d.dayType, d.factorApplied.toFixed(2), d.payableOtMinutes, d.payableStatus,
-          ].map((v) => `"${v}"`).join(','));
+          ]);
         }
       }
-      const csv = [headers.join(','), ...csvRows].join('\n');
+      // Columns hidden on the summary table (Emp ID / Name / Dept…) drop here too (?cols=); unchanged without it.
+      const out = arrangeTable(headers, csvRows, screenTablesFrom(searchParams), { aliases: SUMMARY_ALIASES });
+      const csv = [out.headers.join(','), ...out.rows.map((r) => r.map((v) => `"${v}"`).join(','))].join('\n');
       return new NextResponse(csv, {
-        headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="attendance_ot_detail_${year}_${month}.csv"` },
+        headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="attendance_ot_detail_${fileTag}.csv"` },
       });
     }
 
@@ -417,9 +448,11 @@ export async function GET(request: NextRequest) {
       r.matchedSlabCode ?? '—', r.matchedSlabType ?? '—', r.matchedSlabFlatBonus ?? '', r.matchedSlabMultiplier ?? '',
       r.attendanceStatus, r.lineStatus,
     ]);
-    const csv = [headers.join(','), ...csvRows.map((r) => r.map((v) => `"${v}"`).join(','))].join('\n');
+    // Same column order / hidden columns as the table on screen (?cols=); unchanged without it.
+    const out = arrangeTable(headers, csvRows, screenTablesFrom(searchParams), { aliases: SUMMARY_ALIASES });
+    const csv = [out.headers.join(','), ...out.rows.map((r) => r.map((v) => `"${v}"`).join(','))].join('\n');
     return new NextResponse(csv, {
-      headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="attendance_ot_summary_${year}_${month}.csv"` },
+      headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="attendance_ot_summary_${fileTag}.csv"` },
     });
   }
 
@@ -447,6 +480,7 @@ export async function GET(request: NextRequest) {
       rows: flatDaily,
       totals,
       viewer,
+      period: periodInfo,
     });
   }
 
@@ -463,5 +497,6 @@ export async function GET(request: NextRequest) {
     rows,
     totals,
     viewer,
+    period: periodInfo,
   });
 }

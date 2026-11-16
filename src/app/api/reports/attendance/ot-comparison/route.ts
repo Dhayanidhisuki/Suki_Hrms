@@ -1,5 +1,6 @@
 /**
  * GET /api/reports/attendance/ot-comparison?year=X&month=Y[&format=csv]
+ *     or ?period=week|day&from=&to= — counts and required mandays cover just those days.
  *
  * OT Comparison — the KUN "Overall Comparison Data" sheet: one row per
  * department of the Department master with attendance counts (Present, OOD,
@@ -21,6 +22,8 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { loadPaidOtDayKeys } from '@/lib/payroll/paidOtDays';
+import { arrangeIndexes, screenTablesFrom } from '@/lib/reportExportOrder';
+import { isPeriodError, parseReportPeriod } from '@/lib/reportPeriod';
 
 const round = (n: number, dp = 2) => Math.round(n * 10 ** dp) / 10 ** dp;
 
@@ -41,16 +44,15 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   const { searchParams } = new URL(request.url);
-  const year = parseInt(searchParams.get('year') ?? '0');
-  const month = parseInt(searchParams.get('month') ?? '0');
   const format = searchParams.get('format');
-  if (!year || !month) return NextResponse.json({ error: 'year and month are required' }, { status: 400 });
-
-  const start = new Date(Date.UTC(year, month - 1, 1));
-  const end = new Date(Date.UTC(year, month, 0));
-  const dayCount = end.getUTCDate();
+  const per = parseReportPeriod(searchParams);
+  if (isPeriodError(per)) return NextResponse.json({ error: per.error }, { status: 400 });
+  if (!per) return NextResponse.json({ error: 'year and month are required' }, { status: 400 });
+  const { year, month, start, end } = per;
+  const dayCount = per.days;
+  // Required mandays = days in the period (month, week or day) less Sundays.
   let sundays = 0;
-  for (let d = 1; d <= dayCount; d++) if (new Date(Date.UTC(year, month - 1, d)).getUTCDay() === 0) sundays += 1;
+  for (let i = 0; i < dayCount; i++) if (new Date(+start + i * 86_400_000).getUTCDay() === 0) sundays += 1;
   const requiredMandaysPerMonth = dayCount - sundays;
 
   const [departments, employees, days, leaves] = await Promise.all([
@@ -97,7 +99,7 @@ export async function GET(request: NextRequest) {
   };
   const blank = (): Agg => ({ present: 0, ood: 0, co: 0, cl: 0, el: 0, wo: 0, ho: 0, lop: 0, mp: 0, other: 0, onrollOt: 0, contractOt: 0 });
   const agg = new Map<number, Agg>();
-  const paidOt = await loadPaidOtDayKeys(employees.map((e) => e.id), start, new Date(Date.UTC(year, month, 1)));
+  const paidOt = await loadPaidOtDayKeys(employees.map((e) => e.id), start, per.endExclusive);
   for (const d of days) {
     const info = empInfo.get(d.employeeId);
     if (!info || info.departmentId == null) continue;
@@ -198,14 +200,18 @@ export async function GET(request: NextRequest) {
     const grand = ['', 'Grand Total', totals.present, totals.ood, totals.co, totals.cl, totals.el, totals.wo, totals.ho, totals.lop, totals.mp, totals.paid, totals.overallOtHrs, totals.onrollOtHrs,
       totals.contractOtHrs, totals.mandaysWorked, totals.availableManpower, totals.requiredManpower, totals.requiredMandaysPerMonth, totals.totalMandaysRequired,
       totals.shortageManpower, totals.shortageMandays];
-    return new NextResponse([head, ...body, grand].map((r) => r.map(q).join(',')).join('\n'), {
+    // Same column order / hidden columns as the table on screen (?cols=); unchanged without it.
+    // The Grand Total row moves with its columns.
+    const order = arrangeIndexes(head, screenTablesFrom(searchParams), { aliases: { 'Required Mandays Per Month': 'Required Mandays / Month' } });
+    const pick = <V,>(r: V[]) => (order ? order.map((i) => r[i]) : r);
+    return new NextResponse([head, ...body, grand].map((r) => pick<string | number>(r).map(q).join(',')).join('\n'), {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="ot_comparison_${year}_${month}.csv"`,
+        'Content-Disposition': `attachment; filename="ot_comparison_${per.isRange ? `${per.from}_to_${per.to}` : `${year}_${month}`}.csv"`,
         'X-Export-Count': String(rows.length),
       },
     });
   }
 
-  return NextResponse.json({ period: { year, month }, rows, totals, analysis });
+  return NextResponse.json({ period: { year, month, mode: per.mode, from: per.from, to: per.to, label: per.label }, rows, totals, analysis });
 }

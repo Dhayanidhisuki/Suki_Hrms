@@ -8,12 +8,13 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, Fragment } from 'react';
-import { Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SectionCard, SearchableSelect, useToast, type Column } from '@/components/ui';
+import { PeriodBadge, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SectionCard, SearchableSelect, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
 import { ReportChartCard } from '@/components/ui/ReportCharts';
 import { ReportTreemap } from '@/components/ui/ReportRanked';
 import { ReportLollipopChart, ReportPieChart } from '@/components/ui/ReportVariety';
 import Icon from '@/components/layout/NavIcons';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { UserRound, UsersRound, UserRoundGroup } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface ReportData {
@@ -45,8 +46,57 @@ interface BreakdownRow { label: string; count: number }
 const th = 'px-2 py-1.5 text-center text-[11px] font-semibold whitespace-nowrap';
 const tdNum = 'px-2 py-1.5 text-right tabular-nums text-xs whitespace-nowrap';
 
+type CountKind = 'balance' | 'joined' | 'left';
+const COUNT_COLOR: Record<CountKind, string> = {
+  balance: 'var(--text-muted)',
+  joined: 'var(--success)',
+  left: 'var(--danger)',
+};
+
+/** Headcount figure with a people icon sized to the count — 1 person, 2 people, 3+ a group. Zero stays a plain muted 0. */
+function PeopleCount({ n, kind }: { n: number; kind: CountKind }) {
+  if (!n) return <span style={{ color: 'var(--text-muted)', opacity: 0.6 }}>0</span>;
+  const PeopleIcon = n === 1 ? UserRound : n === 2 ? UsersRound : UserRoundGroup;
+  return (
+    <span className="inline-flex items-center justify-end gap-1">
+      <PeopleIcon size={13} strokeWidth={2} style={{ color: COUNT_COLOR[kind] }} aria-hidden />
+      <span>{n}</span>
+    </span>
+  );
+}
+
+/** Employees-list filter each breakdown opens, and the org-options table that names its ids. */
+const DRILL: Record<string, { param: string; table: string }> = {
+  Department: { param: 'departmentId', table: 'Department' },
+  EmployeeType: { param: 'employeeTypeId', table: 'EmployeeType' },
+  Designation: { param: 'designationId', table: 'Designation' },
+};
+const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+
 export default function HeadcountReportPage() {
+  const router = useRouter();
   const [data, setData] = useState<ReportData | null>(null);
+  // name → id for each drill-down filter (same lists the Employees page uses).
+  const [orgIds, setOrgIds] = useState<Record<string, Map<string, number>>>({});
+  useEffect(() => {
+    let alive = true;
+    void Promise.all(
+      Object.values(DRILL).map(async ({ table }) => {
+        try {
+          const res = await fetch(`/api/org-options?table=${table}`);
+          const list: Array<{ id: number; name: string }> = res.ok ? await res.json() : [];
+          return [table, new Map(list.map((o) => [norm(o.name), o.id]))] as const;
+        } catch {
+          return [table, new Map<string, number>()] as const;
+        }
+      }),
+    ).then((pairs) => {
+      if (alive) setOrgIds(Object.fromEntries(pairs));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [loading, setLoading] = useState(true);
   const [mis, setMis] = useState<MisData | null>(null);
   const [misLoading, setMisLoading] = useState(false);
@@ -80,8 +130,6 @@ export default function HeadcountReportPage() {
   useEffect(() => { queueMicrotask(() => void fetchData()); }, [fetchData]);
   useEffect(() => { queueMicrotask(() => void fetchMis(fy)); }, [fy, fetchMis]);
 
-  const handleExport = () => { downloadUrl('/api/reports/headcount?format=csv'); };
-
   // A treemap stays readable up to ~12 tiles: past that, the smallest
   // departments fold into one "Other" tile (the full list is in the table below).
   const deptChartData = useMemo(() => {
@@ -114,16 +162,51 @@ export default function HeadcountReportPage() {
       label: String(item[labelKey.toLowerCase()] ?? item[Object.keys(item)[0]]),
       count: Number(item.count),
     }));
+    // Bar chart beside the table: largest first, one bar per row (the table
+    // pages after 10 rows; the chart always shows them all).
+    // Click a row (or its bar) → the Employees list filtered to it. Gender has
+    // no filter on that page, so its rows stay plain.
+    const drill = DRILL[labelKey];
+    const hrefFor = (label: string) => {
+      const id = drill ? orgIds[drill.table]?.get(norm(label)) : undefined;
+      return drill && id ? `/employees?${drill.param}=${id}` : null;
+    };
+    const openRow = (label: string) => {
+      const href = hrefFor(label);
+      if (href) router.push(href);
+    };
+    const clickable = Boolean(drill && orgIds[drill.table]?.size);
+    const bars = [...rows]
+      .sort((a, b) => b.count - a.count)
+      .map((r) => ({ name: r.label.replace(/\b\w/g, (c) => c.toUpperCase()), label: r.label, count: r.count }));
     return (
       <SectionCard title={title} count={rows.length} flush>
-        <DataTable
-          columns={breakdownColumns.map((c, i) => (i === 0 ? { ...c, label: labelKey } : c))}
-          data={rows}
-          rowKey={(r) => r.label}
-          clientPaging={rows.length > 10}
-          zebra
-          emptyMessage="No data."
-        />
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          {bars.length > 0 && (
+            <div className="border-b p-4 lg:border-b-0 lg:border-r" style={{ borderColor: 'var(--border-main)' }}>
+              <div style={{ height: 320 }}>
+                <ReportPieChart
+                  data={bars}
+                  nameKey="name"
+                  valueKey="count"
+                  shades
+                  onSliceClick={clickable ? (bar) => openRow((bar as { label: string }).label) : undefined}
+                />
+              </div>
+            </div>
+          )}
+          <div className="min-w-0">
+            <DataTable
+              columns={breakdownColumns.map((c, i) => (i === 0 ? { ...c, label: labelKey } : c))}
+              data={rows}
+              rowKey={(r) => r.label}
+              onRowClick={clickable ? (r) => openRow(r.label) : undefined}
+              clientPaging={rows.length > 10}
+              zebra
+              emptyMessage="No data."
+            />
+          </div>
+        </div>
       </SectionCard>
     );
   };
@@ -132,10 +215,10 @@ export default function HeadcountReportPage() {
     if (!mis) return null;
     const cellRow = (cells: MisCell[], bold = false) =>
       cells.flatMap((c, i) => [
-        <td key={`${i}-o`} className={tdNum} style={{ fontWeight: bold ? 700 : 400 }}>{c.op}</td>,
-        <td key={`${i}-j`} className={tdNum} style={{ fontWeight: bold ? 700 : 400 }}>{c.joined}</td>,
-        <td key={`${i}-l`} className={tdNum} style={{ fontWeight: bold ? 700 : 400 }}>{c.left}</td>,
-        <td key={`${i}-c`} className={tdNum} style={{ fontWeight: bold ? 700 : 400 }}>{c.cl}</td>,
+        <td key={`${i}-o`} className={tdNum} style={{ fontWeight: bold ? 700 : 400 }}><PeopleCount n={c.op} kind="balance" /></td>,
+        <td key={`${i}-j`} className={tdNum} style={{ fontWeight: bold ? 700 : 400 }}><PeopleCount n={c.joined} kind="joined" /></td>,
+        <td key={`${i}-l`} className={tdNum} style={{ fontWeight: bold ? 700 : 400 }}><PeopleCount n={c.left} kind="left" /></td>,
+        <td key={`${i}-c`} className={tdNum} style={{ fontWeight: bold ? 700 : 400 }}><PeopleCount n={c.cl} kind="balance" /></td>,
       ]);
     return (
       <div className="overflow-x-auto">
@@ -197,10 +280,9 @@ export default function HeadcountReportPage() {
         description="Employee count by department, employee type, designation, and gender — plus the FY MIS movement grid."
         actions={
           <>
-            <PreviewButton source="/api/reports/headcount?format=csv" title="Headcount Report" fileName="headcount.csv" />
-            <Button variant="primary" size="sm" onClick={handleExport} leftIcon={<Icon name="export" size={14} />}>
-              Export CSV
-            </Button>
+            <PeriodBadge kind="fy" />
+            <PreviewButton source={xlsxPreviewSource('/api/reports/headcount?format=csv', { title: 'Headcount Report', fileName: 'headcount.xlsx' })} title="Headcount Report" fileName={'headcount.xlsx'} />
+            <ExportExcelButton source={'/api/reports/headcount?format=csv'} title={'Headcount Report'} fileName={'headcount.xlsx'} variant="primary" size="sm" />
           </>
         }
       />
@@ -242,10 +324,8 @@ export default function HeadcountReportPage() {
                 onChange={(v) => setFy(Number(v))}
               />
             </div>
-            <PreviewButton source={`/api/reports/headcount?fy=${fy}&format=csv`} title={`MIS Headcount — FY ${fy}-${String(fy + 1).slice(-2)}`} fileName={`headcount-mis-${fy}.csv`} />
-            <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/reports/headcount?fy=${fy}&format=csv`)} leftIcon={<Icon name="export" size={14} />}>
-              CSV
-            </Button>
+            <PreviewButton source={xlsxPreviewSource(`/api/reports/headcount?fy=${fy}&format=csv`, { title: `MIS Headcount — FY ${fy}-${String(fy + 1).slice(-2)}`, fileName: `headcount-mis-${fy}.xlsx` })} title={`MIS Headcount — FY ${fy}-${String(fy + 1).slice(-2)}`} fileName={`headcount-mis-${fy}.xlsx`} />
+            <ExportExcelButton source={`/api/reports/headcount?fy=${fy}&format=csv`} title={`MIS Headcount — FY ${fy}-${String(fy + 1).slice(-2)}`} fileName={`headcount-mis-${fy}.xlsx`} variant="secondary" size="sm" />
           </div>
         }
         flush

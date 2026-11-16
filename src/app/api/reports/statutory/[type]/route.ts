@@ -15,6 +15,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { decryptField } from '@/lib/crypto';
+import { arrangeIndexes, arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
 
 const TYPE_FIELDS: Record<string, { label: string; employee: string; employer: string | null }> = {
   pf:  { label: 'PF',  employee: 'pfEmployee',  employer: 'pfEmployer' },
@@ -98,10 +99,18 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       const head = isTds
         ? ['Employee', 'Name', 'Q1 TDS', 'Q2 TDS', 'Q3 TDS', 'Q4 TDS', 'Total TDS']
         : ['Employee', 'Name', 'Gross', 'PF (Emp)', 'PF (Eor)', 'ESI (Emp)', 'ESI (Eor)', 'Total'];
-      return csvResponse(`${type}-fy${financialYear}.csv`, head, fyRows.map((r) =>
+      const fyBody: (string | number | null)[][] = fyRows.map((r) =>
         isTds
           ? [r.code, r.name, ...r.tdsQ.map((q) => q.toFixed(2)), r.tdsQ.reduce((a, b) => a + b, 0).toFixed(2)]
-          : [r.code, r.name, r.gross.toFixed(2), r.pfE.toFixed(2), r.pfEr.toFixed(2), r.esiE.toFixed(2), r.esiEr.toFixed(2), (r.pfE + r.pfEr + r.esiE + r.esiEr).toFixed(2)]));
+          : [r.code, r.name, r.gross.toFixed(2), r.pfE.toFixed(2), r.pfEr.toFixed(2), r.esiE.toFixed(2), r.esiEr.toFixed(2), (r.pfE + r.pfEr + r.esiE + r.esiEr).toFixed(2)]);
+      // Same column order / hidden columns as the table on screen (?cols=); unchanged without it.
+      // "Employee" here is the code column — on screen "Employee" is the name.
+      const out = arrangeTable(head, fyBody, screenTablesFrom(searchParams), {
+        aliases: isTds
+          ? { Employee: EMP_ID_LABEL, Name: 'Employee', 'Q1 TDS': 'Q1 (Apr–Jun)', 'Q2 TDS': 'Q2 (Jul–Sep)', 'Q3 TDS': 'Q3 (Oct–Dec)', 'Q4 TDS': 'Q4 (Jan–Mar)', 'Total TDS': 'Total' }
+          : { Employee: EMP_ID_LABEL, Name: 'Employee', 'PF (Emp)': 'PF (Employee)', 'PF (Eor)': 'PF (Employer)', 'ESI (Emp)': 'ESI (Employee)', 'ESI (Eor)': 'ESI (Employer)' },
+      });
+      return csvResponse(`${type}-fy${financialYear}.csv`, out.headers, out.rows);
     }
     return NextResponse.json({ financialYear, runs: runIds.length, rows: fyRows });
   }
@@ -321,11 +330,22 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   if (format === 'csv') {
     const head = [EMP_ID_LABEL, 'Employee Name', 'Department', 'Unit', 'Gross', `${cfg.label} (Employee)`, ...(cfg.employer ? [`${cfg.label} (Employer)`] : []), 'Total'];
-    const body = rows.filter((r) => PAYABLE.includes(r.status)).map((r) =>
-      [empId(r), `"${r.employeeName}"`, r.department ?? '', r.unit ?? '', r.gross, r.employeeShare, ...(cfg.employer ? [r.employerShare] : []), r.total].join(',')
+    const cells: (string | number | null)[][] = rows.filter((r) => PAYABLE.includes(r.status)).map((r) =>
+      [empId(r), `"${r.employeeName}"`, r.department ?? '', r.unit ?? '', r.gross, r.employeeShare, ...(cfg.employer ? [r.employerShare] : []), r.total]
     );
-    body.push(['TOTALS', `"${totals.count} employees"`, '', '', totals.gross, totals.employeeShare, ...(cfg.employer ? [totals.employerShare] : []), totals.total].join(','));
-    const csv = [head.join(','), ...body].join('\n');
+    const totalCells: (string | number | null)[] = ['TOTALS', `"${totals.count} employees"`, '', '', totals.gross, totals.employeeShare, ...(cfg.employer ? [totals.employerShare] : []), totals.total];
+    // Same column order / hidden columns as the register on screen (?cols=);
+    // the TOTALS row follows the same order. Unchanged without it.
+    const screen = screenTablesFrom(searchParams);
+    const aliases = {
+      'Employee Name': 'Employee',
+      [`${cfg.label} (Employee)`]: 'Employee Share',
+      [`${cfg.label} (Employer)`]: 'Employer Share',
+    };
+    const order = arrangeIndexes(head, screen, { aliases });
+    const pick = <V,>(arr: V[]) => (order ? order.map((i) => arr[i]) : arr);
+    const body = [...cells, totalCells].map((c) => pick(c).join(','));
+    const csv = [pick(head).join(','), ...body].join('\n');
     return new NextResponse(csv, {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',

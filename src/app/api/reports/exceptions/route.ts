@@ -6,6 +6,10 @@
  * in the month, missing-punch days (paid as absent), paid days that differ
  * from attendance, and people with attendance or a mid-month exit but no
  * payroll line. Supports CSV export via ?format=csv.
+ *
+ * `?period=week|day&from=&to=` shows only the day-level exceptions in that
+ * range (pending leave, missing punch, leavers). Payroll-line and paid-days
+ * checks are per month, so they are left out (`period.amountsMonthly`).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -13,6 +17,8 @@ import { prisma } from '@/lib/prisma';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { isPeriodError, parseReportPeriod } from '@/lib/reportPeriod';
+import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'payroll.processing.view');
@@ -21,20 +27,25 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   const { searchParams } = new URL(request.url);
-  const year = parseInt(searchParams.get('year') ?? '0');
-  const month = parseInt(searchParams.get('month') ?? '0');
   const format = searchParams.get('format');
 
-  if (!year || !month) {
+  const per = parseReportPeriod(searchParams);
+  if (isPeriodError(per)) return NextResponse.json({ error: per.error }, { status: 400 });
+  if (!per) {
     return NextResponse.json({ error: 'year and month are required' }, { status: 400 });
   }
+  const { year, month } = per;
+  /** File-name part: "2026_11" for a month, "2026-11-09_to_2026-11-15" for a week / day. */
+  const fileTag = per.isRange ? `${per.from}_to_${per.to}` : `${year}_${month}`;
 
+  // A week / day looks up the payroll run of the month it starts in (for the
+  // leaver and "already paid" checks) but does not need one to exist.
   const run = await prisma.payrollRun.findFirst({
     where: { companyId: scope.companyId, year, month },
   });
-  if (!run) return NextResponse.json({ error: 'No payroll run for this period' }, { status: 404 });
+  if (!run && !per.isRange) return NextResponse.json({ error: 'No payroll run for this period' }, { status: 404 });
 
-  const lines = await prisma.payrollLine.findMany({
+  const lines = !run ? [] : await prisma.payrollLine.findMany({
     where: { payrollRunId: run.id },
     include: {
       employee: { select: { employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
@@ -50,7 +61,8 @@ export async function GET(request: NextRequest) {
     severity: 'ERROR' | 'WARNING';
   }> = [];
 
-  for (const l of lines) {
+  // Payroll-line checks are monthly — skipped for a week or a day.
+  for (const l of per.isRange ? [] : lines) {
     const empName = `${l.employee.firstName} ${l.employee.lastName ?? ''}`.trim();
 
     if (l.status === 'HOLD') {
@@ -86,9 +98,10 @@ export async function GET(request: NextRequest) {
   }
 
   // ── Attendance exceptions that decide pay ─────────────────────────────
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1));
-  const finalised = ['APPROVED', 'LOCKED', 'POSTED'].includes(run.status);
+  // Period bounds: the whole month, or the week / day picked (?from=&to=).
+  const monthStart = per.start;
+  const monthEnd = per.endExclusive;
+  const finalised = !!run && ['APPROVED', 'LOCKED', 'POSTED'].includes(run.status);
   const empSel = { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } } as const;
   const nameOf = (e: { firstName: string; lastName: string | null }) => `${e.firstName} ${e.lastName ?? ''}`.trim();
   const lineByEmp = new Map(lines.map((l) => [l.employeeId, l]));
@@ -121,11 +134,12 @@ export async function GET(request: NextRequest) {
     exceptions.push({
       employeeCode: a.employee.employeeCode, oldEmployeeCode: a.employee.oldEmployeeCode, name: nameOf(a.employee),
       exceptionType: 'PENDING_LEAVE',
-      details: `${a.leaveMaster.code} ${ymd(a.fromDate)}${+a.toDate !== +a.fromDate ? ` to ${ymd(a.toDate)}` : ''} (${Number(a.numberOfDays)} day) still ${a.status.replace('_', ' ')}${finalised ? ' — payroll is already ' + run.status + '; these days were paid as absent/LOP' : ''}`,
+      details: `${a.leaveMaster.code} ${ymd(a.fromDate)}${+a.toDate !== +a.fromDate ? ` to ${ymd(a.toDate)}` : ''} (${Number(a.numberOfDays)} day) still ${a.status.replace('_', ' ')}${finalised ? ' — payroll is already ' + run?.status + '; these days were paid as absent/LOP' : ''}`,
       severity: finalised ? 'ERROR' : 'WARNING',
     });
   }
-  for (const s of summaries) {
+  // Monthly attendance vs payroll — skipped for a week or a day.
+  for (const s of per.isRange ? [] : summaries) {
     const l = lineByEmp.get(s.employeeId);
     if (!l) {
       exceptions.push({
@@ -161,8 +175,8 @@ export async function GET(request: NextRequest) {
   }
 
   const report = {
-    period: { year, month },
-    runStatus: run.status,
+    period: { year, month, mode: per.mode, from: per.from, to: per.to, label: per.label, amountsMonthly: per.isRange },
+    runStatus: run?.status ?? null,
     totalLines: lines.length,
     totalExceptions: exceptions.length,
     errorCount: exceptions.filter((e) => e.severity === 'ERROR').length,
@@ -174,9 +188,11 @@ export async function GET(request: NextRequest) {
     const headers = [EMP_ID_LABEL, 'Name', 'Exception Type', 'Details', 'Severity'];
     const q = (v: string) => `"${v.replace(/"/g, '""')}"`;
     const rows = exceptions.map((e) => [empId(e), q(e.name), e.exceptionType, q(e.details), e.severity]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    // Same column order / hidden columns as the table on screen (?cols=); unchanged without it.
+    const out = arrangeTable(headers, rows, screenTablesFrom(searchParams), { aliases: { 'Exception Type': 'Type' } });
+    const csv = [out.headers.join(','), ...out.rows.map((r) => r.join(','))].join('\n');
     return new NextResponse(csv, {
-      headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="exceptions_${year}_${month}.csv"` },
+      headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="exceptions_${fileTag}.csv"` },
     });
   }
 

@@ -12,6 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
 
 const PAYABLE = ['OK', 'PROCESSED', 'PAID'];
 
@@ -64,9 +65,10 @@ export async function GET(request: NextRequest) {
 
   if (format === 'csv') {
     const head = ['S.No', EMP_ID_LABEL, 'Account No.', 'Employee Name', 'Amount', 'IFSC CODE'];
-    const body = rows.map((r, i) => [i + 1, r.employeeCode, r.accountNumber ?? 'MISSING', r.employeeName, r.amount.toFixed(2), r.ifscCode ?? '']);
+    const body: (string | number)[][] = rows.map((r, i) => [i + 1, r.employeeCode, r.accountNumber ?? 'MISSING', r.employeeName, r.amount.toFixed(2), r.ifscCode ?? '']);
     body.push(['', '', '', 'TOTAL', total.toFixed(2), '']);
-    return new NextResponse([head.join(','), ...body.map((r) => r.join(','))].join('\n'), {
+    const arranged = arrangeTable(head, body, screenTablesFrom(searchParams), { aliases: { 'IFSC CODE': 'IFSC' } });
+    return new NextResponse([arranged.headers.join(','), ...arranged.rows.map((r) => r.join(','))].join('\n'), {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="atm_list_${run.year}_${run.month}.csv"`,

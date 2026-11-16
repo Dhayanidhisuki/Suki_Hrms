@@ -8,22 +8,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Alert,
-  Button,
-  Checkbox,
-  ConfirmDialog,
-  DataTable,
-  EmptyState,
-  OverlayModal,
-  PageHeader,
-  SearchableSelect,
-  SectionCard,
-  StatusBadge,
-  Tabs,
-  useToast,
-  type Column,
-} from '@/components/ui';
+import { MonthlyRunPeriod, Alert, Button, Checkbox, ConfirmDialog, DataTable, EmptyState, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, Tabs, useToast, type Column } from '@/components/ui';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import {
   DEFAULT_BODY,
@@ -415,6 +400,7 @@ export default function BankMailPage() {
                 placeholder="Select a run..."
               />
             </div>
+            <MonthlyRunPeriod run={runs.find((r) => r.id === Number(activeRunId))} />
             {runsLoaded && runs.length === 0 && (
               <Alert tone="warning" className="mt-4">
                 No payroll run is approved yet. Approve a run under Payroll → Processing, then come back to mail the banks.

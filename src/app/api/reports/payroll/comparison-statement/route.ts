@@ -8,6 +8,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
@@ -78,8 +79,10 @@ export async function GET(request: NextRequest) {
 
   if (format === 'csv') {
     const head = ['Month', 'No. of Employees', 'Er. Gross Salary', 'Net Salary', 'Incentive', 'Diff. Employees', 'Diff. Gross', 'Diff. Net', 'Diff. Incentive'];
-    const body = rows.map((r) => [r.label, r.employees ?? '', r.gross ?? '', r.net ?? '', r.incentive ?? '', r.diffEmployees ?? '', r.diffGross ?? '', r.diffNet ?? '', r.diffIncentive ?? '']);
-    return new NextResponse([head.join(','), ...body.map((r) => r.join(','))].join('\n'), {
+    // Same column order / hidden columns as the table on screen (?cols=); unchanged without it.
+    const out = arrangeTable(head, rows.map((r) => [r.label, r.employees ?? '', r.gross ?? '', r.net ?? '', r.incentive ?? '', r.diffEmployees ?? '', r.diffGross ?? '', r.diffNet ?? '', r.diffIncentive ?? '']),
+      screenTablesFrom(searchParams), { aliases: { 'No. of Employees': 'Employees', 'Diff. Employees': 'Diff. Emp.' } });
+    return new NextResponse([out.headers.join(','), ...out.rows.map((r) => r.join(','))].join('\n'), {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="comparison_statement_fy${fy}.csv"`,

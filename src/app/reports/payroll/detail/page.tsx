@@ -12,11 +12,11 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner,
-  StatusBadge, useToast, type Column,
+  StatusBadge, useToast, ExportExcelButton, xlsxPreviewSource, type Column,
 } from '@/components/ui';
 import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { exportMatch } from '@/lib/reportXlsx';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
@@ -395,7 +395,6 @@ export default function PayrollDetailReportPage() {
     if (full) params.set('view', 'full');
     return `/api/reports/payroll/detail?${params.toString()}`;
   };
-  const handleExport = (full: boolean) => downloadUrl(exportUrl(full));
 
   const costChartData = useMemo(() => {
     if (!data) return [];
@@ -432,14 +431,36 @@ export default function PayrollDetailReportPage() {
               onChange={(e) => setYear(Number(e.target.value))}
               className="form-control w-24"
             />
-            <PreviewButton label="Preview Summary" source={exportUrl(false)} title={`Payroll Summary — ${month}/${year}`} fileName={`payroll-detail-summary-${year}-${month}.csv`} />
-            <Button variant="primary" size="sm" onClick={() => handleExport(false)}>
-              Export Summary CSV
-            </Button>
-            <PreviewButton label="Preview Full" source={exportUrl(true)} title={`Payroll Full Detail — ${month}/${year}`} fileName={`payroll-detail-full-${year}-${month}.csv`} />
-            <Button variant="secondary" size="sm" onClick={() => handleExport(true)}>
-              Export Full CSV
-            </Button>
+            <PreviewButton
+              label="Preview Summary"
+              source={xlsxPreviewSource(exportUrl(false), { title: `Payroll Summary — ${month}/${year}`, fileName: `payroll-detail-summary-${year}-${month}.xlsx`, filters: tableFilters.active, match: exportMatch(data?.rows ?? [], shownRows) })}
+              title={`Payroll Summary — ${month}/${year}`}
+              fileName={`payroll-detail-summary-${year}-${month}.xlsx`}
+            />
+            <ExportExcelButton
+              source={exportUrl(false)}
+              title={`Payroll Summary — ${month}/${year}`}
+              fileName={`payroll-detail-summary-${year}-${month}.xlsx`}
+              variant="primary"
+              size="sm"
+              label="Export Summary"
+              filters={tableFilters.active}
+              match={exportMatch(data?.rows ?? [], shownRows)}
+            />
+            <PreviewButton
+              label="Preview Full"
+              source={xlsxPreviewSource(exportUrl(true), { title: `Payroll Full Detail — ${month}/${year}`, fileName: `payroll-detail-full-${year}-${month}.xlsx` })}
+              title={`Payroll Full Detail — ${month}/${year}`}
+              fileName={`payroll-detail-full-${year}-${month}.xlsx`}
+            />
+            <ExportExcelButton
+              source={exportUrl(true)}
+              title={`Payroll Full Detail — ${month}/${year}`}
+              fileName={`payroll-detail-full-${year}-${month}.xlsx`}
+              variant="secondary"
+              size="sm"
+              label="Export Full"
+            />
           </>
         }
       />

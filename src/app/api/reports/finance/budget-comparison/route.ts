@@ -14,10 +14,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
+import { arrangeTable, screenTablesFrom, type ArrangeOptions, type ScreenTable } from '@/lib/reportExportOrder';
 
 const PAYABLE = ['OK', 'PROCESSED', 'PAID'];
 
-function csvResponse(filename: string, head: string[], rows: (string | number | null)[][]) {
+/**
+ * `screen` (from ?cols=) puts the file's columns in the order the user arranged
+ * the table on screen, minus hidden ones; [] (no ?cols=) leaves the file as is.
+ * The TOTAL row is reordered with the same column order as the data.
+ */
+function csvResponse(filename: string, head0: string[], rows0: (string | number | null)[][], screen: ScreenTable[] = [], opts?: ArrangeOptions) {
+  const { headers: head, rows } = arrangeTable(head0, rows0, screen, opts);
   const body = rows.map((r) => r.map((v) => (typeof v === 'string' && v.includes(',') ? `"${v}"` : (v ?? ''))).join(','));
   return new NextResponse([head.join(','), ...body].join('\n'), {
     headers: {
@@ -92,7 +99,7 @@ export async function GET(request: NextRequest) {
       r.variance === null ? '' : r.variance.toFixed(2), r.variancePct === null ? '' : r.variancePct,
     ] as (string | number | null)[]);
     body.push(['TOTAL', rows.reduce((s, r) => s + r.headcount, 0), grand.budget ? grand.budget.toFixed(2) : '', grand.actual.toFixed(2), grandVariance.toFixed(2), grandVariancePct ?? '']);
-    return csvResponse(`budget-comparison-${month}.csv`, ['Department', 'Headcount', 'Budget', 'Actual Cost', 'Variance', 'Variance %'], body);
+    return csvResponse(`budget-comparison-${month}.csv`, ['Department', 'Headcount', 'Budget', 'Actual Cost', 'Variance', 'Variance %'], body, screenTablesFrom(searchParams));
   }
 
   return NextResponse.json({

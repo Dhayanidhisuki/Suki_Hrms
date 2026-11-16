@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
-import { csvTableBlob, exportCsv } from '@/lib/downloadUrl';
+import { PeriodBadge, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 interface MonthRow {
   id: number;
@@ -67,8 +67,14 @@ export default function AttritionReportPage() {
     },
   ], []);
 
+  // Export follows the table as the user arranged it (Columns menu / header drag).
+  const arrangeExport = useReportExportOrder();
   const exportHeaders = ['Month', 'Headcount (Start)', 'Joined', 'Exited', 'Headcount (End)', 'Attrition %'];
   const exportRows = () => months.map((m) => [m.label, m.headStart, m.joined, m.exited, m.headEnd, m.attritionPct]);
+  const exportFile = () => {
+    const t = arrangeExport.table(exportHeaders, exportRows());
+    return [t.headers, t.rows] as const;
+  };
 
   return (
     <div className="space-y-6">
@@ -76,14 +82,13 @@ export default function AttritionReportPage() {
         eyebrow="Reports · Business"
         title="Attrition Report"
         description="Monthly joins, exits and attrition rate across the financial year."
+        actions={<PeriodBadge kind="fy" />}
       />
 
       <SectionCard title="Financial Year" actions={
           <>
-            <PreviewButton source={async () => csvTableBlob(exportHeaders, exportRows())} disabled={!months.length} title={`Attrition — FY ${fy}–${(fy + 1) % 100}`} fileName={`attrition_fy${fy}.csv`} />
-            <Button variant="primary" size="sm" onClick={() => exportCsv(`attrition_fy${fy}`, exportHeaders, exportRows())}>
-              Export CSV
-            </Button>
+            <PreviewButton source={xlsxPreviewSource(exportFile, { title: `Attrition — FY ${fy}–${(fy + 1) % 100}`, fileName: `attrition_fy${fy}.xlsx` })} disabled={!months.length} title={`Attrition — FY ${fy}–${(fy + 1) % 100}`} fileName={`attrition_fy${fy}.xlsx`} />
+            <ExportExcelButton source={exportFile} title={`Attrition — FY ${fy}–${(fy + 1) % 100}`} fileName={`attrition_fy${fy}.xlsx`} variant="primary" size="sm" />
           </>
         }>
         <div className="w-48">

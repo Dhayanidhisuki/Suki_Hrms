@@ -32,6 +32,7 @@ import { safeErrorMessage } from '@/lib/safeError';
 const EMPLOYEE_SORT_FIELDS: Record<string, Prisma.EmployeeOrderByWithRelationInput[]> = {
   name: [{ firstName: 'asc' }, { lastName: 'asc' }],
   employeeCode: [{ employeeCode: 'asc' }],
+  oldEmployeeCode: [{ oldEmployeeCode: 'asc' }],
   createdAt: [{ createdAt: 'asc' }],
   status: [{ status: 'asc' }],
 };

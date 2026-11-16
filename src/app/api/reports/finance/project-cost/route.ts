@@ -17,6 +17,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
+import { arrangeTable, screenTablesFrom, type ArrangeOptions, type ScreenTable } from '@/lib/reportExportOrder';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 const PAYABLE = ['OK', 'PROCESSED', 'PAID'];
@@ -25,7 +26,13 @@ type View = (typeof VIEWS)[number];
 
 const UNALLOCATED = '— Unallocated —';
 
-function csvResponse(filename: string, head: string[], rows: (string | number | null)[][]) {
+/**
+ * `screen` (from ?cols=) puts the file's columns in the order the user arranged
+ * the table on screen, minus hidden ones; [] (no ?cols=) leaves the file as is.
+ * The TOTAL row is reordered with the same column order as the data.
+ */
+function csvResponse(filename: string, head0: string[], rows0: (string | number | null)[][], screen: ScreenTable[] = [], opts?: ArrangeOptions) {
+  const { headers: head, rows } = arrangeTable(head0, rows0, screen, opts);
   const body = rows.map((r) => r.map((v) => (typeof v === 'string' && v.includes(',') ? `"${v}"` : (v ?? ''))).join(','));
   return new NextResponse([head.join(','), ...body].join('\n'), {
     headers: {
@@ -46,6 +53,8 @@ export async function GET(request: NextRequest) {
   const runId = Number(searchParams.get('runId'));
   const format = searchParams.get('format');
   const view = (searchParams.get('view') ?? 'cost') as View;
+  // Screen column layout for the CSV (?cols=); [] leaves the file as is.
+  const screen = screenTablesFrom(searchParams);
   if (!runId) return NextResponse.json({ error: 'runId is required' }, { status: 400 });
   if (!VIEWS.includes(view)) return NextResponse.json({ error: `view must be ${VIEWS.join(' | ')}` }, { status: 400 });
 
@@ -110,7 +119,8 @@ export async function GET(request: NextRequest) {
     if (format === 'csv') {
       return csvResponse(`project-cost-employee-${month}.csv`,
         [EMP_ID_LABEL, 'Name', 'Department', 'Project', 'Category', 'Share %', 'Gross', 'Cost'],
-        rows.map((r) => [r.employeeCode, r.employeeName, r.department, r.project, r.category, r.percentage, r.gross.toFixed(2), r.cost.toFixed(2)]));
+        rows.map((r) => [r.employeeCode, r.employeeName, r.department, r.project, r.category, r.percentage, r.gross.toFixed(2), r.cost.toFixed(2)]),
+        screen, { aliases: { Name: 'Employee' } });
     }
     return NextResponse.json({ run: { id: run.id, year: run.year, month: run.month, status: run.status }, view, rows });
   }
@@ -141,7 +151,7 @@ export async function GET(request: NextRequest) {
     if (format === 'csv') {
       return csvResponse(`project-headcount-${month}.csv`,
         ['Department', 'Project', 'Production HC', 'FAI HC', 'Total HC'],
-        rows.map((r) => [r.department, r.project, r.prodHeadcount, r.faiHeadcount, r.totalHeadcount]));
+        rows.map((r) => [r.department, r.project, r.prodHeadcount, r.faiHeadcount, r.totalHeadcount]), screen);
     }
     return NextResponse.json({ run: { id: run.id, year: run.year, month: run.month, status: run.status }, view, rows });
   }
@@ -159,7 +169,7 @@ export async function GET(request: NextRequest) {
   if (format === 'csv') {
     const body = rows.map((r) => [r.department, r.project, r.prodCost.toFixed(2), r.faiCost.toFixed(2), r.totalCost.toFixed(2)] as (string | number)[]);
     body.push(['TOTAL', '', grand.prodCost.toFixed(2), grand.faiCost.toFixed(2), grand.totalCost.toFixed(2)]);
-    return csvResponse(`project-cost-${month}.csv`, ['Department', 'Project', 'Production Cost', 'FAI Cost', 'Total Cost'], body);
+    return csvResponse(`project-cost-${month}.csv`, ['Department', 'Project', 'Production Cost', 'FAI Cost', 'Total Cost'], body, screen);
   }
   return NextResponse.json({ run: { id: run.id, year: run.year, month: run.month, status: run.status }, view, rows, grand });
 }

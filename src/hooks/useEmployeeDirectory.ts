@@ -16,12 +16,16 @@ export interface EmployeeOrg {
   shiftId: number | null;
   departmentId: number | null;
   unitId: number | null;
+  /** Serving URL of the profile photo, or null when none is on file. */
+  photo: string | null;
 }
 
 export interface EmployeeDirectory {
   byId: Map<number, EmployeeOrg>;
   /** Looks up by employeeCode or oldEmployeeCode. */
   byCode: Map<string, EmployeeOrg>;
+  /** Looks up by lower-cased full name — only names no other employee shares. */
+  byName: Map<string, EmployeeOrg>;
   loading: boolean;
 }
 
@@ -31,6 +35,7 @@ interface RawEmployee {
   oldEmployeeCode: string | null;
   firstName: string;
   lastName: string;
+  profilePhotoPath?: string | null;
   jobInfos?: {
     department?: { id?: number; name: string } | null;
     designation?: { name: string } | null;
@@ -44,7 +49,10 @@ const TTL_MS = 5 * 60_000;
 let cache: { at: number; data: Omit<EmployeeDirectory, 'loading'> } | null = null;
 let inFlight: Promise<Omit<EmployeeDirectory, 'loading'>> | null = null;
 
-const EMPTY: Omit<EmployeeDirectory, 'loading'> = { byId: new Map(), byCode: new Map() };
+const EMPTY: Omit<EmployeeDirectory, 'loading'> = { byId: new Map(), byCode: new Map(), byName: new Map() };
+
+/** Key for name lookups — case and spacing insensitive. */
+export const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
 
 function load(): Promise<Omit<EmployeeDirectory, 'loading'>> {
   if (cache && Date.now() - cache.at < TTL_MS) return Promise.resolve(cache.data);
@@ -54,6 +62,8 @@ function load(): Promise<Omit<EmployeeDirectory, 'loading'>> {
       .then((json: { data?: RawEmployee[] }) => {
         const byId = new Map<number, EmployeeOrg>();
         const byCode = new Map<string, EmployeeOrg>();
+        const byName = new Map<string, EmployeeOrg>();
+        const sharedNames = new Set<string>();
         for (const e of json.data ?? []) {
           const job = e.jobInfos?.[0];
           const org: EmployeeOrg = {
@@ -68,12 +78,17 @@ function load(): Promise<Omit<EmployeeDirectory, 'loading'>> {
             shiftId: job?.shiftMasterId ?? null,
             departmentId: job?.department?.id ?? null,
             unitId: job?.unit?.id ?? null,
+            photo: e.profilePhotoPath ?? null,
           };
           byId.set(e.id, org);
           byCode.set(e.employeeCode, org);
           if (e.oldEmployeeCode) byCode.set(e.oldEmployeeCode, org);
+          const nk = nameKey(org.name);
+          if (byName.has(nk)) sharedNames.add(nk);
+          else byName.set(nk, org);
         }
-        const data = { byId, byCode };
+        for (const nk of sharedNames) byName.delete(nk);
+        const data = { byId, byCode, byName };
         cache = { at: Date.now(), data };
         return data;
       })

@@ -114,14 +114,17 @@ export function useTableFilters<T>(rows: T[], defs: FilterDef<T>[], opts: { enab
   }, [enabled, defs, rows, optionValues, selected]);
 
   const activeCount = defs.filter((d) => effective(d.key)).length;
+  const labelOf = (def: FilterDef<T>, v: string) =>
+    isPredicate(def) ? def.options.find((o) => o.value === v)?.label ?? v : def.format ? def.format(v) : v;
+  /** The picks in force, as shown in the dropdowns — for export file names. */
+  const active = enabled ? defs.filter((d) => effective(d.key)).map((d) => ({ label: d.label, value: labelOf(d, effective(d.key)) })) : [];
   const reset = () => setSelected({});
 
   const controls: ReactNode = enabled
     ? (
         <>
           {defs.map((def) => {
-            const labelFor = (v: string) =>
-              isPredicate(def) ? def.options.find((o) => o.value === v)?.label ?? v : def.format ? def.format(v) : v;
+            const labelFor = (v: string) => labelOf(def, v);
             return (
               <div key={def.key} className={def.width ?? 'w-44'}>
                 <SearchableSelect
@@ -138,5 +141,5 @@ export function useTableFilters<T>(rows: T[], defs: FilterDef<T>[], opts: { enab
       )
     : null;
 
-  return { filtered, controls, activeCount, reset };
+  return { filtered, controls, activeCount, active, reset };
 }

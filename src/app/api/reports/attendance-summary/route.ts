@@ -13,6 +13,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { employeeOrgWhere, parseOrgFilter } from '@/lib/dashboardOrgFilter';
 import type { Prisma } from '@prisma/client';
 import { loadLateAfterGrace } from '@/lib/lateGrace';
+import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
 
 const DAY = 86400000;
 
@@ -107,6 +108,30 @@ async function rangeReport(companyId: number, start: Date, end: Date, org: Prism
   };
 }
 
+type CsvEmployee = {
+  employeeCode: string; oldEmployeeCode?: string | null; name: string; totalWorkingDays: number; payableDays: number;
+  absentDays: number; lopDays: number; otMinutes: number; lateMinutes: number; earlyOutMinutes: number; status: string;
+};
+
+/** The per-employee CSV — same file for a month or a week / day range. */
+function csvResponse(employees: CsvEmployee[], searchParams: URLSearchParams, fileName: string) {
+  // Absent days are unpaid too (payable = days − absent − LOP), so the file
+  // carries Absent and the total Unpaid days — LOP alone understated them.
+  const headers = [EMP_ID_LABEL, 'Name', 'Working Days', 'Payable Days', 'Absent Days', 'LOP Days', 'Unpaid Days', 'OT Min', 'Late Min', 'Early Out Min', 'Status'];
+  const rows = employees.map((e) => [
+    empId(e), `"${e.name}"`, String(e.totalWorkingDays), String(e.payableDays), String(e.absentDays),
+    String(e.lopDays), String(Number(e.absentDays) + Number(e.lopDays)), String(e.otMinutes), String(e.lateMinutes), String(e.earlyOutMinutes), e.status,
+  ]);
+  // Same column order / hidden columns as the table on screen (?cols=); unchanged without it.
+  const out = arrangeTable(headers, rows, screenTablesFrom(searchParams), {
+    aliases: { 'Working Days': 'WD', 'Payable Days': 'PD', 'LOP Days': 'LOP', 'OT Min': 'OT', 'Late Min': 'Late' },
+  });
+  const csv = [out.headers.join(','), ...out.rows.map((r) => r.join(','))].join('\n');
+  return new NextResponse(csv, {
+    headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="${fileName}"` },
+  });
+}
+
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
   if (permErr) return permErr;
@@ -123,8 +148,10 @@ export async function GET(request: NextRequest) {
   // response shape built from daily attendance for exactly those days, so a
   // range need not be a whole processed month. Absent → monthly, as before.
   const range = parseDayRange(searchParams.get('from'), searchParams.get('to'));
-  if (range && format !== 'csv') {
-    return NextResponse.json(await rangeReport(scope.companyId, range.start, range.end, employeeOrgWhere(parseOrgFilter(searchParams)), afterGrace));
+  if (range) {
+    const report = await rangeReport(scope.companyId, range.start, range.end, employeeOrgWhere(parseOrgFilter(searchParams)), afterGrace);
+    if (format === 'csv') return csvResponse(report.employees, searchParams, `attendance_${report.period.from}_to_${report.period.to}.csv`);
+    return NextResponse.json(report);
   }
 
   if (!year || !month) {
@@ -238,19 +265,7 @@ export async function GET(request: NextRequest) {
     })),
   };
 
-  if (format === 'csv') {
-    // Absent days are unpaid too (payable = days − absent − LOP), so the file
-    // carries Absent and the total Unpaid days — LOP alone understated them.
-    const headers = [EMP_ID_LABEL, 'Name', 'Working Days', 'Payable Days', 'Absent Days', 'LOP Days', 'Unpaid Days', 'OT Min', 'Late Min', 'Early Out Min', 'Status'];
-    const rows = report.employees.map((e) => [
-      empId(e), `"${e.name}"`, String(e.totalWorkingDays), String(e.payableDays), String(e.absentDays),
-      String(e.lopDays), String(Number(e.absentDays) + Number(e.lopDays)), String(e.otMinutes), String(e.lateMinutes), String(e.earlyOutMinutes), e.status,
-    ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    return new NextResponse(csv, {
-      headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="attendance_${year}_${month}.csv"` },
-    });
-  }
+  if (format === 'csv') return csvResponse(report.employees, searchParams, `attendance_${year}_${month}.csv`);
 
   return NextResponse.json(report);
 }

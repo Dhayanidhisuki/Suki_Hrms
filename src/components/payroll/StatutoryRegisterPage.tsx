@@ -8,7 +8,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { MonthlyRunPeriod, Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, StatusFilterTabs, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { exportMatch } from '@/lib/reportXlsx';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -17,6 +18,7 @@ import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 import RunStatusNotice from '@/components/payroll/RunStatusNotice';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 
 interface Run {
   id: number;
@@ -69,6 +71,9 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
   hasEmployerShare: boolean;
 }) {
   const toast = useToast();
+  // The register CSV follows the table as the user arranged it (Columns menu /
+  // header drag). The ECR / MC / LWF filing files keep their fixed layout.
+  const arrangeExport = useReportExportOrder();
   const [runs, setRuns] = useState<Run[]>([]);
   const [runId, setRunId] = useState<number | null>(null);
   const [data, setData] = useState<RegisterResponse | null>(null);
@@ -82,6 +87,8 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
     [dir],
   );
   const f = useTableFilters(tabs.filtered, filterDefs);
+  // What the export names and keeps: the status tab plus the dropdowns.
+  const exportFilters = [...(tabs.value ? [{ label: 'Status', value: (REGISTER_LABELS as Record<string, string>)[tabs.value] ?? tabs.value }] : []), ...f.active];
 
   useEffect(() => {
     fetch('/api/payroll/runs')
@@ -119,7 +126,7 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
 
   const columns = useMemo<Column<RegisterRow>[]>(() => {
     const cols: Column<RegisterRow>[] = [
-      { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{empId(r)}</span> },
+      { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, sortValue: (r) => empId(r) || null, render: (r) => <span className="font-mono text-xs">{empId(r)}</span> },
       { key: 'employeeName', label: 'Employee' },
       { key: 'department', label: 'Department', render: (r) => r.department ?? '—' },
       { key: 'gross', label: 'Gross', numeric: true, numericValue: (r) => r.gross, render: (r) => inr(r.gross) },
@@ -151,20 +158,15 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
               placeholder="Select a run…"
             />
           </div>
+          <MonthlyRunPeriod run={runs.find((r) => r.id === Number(runId))} />
           {run && (
             <>
               <PreviewButton
-                source={`/api/reports/statutory/${type}?runId=${run.id}&format=csv`}
+                source={xlsxPreviewSource(arrangeExport.url(`/api/reports/statutory/${type}?runId=${run.id}&format=csv`), { title: `${title} Register — ${MONTHS[run.month - 1]} ${run.year}`, fileName: `${type}-register-${run.year}-${run.month}.xlsx` , filters: exportFilters, match: exportMatch(registerRows, f.filtered) })}
                 title={`${title} Register — ${MONTHS[run.month - 1]} ${run.year}`}
-                fileName={`${type}-register-${run.year}-${run.month}.csv`}
+                fileName={`${type}-register-${run.year}-${run.month}.xlsx`}
               />
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => downloadUrl(`/api/reports/statutory/${type}?runId=${run.id}&format=csv`)}
-              >
-                Download CSV
-              </Button>
+              <ExportExcelButton source={arrangeExport.url(`/api/reports/statutory/${type}?runId=${run.id}&format=csv`)} title={`${title} Register — ${MONTHS[run.month - 1]} ${run.year}`} fileName={`${type}-register-${run.year}-${run.month}.xlsx`} variant="secondary" size="sm" filters={exportFilters} match={exportMatch(registerRows, f.filtered)} />
               {type === 'pf' && (
                 <PreviewButton
                   label="Preview ECR"

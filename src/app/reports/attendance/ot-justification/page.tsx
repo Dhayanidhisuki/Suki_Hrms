@@ -8,13 +8,14 @@
 
 import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, Tabs, useToast, type Column } from '@/components/ui';
+import { PeriodFilter, DataTable, PageHeader, PreviewButton, SectionCard, Spinner, Tabs, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { exportMatch } from '@/lib/reportXlsx';
 import OtComparisonTab from '@/components/reports/OtComparisonTab';
-import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
-import { usePersistedState } from '@/hooks/usePersistedState';
+import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
+import { useReportPeriod } from '@/hooks/useReportPeriod';
 
 interface OtRow {
   id: number;
@@ -31,10 +32,6 @@ interface OtRow {
 
 interface DeptRow { id: number; department: string; employees: number; otHours: number }
 
-const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
-  value: m,
-  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
-}));
 
 /** One colour per attendance code, used in the grid cells and the legend. */
 const CODE_STYLE: Record<string, { color: string; label: string }> = {
@@ -78,34 +75,37 @@ export default function OtJustificationPage() {
 
 function OtJustificationInner() {
   const toast = useToast();
+  const arrangeExport = useReportExportOrder();
   // The tab lives in the URL (?tab=comparison) so "OT Comparison" can link straight to it.
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const tab: 'justification' | 'comparison' = searchParams.get('tab') === 'comparison' ? 'comparison' : 'justification';
-  const [year, setYear] = usePersistedState('year', new Date().getFullYear());
-  const [month, setMonth] = usePersistedState('month', new Date().getMonth() + 1);
+  const { period, setPeriod, query: periodQs, label: periodText, fileTag: periodTag, isRange } = useReportPeriod();
   const [rows, setRows] = useState<OtRow[]>([]);
   const [deptSummary, setDeptSummary] = useState<DeptRow[]>([]);
   const [dayCount, setDayCount] = useState(0);
+  // ISO date of each grid column (a month's days, or the week / day picked).
+  const [dayDates, setDayDates] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/reports/attendance/ot-justification?year=${year}&month=${month}`);
+      const res = await fetch(`/api/reports/attendance/ot-justification?${periodQs}`);
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error ?? 'Failed to load OT justification');
       setRows(j.rows ?? []);
       setDeptSummary(j.departmentSummary ?? []);
       setDayCount(j.dayCount ?? 0);
+      setDayDates(Array.isArray(j.dayDates) ? j.dayDates : []);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to load');
       setRows([]);
     } finally {
       setLoading(false);
     }
-  }, [year, month, toast]);
+  }, [periodQs, toast]);
 
   useEffect(() => {
     void load();
@@ -133,12 +133,17 @@ function OtJustificationInner() {
   const tableFilters = useTableFilters(rows, filterDefs);
 
   const columns = useMemo<Column<OtRow>[]>(() => [
-    { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
+    { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
     { key: 'employeeName', label: 'Employee' },
     { key: 'department', label: 'Dept', render: (r) => r.department ?? '—' },
     ...Array.from({ length: dayCount }, (_, i) => ({
       key: `d${i + 1}`,
-      label: `${i + 1}`,
+      // Day of the month; a week also shows the weekday so Mon–Sun reads at a glance.
+      label: dayDates[i]
+        ? isRange
+          ? `${new Date(`${dayDates[i]}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })} ${Number(dayDates[i].slice(8, 10))}`
+          : `${Number(dayDates[i].slice(8, 10))}`
+        : `${i + 1}`,
       render: (r: OtRow) => {
         const cell = r.dayCells[i];
         if (!cell?.code) return <span style={{ color: 'var(--text-muted)' }}>·</span>;
@@ -151,13 +156,16 @@ function OtJustificationInner() {
     { key: 'lopDays', label: 'LOP', numeric: true, numericValue: (r) => r.lopDays },
     { key: 'weekOffDays', label: 'WO/H', numeric: true, numericValue: (r) => r.weekOffDays },
     { key: 'leaveDays', label: 'Leave', numeric: true, numericValue: (r) => r.leaveDays },
-  ], [dayCount]);
+  ], [dayCount, dayDates, isRange]);
 
   const deptColumns = useMemo<Column<DeptRow>[]>(() => [
     { key: 'department', label: 'Department', sortable: true },
     { key: 'employees', label: 'Employees', numeric: true, numericValue: (r) => r.employees },
     { key: 'otHours', label: 'OT Hours', numeric: true, numericValue: (r) => r.otHours, render: (r) => <span className="font-semibold">{r.otHours}</span> },
   ], []);
+
+  // The file follows the table as the user arranged it (Columns menu / header drag).
+  const csvUrl = arrangeExport.url(`/api/reports/attendance/ot-justification?${periodQs}&format=csv`);
 
   return (
     <div className="space-y-6">
@@ -167,16 +175,11 @@ function OtJustificationInner() {
         description="Day-wise attendance codes with approved OT hours per employee (* marks a day with OT) — the justification sheet for overtime worked."
         actions={
           <>
-            <div className="w-40">
-              <SearchableSelect value={month} options={MONTH_OPTIONS} onChange={(v) => setMonth(Number(v))} placeholder="Month" />
-            </div>
-            <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control w-24" aria-label="Year" />
+            <PeriodFilter value={period} onChange={setPeriod} />
             {tab === 'justification' && (
               <>
-                <PreviewButton source={`/api/reports/attendance/ot-justification?year=${year}&month=${month}&format=csv`} title={`OT Justification — ${month}/${year}`} fileName={`ot-justification-${year}-${month}.csv`} />
-                <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/attendance/ot-justification?year=${year}&month=${month}&format=csv`)}>
-                  Export CSV
-                </Button>
+                <PreviewButton source={xlsxPreviewSource(csvUrl, { title: `OT Justification — ${periodText}`, fileName: `ot-justification-${periodTag}.xlsx` , filters: tableFilters.active, match: exportMatch(rows, tableFilters.filtered) })} title={`OT Justification — ${periodText}`} fileName={`ot-justification-${periodTag}.xlsx`} />
+                <ExportExcelButton source={csvUrl} title={`OT Justification — ${periodText}`} fileName={`ot-justification-${periodTag}.xlsx`} variant="primary" size="sm" filters={tableFilters.active} match={exportMatch(rows, tableFilters.filtered)} />
               </>
             )}
           </>
@@ -190,10 +193,10 @@ function OtJustificationInner() {
       />
 
       {tab === 'comparison' ? (
-        <OtComparisonTab year={year} month={month} />
+        <OtComparisonTab period={period} />
       ) : (
       <>
-      <SectionCard title={`OT Justification — ${MONTH_OPTIONS[month - 1]?.label} ${year}`}>
+      <SectionCard title={`OT Justification — ${periodText}`}>
         <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
           {Object.entries(CODE_STYLE).map(([code, v]) => (
             <span key={code} className="inline-flex items-center gap-1.5">
@@ -205,7 +208,7 @@ function OtJustificationInner() {
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
-          <DataTable clientPaging zebra columns={columns} data={tableFilters.filtered} filters={tableFilters.controls} emptyMessage="No attendance data for this month." />
+          <DataTable clientPaging zebra columns={columns} data={tableFilters.filtered} filters={tableFilters.controls} emptyMessage={isRange ? "No attendance data for this period." : "No attendance data for this month."} />
         )}
       </SectionCard>
 

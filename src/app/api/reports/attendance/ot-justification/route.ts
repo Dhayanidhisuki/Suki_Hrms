@@ -1,5 +1,6 @@
 /**
  * GET /api/reports/attendance/ot-justification?year=X&month=Y
+ *     or ?period=week|day&from=&to= — the grid then has one column per day in the range.
  *
  * OT Justification Comparison (KUN "OT Justification Comparison" format):
  * per-employee day-grid of attendance codes (P, OOD, CO, CL, EL, WO, LOP…)
@@ -13,6 +14,8 @@ import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { loadPaidOtDayKeys } from '@/lib/payroll/paidOtDays';
+import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
+import { isPeriodError, isoOf, parseReportPeriod } from '@/lib/reportPeriod';
 
 /**
  * Short day codes shown in the grid (the page colours and explains them):
@@ -41,14 +44,15 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   const { searchParams } = new URL(request.url);
-  const year = parseInt(searchParams.get('year') ?? '0');
-  const month = parseInt(searchParams.get('month') ?? '0');
   const format = searchParams.get('format');
-  if (!year || !month) return NextResponse.json({ error: 'year and month are required' }, { status: 400 });
-
-  const start = new Date(Date.UTC(year, month - 1, 1));
-  const end = new Date(Date.UTC(year, month, 0));
-  const dayCount = end.getUTCDate();
+  const per = parseReportPeriod(searchParams);
+  if (isPeriodError(per)) return NextResponse.json({ error: per.error }, { status: 400 });
+  if (!per) return NextResponse.json({ error: 'year and month are required' }, { status: 400 });
+  const { year, month, start, end } = per;
+  const dayCount = per.days;
+  // One grid column per calendar day in the period (1st..last of a month, or the week / day picked).
+  const dayDates = Array.from({ length: dayCount }, (_, i) => isoOf(new Date(+start + i * 86_400_000)));
+  const dayIndex = (d: Date) => Math.round((+new Date(d) - +start) / 86_400_000) + 1;
 
   const [days, employees, leaves] = await Promise.all([
     prisma.dailyAttendance.findMany({
@@ -80,7 +84,7 @@ export async function GET(request: NextRequest) {
 
   // OT hours count only the days payroll pays OT on (approved, settled as OT,
   // OT-eligible or converted) — see paidOtDays.ts.
-  const paidOt = await loadPaidOtDayKeys(employees.map((e) => e.id), start, new Date(Date.UTC(year, month, 1)));
+  const paidOt = await loadPaidOtDayKeys(employees.map((e) => e.id), start, per.endExclusive);
 
   // employeeId → day → { code, otHours }
   const byEmp = new Map<number, Map<number, { code: string; otHours: number }>>();
@@ -89,7 +93,7 @@ export async function GET(request: NextRequest) {
     const st = d.status.toLowerCase();
     const code = st === 'leave' ? leaveOn.get(d.employeeId)?.get(new Date(d.date).toISOString().slice(0, 10)) ?? 'L' : STATUS_CODE[st] ?? d.status.slice(0, 2).toUpperCase();
     const paid = paidOt.has(`${d.employeeId}|${new Date(d.date).toISOString().slice(0, 10)}`);
-    m.set(new Date(d.date).getUTCDate(), { code, otHours: paid ? (d.otMinutesApproved ?? 0) / 60 : 0 });
+    m.set(dayIndex(d.date), { code, otHours: paid ? (d.otMinutesApproved ?? 0) / 60 : 0 });
     byEmp.set(d.employeeId, m);
   }
 
@@ -126,24 +130,27 @@ export async function GET(request: NextRequest) {
   }));
 
   if (format === 'csv') {
-    const head = [EMP_ID_LABEL, 'Employee', 'Department', ...Array.from({ length: dayCount }, (_, i) => `${i + 1}`), 'OT Hrs', 'P', 'LOP', 'WO/H', 'Leave'];
+    const head = [EMP_ID_LABEL, 'Employee', 'Department', ...dayDates.map((d) => `${Number(d.slice(8, 10))}`), 'OT Hrs', 'P', 'LOP', 'WO/H', 'Leave'];
     const body = rows.map((r) => [
       r.employeeCode, r.employeeName, r.department ?? '',
       ...r.dayCells.map((c) => (c.code ? (c.otHours ? `${c.code}(${c.otHours.toFixed(1)})` : c.code) : '')),
       r.totalOtHours, r.presentDays, r.lopDays, r.weekOffDays, r.leaveDays,
     ]);
-    return new NextResponse([head.join(','), ...body.map((r) => r.join(','))].join('\n'), {
+    // Same column order / hidden columns as the table on screen (?cols=); unchanged without it.
+    const out = arrangeTable(head, body, screenTablesFrom(searchParams), { aliases: { Department: 'Dept' } });
+    return new NextResponse([out.headers.join(','), ...out.rows.map((r) => r.join(','))].join('\n'), {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="ot_justification_${year}_${month}.csv"`,
+        'Content-Disposition': `attachment; filename="ot_justification_${per.isRange ? `${per.from}_to_${per.to}` : `${year}_${month}`}.csv"`,
         'X-Export-Count': String(rows.length),
       },
     });
   }
 
   return NextResponse.json({
-    period: { year, month, label: `${MONTH_NAMES[month - 1]} ${year}` },
+    period: { year, month, mode: per.mode, from: per.from, to: per.to, label: per.isRange ? per.label : `${MONTH_NAMES[month - 1]} ${year}` },
     dayCount,
+    dayDates,
     rows,
     departmentSummary,
     totals: { employees: rows.length, otHours: Math.round(rows.reduce((s, r) => s + r.totalOtHours, 0) * 100) / 100 },
