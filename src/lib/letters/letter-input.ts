@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { LETTER_TYPES, type LetterFields } from './generate-letter';
 import { employeeLetterSources, formatAadhaar, oneLineAddress } from './employee-letter-sources';
+import type { MatchContext } from '@/lib/doc-templates/content';
 
 export const letterInputSchema = z.object({
   letterType: z.enum(LETTER_TYPES),
@@ -36,6 +37,13 @@ export type LetterInput = z.infer<typeof letterInputSchema>;
 /** Values edited on the letter screen ({{placeholder}} templates), plus a logo for this download only. */
 export const templateEditSchema = z.object({
   values: z.record(z.string(), z.string().max(2000)).optional(),
+  /** This letter's own wording (published Document Template), by section — not saved to the template. */
+  wording: z
+    .object({
+      greeting: z.string().max(200).optional(),
+      sections: z.array(z.object({ id: z.string().max(40), body: z.string().max(20_000) })).max(40),
+    })
+    .optional(),
   logoDataUrl: z.string().max(3_000_000).nullable().optional(),
 });
 
@@ -54,6 +62,8 @@ export async function buildLetterFields(
   let reportingManager: string | undefined;
   let joinDate = input.joinDate;
   let sourceValues: Record<string, string> | undefined;
+  // Who the letter is for, for the template's per-designation wording.
+  let match: MatchContext = {};
 
   if (input.employeeId) {
     const emp = await prisma.employee.findFirst({
@@ -69,7 +79,12 @@ export async function buildLetterFields(
     });
     if (!emp) return { ok: false, status: 404, error: 'Employee not found' };
     personName = `${emp.firstName} ${emp.lastName}`.trim();
-    employeeCode = emp.oldEmployeeCode ?? undefined;
+    // The code people know them by: the old (legacy) code when set, else the system code.
+    employeeCode = emp.oldEmployeeCode?.trim() || emp.employeeCode;
+    const job = emp.jobInfos[0];
+    match = job
+      ? { designationId: job.designationId, gradeId: job.gradeId, departmentId: job.departmentId, employeeTypeId: job.employeeTypeId, unitId: job.unitId }
+      : {};
     designation = emp.jobInfos[0]?.designation?.name;
     department = emp.jobInfos[0]?.department?.name;
     if (emp.reportingManager) reportingManager = `${emp.reportingManager.firstName} ${emp.reportingManager.lastName ?? ''}`.trim();
@@ -83,8 +98,9 @@ export async function buildLetterFields(
   } else if (input.candidateId) {
     // Pipeline candidates are not company-scoped in the schema; the caller's
     // company is the issuing company (letterhead, numbering, document store).
+    // Older candidates carry no company; one that does must be the issuing company's.
     const cand = await prisma.candidate.findFirst({
-      where: { id: input.candidateId, deletedAt: null },
+      where: { id: input.candidateId, deletedAt: null, OR: [{ companyId }, { companyId: null }] },
       include: {
         department: { select: { name: true } },
         designation: { select: { name: true } },
@@ -95,6 +111,12 @@ export async function buildLetterFields(
     if (!cand) return { ok: false, status: 404, error: 'Candidate not found' };
     personName = `${cand.title ? `${cand.title} ` : ''}${cand.firstName} ${cand.lastName}`.trim();
     employeeCode = cand.applicationNo;
+    const offer = await prisma.offerLetter.findFirst({
+      where: { candidateId: cand.id },
+      orderBy: { id: 'desc' },
+      select: { employmentType: true, unitId: true },
+    });
+    match = { designationId: cand.designationId, departmentId: cand.departmentId, employmentType: offer?.employmentType ?? null, unitId: offer?.unitId ?? null };
     designation = cand.designation?.name ?? undefined;
     department = cand.department?.name ?? undefined;
     // Template values (address, Aadhaar, father's name) from the candidate's
@@ -142,6 +164,7 @@ export async function buildLetterFields(
       internshipPeriod: input.internshipPeriod,
       reportingManager,
       sourceValues,
+      match,
     },
   };
 }

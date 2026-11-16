@@ -190,6 +190,7 @@ export async function notify(companyId: number, eventCode: string, ctx: Platform
     moduleCode: ctx.moduleCode ?? event.moduleCode,
     sourceEntityType: ctx.sourceEntityType ?? null,
     sourceEntityId: ctx.sourceEntityId ?? null,
+    subjectEmployeeId: ctx.subjectEmpId ?? null,
     priority,
     queuedAt: now,
     expiresAt,

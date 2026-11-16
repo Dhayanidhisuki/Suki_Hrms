@@ -13,11 +13,13 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf
 import { prisma } from '@/lib/prisma';
 import type { PlatformActor } from '@/lib/platform/contracts';
 import { ensureDocumentType, indexGeneratedPdf } from '@/lib/platform/document/index-document';
-import { formatKunMonth, readKunLogoBytes } from '@/lib/fnf/kun-statement';
+import { formatKunMonth } from '@/lib/fnf/kun-statement';
 import { stampDeterministicMetadata } from '@/lib/pdf-metadata';
-import { ACCENT, wrapToWidth } from '@/lib/letter-template';
+import { ACCENT, embedCompanyLogo, pdfSafe, wrapToWidth } from '@/lib/letter-template';
+import { loadFormView } from '@/lib/doc-templates/templates';
+import type { FormSettings } from '@/lib/doc-templates/form-settings';
 import { amountInWordsInr } from '@/lib/fnf/amount-in-words';
-import { getPayslipData, type PayslipData as ReportPayslipData } from '@/lib/payslipReport';
+import { PUBLISHED_RUN_STATUSES, getPayslipData, type PayslipData as ReportPayslipData } from '@/lib/payslipReport';
 import { fillTemplateFormFields, hasTemplateFormFields, loadTemplateWithLayout } from '@/lib/document-templates';
 import { expandLayout } from '@/lib/document-template-layout';
 import { fillDocumentTemplate } from '@/lib/document-template-fill';
@@ -62,6 +64,8 @@ export type PayslipLine = { name: string; amount: number };
 export type PayslipEarningLine = { name: string; actual: number | null; amount: number };
 
 export type PayslipData = {
+  /** The payroll run's status; anything but APPROVED / LOCKED prints marked DRAFT. */
+  runStatus?: string;
   companyId: number;
   companyName: string;
   companyAddress: string;
@@ -102,6 +106,7 @@ export type PayslipData = {
  */
 export function renderDataFromReport(d: ReportPayslipData): PayslipData {
   return {
+    runStatus: d.runStatus,
     companyId: d.companyId,
     companyName: d.companyName,
     companyAddress: d.companyAddress ?? '',
@@ -311,7 +316,30 @@ function payslipSourceValues(d: PayslipData, lomMinutes = 0): Record<string, str
   };
 }
 
-export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array> {
+/**
+ * The payslip PDF. A payslip from a run that isn't approved or locked yet is
+ * marked "DRAFT — payroll not approved" on every page, so a pre-approval copy
+ * HR prints can never pass for the final one.
+ */
+export async function generatePayslipPdf(data: PayslipData, opts: { settings?: FormSettings | null } = {}): Promise<Uint8Array> {
+  const pdf = await renderPayslipPdf(data, opts);
+  if (!data.runStatus || PUBLISHED_RUN_STATUSES.includes(data.runStatus)) return pdf;
+  try {
+    const doc = await PDFDocument.load(pdf);
+    const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    const text = `DRAFT — payroll not approved (${data.runStatus})`;
+    for (const page of doc.getPages()) {
+      const { width, height } = page.getSize();
+      const size = 11;
+      page.drawText(text, { x: (width - bold.widthOfTextAtSize(text, size)) / 2, y: height - 18, size, font: bold, color: rgb(0.8, 0.1, 0.1) });
+    }
+    return doc.save();
+  } catch {
+    return pdf;
+  }
+}
+
+async function renderPayslipPdf(data: PayslipData, opts: { settings?: FormSettings | null } = {}): Promise<Uint8Array> {
   // The company's own payslip design with fields (Admin → Document Templates),
   // filled; null = none uploaded → the layouts below.
   const filled = await fillDocumentTemplate(data.companyId, 'PAYSLIP', payslipSourceValues(data, await lomMinutesFor(data)), {
@@ -351,8 +379,7 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
   }
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const logoBytes = usingTemplate ? null : await readKunLogoBytes();
-  const logoImg = logoBytes ? await doc.embedPng(logoBytes) : null;
+  const logoImg = usingTemplate ? null : await embedCompanyLogo(doc, data.companyId);
 
   // Anchored to the pay period so identical payslip data always produces
   // identical bytes — see pdf-metadata.ts for why this matters.
@@ -392,6 +419,11 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
     return doc.save({ useObjectStreams: false });
   }
 
+  // The company's form settings (Document Templates → Payslip): title, labels,
+  // hidden rows, note, footer note — the built-in layout below only.
+  const v = await loadFormView(data.companyId, 'PAYSLIP', opts.settings);
+  const T = v.label;
+
   let y = 812;
 
   // ── Header ────────────────────────────────────────────────────────────────
@@ -406,7 +438,7 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
     page.drawText(data.companyAddress, { x: L + 8, y: y - 32, size: 8, font, color: MUTED });
     if (contactLine) right(page, font, contactLine, R - 8, y - 32, 8, MUTED);
     // The Factories Act heading the client's own payslip carries.
-    page.drawText('PAYSLIP / TIME CARD AS PER RULE 103-B', { x: L + 8, y: y - 46, size: 10, font: bold, color: BLACK });
+    page.drawText(pdfSafe(v.title('PAYSLIP / TIME CARD AS PER RULE 103-B')), { x: L + 8, y: y - 46, size: 10, font: bold, color: BLACK });
     right(page, bold, `FOR THE MONTH ${formatKunMonth(data.year, data.month).toUpperCase()}`, R - 8, y - 46, 10);
     page.drawLine({ start: { x: L, y: y - hHeader }, end: { x: R, y: y - hHeader }, thickness: 1, color: ACCENT });
     if (logoImg) {
@@ -423,19 +455,29 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
   y -= hHeader;
 
   // ── Employee / attendance grid ────────────────────────────────────────────
-  const info: Array<[string, string, string, string]> = [
-    ['Name', data.employeeName, 'Working days', String(data.totalWorkingDays)],
-    ['Emp ID', data.employeeCode, 'Pay days', String(data.payableDays)],
-    ['UAN No', data.uanNumber ?? '—', 'LOP days', String(data.lopDays)],
-    ['ESI No', data.esiNumber ?? '—', 'Designation', data.designation ?? '—'],
-    ['Father Name', data.fatherName ?? '—', 'Department', data.department ?? '—'],
-  ];
-  for (const [l1, v1, l2, v2] of info) {
+  // Two columns, each without the rows the company hid; the rows close up.
+  const leftCol: [string, string][] = ([
+    ['Name', data.employeeName],
+    ['Emp ID', data.employeeCode],
+    ['UAN No', data.uanNumber ?? '—'],
+    ['ESI No', data.esiNumber ?? '—'],
+    ['Father Name', data.fatherName ?? '—'],
+  ] as [string, string][]).filter(([l]) => v.shows(l));
+  const rightCol: [string, string][] = ([
+    ['Working days', String(data.totalWorkingDays)],
+    ['Pay days', String(data.payableDays)],
+    ['LOP days', String(data.lopDays)],
+    ['Designation', data.designation ?? '—'],
+    ['Department', data.department ?? '—'],
+  ] as [string, string][]).filter(([l]) => v.shows(l));
+  for (let i = 0; i < Math.max(leftCol.length, rightCol.length); i++) {
+    const [l1, v1] = leftCol[i] ?? ['', ''];
+    const [l2, v2] = rightCol[i] ?? ['', ''];
     page.drawRectangle({ x: L, y: y - 15, width: R - L, height: 15, borderColor: LINE, borderWidth: 0.6 });
-    page.drawText(l1, { x: L + 4, y: y - 11, size: 8, font, color: MUTED });
-    page.drawText(clipped(bold, v1, 8, 150), { x: L + 110, y: y - 11, size: 8, font: bold, color: BLACK });
-    page.drawText(l2, { x: MID + 30, y: y - 11, size: 8, font, color: MUTED });
-    right(page, bold, clipped(bold, v2, 8, 120), R - 6, y - 11, 8);
+    if (l1) page.drawText(pdfSafe(T(l1)), { x: L + 4, y: y - 11, size: 8, font, color: MUTED });
+    if (l1) page.drawText(clipped(bold, v1, 8, 150), { x: L + 110, y: y - 11, size: 8, font: bold, color: BLACK });
+    if (l2) page.drawText(pdfSafe(T(l2)), { x: MID + 30, y: y - 11, size: 8, font, color: MUTED });
+    if (l2) right(page, bold, clipped(bold, v2, 8, 120), R - 6, y - 11, 8);
     y -= 15;
   }
 
@@ -449,16 +491,17 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
   const eActX = L + 118; // "Actual" right edge
   const eErnX = MID - 6; // "Earnings" right edge
   page.drawRectangle({ x: L, y: y - bandH, width: MID - L, height: bandH, color: GRAY, borderColor: LINE, borderWidth: 0.6 });
-  page.drawText('Earnings', { x: L + 6, y: y - 12, size: 9, font: bold, color: BLACK });
-  right(page, bold, 'Actual (Rs)', eActX, y - 12, 8.5);
-  right(page, bold, 'Earnings (Rs)', eErnX, y - 12, 8.5);
+  const showActual = v.shows('Actual (Rs)');
+  page.drawText(pdfSafe(T('Earnings')), { x: L + 6, y: y - 12, size: 9, font: bold, color: BLACK });
+  if (showActual) right(page, bold, pdfSafe(T('Actual (Rs)')), eActX, y - 12, 8.5);
+  right(page, bold, pdfSafe(T('Earnings (Rs)')), eErnX, y - 12, 8.5);
   page.drawRectangle({ x: MID, y: y - bandH, width: R - MID, height: bandH, color: GRAY, borderColor: LINE, borderWidth: 0.6 });
-  page.drawText('Deductions', { x: MID + 6, y: y - 12, size: 9, font: bold, color: BLACK });
-  right(page, bold, 'Amount', R - 6, y - 12, 9);
+  page.drawText(pdfSafe(T('Deductions')), { x: MID + 6, y: y - 12, size: 9, font: bold, color: BLACK });
+  right(page, bold, pdfSafe(T('Amount')), R - 6, y - 12, 9);
   y -= bandH;
 
   // Leave-in-credit rows ride under the deductions, aligned with them.
-  const leaveRows = data.leaveBalances.length ? 1 + data.leaveBalances.length : 0;
+  const leaveRows = data.leaveBalances.length && v.shows('Leave In Credit') ? 1 + data.leaveBalances.length : 0;
   const dedRows = data.deductions.length + leaveRows;
   const rows = Math.max(data.earnings.length, dedRows);
   const rowH = 14;
@@ -468,7 +511,9 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
     const e = data.earnings[i];
     if (e) {
       page.drawText(clipped(font, e.name, 8, 110), { x: L + 6, y: y - 10, size: 8, font, color: BLACK });
-      if (e.actual !== null) right(page, font, money(e.actual), eActX, y - 10, 8);
+      if (!showActual) {
+        // the company hid the fixed-structure column
+      } else if (e.actual !== null) right(page, font, money(e.actual), eActX, y - 10, 8);
       else page.drawText('—', { x: eActX - 8, y: y - 10, size: 8, font, color: MUTED });
       right(page, font, money(e.amount), eErnX, y - 10, 8);
     }
@@ -477,7 +522,7 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
       page.drawText(clipped(font, d.name, 8, 150), { x: MID + 6, y: y - 10, size: 8, font, color: BLACK });
       right(page, font, money(d.amount), R - 6, y - 10, 8);
     } else if (i === data.deductions.length && leaveRows) {
-      page.drawText('Leave In Credit', { x: MID + 6, y: y - 10, size: 8, font: bold, color: BLACK });
+      page.drawText(pdfSafe(T('Leave In Credit')), { x: MID + 6, y: y - 10, size: 8, font: bold, color: BLACK });
       const first = data.leaveBalances[0];
       right(page, font, first ? `${first.label} ${first.days}` : '', R - 6, y - 10, 8);
     } else if (i > data.deductions.length && leaveRows && i - data.deductions.length - 1 < data.leaveBalances.length) {
@@ -489,26 +534,37 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
 
   // ── Totals ────────────────────────────────────────────────────────────────
   page.drawRectangle({ x: L, y: y - bandH, width: MID - L, height: bandH, color: GRAY, borderColor: LINE, borderWidth: 0.6 });
-  page.drawText('Total', { x: L + 6, y: y - 12, size: 9, font: bold, color: BLACK });
-  right(page, bold, money(data.fixedGross), eActX, y - 12, 8.5);
+  page.drawText(pdfSafe(T('Total')), { x: L + 6, y: y - 12, size: 9, font: bold, color: BLACK });
+  if (showActual) right(page, bold, money(data.fixedGross), eActX, y - 12, 8.5);
   right(page, bold, money(data.grossEarnings), eErnX, y - 12, 8.5);
   page.drawRectangle({ x: MID, y: y - bandH, width: R - MID, height: bandH, color: GRAY, borderColor: LINE, borderWidth: 0.6 });
-  page.drawText('Total Deductions', { x: MID + 6, y: y - 12, size: 9, font: bold, color: BLACK });
+  page.drawText(pdfSafe(T('Total Deductions')), { x: MID + 6, y: y - 12, size: 9, font: bold, color: BLACK });
   right(page, bold, money(data.totalDeductions), R - 6, y - 12, 9);
   y -= bandH;
 
   y -= 12;
   const netH = 22;
   page.drawRectangle({ x: L, y: y - netH, width: R - L, height: netH, color: WHITE, borderColor: LINE, borderWidth: 0.8 });
-  page.drawText('Net Salary', { x: L + 8, y: y - 15, size: 11, font: bold, color: BLACK });
+  page.drawText(pdfSafe(T('Net Salary')), { x: L + 8, y: y - 15, size: 11, font: bold, color: BLACK });
   right(page, bold, money(data.netSalary), R - 8, y - 15, 12);
   y -= netH;
 
   y -= 14;
-  page.drawText('Amount in words:', { x: L, y, size: 8, font, color: MUTED });
-  for (const line of wrapToWidth(font, amountInWordsInr(data.netSalary), 8.5, R - L - 74)) {
-    page.drawText(line, { x: L + 74, y, size: 8.5, font: bold, color: BLACK });
-    y -= 11;
+  if (v.shows('Amount in words:')) {
+    page.drawText(pdfSafe(T('Amount in words:')), { x: L, y, size: 8, font, color: MUTED });
+    for (const line of wrapToWidth(font, amountInWordsInr(data.netSalary), 8.5, R - L - 74)) {
+      page.drawText(line, { x: L + 74, y, size: 8.5, font: bold, color: BLACK });
+      y -= 11;
+    }
+  }
+  // The company's own note, above the sign-off.
+  if (v.note && !usingTemplate) {
+    y -= 6;
+    for (const line of wrapToWidth(font, v.note, 8, R - L).slice(0, 4)) {
+      if (y < 100) break;
+      page.drawText(line, { x: L, y, size: 8, font, color: BLACK });
+      y -= 10;
+    }
   }
 
   // ── Footer: the acknowledgement + seal/signature block the client's payslip
@@ -516,10 +572,11 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
   // admin's own sign-off design.
   if (!usingTemplate) {
     page.drawLine({ start: { x: L, y: 92 }, end: { x: R, y: 92 }, thickness: 0.4, color: LINE });
-    page.drawText('Received payment as per Form 25B', { x: L, y: 80, size: 8, font: bold, color: BLACK });
-    page.drawText('Seal Of the Company', { x: L + 180, y: 64, size: 8, font, color: MUTED });
-    right(page, font, 'Signature Of Employee', R - 8, 64, 8, MUTED);
-    page.drawText('This is a computer-generated payslip and does not require a signature.', { x: L, y: 48, size: 7.5, font, color: MUTED });
+    if (v.shows('Received payment as per Form 25B')) page.drawText(pdfSafe(T('Received payment as per Form 25B')), { x: L, y: 80, size: 8, font: bold, color: BLACK });
+    if (v.shows('Seal Of the Company')) page.drawText(pdfSafe(T('Seal Of the Company')), { x: L + 180, y: 64, size: 8, font, color: MUTED });
+    if (v.shows('Signature Of Employee')) right(page, font, pdfSafe(T('Signature Of Employee')), R - 8, 64, 8, MUTED);
+    const footer = v.footerNote || 'This is a computer-generated payslip and does not require a signature.';
+    page.drawText(wrapToWidth(font, footer, 7.5, R - L)[0] ?? '', { x: L, y: 48, size: 7.5, font, color: MUTED });
   }
 
   return doc.save();

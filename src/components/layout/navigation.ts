@@ -293,7 +293,6 @@ export const navigation: NavModule[] = [
           // (one place for every mail). The old Email Templates page stays
           // reachable by URL and its saved wording is still used until the
           // company saves its own on the new page.
-          { label: "Offer Letter Templates", href: "/masters/offer-templates", ready: true },
         ],
       },
       {
@@ -311,6 +310,7 @@ export const navigation: NavModule[] = [
         label: "Communication",
         items: [
           { label: "Mail Templates", href: "/masters/mail-templates", ready: true },
+          { label: "Document Templates", href: "/masters/document-templates", ready: true },
         ],
       },
       {
@@ -1017,7 +1017,7 @@ export const navigation: NavModule[] = [
           { label: "Branch Configuration", short: "Branch Config", href: "/admin/branch-configuration", ready: true },
           { label: "Salary Logic", href: "/admin/salary-logic", ready: true },
           { label: "Organization Chart", short: "Org Chart", href: "/admin/organization-chart", ready: true },
-          { label: "Document Templates", short: "Templates", href: "/admin/document-templates", ready: true },
+          // Document Templates moved to Masters → Communication → Document Templates (/admin/document-templates redirects there).
         ],
       },
       {

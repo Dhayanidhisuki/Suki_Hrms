@@ -18,6 +18,9 @@ import {
   prepareChrome,
   wrapToWidth,
 } from '@/lib/letter-template';
+import { applyRefPrefix } from '@/lib/doc-templates/branding';
+import type { MatchContext } from '@/lib/doc-templates/content';
+import { publishedLetterTemplate, renderLetterFromTemplate, wordingFor, type LetterWording } from '@/lib/doc-templates/templates';
 import { activePlaceholderTemplate, loadCompanyLogo, prefillValues, renderPlaceholderLetter } from './letter-template-fill';
 import type { LogoInput } from '@/lib/document-placeholders';
 
@@ -61,6 +64,8 @@ function formatDate(d: Date): string {
 }
 
 export type LetterFields = {
+  /** The issuing company — its Document Branding prints the letterhead. */
+  companyId?: number;
   companyName: string;
   /** From the Company record via loadCompanyProfile(); blank prints no address line. */
   companyAddress?: string | null;
@@ -91,6 +96,8 @@ export type LetterFields = {
   workLocation?: string;
   offerValidUntil?: Date;
   extraLines?: string[];
+  /** Who the letter is for — matched against a template's per-designation wording. */
+  match?: MatchContext;
   /** Employee-master values for the person.* / salary.* template sources (employee-letter-sources.ts). */
   sourceValues?: Record<string, string>;
 };
@@ -120,7 +127,8 @@ export async function allocateLetterRef(companyId: number, letterType: LetterTyp
     create: { companyId, letterType, year, lastNumber: 1 },
     update: { lastNumber: { increment: 1 } },
   });
-  return `${spec.prefix}/${year}/${String(seq.lastNumber).padStart(4, '0')}`;
+  const branding = await prisma.documentBranding.findUnique({ where: { companyId }, select: { refPrefix: true } }).catch(() => null);
+  return `${applyRefPrefix(spec.prefix, branding?.refPrefix)}/${year}/${String(seq.lastNumber).padStart(4, '0')}`;
 }
 
 export async function generateLetterPdf(
@@ -139,7 +147,7 @@ export async function generateLetterPdf(
     title: `${title} — ${referenceNo}`,
   });
   const page = doc.addPage([PAGE.width, PAGE.height]);
-  const chrome = await prepareChrome(doc);
+  const chrome = await prepareChrome(doc, fields.companyId);
   const bodyWidth = M.right - M.left;
 
   let y = drawLetterhead(page, chrome, {
@@ -323,7 +331,7 @@ export async function issueHrLetter(input: {
    * {{placeholder}} template for this letter type; a logo here replaces the
    * company logo for this one letter.
    */
-  templateEdits?: { values?: Record<string, string>; logo?: LogoInput | null };
+  templateEdits?: { values?: Record<string, string>; logo?: LogoInput | null; wording?: LetterWording };
   /**
    * Use this reference instead of allocating one — the recruitment offer /
    * appointment rows already carry their own HRM/OFL / KAPLHR/Appt number,
@@ -348,16 +356,34 @@ export async function issueHrLetter(input: {
   const profile = await loadCompanyProfile(input.companyId);
   const fields: LetterFields = {
     ...input.fields,
+    companyId: input.companyId,
     companyName: profile?.name ?? input.fields.companyName,
     companyAddress: profile?.address ?? input.fields.companyAddress ?? null,
     companyPhone: profile?.phone ?? null,
     companyEmail: profile?.email ?? null,
   };
-  // The company's {{placeholder}} template when one is uploaded, else the built-in layout.
-  const template = await activePlaceholderTemplate(input.companyId, input.letterType);
+  // Which layout prints the letter, in order: the company's published Document
+  // Template (Masters → Communication → Document Templates), its uploaded
+  // {{placeholder}} PDF, else the built-in layout.
+  const editable = await publishedLetterTemplate(input.companyId, input.letterType);
+  const template = editable ? null : await activePlaceholderTemplate(input.companyId, input.letterType);
   let pdf: Uint8Array;
   let valuesJson: string | null = null;
-  if (template) {
+  // A published template's printed wording (one-off edits included) for the register copy.
+  let templateText: string | null = null;
+  if (editable) {
+    const rendered = await renderLetterFromTemplate({
+      companyId: input.companyId,
+      docType: input.letterType,
+      content: wordingFor(editable.content, fields.match ?? {}, input.templateEdits?.wording),
+      letter: fields,
+      referenceNo,
+      mode: 'issue',
+    });
+    pdf = rendered.pdf;
+    templateText = rendered.text;
+    valuesJson = JSON.stringify({ documentTemplateId: editable.id, versionNo: editable.versionNo, variants: rendered.variants, values: rendered.values });
+  } else if (template) {
     const rendered = await renderPlaceholderLetter({
       templateFilePath: template.row.filePath,
       fields: template.fields,
@@ -431,7 +457,8 @@ export async function issueHrLetter(input: {
       purpose: input.purpose ?? input.fields.purpose ?? null,
       // Same type-keyed dispatch as the PDF, so the register snapshot can
       // never describe a different letter from the one that was issued.
-      bodySnapshot: letterBody(spec.title, fields, input.letterType).filter(Boolean).join('\n'),
+      // A published Document Template's letter records the wording it actually printed.
+      bodySnapshot: templateText || letterBody(spec.title, fields, input.letterType).filter(Boolean).join('\n'),
       platformDocumentId,
       issuedByUserId: input.actor.userId,
       valuesJson,

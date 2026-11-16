@@ -7,6 +7,8 @@
  * can sit under it later and a sample can be rendered without a payroll run.
  */
 
+import { formSettings } from '@/lib/doc-templates/templates';
+import type { FormSettings } from '@/lib/doc-templates/form-settings';
 import { PDFDocument } from 'pdf-lib';
 import {
   INK,
@@ -48,7 +50,7 @@ export type BankLetterFields = {
 
 const COL = { code: 56, name: 118, account: 268, ifsc: 396, net: 470, end: 539 };
 
-export async function generateBankLetterPdf(fields: BankLetterFields): Promise<Uint8Array> {
+export async function generateBankLetterPdf(fields: BankLetterFields, opts: { settings?: FormSettings | null } = {}): Promise<Uint8Array> {
   if (fields.companyId) {
     const filled = await fillDocumentTemplate(
       fields.companyId,
@@ -71,7 +73,9 @@ export async function generateBankLetterPdf(fields: BankLetterFields): Promise<U
   const doc = await PDFDocument.create();
   stampDeterministicMetadata(doc, { title: `Bank Salary Letter — ${fields.month}` });
   const page = doc.addPage([PAGE.width, PAGE.height]);
-  const chrome = await prepareChrome(doc);
+  const chrome = await prepareChrome(doc, fields.companyId);
+  // Title and footer note from Document Templates → Bank salary letter settings, when set.
+  const settings = opts.settings ?? (await formSettings(fields.companyId, 'BANK_LETTER'));
   const { font, bold } = chrome;
 
   let y = drawLetterhead(page, chrome, {
@@ -79,7 +83,7 @@ export async function generateBankLetterPdf(fields: BankLetterFields): Promise<U
     companyAddress: fields.companyAddress,
     companyPhone: fields.companyPhone,
     companyEmail: fields.companyEmail,
-    title: 'Salary Credit Request',
+    title: settings.title || 'Salary Credit Request',
     date: fields.date,
   });
 
@@ -151,6 +155,6 @@ export async function generateBankLetterPdf(fields: BankLetterFields): Promise<U
   y -= th + 16;
 
   page.drawText('Kindly do the needful and confirm the credit.', { x: M.left, y, size: 10, font, color: INK });
-  drawSignature(page, chrome, y - 22, { companyName: fields.companyName });
+  drawSignature(page, chrome, y - 22, { companyName: fields.companyName, note: settings.footerNote || undefined });
   return doc.save({ useObjectStreams: false });
 }

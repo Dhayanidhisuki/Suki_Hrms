@@ -3867,6 +3867,18 @@ model PayrollLine {
   status     String  @default("OK") @db.NVarChar(20)
   holdReason String? @db.NVarChar(500)
 
+  // What the payslip prints that the masters keep no history of, captured when
+  // the run is approved and again when it is locked (src/lib/payroll/payslip-facts.ts),
+  // so reprinting an old month shows that month's bank account and leave
+  // balances, not today's. Null on runs approved before 2026-11-16 → live values.
+  // bankAccountEnc is AES-GCM ciphertext under its own "pslip:v1:" prefix, so the
+  // shared client's decrypt-on-read leaves it alone and the payroll-line APIs that
+  // return whole rows never carry the number; only the payslip decrypts it.
+  bankAccountEnc   String?   @db.NVarChar(255)
+  bankName         String?   @db.NVarChar(100)
+  leaveBalanceJson String?   @db.NVarChar(500) // [{"label":"CL","days":6}, …]
+  factsCapturedAt  DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -5986,6 +5998,9 @@ model NotificationDelivery {
   moduleCode             String?   @db.NVarChar(4)
   sourceEntityType       String?   @db.NVarChar(40)
   sourceEntityId         Int?
+  // The employee the event is about (ctx.subjectEmpId) — so a mail attaches that
+  // person's own documents only when it goes to them (Document Templates → Used in mails).
+  subjectEmployeeId      Int?
   templateId             Int?
   templateVersionNo      Int?
   language               String?   @db.NVarChar(5)
@@ -9956,6 +9971,94 @@ model BankMailDispatch {
 
   @@index([companyId, payrollRunId])
   @@map("BankMailDispatch")
+}
+
+// The letterhead every generated document prints, per company — logo, name and
+// address block, accent colour, signatory, signature and seal, footer, the
+// reference-number prefix and an optional letterhead background (the
+// company's own artwork, PDF or image). Set in Masters → Communication →
+// Document Templates. Every field is optional: an empty one falls back to
+// MailBranding, then to the Company record (src/lib/doc-templates/branding.ts).
+model DocumentBranding {
+  id                 Int      @id @default(autoincrement())
+  companyId          Int      @unique
+  logoFilePath       String?  @db.NVarChar(500) // null → mail logo → company logo → company name as text
+  showLogo           Boolean  @default(true)
+  accentColor        String?  @db.NVarChar(9)
+  headerName         String?  @db.NVarChar(150)
+  headerAddress      String?  @db.NVarChar(500)
+  headerPhone        String?  @db.NVarChar(30)
+  headerEmail        String?  @db.NVarChar(120)
+  website            String?  @db.NVarChar(120)
+  cin                String?  @db.NVarChar(40)
+  signatoryName      String?  @db.NVarChar(100)
+  signatoryTitle     String?  @db.NVarChar(100) // "Authorised Signatory" when empty
+  signatureFilePath  String?  @db.NVarChar(500)
+  sealFilePath       String?  @db.NVarChar(500)
+  footerNote         String?  @db.NVarChar(300)
+  showFooter         Boolean  @default(true)
+  // Replaces the first part of letter reference numbers ("KAPLHR" in
+  // KAPLHR/Appt/2026/0001); null keeps the built-in prefixes.
+  refPrefix          String?  @db.NVarChar(30)
+  // Letterhead artwork drawn behind every page (PDF page 1, PNG or JPG). The
+  // body keeps clear of the top/bottom bands, in points.
+  letterheadFilePath String?  @db.NVarChar(500)
+  letterheadTopPt    Int?
+  letterheadBottomPt Int?
+  updatedByUserId    Int?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@map("DocumentBranding")
+}
+
+// A company's editable document template — the wording of a letter (sections,
+// placeholders, per-designation variants) or the settings of a form (which
+// fields show, labels, notes). Versioned: a published version is never edited;
+// editing creates a Draft, publishing it closes the previous version
+// (effectiveTo) so a re-issued document can name the version it used.
+// No published row for (companyId, docType) → the uploaded PDF
+// (DocumentTemplateFile) if any, else the built-in layout.
+// contentJson shape: src/lib/doc-templates/content.ts.
+model DocumentTemplate {
+  id                Int       @id @default(autoincrement())
+  companyId         Int
+  docType           String    @db.NVarChar(40) // DOC_TEMPLATE_TYPES code
+  versionNo         Int       @default(1)
+  status            String    @default("Draft") @db.NVarChar(12) // Draft | Published | Archived
+  title             String    @db.NVarChar(150)
+  contentJson       String    @db.NVarChar(Max)
+  sourceFileName    String?   @db.NVarChar(200) // the .docx / PDF it was imported from
+  effectiveFrom     DateTime?
+  effectiveTo       DateTime?
+  publishedAt       DateTime?
+  publishedByUserId Int?
+  updatedByUserId   Int?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([companyId, docType, versionNo])
+  @@index([companyId, docType, status])
+  @@map("DocumentTemplate")
+}
+
+// Which documents a mail trigger attaches (Masters → Mail Templates and
+// Document Templates → Used in mails). triggerCode is a MailTemplate trigger
+// or a notification event code. onFailure: BLOCK = don't send the mail when a
+// document can't be made; SEND = send without it and record that.
+model MailAttachmentRule {
+  id              Int      @id @default(autoincrement())
+  companyId       Int
+  triggerCode     String   @db.NVarChar(60)
+  docTypes        String   @db.NVarChar(300) // comma list of docType codes
+  onFailure       String   @default("BLOCK") @db.NVarChar(10)
+  isEnabled       Boolean  @default(true)
+  updatedByUserId Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([companyId, triggerCode])
+  @@map("MailAttachmentRule")
 }
 
 // The look of every outgoing email, per company: the logo in the header, the

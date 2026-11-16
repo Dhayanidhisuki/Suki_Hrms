@@ -6,6 +6,15 @@ import { calendarDaysInMonth } from '@/lib/fnf/rules';
 import { formatServicePeriod, parseFreezeJson } from '@/lib/fnf/presentation';
 import { fnfInclude } from '@/lib/fnf/include';
 import { loadCompanyProfile } from '@/lib/company-profile';
+import { PUBLISHED_RUN_STATUSES } from '@/lib/payslipReport';
+import { getDocBrand } from '@/lib/doc-templates/branding';
+
+/** The company's document logo as a data: URL for the on-screen statement, '' when it has none. */
+async function brandLogoDataUrl(companyId: number): Promise<string> {
+  const brand = await getDocBrand(companyId).catch(() => null);
+  if (!brand?.logo) return '';
+  return `data:image/${brand.logo.type === 'jpg' ? 'jpeg' : 'png'};base64,${Buffer.from(brand.logo.bytes).toString('base64')}`;
+}
 
 export const KUN_LOGO_PUBLIC = '/branding/kun-logo.png';
 
@@ -182,7 +191,8 @@ export async function loadKunFnfStatement(settlementId: number): Promise<KunFnfS
     ? await prisma.payrollLine.findFirst({
         where: {
           employeeId: s.employeeId,
-          payrollRun: { companyId: s.companyId, year: last.year, month: last.month },
+          // Only an approved / locked run's figures — never a draft calculation.
+          payrollRun: { companyId: s.companyId, year: last.year, month: last.month, status: { in: PUBLISHED_RUN_STATUSES } },
         },
         include: { components: { include: { salaryComponent: true } } },
       })
@@ -222,26 +232,38 @@ export async function loadKunFnfStatement(settlementId: number): Promise<KunFnfS
           : null,
   }));
 
+  // Deductions from the payroll line, built the way the payslip builds them, so
+  // they add up to that month's net pay: PF, ESI, PT and TDS are their own
+  // fields; everything else (health insurance, LWF, LIC, LOM, canteen, other
+  // components) sits inside otherDeductionsTotal and is itemised from it.
   const canteen = (payrollLine?.components ?? [])
     .filter((c) => /CANTEEN/.test(`${c.salaryComponent.code} ${c.salaryComponent.name}`.toUpperCase()))
     .reduce((sumV, c) => sumV + Number(c.amount), 0);
   const noticeDeduction = Number(s.noticePay) < 0 ? Math.abs(Number(s.noticePay)) : 0;
-  const medicalIns = Number(payrollLine?.healthInsurance ?? 0);
   const epf = Number(payrollLine?.pfEmployee ?? 0);
+  const esi = Number(payrollLine?.esiEmployee ?? 0);
   const pt = Number(payrollLine?.professionalTax ?? 0);
-  const othersDed = Math.max(
-    0,
-    Number(payrollLine?.otherDeductionsTotal ?? 0) - canteen + Number(payrollLine?.lomAmount ?? 0),
-  );
+  const tds = Number(payrollLine?.tds ?? 0);
+  const medicalIns = Number(payrollLine?.healthInsurance ?? 0);
+  const lwf = Number(payrollLine?.lwfAmount ?? 0);
+  const lic = Number(payrollLine?.licAmount ?? 0);
+  const lom = Number(payrollLine?.lomAmount ?? 0);
+  const othersDed = Math.max(0, Number(payrollLine?.otherDeductionsTotal ?? 0) - medicalIns - lwf - lic - lom - canteen);
 
-  const dash0 = (n: number): number | null => (n ? n : null);
+  const dash0 = (n: number): number | null => (n ? Math.round(n * 100) / 100 : null);
+  const row = (label: string, n: number, actual = true): KunAmtRow => ({ label, actual: actual ? dash0(n) : null, earned: dash0(n) });
   const deductions: KunAmtRow[] = [
-    { label: 'EPF', actual: dash0(epf), earned: dash0(epf) },
-    { label: 'Medical Insurance', actual: null, earned: dash0(medicalIns) },
-    { label: 'Professional Tax', actual: dash0(pt), earned: dash0(pt) },
-    { label: 'Canteen Deduction', actual: dash0(canteen), earned: dash0(canteen) },
-    { label: 'Notice pay', actual: dash0(noticeDeduction), earned: dash0(noticeDeduction) },
-    { label: 'Others', actual: dash0(othersDed), earned: dash0(othersDed) },
+    row('EPF', epf),
+    ...(esi ? [row('ESI', esi)] : []),
+    row('Professional Tax', pt),
+    ...(tds ? [row('TDS', tds)] : []),
+    row('Medical Insurance', medicalIns, false),
+    ...(lwf ? [row('Labour Welfare Fund', lwf)] : []),
+    ...(lic ? [row('LIC', lic)] : []),
+    ...(lom ? [row('LOM (Loss of Minutes)', lom, false)] : []),
+    row('Canteen Deduction', canteen),
+    row('Notice pay', noticeDeduction),
+    row('Others', othersDed),
   ];
 
   const earningTotalActual = sum(earnings, 'actual');
@@ -273,11 +295,13 @@ export async function loadKunFnfStatement(settlementId: number): Promise<KunFnfS
   return {
     companyName: profile?.name ?? s.company.name,
     companyAddress: profile?.address ?? '',
-    logoSrc: KUN_LOGO_PUBLIC,
+    // The company's own logo (Document Branding, else mail / company logo) inline,
+    // so the on-screen statement shows it without another request; '' = none.
+    logoSrc: await brandLogoDataUrl(s.companyId),
     companyId: s.companyId,
     title: `Full & Final Settlement_${fy.start}-${fy.end}`,
     employeeName: `${s.employee.firstName} ${s.employee.lastName}`.trim().toUpperCase(),
-    employeeCode: s.employee.oldEmployeeCode ?? '',
+    employeeCode: s.employee.oldEmployeeCode?.trim() || s.employee.employeeCode,
     designation: job?.designation?.name ?? '',
     department: job?.department?.name ?? '',
     fnfDate: formatKunDate(s.settlementDate ?? s.updatedAt),
@@ -300,7 +324,7 @@ export async function loadKunFnfStatement(settlementId: number): Promise<KunFnfS
     leaveAmount,
     gratuityPeriod: formatServicePeriod(job?.joinDate, lwd),
     gratuityAmount,
-    gratuityRemark: gratuityPaidOutside ? 'LIC - TO BE PAID' : gratuityAmount > 0 ? 'ELIGIBLE' : '',
+    gratuityRemark: gratuityPaidOutside ? 'PAID SEPARATELY' : gratuityAmount > 0 ? 'ELIGIBLE' : '',
     incentiveActual: dash0(Number(payrollLine?.performanceIncentive ?? 0)),
     incentiveEarned,
     incentiveRemark: incentivePaidOutside && incentiveEarned > 0 ? 'PMS PAID' : '',
@@ -308,7 +332,7 @@ export async function loadKunFnfStatement(settlementId: number): Promise<KunFnfS
     bonusAmount,
     otherTotal,
     netPayable,
-    netStatus: netPayable !== 0 ? 'YET TO BE PAID' : '',
+    netStatus: netPayable === 0 ? '' : s.paymentDate || /^(paid|settled|closed)$/i.test(s.status) ? 'PAID' : 'YET TO BE PAID',
     amountInWords: amountInWordsInr(netPayable),
     ...(await signOffs(s)),
   };

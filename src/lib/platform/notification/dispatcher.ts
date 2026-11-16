@@ -71,6 +71,7 @@ async function fallbackToInApp(d: DeliveryRow, reason: string): Promise<void> {
       moduleCode: d.moduleCode,
       sourceEntityType: d.sourceEntityType,
       sourceEntityId: d.sourceEntityId,
+      subjectEmployeeId: d.subjectEmployeeId,
       templateId: d.templateId,
       templateVersionNo: d.templateVersionNo,
       language: d.language,

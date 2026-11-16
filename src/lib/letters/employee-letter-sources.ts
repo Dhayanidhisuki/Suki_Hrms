@@ -74,6 +74,19 @@ function wholeYearsBetween(from: Date, to: Date) {
 }
 
 /** Values keyed by placeholder source code; missing data stays out (prints blank). */
+/** 30 → "30 days", 90 → "3 months (90 days)"; null → ''. */
+export function noticePeriodText(days: number | null | undefined): string {
+  if (days == null || days <= 0) return '';
+  if (days % 30 === 0) {
+    const m = days / 30;
+    return `${m} month${m === 1 ? '' : 's'} (${days} days)`;
+  }
+  return `${days} days`;
+}
+
+/** 14 November 2026, read in UTC (dates are stored at midnight UTC). */
+export const longDateIn = (d: Date) => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' });
+
 export async function employeeLetterSources(
   employeeId: number,
   opts: { joinDate?: Date; asOf?: Date } = {}
@@ -84,14 +97,25 @@ export async function employeeLetterSources(
       select: {
         companyId: true,
         fatherName: true,
-        personalDetails: { select: { gender: true } },
+        officeEmail: true,
+        personalDetails: { select: { gender: true, personalEmail: true } },
         contactDetails: true,
         kyc: { select: { aadhaarNumberEnc: true, panNumberEnc: true } },
-        jobInfos: { where: { effectiveTo: null }, take: 1, select: { pfApplicable: true, esiApplicable: true, bonusApplicable: true, pfRestrictionAmount: true } },
+        jobInfos: {
+          where: { effectiveTo: null },
+          take: 1,
+          select: {
+            pfApplicable: true, esiApplicable: true, bonusApplicable: true, pfRestrictionAmount: true,
+            probationPeriodMonths: true, confirmationDate: true, noticePeriodDays: true, officialEmail: true, locationId: true,
+            grade: { select: { name: true } }, subDepartment: { select: { name: true } }, unit: { select: { name: true } },
+            employeeType: { select: { name: true } },
+          },
+        },
       },
     }),
     prisma.employeeSalaryRevision.findMany({
-      where: { employeeId },
+      // The revision in force on the letter date — a future-dated revision is not yet the current salary.
+      where: { employeeId, effectiveFrom: { lte: opts.asOf ?? new Date() } },
       include: { components: { include: { salaryComponent: { select: { code: true, name: true, type: true } } } } },
       orderBy: { effectiveFrom: 'desc' },
       take: 2,
@@ -136,7 +160,27 @@ export async function employeeLetterSources(
   out['person.hisHer'] = female ? 'her' : male ? 'his' : 'his/her';
   out['person.himHer'] = female ? 'her' : male ? 'him' : 'him/her';
   out['person.sonDaughter'] = female ? 'daughter' : male ? 'son' : 'son/daughter';
+  out['person.relationPrefix'] = female ? 'D/O' : male ? 'S/O' : 'S/O / D/O';
   out['person.pan'] = (tryDecryptField(emp.kyc?.panNumberEnc) ?? '').toUpperCase();
+  // Official email first (job record, then employee), personal email as the fallback.
+  out['person.email'] = emp.jobInfos[0]?.officialEmail || emp.officeEmail || emp.personalDetails?.personalEmail || '';
+
+  // Job details from the current job record and the masters it points to. Only
+  // set when known, so a value typed on the letter screen is not blanked.
+  const jobNow = emp.jobInfos[0];
+  const setIf = (key: string, v: string | null | undefined) => { if (v) out[key] = v; };
+  if (jobNow) {
+    setIf('person.grade', jobNow.grade?.name);
+    setIf('person.subDepartment', jobNow.subDepartment?.name);
+    setIf('letter.employmentType', jobNow.employeeType?.name);
+    const loc = jobNow.locationId ? await prisma.location.findUnique({ where: { id: jobNow.locationId }, select: { name: true } }) : null;
+    setIf('letter.workLocation', loc?.name || jobNow.unit?.name);
+    if (jobNow.probationPeriodMonths != null) {
+      setIf('letter.probation', jobNow.probationPeriodMonths === 0 ? 'No probation' : `${jobNow.probationPeriodMonths} month${jobNow.probationPeriodMonths === 1 ? '' : 's'}`);
+    }
+    setIf('person.noticePeriod', noticePeriodText(jobNow.noticePeriodDays));
+    setIf('person.confirmationDate', jobNow.confirmationDate ? longDateIn(jobNow.confirmationDate) : '');
+  }
   if (opts.joinDate) out['person.completedYears'] = String(wholeYearsBetween(opts.joinDate, opts.asOf ?? new Date()));
 
   const [current, previous] = revisions;

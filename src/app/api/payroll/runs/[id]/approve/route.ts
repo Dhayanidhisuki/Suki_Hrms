@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { capturePayslipFacts } from '@/lib/payroll/payslip-facts';
 
 export async function POST(
   request: NextRequest,
@@ -42,6 +43,8 @@ export async function POST(
     where: { id: runId },
     data: { status: 'APPROVED', approvedAt: new Date(), approvedByUserId: userId },
   });
+  // Bank account + leave balances as of approval, for the payslip (never fails the approval).
+  await capturePayslipFacts(runId);
 
   return NextResponse.json(updated);
 }

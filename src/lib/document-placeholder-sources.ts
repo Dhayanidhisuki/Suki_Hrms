@@ -29,6 +29,9 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'company.address', label: 'Company address', group: 'Company', aliases: ['company address', 'address', 'registered office address', 'registered office'] },
   { code: 'company.phone', label: 'Company phone', group: 'Company', aliases: ['company phone', 'phone', 'company contact'] },
   { code: 'company.email', label: 'Company email', group: 'Company', aliases: ['company email', 'email', 'hr email'] },
+  // From Document Branding (else Mail Branding) — Masters → Communication → Document Templates.
+  { code: 'company.cin', label: 'Company CIN', group: 'Company', aliases: ['company cin', 'cin', 'cin no', 'cin number'] },
+  { code: 'company.website', label: 'Company website', group: 'Company', aliases: ['company website', 'website', 'web site'] },
 
   { code: 'person.name', label: 'Employee / candidate name', group: 'Person', aliases: ['employee name', 'name', 'full name', 'candidate name', 'applicant name', 'person name'] },
   { code: 'person.code', label: 'Employee code', group: 'Person', aliases: ['employee code', 'emp code', 'employee id', 'emp id', 'employee no', 'emp no'] },
@@ -57,6 +60,11 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'person.joinMonth', label: 'Joining month (e.g. December)', group: 'Person', aliases: ['joining month', 'join month'] },
   { code: 'person.joinYear', label: 'Joining year', group: 'Person', aliases: ['joining year', 'join year'] },
   { code: 'person.completedYears', label: 'Completed years of service', group: 'Person', aliases: ['completed years', 'years of service', 'service years', 'years completed'] },
+  { code: 'person.relationPrefix', label: 'S/O or D/O', group: 'Person', aliases: ['s o d o', 'son of daughter of', 'relation prefix', 'son daughter of'] },
+  { code: 'person.grade', label: 'Grade', group: 'Person', aliases: ['grade', 'employee grade'] },
+  { code: 'person.subDepartment', label: 'Sub department', group: 'Person', aliases: ['sub department', 'subdepartment', 'section'] },
+  { code: 'person.noticePeriod', label: 'Notice period', group: 'Person', aliases: ['notice period', 'notice'] },
+  { code: 'person.confirmationDate', label: 'Confirmation date', group: 'Person', aliases: ['confirmation date', 'date of confirmation'] },
 
   { code: 'letter.ref', label: 'Reference no (set on download)', group: 'Letter', aliases: ['reference no', 'ref no', 'reference number', 'ref', 'reference', 'letter no'] },
   { code: 'letter.date', label: 'Letter date', group: 'Letter', aliases: ['date', 'letter date', 'issue date', 'today', 'issued date', 'current date'] },

@@ -21,7 +21,6 @@ const OFFER_BADGE_TONES: Record<string, BadgeTone> = {
   Accepted: 'success', Rejected: 'danger', Expired: 'danger', Closed: 'neutral', Negotiating: 'warning',
 };
 
-interface TemplateOption { id: number; templateName: string; }
 
 interface OfferRow {
   id: number;
@@ -67,7 +66,6 @@ export default function OfferLetterTab() {
   // which case the list (which shows its status) is what HR came for.
   const preselect = useCandidateIdParam();
   const employeeTypes = useEmployeeTypes();
-  const [templates, setTemplates] = useState<TemplateOption[]>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({
     candidateId: preselect, offerTemplateId: '', proposedSalary: '', joiningDate: '',
@@ -117,12 +115,7 @@ export default function OfferLetterTab() {
     fetchOffers().then((list) => {
       if (preselect && !list.some((o) => String(o.candidate?.id) === preselect)) setFormOpen(true);
     });
-    fetch('/api/masters/offer-templates?limit=50')
-      .then((r) => r.json())
-      .then((tpls) => setTemplates(tpls?.data ?? []));
   }, [fetchOffers, preselect]);
-
-  const templateOptions = templates.map((t) => ({ label: t.templateName, value: t.id }));
 
   const submit = async () => {
     if (!form.candidateId || !form.proposedSalary || !form.joiningDate || !form.employmentType) {
@@ -329,10 +322,8 @@ export default function OfferLetterTab() {
                 <CandidateChooser value={form.candidateId} onChange={(id) => setForm({ ...form, candidateId: id })} />
               </div>
               {form.candidateId && <>
-              <div>
-                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Offer Template</label>
-                <SearchableSelect value={form.offerTemplateId} options={templateOptions} onChange={(v) => setForm({ ...form, offerTemplateId: String(v) })} placeholder="Select template (optional)" />
-              </div>
+              {/* The offer letter's wording — per designation — comes from Masters → Communication →
+                  Document Templates; the old Offer Template picker never changed the letter and is gone. */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Proposed Salary (CTC) *</label>

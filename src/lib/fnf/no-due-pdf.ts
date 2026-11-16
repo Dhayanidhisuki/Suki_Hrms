@@ -7,6 +7,8 @@
  * upload can sit under it later and samples can be rendered without data.
  */
 
+import { formSettings } from '@/lib/doc-templates/templates';
+import type { FormSettings } from '@/lib/doc-templates/form-settings';
 import { PDFDocument, type PDFFont, type PDFPage } from 'pdf-lib';
 import {
   INK,
@@ -95,7 +97,7 @@ function infoRow(
   left(page, bold, v2 || '—', v2x, y - 12, 8, INK, M.right - v2x - 6);
 }
 
-export async function generateNoDueFormPdf(fields: NoDueFormFields): Promise<Uint8Array> {
+export async function generateNoDueFormPdf(fields: NoDueFormFields, opts: { settings?: FormSettings | null } = {}): Promise<Uint8Array> {
   if (fields.companyId) {
     const pending = fields.clearances.some((c) => c.status === 'PENDING');
     // A design with one status/remark cell per department instead of the clearance table.
@@ -138,7 +140,9 @@ export async function generateNoDueFormPdf(fields: NoDueFormFields): Promise<Uin
     title: `No Due Certificate — ${fields.employeeCode ?? fields.employeeName}`,
   });
   const page = doc.addPage([PAGE.width, PAGE.height]);
-  const chrome = await prepareChrome(doc);
+  const chrome = await prepareChrome(doc, fields.companyId);
+  // Title and footer note from Document Templates → No Due form settings, when set.
+  const settings = opts.settings ?? (await formSettings(fields.companyId, 'NO_DUE_FORM'));
   const { font, bold } = chrome;
 
   let y = drawLetterhead(page, chrome, {
@@ -146,7 +150,7 @@ export async function generateNoDueFormPdf(fields: NoDueFormFields): Promise<Uin
     companyAddress: fields.companyAddress,
     companyPhone: fields.companyPhone,
     companyEmail: fields.companyEmail,
-    title: 'No Due / Clearance Certificate',
+    title: settings.title || 'No Due / Clearance Certificate',
     referenceNo: fields.referenceNo,
     date: fields.date,
   });
@@ -196,7 +200,10 @@ export async function generateNoDueFormPdf(fields: NoDueFormFields): Promise<Uin
   // ── Declaration + signature ───────────────────────────────────────────────
   for (const line of wrapToWidth(
     font,
-    'This is to certify that the above-mentioned employee has handed over all company assets and cleared all departmental dues. There are no dues pending against the employee, and he/she may be relieved from the services of the company.',
+    fields.clearances.some((c) => c.status === 'PENDING')
+      // Not every department has cleared yet: the form must not certify "no dues".
+      ? 'Clearance is pending from the department(s) marked PENDING above. The employee may be relieved only after every department has cleared all dues and company assets.'
+      : 'This is to certify that the above-mentioned employee has handed over all company assets and cleared all departmental dues. There are no dues pending against the employee, and he/she may be relieved from the services of the company.',
     9.5,
     M.right - M.left,
   )) {
@@ -204,6 +211,6 @@ export async function generateNoDueFormPdf(fields: NoDueFormFields): Promise<Uin
     y -= 13;
   }
 
-  drawSignature(page, chrome, y - 18, { companyName: fields.companyName });
+  drawSignature(page, chrome, y - 18, { companyName: fields.companyName, note: settings.footerNote || undefined });
   return doc.save({ useObjectStreams: false });
 }

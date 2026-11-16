@@ -5,6 +5,7 @@
  * engine keeps its ConsoleTransport default and just logs deliveries.
  */
 
+import { documentsForMail, type FileAttachment } from '@/lib/doc-templates/mail-attachments';
 import type { NotificationTransport, TransportResult, DeliveryRow } from '@/lib/platform/notification/transport';
 import { getMailTransport, mailFrom } from './mailTransport';
 import { prisma } from '@/lib/prisma';
@@ -57,7 +58,7 @@ export const smtpTransport: NotificationTransport = {
       }
       let text = d.renderedBody ?? '';
       let html: string | undefined;
-      let attachments: InlineAttachment[] = [];
+      let attachments: (InlineAttachment | FileAttachment)[] = [];
       let replyTo: string | undefined;
       let subject = d.renderedSubject ?? d.eventCode;
       let cc: string | undefined;
@@ -101,6 +102,30 @@ export const smtpTransport: NotificationTransport = {
           bcc = await resolveCopy(d.companyId, extra.bcc, extra.bccEmployeeIds);
         }
       }
+      // Documents this event attaches (Document Templates → Used in mails). A person's
+      // own documents go only to that person: the delivery's recipient must be the
+      // employee the event is about (subjectEmployeeId). Older payslip notices,
+      // queued before that column existed, are matched by their correlation id
+      // "payslip-<runId>-<employeeId>" (payroll/runs/[id]/lock).
+      const toSubject = d.recipientType === 'EMPLOYEE' && d.recipientId != null && d.subjectEmployeeId === d.recipientId;
+      const payslipOwner =
+        d.recipientType === 'EMPLOYEE' && d.recipientId != null && d.sourceEntityType === 'PAYROLL_RUN' &&
+        d.correlationId === `payslip-${d.sourceEntityId}-${d.recipientId}`;
+      const owner = toSubject || payslipOwner ? d.recipientId : null;
+      const docs = owner
+        ? await documentsForMail({
+            companyId: d.companyId,
+            triggerCode: d.eventCode,
+            employeeId: owner,
+            sourceEntityType: d.sourceEntityType,
+            sourceEntityId: d.sourceEntityId,
+            already: attachments,
+          }).catch(() => null)
+        : null;
+      if (docs?.failed.length && docs.onFailure === 'BLOCK') {
+        return { ok: false, permanent: true, code: 'ATTACHMENT_MISSING', text: `${docs.failed.join(', ')} could not be attached` };
+      }
+      const personal = docs?.attachments ?? [];
       // One event goes out as one delivery per person; the CC / BCC copy rides
       // on the first of them only, so a CC'd person gets one copy, not one per recipient.
       if ((cc || bcc) && !(await firstEmailOfEvent(d))) {
@@ -108,17 +133,35 @@ export const smtpTransport: NotificationTransport = {
         bcc = undefined;
       }
 
+      const from = await mailFrom();
+      // A person's own document (payslip) goes to them only: the CC / BCC copy is sent
+      // separately, without it.
+      const splitCopy = personal.length > 0 && Boolean(cc || bcc);
       const info = await transporter.sendMail({
-        from: await mailFrom(),
+        from,
         to,
         ...(replyTo ? { replyTo } : {}),
-        ...(cc ? { cc } : {}),
-        ...(bcc ? { bcc } : {}),
+        ...(!splitCopy && cc ? { cc } : {}),
+        ...(!splitCopy && bcc ? { bcc } : {}),
         subject,
         text,
         ...(html ? { html } : {}),
-        ...(attachments.length ? { attachments } : {}),
+        ...(attachments.length || personal.length ? { attachments: [...attachments, ...personal] } : {}),
       });
+      if (splitCopy) {
+        await transporter
+          .sendMail({
+            from,
+            ...(cc ? { to: cc } : { to: bcc }),
+            ...(cc && bcc ? { bcc } : {}),
+            ...(replyTo ? { replyTo } : {}),
+            subject,
+            text,
+            ...(html ? { html } : {}),
+            ...(attachments.length ? { attachments } : {}),
+          })
+          .catch((e) => console.error('[mail] CC copy failed', d.eventCode, e instanceof Error ? e.message : e));
+      }
       return { ok: true, gatewayMessageId: String(info.messageId ?? '') };
     } catch (err) {
       // Connection / sign-in / temporary (4xx) failures are retried; the server refusing the

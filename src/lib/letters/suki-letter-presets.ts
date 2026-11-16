@@ -50,8 +50,9 @@ class Builder {
     const has = (p: string) => this.scan.lines.some((l) => l.text.includes(`{{${p}}}`));
     if (has('companyName')) this.fields.push({ key: 'company_name', label: 'companyName', source: 'company.name', editable: true });
     if (has('registeredOfficeAddress')) this.fields.push({ key: 'registered_office_address', label: 'registeredOfficeAddress', source: 'company.address', editable: true });
-    if (has('companyCIN')) this.fields.push({ key: 'company_cin', label: 'companyCIN', source: FIXED_SOURCE, fixed: CIN, editable: true });
-    if (has('companyWebsite')) this.fields.push({ key: 'company_website', label: 'companyWebsite', source: FIXED_SOURCE, fixed: WEBSITE, editable: true });
+    // The company's CIN / website from Document Branding; the design's own text when none is set.
+    if (has('companyCIN')) this.fields.push({ key: 'company_cin', label: 'companyCIN', source: 'company.cin', fixed: CIN, editable: true });
+    if (has('companyWebsite')) this.fields.push({ key: 'company_website', label: 'companyWebsite', source: 'company.website', fixed: WEBSITE, editable: true });
   }
 
   /** "Page 1 of 1" printed on every page of a multi-page design → "Page n of N". */

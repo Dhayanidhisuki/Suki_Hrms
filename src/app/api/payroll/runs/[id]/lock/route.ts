@@ -14,6 +14,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveDocumentActor } from '@/lib/platform/document/actor';
 import { archiveRunPayslips } from '@/lib/payroll/payslip-pdf';
+import { capturePayslipFacts } from '@/lib/payroll/payslip-facts';
 import { markLapsedLeavePayPaid } from '@/lib/lapsedLeavePay';
 import { safeErrorMessage } from '@/lib/safeError';
 import { notify } from '@/lib/platform/notification/service';
@@ -59,6 +60,10 @@ export async function POST(
       data: { status: 'FROZEN', frozenAt: now },
     }),
   ]);
+
+  // Bank account + leave balances as of the lock, before the payslips are filed
+  // below, so the filed and any reprinted payslip agree (never fails the lock).
+  await capturePayslipFacts(runId);
 
   // Lapsed-leave payouts attached to this run are paid now that it is final.
   const lapsePaid = await markLapsedLeavePayPaid(runId);

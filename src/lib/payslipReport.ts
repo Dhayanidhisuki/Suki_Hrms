@@ -7,10 +7,16 @@
 
 import { prisma } from '@/lib/prisma';
 import { revisionForMonth } from '@/lib/payroll/revisionForMonth';
+import { parseLeaveBalanceFacts, payslipFactsFor, payslipLeaveBalances } from '@/lib/payroll/payslip-facts';
 
 export interface PayslipLine { name: string; amount: number; code?: string; actual?: number | null }
 
+/** Payroll runs whose payslips are final — what employees see in ESS (same set as attendanceFreeze's LOCKED_PAYROLL_STATUSES). */
+export const PUBLISHED_RUN_STATUSES = ['APPROVED', 'LOCKED', 'POSTED'];
+
 export interface PayslipData {
+  /** The run's status — a payslip from a run that isn't approved yet prints marked DRAFT. */
+  runStatus?: string;
   companyId: number;
   companyName: string;
   companyAddress: string | null;
@@ -168,8 +174,15 @@ export async function getPayslipData(companyId: number, year: number, month: num
   const company = await prisma.company.findUnique({ where: { id: companyId }, select: { name: true, address: true, factoryRegNo: true, phone: true, email: true } });
   if (!company) return null;
 
-  const payrollRun = await prisma.payrollRun.findFirst({ where: { companyId, year, month } });
+  // An approved / locked run first; an earlier-stage run still prints for HR,
+  // but marked DRAFT on the payslip (runStatus below).
+  const payrollRun =
+    (await prisma.payrollRun.findFirst({ where: { companyId, year, month, status: { in: PUBLISHED_RUN_STATUSES } }, orderBy: { id: 'desc' } })) ??
+    (await prisma.payrollRun.findFirst({ where: { companyId, year, month }, orderBy: { id: 'desc' } }));
   if (!payrollRun) return null;
+  // The month the payslip is for: the salary structure and job in force then, not today's.
+  const monthStart = new Date(Date.UTC(year, month - 1, 1));
+  const monthEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59));
 
   const line = await prisma.payrollLine.findUnique({
     where: { payrollRunId_employeeId: { payrollRunId: payrollRun.id, employeeId } },
@@ -194,8 +207,10 @@ export async function getPayslipData(companyId: number, year: number, month: num
         ...revisionForMonth(year, month),
         select: { components: { select: { salaryComponentId: true, amount: true } } },
       },
+      // The job (designation / department) the employee held in that month.
       jobInfos: {
-        where: { effectiveTo: null },
+        where: { effectiveFrom: { lte: monthEnd }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: monthStart } }] },
+        orderBy: { effectiveFrom: 'desc' },
         take: 1,
         select: {
           joinDate: true,
@@ -315,21 +330,14 @@ export async function getPayslipData(companyId: number, year: number, month: num
 
   // Leave in credit — EL/CL closing balances for the run's year, matching
   // the KUN payslip's closing block. A missing balance row just omits it.
-  const balances = await prisma.leaveBalance.findMany({
-    where: {
-      employeeId,
-      year,
-      OR: [
-        { leaveMaster: { code: { in: ['EL', 'CL'] } } },
-        { leaveMaster: { name: { in: ['Earned Leave', 'Casual Leave'] } } },
-      ],
-    },
-    include: { leaveMaster: { select: { code: true, name: true } } },
+  // Bank account and balances come from the payroll line when they were
+  // captured at approval / lock (payslip-facts.ts); older runs read them live.
+  const captured = line.factsCapturedAt ? parseLeaveBalanceFacts(line.leaveBalanceJson) : null;
+  const facts = payslipFactsFor(line, {
+    bankAccountNo: employee.bankDetail?.accountNumber ?? null,
+    bankName: employee.bankDetail?.bankName ?? null,
+    leaveBalances: captured ?? (await payslipLeaveBalances([employeeId], year)).get(employeeId) ?? [],
   });
-  // Matched by name too (a company may code them LT-001 / LT-002) — the payslip prints CL / EL.
-  const shortCode = (m: { code: string; name: string }) =>
-    m.name === 'Casual Leave' ? 'CL' : m.name === 'Earned Leave' ? 'EL' : m.code.toUpperCase();
-  const leaveBalances = balances.map((b) => ({ label: shortCode(b.leaveMaster), days: Number(b.closingBalance) }));
 
   return {
     companyId,
@@ -351,8 +359,8 @@ export async function getPayslipData(companyId: number, year: number, month: num
     designation: jobInfo?.designation?.name ?? null,
     department: jobInfo?.department?.name ?? null,
     dateOfJoining: jobInfo?.joinDate ? jobInfo.joinDate.toISOString().slice(0, 10) : null,
-    bankAccountNo: employee.bankDetail?.accountNumber ?? null,
-    bankName: employee.bankDetail?.bankName ?? null,
+    bankAccountNo: facts.bankAccountNo,
+    bankName: facts.bankName,
     nodPayable: Number(line.payableDays),
     nodWorking: line.totalWorkingDays,
     lopDays: line.lopDays,
@@ -362,6 +370,7 @@ export async function getPayslipData(companyId: number, year: number, month: num
     fixedGross: Number(line.fixedGross),
     totalDeductions: Math.round(totalDeductions * 100) / 100,
     netPay: Number(line.netSalary),
-    leaveBalances,
+    leaveBalances: facts.leaveBalances,
+    runStatus: payrollRun.status,
   };
 }

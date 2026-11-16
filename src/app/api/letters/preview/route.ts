@@ -17,6 +17,7 @@ import {
   prefillValues,
   renderPlaceholderLetter,
 } from '@/lib/letters/letter-template-fill';
+import { publishedLetterTemplate, renderLetterFromTemplate, wordingFor } from '@/lib/doc-templates/templates';
 
 const previewSchema = letterInputSchema.merge(templateEditSchema);
 
@@ -28,10 +29,24 @@ export async function POST(request: NextRequest) {
   const parsed = previewSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
-  const template = await activePlaceholderTemplate(scope.companyId, parsed.data.letterType);
-  if (!template) return NextResponse.json({ error: 'No placeholder template is uploaded for this letter' }, { status: 404 });
   const built = await buildLetterFields(scope.companyId, parsed.data);
   if (!built.ok) return NextResponse.json({ error: built.error }, { status: built.status });
+
+  // A published Document Template: this letter with its (possibly edited) wording.
+  const editable = await publishedLetterTemplate(scope.companyId, parsed.data.letterType);
+  if (editable) {
+    const { pdf } = await renderLetterFromTemplate({
+      companyId: scope.companyId,
+      docType: parsed.data.letterType,
+      content: wordingFor(editable.content, built.fields.match ?? {}, parsed.data.wording),
+      letter: { ...built.fields, companyId: scope.companyId },
+      mode: 'preview',
+    });
+    return new NextResponse(Buffer.from(pdf), { headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store' } });
+  }
+
+  const template = await activePlaceholderTemplate(scope.companyId, parsed.data.letterType);
+  if (!template) return NextResponse.json({ error: 'No placeholder template is uploaded for this letter' }, { status: 404 });
 
   const { pdf } = await renderPlaceholderLetter({
     templateFilePath: template.row.filePath,

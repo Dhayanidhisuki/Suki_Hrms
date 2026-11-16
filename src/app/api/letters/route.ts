@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
       actor,
       purpose: parsed.data.purpose,
       fields: built.fields,
-      templateEdits: { values: parsed.data.values, logo: logoFromDataUrl(parsed.data.logoDataUrl) },
+      templateEdits: { values: parsed.data.values, logo: logoFromDataUrl(parsed.data.logoDataUrl), wording: parsed.data.wording },
     });
     return NextResponse.json(
       { id: issued.id, referenceNo: issued.referenceNo, platformDocumentId: issued.platformDocumentId },
