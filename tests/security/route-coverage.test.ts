@@ -31,6 +31,9 @@ const CHECK = new RegExp([
   'resolveDocumentContext\\(', 'resolveDocumentActor\\(', 'callerEmployeeId\\(', 'learningAuth\\(', 'x-role-code',
   'x-interviewer-only', 'verifyToken', 'canAccess\\w*\\(', 'canActOnStage\\(', 'resolveSelf\\(', 'getSessionUser',
   'requireRecruitment\\(', 'recruitmentRole\\(',
+  // src/lib/doc-templates/route-scope.ts — shared guards for the Document
+  // Templates API; each wraps checkMasterPermission/checkSpecificPermission.
+  'scopedRequest\\(', 'scopedReadRequest\\(', 'scopedDocType\\(', 'scopedReadDocType\\(', 'requirePersonAccess\\(',
   // src/lib/essSelf.ts — getCompanyId + resolveOwnEmployeeId; 403 when there is no linked employee.
   'ownEmployee\\(',
 ].join('|'));
