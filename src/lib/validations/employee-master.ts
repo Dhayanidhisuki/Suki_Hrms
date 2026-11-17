@@ -155,7 +155,7 @@ export const fromCandidateSchema = z.object({
   offerNo: z.string().trim().min(1).max(50),
   firstName: z.string().trim().min(1).max(100),
   middleName: optionalText(100),
-  lastName: z.string().trim().min(1).max(100),
+  lastName: z.string().trim().max(100).nullish().transform((v) => v ?? ''),
   dateOfBirth: z.coerce.date(),
   gender: z.string().trim().min(1).max(20),
   mobile: z.string().trim().regex(/^[0-9+\-\s]{10,20}$/, 'Invalid mobile number'),

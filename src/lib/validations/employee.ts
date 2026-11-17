@@ -66,7 +66,8 @@ export const basicDetailsSchema = z.object({
   title: z.string().max(10).optional().nullable(),
   firstName: z.string().min(1).max(100),
   middleName: z.string().max(100).optional().nullable(),
-  lastName: z.string().min(1).max(100),
+  // Optional for now (DB column is NOT NULL, so blank is stored as '').
+  lastName: z.string().max(100).nullish().transform((v) => (v ?? '').trim()),
   fatherName: z.string().max(100).optional().nullable(),
   employeeCode: z.string().min(1).max(20),
   oldEmployeeCode: z.string().max(20).optional().nullable(),
@@ -374,7 +375,7 @@ export const employeeUpdateSchema = z.object({
   employeeCode: z.string().min(1).max(20).optional(),
   firstName: z.string().min(1).max(100).optional(),
   middleName: z.string().max(100).optional().nullable(),
-  lastName: z.string().min(1).max(100).optional(),
+  lastName: z.string().max(100).nullish().transform((v) => (v === undefined ? undefined : (v ?? '').trim())),
   fatherName: z.string().max(100).optional().nullable(),
   status: z.string().max(20).optional(),
   reportingManagerId: z.number().int().positive().optional().nullable(),

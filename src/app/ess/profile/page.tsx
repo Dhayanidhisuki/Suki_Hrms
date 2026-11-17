@@ -133,7 +133,7 @@ const dateStr = (v: unknown) => (v ? new Date(String(v)).toLocaleDateString('en-
 const PERSONAL_FIELDS: FieldSpec[] = [
   { name: 'firstName', label: 'First Name', required: true, maxLength: 100 },
   { name: 'middleName', label: 'Middle Name', maxLength: 100 },
-  { name: 'lastName', label: 'Last Name', required: true, maxLength: 100 },
+  { name: 'lastName', label: 'Last Name', maxLength: 100 },
   { name: 'fatherName', label: "Father's Name", maxLength: 100 },
   { name: 'dateOfBirth', label: 'Date of Birth', type: 'date' },
   { name: 'gender', label: 'Gender', type: 'select', options: ['Male', 'Female', 'Other'] },

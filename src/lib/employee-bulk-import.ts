@@ -639,7 +639,6 @@ function parseBasicRow(row: Record<string, unknown>, masters: BulkImportMasters)
   const firstName = get('First Name');
   const lastName = get('Last Name');
   if (!firstName) errors.push('First Name is required');
-  if (!lastName) errors.push('Last Name is required');
 
   const companyId = byName(masters.companies, get('Company'));
   if (!get('Company')) errors.push('Company is required');
