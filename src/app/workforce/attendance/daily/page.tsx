@@ -10,7 +10,7 @@ import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Camera, ChevronLeft, ChevronRight, CircleHelp, CircleX, Clock, ExternalLink, LogIn, TriangleAlert } from 'lucide-react';
-import { DataTable, PersonPhoto, FormModal, KPICard, OverlayModal, StatusBadge, PageHeader, Button, SearchableSelect, useToast, attendanceStatusTone, leaveStatusTone, toneColors, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, PersonPhoto, FormModal, KPICard, OverlayModal, StatusBadge, PageHeader, Button, useToast, attendanceStatusTone, leaveStatusTone, toneColors, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { computeAttendanceMetrics, deriveAttendanceStatus } from '@/lib/attendanceCalc';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -19,6 +19,7 @@ import { empId } from '@/lib/employeeId';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import DateInput from '@/components/ui/DateInput';
 import { POSE_LABEL } from '@/lib/faceScoring';
+import { BulkStatusBar, BulkUploadModal, type TemplateRow } from '@/components/attendance/AttendanceBulkTools';
 
 /** Left edge of the Late/Early/OT/LOM cluster — separates it from the In/Out/Work cluster with a subtle rule. */
 const CLUSTER_DIVIDER = 'border-l border-[var(--border-main)]';
@@ -423,6 +424,8 @@ export default function DailyAttendancePage() {
   }, [allRecords, dashScope, scopeDir]);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [shiftMasters, setShiftMasters] = useState<ShiftMasterOption[]>([]);
+  // Leave types for status = Leave (the leave is entered and its balance deducted).
+  const [leaveTypes, setLeaveTypes] = useState<{ id: number; name: string; isActive?: boolean }[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -537,6 +540,10 @@ export default function DailyAttendancePage() {
       .then((r) => r.json())
       .then((json: { data: ShiftMasterOption[] }) => setShiftMasters(json.data ?? []))
       .catch(() => {});
+    fetch('/api/masters/leave-masters?limit=500')
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((json: { data?: { id: number; name: string; isActive?: boolean }[] }) => setLeaveTypes((json.data ?? []).filter((t) => t.isActive !== false)))
+      .catch(() => {});
   }, []);
 
   /**
@@ -619,6 +626,15 @@ export default function DailyAttendancePage() {
     { name: 'employeeId', label: 'Employee', type: 'select', required: true, options: employeeOptions, disabled: !!editingRow },
     { name: 'shiftMasterId', label: 'Shift', type: 'select', options: shiftOptions, helpText: 'Pre-fills from the employee roster when unset — drives late/early/OT/LOM' },
     { name: 'status', label: 'Status', type: 'select', required: true, options: STATUS_OPTIONS },
+    {
+      name: 'leaveMasterId',
+      label: 'Leave type',
+      type: 'select',
+      options: leaveTypes.map((t) => ({ value: t.id, label: t.name })),
+      showIf: (v) => v.status === 'Leave',
+      helpText: 'The leave is entered as approved and the balance deducted',
+    },
+    { name: 'leaveHalfDay', label: 'Half day leave', type: 'checkbox', showIf: (v) => v.status === 'Leave' },
     { name: 'inTime', label: 'In Time', type: 'time', helpText: 'e.g. 09:30' },
     { name: 'outTime', label: 'Out Time', type: 'time', helpText: 'e.g. 18:40' },
     { name: 'workingMinutes', label: 'Working Minutes', type: 'number', helpText: 'Auto-calculated from in/out + shift — type a value to override' },
@@ -748,6 +764,33 @@ export default function DailyAttendancePage() {
   };
 
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
+    // Leave goes through the leave entry: approved at once, balance deducted,
+    // the day linked to it (same engine as the bulk status bar).
+    if (values.status === 'Leave') {
+      if (!values.leaveMasterId) throw new Error('Pick the leave type');
+      const res = await fetch('/api/workforce/attendance/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'select',
+          dryRun: false,
+          items: [{
+            employeeId: Number(values.employeeId),
+            date,
+            status: 'Leave',
+            leaveMasterId: Number(values.leaveMasterId),
+            halfDay: !!values.leaveHalfDay,
+            remarks: values.remarks ? String(values.remarks) : null,
+          }],
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Save failed');
+      const r = json?.results?.[0];
+      if (r?.result === 'error') throw new Error(r.message ?? 'Save failed');
+      fetchData();
+      return;
+    }
     const payload = {
       employeeId: Number(values.employeeId),
       date,
@@ -919,10 +962,8 @@ export default function DailyAttendancePage() {
     setSelectedIds(checked ? new Set(filteredRecords.map((r) => r.id)) : new Set());
   };
 
-  const [bulkStatus, setBulkStatus] = useState('');
-  const [bulkModalOpen, setBulkModalOpen] = useState(false);
-  const [bulkRemarks, setBulkRemarks] = useState('');
-  const [bulkSubmitting, setBulkSubmitting] = useState(false);
+  // Excel bulk upload of the rows in view (AttendanceBulkTools).
+  const [uploadOpen, setUploadOpen] = useState(false);
   const selectedRows = filteredRecords.filter((r) => visibleSelectedIds.has(r.id));
   const selectedMissingOut = selectedRows.filter(needsOutPunch);
 
@@ -977,18 +1018,18 @@ export default function DailyAttendancePage() {
     toast.error(`${total - failed.length} updated, ${failed.length} failed. ${firstReason}${failed.length > 1 ? ` (+${failed.length - 1} more)` : ''}`);
   };
 
-  const handleBulkApply = async () => {
-    setBulkSubmitting(true);
-    const targets = selectedRows;
-    const failed = await postRows(targets, () => ({ status: bulkStatus, remarks: bulkRemarks }));
-    setBulkSubmitting(false);
-    setBulkModalOpen(false);
-    setSelectedIds(new Set());
-    setBulkStatus('');
-    setBulkRemarks('');
-    reportFailures(targets.length, failed, `Marked ${targets.length} record${targets.length === 1 ? '' : 's'} as ${STATUS_LABELS[bulkStatus] ?? bulkStatus}.`);
-    fetchData();
-  };
+  // The rows in view, for the bulk upload sheet (current values filled in).
+  const uploadTemplateRows = (): TemplateRow[] =>
+    filteredRecords.map((r) => ({
+      empId: empId(r.employee),
+      name: fullName(r.employee),
+      date,
+      shift: r.shiftMaster?.name ?? null,
+      status: r.status === 'NoRecord' ? '' : r.status,
+      inTime: r.inTime ? r.inTime.slice(11, 16) : null,
+      outTime: r.outTime ? r.outTime.slice(11, 16) : null,
+      remarks: r.remarks,
+    }));
 
   // ── Add out-punch ────────────────────────────────────────────────────────
   const [outTargets, setOutTargets] = useState<AttendanceRow[]>([]);
@@ -1237,6 +1278,9 @@ export default function DailyAttendancePage() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={() => setUploadOpen(true)} title="Download the rows in view as Excel, edit, upload">
+              Bulk upload
+            </Button>
             <div
               role="group"
               aria-label="Choose date"
@@ -1438,34 +1482,31 @@ export default function DailyAttendancePage() {
       />
 
       {visibleSelectedIds.size > 0 && (
-        <div
-          role="region"
-          aria-label="Bulk actions"
-          className="fixed bottom-5 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-xl border py-2 pl-4 pr-2 shadow-xl"
-          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+        // Any status for the selected rows: Present / Half day / On duty take each
+        // person's shift timing, Leave asks for the leave type and deducts the balance.
+        <BulkStatusBar
+          targets={selectedRows.map((r) => ({ employeeId: r.employeeId, date }))}
+          onApplied={() => {
+            setSelectedIds(new Set());
+            fetchData();
+          }}
+          onClear={() => setSelectedIds(new Set())}
         >
-          <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-            {visibleSelectedIds.size} selected
-          </span>
-          <Button variant="primary" size="sm" onClick={() => openOutPunch(selectedMissingOut)} disabled={!selectedMissingOut.length}>
+          <Button size="sm" onClick={() => openOutPunch(selectedMissingOut)} disabled={!selectedMissingOut.length}>
             {selectedMissingOut.length ? `Add out-punch (${selectedMissingOut.length})` : 'Add out-punch'}
           </Button>
-          <div className="w-40">
-            <SearchableSelect
-              value={bulkStatus}
-              onChange={(v) => setBulkStatus(String(v))}
-              placeholder="Mark as…"
-              options={STATUS_OPTIONS}
-            />
-          </div>
-          <Button size="sm" onClick={() => setBulkModalOpen(true)} disabled={!bulkStatus}>
-            Apply
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>
-            Clear
-          </Button>
-        </div>
+        </BulkStatusBar>
       )}
+
+      <BulkUploadModal
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        title="Bulk upload attendance"
+        subtitle={`${isoDateLabel(date)} · ${filteredRecords.length} employee${filteredRecords.length === 1 ? '' : 's'}${tableFilters.active.length ? ` · ${tableFilters.active.map((a) => `${a.label}: ${a.value}`).join(', ')}` : ''}`}
+        getTemplateRows={uploadTemplateRows}
+        fileName={`attendance-${date}`}
+        onDone={fetchData}
+      />
 
       <FormModal
         title={isCorrection ? 'Correct Attendance' : 'Mark Attendance'}
@@ -1692,47 +1733,6 @@ export default function DailyAttendancePage() {
         )}
       </OverlayModal>
 
-      <OverlayModal
-        open={bulkModalOpen}
-        onClose={() => !bulkSubmitting && setBulkModalOpen(false)}
-        title={`Mark ${selectedRows.length} record${selectedRows.length === 1 ? '' : 's'} as ${STATUS_LABELS[bulkStatus] ?? bulkStatus}?`}
-        subtitle={isoDateLabel(date)}
-        size="md"
-      >
-        <div className="space-y-4 pb-4">
-          <div className="max-h-40 overflow-y-auto rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
-            {selectedRows.map((r) => (
-              <div key={r.id} className="flex items-center justify-between border-b px-3 py-1.5 text-sm last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
-                <span style={{ color: 'var(--text-primary)' }}>{empId(r.employee)} — {r.employee.firstName} {r.employee.lastName}</span>
-                <span style={{ color: 'var(--text-secondary)' }}>{STATUS_LABELS[r.status] ?? r.status} → {STATUS_LABELS[bulkStatus] ?? bulkStatus}</span>
-              </div>
-            ))}
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-              Reason (required — saved to every record&apos;s remarks and correction history)
-            </label>
-            <textarea
-              value={bulkRemarks}
-              onChange={(e) => setBulkRemarks(e.target.value)}
-              rows={3}
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={inputStyle}
-            />
-          </div>
-          <p className="text-xs italic" style={{ color: 'var(--text-secondary)' }}>
-            Only status changes — in/out times, shift, and worked minutes are left as they are for every row. A record in a finalized or frozen month will be rejected individually rather than blocking the rest.
-          </p>
-          <div className="flex justify-end gap-2">
-            <Button onClick={() => setBulkModalOpen(false)} disabled={bulkSubmitting}>
-              Cancel
-            </Button>
-            <Button variant="primary" onClick={handleBulkApply} disabled={bulkSubmitting || !bulkRemarks.trim()} loading={bulkSubmitting}>
-              {bulkSubmitting ? 'Applying…' : `Confirm — mark ${selectedRows.length} as ${STATUS_LABELS[bulkStatus] ?? bulkStatus}`}
-            </Button>
-          </div>
-        </div>
-      </OverlayModal>
     </div>
   );
 }

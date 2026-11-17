@@ -19,6 +19,7 @@ import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { empId } from '@/lib/employeeId';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import { BulkStatusBar, BulkUploadModal, type TemplateRow } from '@/components/attendance/AttendanceBulkTools';
 
 interface DayRecord {
   id: number;
@@ -262,6 +263,18 @@ export default function MonthlyAttendancePage() {
   const [shiftNames, setShiftNames] = useState<Map<number, string>>(new Map());
 
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  // Day selection (2026-11-18): "Select days" mode, or Ctrl / Cmd + click — keys `${employeeId}|${day}`.
+  const [selectDays, setSelectDays] = useState(false);
+  const [daySel, setDaySel] = useState<Set<string>>(new Set());
+  const toggleDay = (employeeId: number, day: number) =>
+    setDaySel((prev) => {
+      const next = new Set(prev);
+      const k = `${employeeId}|${day}`;
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
+      return next;
+    });
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [verifyingId, setVerifyingId] = useState<number | null>(null);
   const [finaliseOpen, setFinaliseOpen] = useState(false);
   const [reopenModalOpen, setReopenModalOpen] = useState(false);
@@ -453,6 +466,23 @@ export default function MonthlyAttendancePage() {
 
   const monthStatus: PeriodStatus = data.find((e) => e.summary)?.summary?.status ?? 'OPEN';
   const locked = LOCKED.includes(monthStatus);
+
+  // The month in view as bulk-upload rows: one per employee per day, current values filled in.
+  const uploadTemplateRows = (): TemplateRow[] =>
+    filteredRows.flatMap(({ emp, byDay }) =>
+      Array.from({ length: numDays }, (_, i) => {
+        const rec = byDay.get(i + 1);
+        return {
+          empId: empId(emp),
+          name: emp.name,
+          date: isoDate(year, month, i + 1),
+          status: rec?.status ?? '',
+          inTime: rec?.inTime ? rec.inTime.slice(11, 16) : null,
+          outTime: rec?.outTime ? rec.outTime.slice(11, 16) : null,
+          remarks: rec?.remarks ?? null,
+        };
+      }),
+    );
   const reopenInfo = data.find((e) => e.summary?.reopenedAt)?.summary ?? null;
 
   const runAction = async (url: string, body: Record<string, unknown>, successMsg: string) => {
@@ -661,6 +691,20 @@ export default function MonthlyAttendancePage() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant={selectDays ? 'primary' : undefined}
+              onClick={() => {
+                setSelectDays((v) => !v);
+                setDaySel(new Set());
+                setPop(null);
+              }}
+              title="Click days to select them, then change their status (Ctrl / Cmd + click also selects)"
+            >
+              {selectDays ? 'Done selecting' : 'Select days'}
+            </Button>
+            <Button onClick={() => setUploadOpen(true)} title="Download the month as Excel, edit, upload">
+              Bulk upload
+            </Button>
             <div
               role="group"
               aria-label="Month"
@@ -977,7 +1021,10 @@ export default function MonthlyAttendancePage() {
                               <button
                                 type="button"
                                 data-daycell
-                                onClick={(e) => openPop(emp.employeeId, d, e.currentTarget)}
+                                onClick={(e) =>
+                                  selectDays || e.ctrlKey || e.metaKey ? toggleDay(emp.employeeId, d) : openPop(emp.employeeId, d, e.currentTarget)
+                                }
+                                aria-pressed={daySel.has(`${emp.employeeId}|${d}`) || undefined}
                                 aria-label={`${d} ${monthAbbr}: ${live ? 'At work' : CELL[bucket].label}${ot ? `, overtime ${hm(ot)}` : ''}`}
                                 className="relative grid h-10 w-full place-items-center text-[11px] font-semibold tracking-wide transition-[filter,box-shadow] hover:saturate-150"
                                 style={{
@@ -986,7 +1033,9 @@ export default function MonthlyAttendancePage() {
                                   backgroundColor: live ? 'transparent' : v.bg,
                                   color: v.fg,
                                   fontWeight: v.solid ? 700 : bucket === 'none' || muted ? 400 : 600,
-                                  boxShadow: live
+                                  boxShadow: daySel.has(`${emp.employeeId}|${d}`)
+                                    ? 'inset 0 0 0 2.5px var(--text-primary)'
+                                    : live
                                     ? `inset 0 0 0 1.5px ${v.fg}`
                                     : v.solid
                                       ? `inset 0 -3px 0 ${v.fg}`
@@ -1070,16 +1119,42 @@ export default function MonthlyAttendancePage() {
           </p>
           <PopBody rec={popRec} isSunday={isSunday(pop.day)} isHoliday={holidays.has(isoDate(year, month, pop.day))} future={pop.day > elapsedDays} live={!!popRec && isCurrentMonth && pop.day === today?.d && !!popRec.inTime && !popRec.outTime} />
           <Link
-            href={`/workforce/attendance/daily?date=${isoDate(year, month, pop.day)}`}
+            href={`/workforce/attendance/daily?date=${isoDate(year, month, pop.day)}&employeeId=${popRow.emp.employeeId}`}
             className="inline-flex rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--bg-hover)]"
             style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
           >
-            Open in daily attendance
+            Edit this day
           </Link>
         </div>
       )}
 
-      {selected.size > 0 && !locked && (
+      {daySel.size > 0 && !locked && (
+        // Any status for the selected days: Present / Half day / On duty take the
+        // shift timing, Leave asks for the leave type and deducts the balance.
+        <BulkStatusBar
+          targets={[...daySel].map((k) => {
+            const [employeeId, day] = k.split('|').map(Number);
+            return { employeeId, date: isoDate(year, month, day) };
+          })}
+          onApplied={() => {
+            setDaySel(new Set());
+            fetchData();
+          }}
+          onClear={() => setDaySel(new Set())}
+        />
+      )}
+
+      <BulkUploadModal
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        title="Bulk upload attendance"
+        subtitle={`${monthLabel} · ${filteredRows.length} employee${filteredRows.length === 1 ? '' : 's'} · one row per employee per day`}
+        getTemplateRows={uploadTemplateRows}
+        fileName={`attendance-${year}-${String(month).padStart(2, '0')}`}
+        onDone={fetchData}
+      />
+
+      {selected.size > 0 && daySel.size === 0 && !locked && (
         <div
           role="region"
           aria-label="Bulk actions"
