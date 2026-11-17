@@ -68,7 +68,7 @@ const AUDITED = new Set([
 async function audit(entityType, entityId, action, entityRef, when, after) {
   await prisma.auditLog.create({
     data: {
-      companyId: C, entityType, entityId, entityRef: entityRef ? String(entityRef).slice(0, 50) : null, action,
+      companyId: C, entityType, entityId, entityRef: entityRef ?? null, action,
       actorUserId: action === "APPROVE" ? ADMIN_USER : HR_USER, actorSource: "WEB",
       afterJson: after ? JSON.stringify(after) : null, remark: "Demo data",
       createdAt: when ?? new Date(),
@@ -364,8 +364,6 @@ if ((await prisma.kpiRevision.count()) === 0) {
       approvedByUserId: status !== "pending" ? HR_USER : null, approvedAt: status !== "pending" ? d("2026-09-22") : null,
       rejectionReason: status === "rejected" ? "Not supported by department MIS." : null,
     } });
-    // Approving a revision moves the KPI target (same as the approve route).
-    if (status === "approved") await prisma.employeeGoalKpi.update({ where: { id: kpi.id }, data: { target: Number((orig * (kpi.measurementType === "LOWER_IS_BETTER" ? 1.2 : 0.85)).toFixed(1)) } });
     created.KpiRevision = (created.KpiRevision ?? 0) + 1;
   }
 }
@@ -407,11 +405,8 @@ const COMP_REQ = [
   ["COMP-DIGI", DEPT.IT, "Systems Engineer", 4], ["COMP-LEAD", DEPT.PROD, "Shift Incharge", 3],
 ];
 for (const [code, departmentId, jobRole, lvl] of COMP_REQ) {
-  // jobRole left null: a role-scoped requirement only matches JobInfo.jobTitle, which is
-  // blank for demo employees — department scope makes the gaps show in Skill Matrix.
-  void jobRole;
-  await ensure("CompetencyRequirement", { companyId: C, competencyId: COMP[code].id, departmentId },
-    { companyId: C, competencyId: COMP[code].id, departmentId, jobRole: null, requiredLevelId: LV[lvl] });
+  await ensure("CompetencyRequirement", { companyId: C, competencyId: COMP[code].id, departmentId, jobRole },
+    { companyId: C, competencyId: COMP[code].id, departmentId, jobRole, requiredLevelId: LV[lvl] });
 }
 const SKILL_REQ = [
   ["SK-CNC", DEPT.PROD, "Operator", 2], ["SK-5S", DEPT.PROD, "Operator", 2], ["SK-FIRE", DEPT.PROD, "Operator", 2],
@@ -420,9 +415,8 @@ const SKILL_REQ = [
   ["SK-ERP", DEPT.ACCTS, "Accountant", 3], ["SK-EXCEL", DEPT.ACCTS, "Accountant", 3], ["SK-ERP", DEPT.IT, "Systems Engineer", 4],
 ];
 for (const [code, departmentId, jobRole, lvl] of SKILL_REQ) {
-  void jobRole;
-  await ensure("SkillRequirement", { companyId: C, skillId: SK[code].id, departmentId },
-    { companyId: C, skillId: SK[code].id, departmentId, jobRole: null, requiredLevelId: LV[lvl] });
+  await ensure("SkillRequirement", { companyId: C, skillId: SK[code].id, departmentId, jobRole },
+    { companyId: C, skillId: SK[code].id, departmentId, jobRole, requiredLevelId: LV[lvl] });
 }
 
 // Employee levels per department — some on target, some with a 1-2 level gap.
@@ -620,9 +614,7 @@ const POLICIES = [
   { name: "External Training & Reimbursement Policy", policyNumber: "L&D-POL-003", version: "0.9", minAttendancePercent: 90, assessmentRequired: false, feedbackRequired: true, nominationCutoffDays: 14, externalBudgetCap: 75000, minTrainingHoursPerYear: 0, approvalStatus: "DRAFT", effectiveFrom: d("2027-01-01"), applicableGroup: "Staff — Grade E1 and above",
     reimbursementRules: "Course fee paid by company; travel per travel policy.", cancellationRules: "No-show without approval: fee recovered from salary.", employeeObligations: "Service bond of 12 months for courses above ₹50,000.", externalTrainingRules: "Needs HOD + HR approval and an approved vendor." },
 ];
-// isActive:false — the app enforces only the newest *active* policy (ignores approvalStatus/dates),
-// so these stay inactive to keep "Learning & Development Policy 2026" in force.
-for (const p of POLICIES) await ensure("TrainingPolicy", { companyId: C, name: p.name }, { companyId: C, ...p, isActive: false, approvedByUserId: p.approvedAt ? ADMIN_USER : null }, { ref: p.policyNumber, approvedAt: p.approvedAt });
+for (const p of POLICIES) await ensure("TrainingPolicy", { companyId: C, name: p.name }, { companyId: C, ...p, approvedByUserId: p.approvedAt ? ADMIN_USER : null }, { ref: p.policyNumber, approvedAt: p.approvedAt });
 
 const BUDGETS = [
   ["2026-27", DEPT.PROD, "Technical", 350000, 320000, 142500], ["2026-27", DEPT.QUALITY, "Quality", 220000, 220000, 96000],
@@ -641,7 +633,7 @@ const INDUCTIONS = [
   ["Sales Onboarding", DEPT.SALES, 4, ["Product portfolio", "Key accounts walk-through", "CRM & quotation process", "Pricing approval matrix"]],
   ["Quality Lab Induction", DEPT.QUALITY, 3, ["Lab instruments & calibration", "Inspection standards", "NCR / CAPA process"]],
 ];
-const IND = { "New Joiner Induction": await prisma.inductionProgram.findFirst({ where: { companyId: C, name: "New Joiner Induction" } }) };
+const IND = { general: await prisma.inductionProgram.findFirst({ where: { companyId: C, name: "New Joiner Induction" } }) };
 for (const [nm, departmentId, durationDays, topics] of INDUCTIONS) {
   IND[nm] = await ensure("InductionProgram", { companyId: C, name: nm }, {
     companyId: C, name: nm, departmentId, durationDays, description: `${durationDays}-day induction for new ${nm.split(" ")[0].toLowerCase()} joiners.`,
@@ -704,7 +696,7 @@ for (const p of PLANS) {
     approvedByUserId: p.approvedAt ? ADMIN_USER : null, approvedAt: p.approvedAt ? d(p.approvedAt) : null,
     rejectionReason: p.rejection ?? null, rejectedByUserId: p.rejection ? ADMIN_USER : null, rejectedAt: p.rejection ? d("2026-10-30") : null,
   }, { ref: p.title, when: d("2026-04-05"), approvedAt: p.approvedAt ? d(p.approvedAt) : null });
-  for (const [prog, month, trainer, count, cost, priority, isMandatory, status, traineeCategory, trainerType] of p.lines) {
+  if (!exists) for (const [prog, month, trainer, count, cost, priority, isMandatory, status, traineeCategory, trainerType] of p.lines) {
     const pr = PROG[prog];
     await ensure("TrainingPlanLine", { companyId: C, trainingPlanId: PLAN[p.title].id, trainingProgramId: pr.id }, {
       companyId: C, trainingPlanId: PLAN[p.title].id, trainingProgramId: pr.id, competencyId: pr.competencyId, plannedMonth: month,
@@ -1011,7 +1003,7 @@ const DOCS = [
 ];
 for (const [title, docType, prog, sched, employeeId, file, fileSize, remarks] of DOCS) {
   await ensure("TrainingDocument", { companyId: C, title }, {
-    companyId: C, title, docType, filePath: `training/${C}/${file}`, fileSize,
+    companyId: C, title, docType, filePath: `training/${file}`, fileSize,
     mimeType: file.endsWith(".pptx") ? "application/vnd.openxmlformats-officedocument.presentationml.presentation" : "application/pdf",
     trainingProgramId: PROG[prog].id, trainingScheduleId: sched ? S[sched].id : null, employeeId, uploadedByUserId: HR_USER, remarks,
   }, { ref: title });
@@ -1022,7 +1014,7 @@ const EXT = [
   { title: "ISO 9001:2015 Internal Auditor Course", provider: "QualityFirst Institute", trainer: "Farah Siddiqui", prog: "TP-012", emps: [17, 19, 20], start: "2026-09-15", end: "2026-09-17", po: ["PO-2026-0512", 45000], inv: ["QF-INV-1189", 45000, "2026-09-20"], pay: ["PAID", 45000, "2026-10-05"], cert: true, status: "COMPLETED", part: "COMPLETED" },
   { title: "Leadership Essentials Seminar", provider: "LeadForward Academy", trainer: "Dr. Ashok Varadan", prog: "TP-008", emps: [1059, 1060], start: "2026-11-25", end: "2026-11-27", po: ["PO-2026-0598", 70000], inv: null, pay: ["UNPAID", 0, null], cert: false, status: "APPROVED", part: "NOMINATED" },
   { title: "Advanced CNC Programming (Fanuc)", provider: "TechSkill CNC Academy", trainer: "Manoj Pillai", prog: "TP-004", emps: [1063, 16], start: "2026-12-14", end: "2026-12-18", po: null, inv: null, pay: ["UNPAID", 0, null], cert: false, status: "SUBMITTED", part: "NOMINATED" },
-  { title: "Negotiation Masterclass", provider: "Lumina Soft Skills", trainer: "Rekha Iyer", prog: "TP-011", emps: [5, 9], start: "2026-10-22", end: "2026-10-22", po: ["PO-2026-0560", 22000], inv: ["LSS-2026-077", 22000, "2026-10-25"], pay: ["PARTIAL", 11000, "2026-11-05"], cert: false, status: "IN_PROGRESS", part: "COMPLETED" },
+  { title: "Negotiation Masterclass", provider: "Lumina Soft Skills", trainer: "Rekha Iyer", prog: "TP-011", emps: [5, 9], start: "2026-10-22", end: "2026-10-22", po: ["PO-2026-0560", 22000], inv: ["LSS-2026-077", 22000, "2026-10-25"], pay: ["PARTIAL", 11000, "2026-11-05"], cert: false, status: "IN_PROGRESS", part: "ATTENDED" },
   { title: "Excel Power Query Webinar", provider: "NetLearn Online", trainer: "NetLearn Faculty", prog: "TP-010", emps: [14, 15], start: "2026-08-12", end: "2026-08-12", po: null, inv: null, pay: ["UNPAID", 0, null], cert: false, status: "REJECTED", part: "NOMINATED", reject: "Same content covered by the internal Advanced Excel course." },
   { title: "SPC & MSA Workshop", provider: "QualityFirst Institute", trainer: "Farah Siddiqui", prog: "TP-006", emps: [18], start: "2027-01-28", end: "2027-01-29", po: null, inv: null, pay: ["UNPAID", 0, null], cert: false, status: "PLANNED", part: "NOMINATED" },
 ];
