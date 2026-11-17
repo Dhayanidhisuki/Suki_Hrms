@@ -13,6 +13,8 @@ import { getCompanyId } from '@/lib/companyScope';
 import { isLevel2ManagerFor, resolveActor } from '@/lib/performance/access';
 import { ASSESSMENT_RETURNED, ASSESSMENT_STAGE_HR, ASSESSMENT_STAGE_REVIEWER } from '@/lib/performance/assessmentWorkflow';
 import { safeErrorMessage } from '@/lib/safeError';
+import { notifyGoalSetStatus } from '@/lib/performance/notify';
+import { missingCompetencyRatings, parseCompetencyInputs, saveCompetencyRatings } from '@/lib/performance/competencies';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -30,7 +32,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     if (!actor) return NextResponse.json({ error: 'Unauthorized — authentication required' }, { status: 401 });
     const id = Number((await params).id);
 
-    const body = (await request.json().catch(() => ({}))) as { kpis?: KpiInput[]; submit?: boolean };
+    const body = (await request.json().catch(() => ({}))) as { kpis?: KpiInput[]; competencies?: unknown; submit?: boolean };
     const kpiInputs = Array.isArray(body.kpis) ? body.kpis : [];
     const submit = body.submit === true;
 
@@ -56,6 +58,13 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       });
     }
 
+    // Competency / behaviour ratings for this stage (blended into the final score).
+    const compErr = await saveCompetencyRatings(id, 'reviewer', parseCompetencyInputs(body.competencies));
+    if (compErr) return NextResponse.json({ error: compErr }, { status: 400 });
+    if (submit && (await missingCompetencyRatings(id, 'reviewer')) > 0) {
+      return NextResponse.json({ error: 'Rate every competency (1-5) before submitting' }, { status: 400 });
+    }
+
     if (!submit) return NextResponse.json({ saved: true, submitted: false });
 
     const refreshed = await prisma.employeeGoalKpi.findMany({ where: { goalKra: { goalSetId: id } } });
@@ -78,6 +87,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         returnRemark: null,
       },
     });
+    notifyGoalSetStatus(scope.companyId, id, { actorUserId: actor.userId }); // HR finalisation due
     return NextResponse.json({ saved: true, submitted: true, data: updated });
   } catch (err) {
     console.error('[goal-assignment] reviewer-assessment failed', err);

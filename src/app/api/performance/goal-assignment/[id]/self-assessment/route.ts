@@ -16,6 +16,8 @@ import { ASSESSMENT_RETURNED, ASSESSMENT_STAGE_MANAGER, ASSESSMENT_STAGE_SELF } 
 import { isMeasurementType, type AchievementCaps } from '@/lib/performance/measurement';
 import { scoreKpi } from '@/lib/performance/scoring';
 import { safeErrorMessage } from '@/lib/safeError';
+import { notifyGoalSetStatus } from '@/lib/performance/notify';
+import { missingCompetencyRatings, parseCompetencyInputs, saveCompetencyRatings } from '@/lib/performance/competencies';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -34,7 +36,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     if (!actor) return NextResponse.json({ error: 'Unauthorized — authentication required' }, { status: 401 });
     const id = Number((await params).id);
 
-    const body = (await request.json().catch(() => ({}))) as { kpis?: KpiInput[]; submit?: boolean };
+    const body = (await request.json().catch(() => ({}))) as { kpis?: KpiInput[]; competencies?: unknown; submit?: boolean };
     const kpiInputs = Array.isArray(body.kpis) ? body.kpis : [];
     const submit = body.submit === true;
 
@@ -81,6 +83,13 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       });
     }
 
+    // Competency / behaviour ratings for this stage (blended into the final score).
+    const compErr = await saveCompetencyRatings(id, 'self', parseCompetencyInputs(body.competencies));
+    if (compErr) return NextResponse.json({ error: compErr }, { status: 400 });
+    if (submit && (await missingCompetencyRatings(id, 'self')) > 0) {
+      return NextResponse.json({ error: 'Rate every competency (1-5) before submitting' }, { status: 400 });
+    }
+
     if (!submit) {
       return NextResponse.json({ saved: true, submitted: false });
     }
@@ -104,6 +113,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         returnRemark: null,
       },
     });
+    notifyGoalSetStatus(scope.companyId, id, { actorUserId: actor.userId }); // manager's turn
     return NextResponse.json({ saved: true, submitted: true, data: updated });
   } catch (err) {
     console.error('[goal-assignment] self-assessment failed', err);

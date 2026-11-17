@@ -36,6 +36,7 @@ interface Kpi {
   weightage: string;
   frequency: string;
   dataSource: string | null;
+  aggregation?: string;
   status: 'ACTIVE' | 'INACTIVE';
   kra: { id: number; code: string; name: string };
 }
@@ -132,6 +133,15 @@ function KpiMasterInner() {
     },
     { name: 'dataSource', label: 'Data Source', type: 'text', maxLength: 150, helpText: 'Optional — e.g. CRM export, finance MIS' },
     {
+      name: 'aggregation', label: 'Monthly Roll-up', type: 'select', required: true, defaultValue: 'AVERAGE',
+      options: [
+        { label: 'Average of months (rates, %)', value: 'AVERAGE' },
+        { label: 'Total of months (counts against a cycle target)', value: 'SUM' },
+        { label: 'Latest month (point-in-time, e.g. coverage)', value: 'LATEST' },
+      ],
+      helpText: 'How monthly KPI Tracking entries become the assessment actual',
+    },
+    {
       name: 'status', label: 'Status', type: 'select', required: true, defaultValue: 'ACTIVE',
       options: [{ label: 'Active', value: 'ACTIVE' }, { label: 'Inactive', value: 'INACTIVE' }],
     },
@@ -144,6 +154,7 @@ function KpiMasterInner() {
       status: 'ACTIVE',
       measurementType: 'HIGHER_IS_BETTER',
       frequency: 'QUARTERLY',
+      aggregation: 'AVERAGE',
       // Carry the filtered KRA into the form so "add a KPI to this KRA" works
       // in one click from the KRA Master.
       ...(kraId ? { kraId: Number(kraId) } : {}),
@@ -166,6 +177,7 @@ function KpiMasterInner() {
       weightage: Number(row.weightage),
       frequency: row.frequency,
       dataSource: row.dataSource ?? '',
+      aggregation: row.aggregation ?? 'AVERAGE',
       status: row.status,
     });
     setModalOpen(true);
@@ -228,7 +240,7 @@ function KpiMasterInner() {
 
   return (
     <div className="space-y-4">
-      <MasterGroupTabs groupLabel="HR Masters" />
+      <MasterGroupTabs groupLabel="Performance" />
       <PageHeader
         eyebrow="Performance Masters"
         title="KPI Master"

@@ -13,6 +13,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { isLevel1ManagerFor, resolveActor } from '@/lib/performance/access';
 import { safeErrorMessage } from '@/lib/safeError';
+import { notifyKpiRevision } from '@/lib/performance/notify';
 
 export async function POST(request: NextRequest) {
   try {
@@ -53,6 +54,7 @@ export async function POST(request: NextRequest) {
         requestedByUserId: actor.userId,
       },
     });
+    notifyKpiRevision(scope.companyId, revision.id, { actorUserId: actor.userId }); // HR approves it
     return NextResponse.json(revision, { status: 201 });
   } catch (err) {
     console.error('[kpi-revisions] POST failed', err);

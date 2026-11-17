@@ -233,7 +233,7 @@ export default function KraMasterPage() {
 
   return (
     <div className="space-y-4">
-      <MasterGroupTabs groupLabel="HR Masters" />
+      <MasterGroupTabs groupLabel="Performance" />
       <PageHeader
         eyebrow="Performance Masters"
         title="KRA Master"

@@ -109,9 +109,10 @@ export async function GET(
 ) {
   try {
     const { module: moduleParam } = await params;
-    const module = moduleParam.toLowerCase();
+    // Not named `module` — that shadows Node's module variable (@next/next/no-assign-module-variable).
+    const statsModule = moduleParam.toLowerCase();
 
-    const permissionModule = MODULE_PERMISSION[module];
+    const permissionModule = MODULE_PERMISSION[statsModule];
     if (!permissionModule) {
       return NextResponse.json({ error: 'Unknown stats module' }, { status: 404 });
     }
@@ -142,7 +143,7 @@ export async function GET(
 
     let stats: ModuleStats = { ...EMPTY };
 
-    switch (module) {
+    switch (statsModule) {
       case 'employees': {
         // Optional ?unitId=&departmentId=&shiftId= (dashboard drill-down links
         // into Employees) narrow the counts; absent, they are company-wide as before.
@@ -407,32 +408,35 @@ export async function GET(
         stats = await countScopedMaster('competency', companyId);
         break;
 
+      // The Learning cases below are not in MODULE_PERMISSION today, so they
+      // 404 before reaching here. Their tables all carry companyId, so they are
+      // scoped anyway — adding them to the map must never return cross-company counts.
       case 'skill-matrix':
-        stats = await countSimpleMaster('employeeCompetency');
+        stats = await countScopedMaster('employeeCompetency', companyId);
         break;
 
       case 'training-plan':
-        stats = await countSimpleMaster('trainingPlan');
+        stats = await countScopedMaster('trainingPlan', companyId);
         break;
 
       case 'training-calendar':
-        stats = await countSimpleMaster('trainingSchedule');
+        stats = await countScopedMaster('trainingSchedule', companyId);
         break;
 
       case 'training-needs': {
-        const total = await prisma.trainingNeedRequest.count({ where: { deletedAt: null } });
-        const pending = await prisma.trainingNeedRequest.count({ where: { deletedAt: null, status: { in: ['DRAFT', 'SUBMITTED'] } } });
-        const approved = await prisma.trainingNeedRequest.count({ where: { deletedAt: null, status: 'APPROVED' } });
-        const rejected = await prisma.trainingNeedRequest.count({ where: { deletedAt: null, status: 'REJECTED' } });
+        const total = await prisma.trainingNeedRequest.count({ where: { companyId, deletedAt: null } });
+        const pending = await prisma.trainingNeedRequest.count({ where: { companyId, deletedAt: null, status: { in: ['DRAFT', 'SUBMITTED'] } } });
+        const approved = await prisma.trainingNeedRequest.count({ where: { companyId, deletedAt: null, status: 'APPROVED' } });
+        const rejected = await prisma.trainingNeedRequest.count({ where: { companyId, deletedAt: null, status: 'REJECTED' } });
         stats = { total, active: approved, inactive: rejected, pending, approved, rejected };
         break;
       }
 
       case 'training-nominations': {
-        const total = await prisma.trainingNomination.count({ where: { deletedAt: null } });
-        const pending = await prisma.trainingNomination.count({ where: { deletedAt: null, status: 'PENDING' } });
-        const approved = await prisma.trainingNomination.count({ where: { deletedAt: null, status: 'APPROVED' } });
-        const rejected = await prisma.trainingNomination.count({ where: { deletedAt: null, status: 'REJECTED' } });
+        const total = await prisma.trainingNomination.count({ where: { companyId, deletedAt: null } });
+        const pending = await prisma.trainingNomination.count({ where: { companyId, deletedAt: null, status: 'PENDING' } });
+        const approved = await prisma.trainingNomination.count({ where: { companyId, deletedAt: null, status: 'APPROVED' } });
+        const rejected = await prisma.trainingNomination.count({ where: { companyId, deletedAt: null, status: 'REJECTED' } });
         stats = { total, active: approved, inactive: rejected, pending, approved, rejected };
         break;
       }

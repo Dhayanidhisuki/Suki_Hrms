@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { canManageGoalsFor, isGoalOwner, resolveActor } from '@/lib/performance/access';
 import { safeErrorMessage } from '@/lib/safeError';
+import { trackedActualsForSet } from '@/lib/performance/tracking';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -13,12 +14,13 @@ const FULL_INCLUDE = {
     include: {
       kra: { select: { id: true, code: true, name: true, category: true } },
       kpis: {
-        include: { kpi: { select: { id: true, code: true, name: true } } },
+        include: { kpi: { select: { id: true, code: true, name: true, aggregation: true } } },
         orderBy: { id: 'asc' as const },
       },
     },
     orderBy: { id: 'asc' as const },
   },
+  competencies: { orderBy: { id: 'asc' as const } },
 };
 
 export async function GET(request: NextRequest, { params }: Ctx) {
@@ -48,7 +50,19 @@ export async function GET(request: NextRequest, { params }: Ctx) {
         : Promise.resolve(null),
     ]);
 
-    return NextResponse.json({ ...set, employee, template });
+    // Monthly actuals entered so far (KPI Tracking), rolled up per KPI — the
+    // assessment screens pre-fill these when no actual has been typed yet.
+    const tracked = await trackedActualsForSet(set.id);
+    const kras = set.kras.map((kra) => ({
+      ...kra,
+      kpis: kra.kpis.map((p) => ({
+        ...p,
+        trackedActual: tracked.get(p.id)?.value ?? null,
+        trackedMonths: tracked.get(p.id)?.months ?? 0,
+      })),
+    }));
+
+    return NextResponse.json({ ...set, kras, employee, template });
   } catch (err) {
     console.error('[goal-assignment/:id] GET failed', err);
     return NextResponse.json({ error: safeErrorMessage(err, 'Failed to load assignment') }, { status: 500 });

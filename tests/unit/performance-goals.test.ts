@@ -30,7 +30,8 @@ describe('achievementPct — BRD §10', () => {
 
   it('returns null rather than Infinity on a zero divisor', () => {
     expect(achievementPct('HIGHER_IS_BETTER', 0, 90)).toBeNull();
-    expect(achievementPct('LOWER_IS_BETTER', 5, 0)).toBeNull();
+    // Zero defects / zero scrap is the best result: it earns the cap.
+    expect(achievementPct('LOWER_IS_BETTER', 5, 0)).toBe(120);
   });
 });
 

@@ -63,6 +63,26 @@ export const EVENT_REGISTRY: EventDef[] = [
   { code: 'CERT_EXPIRING', name: 'Certification expiring', moduleCode: 'TRDV', recipients: 'SUBJECT_EMPLOYEE,SUBJECT_MANAGER_L1,ROLE:hr-admin' },
   { code: 'EXTERNAL_STATUS_CHANGED', name: 'External training status changed', moduleCode: 'TRDV', recipients: 'ROLE:hr-admin,ROLE:company-admin' },
   { code: 'PLAN_STATUS_CHANGED', name: 'Training plan status changed', moduleCode: 'TRDV', recipients: 'ROLE:hr-admin,ROLE:company-admin' },
+  // E-learning (src/lib/learning/courseNotify.ts).
+  { code: 'COURSE_ASSIGNED', name: 'E-learning course assigned', moduleCode: 'TRDV', recipients: 'SUBJECT_EMPLOYEE' },
+  { code: 'LEARNING_PATH_ASSIGNED', name: 'Learning path assigned', moduleCode: 'TRDV', recipients: 'SUBJECT_EMPLOYEE' },
+  { code: 'COURSE_COMPLETED', name: 'E-learning course completed', moduleCode: 'TRDV', recipients: 'SUBJECT_EMPLOYEE,SUBJECT_MANAGER_L1', category: 'INFORMATIONAL' },
+  { code: 'COURSE_RECERT_DUE', name: 'Course re-certification due', moduleCode: 'TRDV', recipients: 'SUBJECT_EMPLOYEE,SUBJECT_MANAGER_L1' },
+  // Performance (src/lib/performance/notify.ts). An empty recipient list means the
+  // code names the person: the reviewer (second reporting manager) or whoever a
+  // sent-back assessment / rejected revision goes to.
+  { code: 'PMS_GOALS_ASSIGNED', name: 'Goals assigned', moduleCode: 'PERF', recipients: 'SUBJECT_EMPLOYEE' },
+  { code: 'PMS_GOALS_ACCEPTED', name: 'Goals accepted by the employee', moduleCode: 'PERF', recipients: 'SUBJECT_MANAGER_L1', category: 'INFORMATIONAL' },
+  { code: 'PMS_GOALS_RETURNED', name: 'Goals returned by the employee', moduleCode: 'PERF', recipients: 'SUBJECT_MANAGER_L1' },
+  { code: 'PMS_SELF_ASSESSMENT_DUE', name: 'Self-assessment open', moduleCode: 'PERF', recipients: 'SUBJECT_EMPLOYEE' },
+  { code: 'PMS_MANAGER_ASSESSMENT_DUE', name: 'Manager assessment due', moduleCode: 'PERF', recipients: 'SUBJECT_MANAGER_L1' },
+  { code: 'PMS_REVIEWER_ASSESSMENT_DUE', name: 'Reviewer assessment due', moduleCode: 'PERF', recipients: '' },
+  { code: 'PMS_HR_FINALIZATION_DUE', name: 'Appraisal ready for HR finalisation', moduleCode: 'PERF', recipients: 'ROLE:hr-admin' },
+  { code: 'PMS_ASSESSMENT_SENT_BACK', name: 'Assessment sent back', moduleCode: 'PERF', recipients: '' },
+  { code: 'PMS_APPRAISAL_COMPLETED', name: 'Appraisal completed — final rating', moduleCode: 'PERF', recipients: 'SUBJECT_EMPLOYEE,SUBJECT_MANAGER_L1' },
+  { code: 'PMS_KPI_REVISION_REQUESTED', name: 'KPI target revision requested', moduleCode: 'PERF', recipients: 'ROLE:hr-admin' },
+  { code: 'PMS_KPI_REVISION_APPROVED', name: 'KPI target revision approved', moduleCode: 'PERF', recipients: 'SUBJECT_EMPLOYEE' },
+  { code: 'PMS_KPI_REVISION_REJECTED', name: 'KPI target revision rejected', moduleCode: 'PERF', recipients: '' },
   { code: 'FNF_SUBMITTED', name: 'F&F submitted for approval', moduleCode: 'FNFS', recipients: 'ROLE:hr-admin,SUBJECT_MANAGER_L1' },
   { code: 'FNF_MANAGER_APPROVED', name: 'F&F manager approved', moduleCode: 'FNFS', recipients: 'ROLE:hr-admin' },
   { code: 'FNF_APPROVED', name: 'F&F HR approved', moduleCode: 'FNFS', recipients: 'SUBJECT_EMPLOYEE,ROLE:hr-admin' },

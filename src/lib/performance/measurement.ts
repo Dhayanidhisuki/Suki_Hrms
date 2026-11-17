@@ -50,7 +50,9 @@ const STRATEGIES: Record<MeasurementType, MeasurementStrategy> = {
   LOWER_IS_BETTER: {
     value: 'LOWER_IS_BETTER',
     label: 'Achievement % — lower is better',
-    rawAchievementPct: (target, actual) => (actual === 0 ? null : (target / actual) * 100),
+    // Zero is the best possible result for a lower-is-better KPI (no scrap, no
+    // breakdowns, no escapes), so it earns the cap rather than "no score".
+    rawAchievementPct: (target, actual) => (actual <= 0 ? Number.MAX_SAFE_INTEGER : (target / actual) * 100),
   },
   // BRD §10 Method 3 — a 1-5 scale, where the "target" is the rating to hit.
   RATING_1_5: {

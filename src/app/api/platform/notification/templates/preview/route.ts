@@ -14,6 +14,7 @@ import { ntfPreviewSchema } from '@/lib/validations/platform-notification';
 import { badRequest } from '@/lib/platform/notification/http';
 import { buildRenderContext, renderForChannel } from '@/lib/platform/notification/service';
 import { loadEmployeeInfo } from '@/lib/platform/notification/recipients';
+import { appBaseUrl } from '@/lib/appBaseUrl';
 
 export async function POST(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'platform.notification.admin');
@@ -52,6 +53,7 @@ export async function POST(request: NextRequest) {
     requester: body.requesterEmpId ? people.get(body.requesterEmpId) ?? null : null,
     recipient: body.recipientEmpId ? people.get(body.recipientEmpId) ?? null : null,
     ctx: { linkPath: body.linkPath, data: body.sampleContext },
+    baseUrl: appBaseUrl(), // links shown as full addresses, as in the sent mail
   });
   const out = renderForChannel(tpl, channel, ctx);
   return NextResponse.json({ subject: out.subject, body: out.body, unresolved: out.unresolved, channel });

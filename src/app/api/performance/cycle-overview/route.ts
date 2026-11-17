@@ -12,10 +12,10 @@ const RECENT_CYCLES_LIMIT = 10;
 
 /**
  * Company/manager-scoped rollup for the Cycle Overview landing page: the
- * active cycle's assignment funnel, sets that need attention, and recent
- * cycles with which template(s) they used. No score/rating data — the
- * assessment module doesn't exist yet, so there is nothing to aggregate
- * there.
+ * active cycle's status counts (goal setting and every assessment stage),
+ * sets that need attention, the results of completed assessments (average
+ * achievement and how many fell in each rating band), and recent cycles
+ * with which template(s) they used.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -41,6 +41,9 @@ export async function GET(request: NextRequest) {
       status: string;
       submittedAt: Date | null;
       returnedAt: Date | null;
+      selfAssessmentDueAt: Date | null;
+      returnedToStage: string | null;
+      returnRemark: string | null;
       /** submittedAt, or updatedAt when a pending set has no submittedAt. */
       pendingSince: Date | null;
       employeeRemark: string | null;
@@ -48,6 +51,11 @@ export async function GET(request: NextRequest) {
       template: { id: number; code: string; name: string } | null;
       reissuable: boolean;
     }> = [];
+    let results: {
+      completed: number;
+      averageAchievementPct: number | null;
+      bands: Array<{ ratingScaleId: number | null; grade: string | null; label: string | null; count: number }>;
+    } = { completed: 0, averageAchievementPct: null, bands: [] };
 
     if (activeCycles.length === 1) {
       const cycleId = activeCycles[0].id;
@@ -72,6 +80,10 @@ export async function GET(request: NextRequest) {
             // Older/imported sets can be PENDING_ACCEPTANCE with no
             // submittedAt — fall back to updatedAt so they still surface.
             { status: 'PENDING_ACCEPTANCE', submittedAt: null, updatedAt: { lt: staleCutoff } },
+            // Assessment phase: a send-back waiting on someone, and
+            // self-assessments past their deadline (manager may skip).
+            { status: 'ASSESSMENT_RETURNED' },
+            { status: 'SELF_ASSESSMENT', selfAssessmentDueAt: { lt: new Date() } },
           ],
         },
         select: {
@@ -84,9 +96,35 @@ export async function GET(request: NextRequest) {
           returnedAt: true,
           employeeRemark: true,
           updatedAt: true,
+          selfAssessmentDueAt: true,
+          returnedToStage: true,
+          returnRemark: true,
         },
         orderBy: { updatedAt: 'asc' },
       });
+
+      // Results of completed assessments in this cycle.
+      const completedWhere = { companyId: scope.companyId, cycleId, status: 'COMPLETED', ...employeeFilter };
+      const [avg, byBand] = await Promise.all([
+        prisma.employeeGoalSet.aggregate({ where: completedWhere, _avg: { overallAchievementPct: true }, _count: { _all: true } }),
+        prisma.employeeGoalSet.groupBy({ by: ['ratingScaleId'], where: completedWhere, _count: { _all: true }, orderBy: { ratingScaleId: 'asc' } }),
+      ]);
+      const bandIds = byBand.map((b) => b.ratingScaleId).filter((id): id is number => id != null);
+      const bandRows = bandIds.length
+        ? await prisma.ratingScale.findMany({ where: { id: { in: bandIds } }, select: { id: true, grade: true, label: true, sortOrder: true } })
+        : [];
+      const bandById = new Map(bandRows.map((b) => [b.id, b]));
+      results = {
+        completed: avg._count._all,
+        averageAchievementPct: avg._avg.overallAchievementPct != null ? Math.round(Number(avg._avg.overallAchievementPct) * 100) / 100 : null,
+        bands: byBand
+          .map((b) => {
+            const band = b.ratingScaleId != null ? bandById.get(b.ratingScaleId) : undefined;
+            return { ratingScaleId: b.ratingScaleId, grade: band?.grade ?? null, label: band?.label ?? null, count: b._count._all, sort: band?.sortOrder ?? 999 };
+          })
+          .sort((x, y) => x.sort - y.sort)
+          .map((b) => ({ ratingScaleId: b.ratingScaleId, grade: b.grade, label: b.label, count: b.count })),
+      };
 
       const empIds = [...new Set(needsAction.map((r) => r.employeeId))];
       const employees = empIds.length
@@ -150,6 +188,7 @@ export async function GET(request: NextRequest) {
       activeCycles,
       funnel,
       needsAction: needsActionRows,
+      results,
       staleThresholdDays: STALE_PENDING_DAYS,
       recentCycles: recentCyclesOut,
       scope: { isHr: actor.isHr },

@@ -1,14 +1,16 @@
 /**
  * Performance — Cycle Overview.
  *
- * Landing page for the module: the active cycle's assignment funnel, sets
- * that need attention, and recent cycles with which template(s) they used.
- * Built only from data that exists today — no score/rating/calibration UI,
- * since the assessment module (BRD §18-§22) hasn't been built yet.
+ * Landing page for the module: the active cycle's goal-setting and
+ * assessment status counts, sets that need attention (returned goals, stale
+ * acceptances, sent-back assessments, overdue self-assessments), the results
+ * of completed assessments (average achievement, rating band split), and
+ * recent cycles with which template(s) they used.
  */
 
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert, DataTable, EmptyState, ModuleKpiRow, PageHeader, SectionCard, Spinner, StatusBadge, Button,
@@ -27,8 +29,9 @@ interface CycleSummary {
 interface FunnelEntry { status: string; _count: { _all: number } }
 interface NeedsActionRow {
   id: number; employeeId: number; cycleId: number; templateId: number | null;
-  status: 'RETURNED' | 'PENDING_ACCEPTANCE';
+  status: 'RETURNED' | 'PENDING_ACCEPTANCE' | 'ASSESSMENT_RETURNED' | 'SELF_ASSESSMENT';
   submittedAt: string | null; returnedAt: string | null; employeeRemark: string | null;
+  selfAssessmentDueAt?: string | null; returnedToStage?: string | null; returnRemark?: string | null;
   pendingSince?: string | null;
   employee: { id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string } | null;
   template: { id: number; code: string; name: string } | null;
@@ -41,6 +44,11 @@ interface OverviewResponse {
   activeCycles: CycleSummary[];
   funnel: FunnelEntry[];
   needsAction: NeedsActionRow[];
+  results?: {
+    completed: number;
+    averageAchievementPct: number | null;
+    bands: Array<{ ratingScaleId: number | null; grade: string | null; label: string | null; count: number }>;
+  };
   staleThresholdDays: number;
   recentCycles: RecentCycle[];
   scope: { isHr: boolean };
@@ -53,9 +61,20 @@ const FUNNEL_ORDER: Array<{ status: string; label: string; badge: NonNullable<Mo
   { status: 'RETURNED', label: 'Returned', badge: 'danger' },
 ];
 
-/** Assessment-phase statuses, rolled into one "In Assessment" tile so the
- *  funnel tiles add up to the total number of goal sets. */
-const ASSESSMENT_STATUSES = ['SELF_ASSESSMENT', 'MANAGER_ASSESSMENT', 'REVIEWER_ASSESSMENT', 'HR_FINALIZATION', 'ASSESSMENT_RETURNED'];
+/** Assessment-phase statuses, one tile each, in the order a set moves through them. */
+const ASSESSMENT_ORDER: Array<{ status: string; label: string; badge: NonNullable<ModuleKpiItem['badge']>['type'] }> = [
+  { status: 'SELF_ASSESSMENT', label: 'Self-Assessment', badge: 'warning' },
+  { status: 'MANAGER_ASSESSMENT', label: 'Manager', badge: 'info' },
+  { status: 'REVIEWER_ASSESSMENT', label: 'Reviewer', badge: 'info' },
+  { status: 'HR_FINALIZATION', label: 'HR Finalisation', badge: 'info' },
+  { status: 'ASSESSMENT_RETURNED', label: 'Sent Back', badge: 'danger' },
+];
+// COMPLETED is shown in the Results card, with the average and band split.
+const STAGE_LABEL: Record<string, string> = {
+  SELF_ASSESSMENT: 'the employee',
+  MANAGER_ASSESSMENT: 'the manager',
+  REVIEWER_ASSESSMENT: 'the reviewer',
+};
 
 const CYCLE_STATUS_TONE: Record<CycleSummary['status'], BadgeTone> = {
   DRAFT: 'neutral',
@@ -66,10 +85,14 @@ const CYCLE_STATUS_TONE: Record<CycleSummary['status'], BadgeTone> = {
 const NEEDS_ACTION_TONE: Record<NeedsActionRow['status'], BadgeTone> = {
   RETURNED: 'danger',
   PENDING_ACCEPTANCE: 'warning',
+  ASSESSMENT_RETURNED: 'danger',
+  SELF_ASSESSMENT: 'warning',
 };
 const NEEDS_ACTION_LABEL: Record<NeedsActionRow['status'], string> = {
-  RETURNED: 'Returned',
+  RETURNED: 'Goals Returned',
   PENDING_ACCEPTANCE: 'Pending Acceptance',
+  ASSESSMENT_RETURNED: 'Assessment Sent Back',
+  SELF_ASSESSMENT: 'Self-Assessment Overdue',
 };
 
 const fullName = (e: NeedsActionRow['employee']) => (e ? `${empId(e)} — ${e.firstName} ${e.lastName}` : 'Unknown employee');
@@ -138,17 +161,15 @@ export default function PerformanceCycleOverviewPage() {
   const activeCycle = activeCount === 1 ? data!.activeCycles[0] : null;
 
   const countByStatus = new Map((data?.funnel ?? []).map((f) => [f.status, f._count._all]));
-  const funnelStatuses = [...FUNNEL_ORDER];
-  const inAssessment = ASSESSMENT_STATUSES.reduce((sum, st) => sum + (countByStatus.get(st) ?? 0), 0);
-  countByStatus.set('IN_ASSESSMENT', inAssessment);
-  funnelStatuses.push({ status: 'IN_ASSESSMENT', label: 'In Assessment', badge: 'info' });
-  if (countByStatus.has('COMPLETED')) funnelStatuses.push({ status: 'COMPLETED', label: 'Completed', badge: 'success' });
-  const funnelItems: ModuleKpiItem[] = funnelStatuses.map((f) => ({
+  const toItems = (order: typeof FUNNEL_ORDER): ModuleKpiItem[] => order.map((f) => ({
     id: f.status,
     label: f.label,
     value: countByStatus.get(f.status) ?? 0,
     badge: { label: f.label, type: f.badge },
   }));
+  const funnelItems = toItems(FUNNEL_ORDER);
+  const assessmentItems = toItems(ASSESSMENT_ORDER);
+  const results = data?.results;
 
   const needsActionColumns: Column<NeedsActionRow>[] = [
     { key: 'employee', label: 'Employee', render: (r) => fullName(r.employee) },
@@ -161,6 +182,10 @@ export default function PerformanceCycleOverviewPage() {
       key: 'when',
       label: 'Since',
       render: (r) => {
+        if (r.status === 'SELF_ASSESSMENT') {
+          const late = daysSince(r.selfAssessmentDueAt ?? null);
+          return late == null ? '—' : `due ${late}d ago`;
+        }
         const days = daysSince(r.status === 'RETURNED' ? r.returnedAt : (r.pendingSince ?? r.submittedAt));
         return days == null ? '—' : `${days}d ago`;
       },
@@ -212,17 +237,48 @@ export default function PerformanceCycleOverviewPage() {
             </SectionCard>
           )}
 
-          <SectionCard title="Assignment status">
+          <SectionCard title="Goal setting">
             {activeCount === 1 ? (
-              <ModuleKpiRow items={funnelItems} columns={funnelItems.length === 5 ? 5 : 4} />
+              <ModuleKpiRow items={funnelItems} columns={4} />
             ) : (
               <EmptyState title="No status to show" description="Assignment status needs exactly one Active cycle." compact />
             )}
           </SectionCard>
 
+          {activeCount === 1 && (
+            <SectionCard title="Assessment" description="Where each goal set is in the rating chain">
+              <ModuleKpiRow items={assessmentItems} columns={5} />
+            </SectionCard>
+          )}
+
+          {activeCount === 1 && results && (
+            <SectionCard
+              title="Results"
+              description={`${results.completed} completed assessment${results.completed === 1 ? '' : 's'}${results.averageAchievementPct != null ? ` · average achievement ${results.averageAchievementPct}%` : ''}`}
+            >
+              {results.completed === 0 && (
+                <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No completed assessments in this cycle yet.</p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {results.bands.map((b) => (
+                  <div
+                    key={b.ratingScaleId ?? 'none'}
+                    className="rounded-lg border px-3 py-2 text-sm"
+                    style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}
+                  >
+                    <div className="font-semibold">{b.grade ? `${b.grade} — ${b.label}` : 'No band'}</div>
+                    <div className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                      {b.count} employee{b.count === 1 ? '' : 's'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </SectionCard>
+          )}
+
           <SectionCard
             title="Needs Action"
-            description={`Returned goal sets and pending approvals older than ${data.staleThresholdDays} days`}
+            description={`Returned goals, acceptances pending over ${data.staleThresholdDays} days, sent-back assessments and overdue self-assessments`}
             count={needsActionFilters.filtered.length}
           >
             {activeCount === 1 ? (
@@ -241,6 +297,20 @@ export default function PerformanceCycleOverviewPage() {
                       <Button variant="primary" size="sm" disabled={busyRowId === row.id} onClick={() => void reissue(row)}>
                         {busyRowId === row.id ? 'Re-issuing…' : 'Re-issue from template'}
                       </Button>
+                    );
+                  }
+                  if (row.status === 'SELF_ASSESSMENT') {
+                    return (
+                      <Link href="/performance/team-assessment" className="text-sm font-medium" style={{ color: 'var(--primary)' }}>
+                        Skip in Team Assessment →
+                      </Link>
+                    );
+                  }
+                  if (row.status === 'ASSESSMENT_RETURNED') {
+                    return (
+                      <span style={{ color: 'var(--text-muted)' }} title={row.returnRemark ?? undefined}>
+                        Waiting on {STAGE_LABEL[row.returnedToStage ?? ''] ?? 'resubmission'}
+                      </span>
                     );
                   }
                   const days = daysSince(row.submittedAt);

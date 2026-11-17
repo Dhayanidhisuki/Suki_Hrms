@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { Alert, Button, Checkbox, DataTable, FormModal, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, StatusFilterTabs } from '@/components/ui';
+import { saveError, Alert, Button, Checkbox, DataTable, FormModal, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, StatusFilterTabs, useConfirm } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
@@ -32,6 +32,7 @@ interface MatrixRow {
   competencyCode: string | null;
   competencyName: string;
   category: string;
+  requiredLevelId?: number;
   requiredLevelNumber: number;
   requiredLevelName: string;
   requiredColor: string | null;
@@ -100,6 +101,47 @@ export default function SkillMatrixPage() {
 
   const tabs = useStatusTabs(records, getGapStatus, { statuses: GAP_STATUSES, tones: GAP_PILL_TONES });
   const f = useTableFilters(tabs.filtered, MATRIX_FILTERS);
+  const { confirm } = useConfirm();
+  const [needsNotice, setNeedsNotice] = useState<string | null>(null);
+  const [raising, setRaising] = useState(false);
+  // Gap rows currently on screen (after tabs + filters) — exactly what the button acts on.
+  const openGapRows = f.filtered.filter((r) => r.gap > 0 && r.requiredLevelId != null);
+
+  // Skill gap → training need (SKILL_GAP / COMPETENCY_GAP), one per employee + item, skipping open ones.
+  const raiseNeeds = async () => {
+    if (openGapRows.length === 0) return;
+    const ok = await confirm({
+      title: 'Create training needs',
+      message: `Raise a training need for each of the ${openGapRows.length} gap${openGapRows.length === 1 ? '' : 's'} shown (filters applied)? Employees who already have an open need for that skill are skipped. The needs go for approval under Training Needs.`,
+      confirmLabel: 'Create training needs',
+    });
+    if (!ok) return;
+    setRaising(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/learning-automation/gap-needs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: openGapRows.map((r) => ({
+            employeeId: r.employeeId,
+            itemType: r.itemType ?? 'COMPETENCY',
+            itemId: r.competencyId,
+            currentLevelId: r.currentLevelId,
+            requiredLevelId: r.requiredLevelId,
+            gap: r.gap,
+          })),
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? 'Could not create training needs');
+      setNeedsNotice(`${body.created} training need(s) created (${body.withProgram} with a matching training program). ${body.skippedOpen} skipped — already had an open need. Approve them under Learning → Operations → Training Needs.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create training needs');
+    } finally {
+      setRaising(false);
+    }
+  };
 
   useEffect(() => {
     const loadLevels = async () => {
@@ -185,7 +227,7 @@ export default function SkillMatrixPage() {
 
     if (!res.ok) {
       const err = await res.json();
-      throw new Error(err.error ?? 'Save failed');
+      throw saveError(err, 'Save failed');
     }
 
     // optimistic reload
@@ -285,6 +327,9 @@ export default function SkillMatrixPage() {
         description="Required vs current proficiency per employee and skill — open gaps drive training nominations."
         actions={
           <>
+            <Button variant="primary" disabled={raising || openGapRows.length === 0} onClick={() => void raiseNeeds()}>
+              {raising ? 'Creating…' : `Create training needs (${openGapRows.length})`}
+            </Button>
             <PreviewButton
               source={async () => xlsxBlob(exportRows(), 'Skill Matrix')} disabled={!records.length}
               title="Skill Matrix"
@@ -331,6 +376,7 @@ export default function SkillMatrixPage() {
       </KPIGrid>
 
       {error && <Alert tone="danger">{error}</Alert>}
+      {needsNotice && <Alert tone="success" onDismiss={() => setNeedsNotice(null)}>{needsNotice}</Alert>}
 
       <StatusFilterTabs tabs={tabs} />
       <SectionCard title="Skill Gaps" count={loading ? undefined : f.filtered.length} flush>
@@ -338,6 +384,9 @@ export default function SkillMatrixPage() {
           variant="card"
           columns={columns}
           data={f.filtered}
+          // Key rows by what they are (kind + employee + item) rather than the API's
+          // computed id, so the table never depends on how that number is built.
+          rowKey={(r) => `${r.itemType ?? 'COMPETENCY'}-${r.employeeId}-${r.competencyId}`}
           loading={loading}
           emptyMessage={tabs.value ? `No ${tabs.value} skill gaps.` : undefined}
           onEdit={handleEdit}

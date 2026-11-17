@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, Checkbox, DataTable, EmptyState, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, Spinner, StatusBadge, StatusPillTabs, Tabs, toneColors } from '@/components/ui';
+import { saveError, Alert, Button, Checkbox, DataTable, EmptyState, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, Spinner, StatusBadge, StatusPillTabs, Tabs, toneColors, useConfirm } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import DateInput from '@/components/ui/DateInput';
@@ -45,7 +45,10 @@ interface ApiResponse {
   pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
-const statuses = ['PENDING', 'SCHEDULED', 'COMPLETED', 'CANCELLED'];
+// COMPLETED is not offered here: a session is completed only through "Close
+// session", which checks attendance/assessment/feedback and writes training
+// history and certificates. A plain status edit would skip all of that.
+const statuses = ['PENDING', 'SCHEDULED', 'IN_PROGRESS', 'CANCELLED'];
 // List-view status pills (server-paged, so no counts; `status` goes to the API).
 // Wider than the form's `statuses`: sessions can also be IN_PROGRESS.
 const SCHEDULE_STATUSES = ['PENDING', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'];
@@ -69,6 +72,9 @@ export default function TrainingCalendarPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [attNotice, setAttNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [closingId, setClosingId] = useState<number | null>(null);
+  const { confirm } = useConfirm();
   const [month, setMonth] = useState(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -262,7 +268,40 @@ export default function TrainingCalendarPage() {
     }
   };
 
-  const saveAttendance = async () => {
+  // Close a session through the gated endpoint: attendance must exist, and any
+  // required assessment / feedback must be in. Writes one TrainingHistory row
+  // per attendee and auto-issues certificates when the program requires them.
+  const closeSession = async (row: TrainingSchedule, skipConfirm = false) => {
+    if (!skipConfirm) {
+      const ok = await confirm({
+        title: 'Close session',
+        message: `Close "${row.title || row.trainingProgram.name}"? This marks it Completed, writes each attendee's training history and issues certificates where required. It cannot be undone.`,
+        confirmLabel: 'Close session',
+      });
+      if (!ok) return false;
+    }
+    setClosingId(row.id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/training-schedules/${row.id}/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(json.error ?? 'Could not close the session');
+        return false;
+      }
+      setNotice(`Session closed — ${json.historyRows ?? 0} training history row(s) written, ${json.certificatesIssued ?? 0} certificate(s) issued.`);
+      setRefresh((n) => n + 1);
+      return true;
+    } finally {
+      setClosingId(null);
+    }
+  };
+
+  const saveAttendance = async (thenClose = false) => {
     if (!attFor || attRows.length === 0) return;
     const res = await fetch('/api/training-attendance', {
       method: 'POST',
@@ -281,8 +320,10 @@ export default function TrainingCalendarPage() {
       setError((await res.json()).error ?? 'Attendance save failed');
       return;
     }
+    const session = attFor;
     setAttFor(null);
     setAttRows([]);
+    if (thenClose) await closeSession(session);
   };
 
   // §22: pre-fill attendance rows from HRMS daily attendance for the date.
@@ -386,7 +427,7 @@ export default function TrainingCalendarPage() {
 
     if (!res.ok) {
       const err = await res.json();
-      throw new Error(err.error ?? 'Save failed');
+      throw saveError(err, 'Save failed');
     }
 
     setRefresh((n) => n + 1);
@@ -437,6 +478,13 @@ export default function TrainingCalendarPage() {
         Mark
       </Button>
     ) },
+    { key: 'close', label: 'Close', render: (row) =>
+      row.status === 'COMPLETED' || row.status === 'CANCELLED' ? '—' : (
+        <Button size="xs" variant="primary" loading={closingId === row.id} onClick={() => void closeSession(row)}>
+          Close session
+        </Button>
+      ),
+    },
   ];
 
   const fields: FieldDef[] = [
@@ -464,7 +512,12 @@ export default function TrainingCalendarPage() {
     { name: 'targetDepartmentId', label: 'Target Department ID', type: 'number' },
     { name: 'targetEmployeeIds', label: 'Target Employee IDs', type: 'text', placeholder: 'comma-separated IDs' },
     { name: 'checklistId', label: 'Checklist', type: 'select', options: [{ label: '— None —', value: 0 }, ...checklistTemplates.map((c) => ({ label: c.name, value: c.id }))] },
-    { name: 'status', label: 'Status', type: 'select', options: statuses.map((s) => ({ label: s, value: s })), defaultValue: 'PENDING' },
+    {
+      name: 'status', label: 'Status', type: 'select', defaultValue: 'PENDING',
+      // A session that is already completed keeps showing its status; otherwise COMPLETED is reached only via "Close session".
+      options: (editing?.status === 'COMPLETED' ? [...statuses, 'COMPLETED'] : statuses).map((s) => ({ label: s, value: s })),
+      helpText: 'To complete a session, use "Close session" in the list — it writes training history and certificates',
+    },
   ];
 
   const initialValues = editing
@@ -514,7 +567,8 @@ export default function TrainingCalendarPage() {
         <KPICard label="Cancelled" value={kpis.cancelled} tone="danger" />
       </KPIGrid>
 
-      {error && <Alert tone="danger">{error}</Alert>}
+      {error && <Alert tone="danger" onDismiss={() => setError(null)}>{error}</Alert>}
+      {notice && <Alert tone="success" onDismiss={() => setNotice(null)}>{notice}</Alert>}
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="w-44">
@@ -740,7 +794,10 @@ export default function TrainingCalendarPage() {
                 ⇣ Pull HRMS
               </Button>
               <Button variant="ghost" onClick={() => { setAttFor(null); setAttRows([]); }}>Cancel</Button>
-              <Button variant="primary" onClick={() => void saveAttendance()}>Save Attendance</Button>
+              <Button variant="secondary" onClick={() => void saveAttendance()}>Save Attendance</Button>
+              {attFor.status !== 'COMPLETED' && attFor.status !== 'CANCELLED' && (
+                <Button variant="primary" onClick={() => void saveAttendance(true)}>Save &amp; Close Session</Button>
+              )}
             </>
           ) : undefined}
         >

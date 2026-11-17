@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { isGoalOwner, resolveActor } from '@/lib/performance/access';
 import { safeErrorMessage } from '@/lib/safeError';
+import { notifyGoalSetStatus } from '@/lib/performance/notify';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -33,6 +34,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
       where: { id },
       data: { status: 'ACCEPTED', acceptedAt: new Date() },
     });
+    notifyGoalSetStatus(scope.companyId, id, { actorUserId: actor.userId }); // tell the manager
     return NextResponse.json(updated);
   } catch (err) {
     console.error('[goal-assignment] accept failed', err);

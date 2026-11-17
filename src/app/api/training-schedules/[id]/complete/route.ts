@@ -13,7 +13,9 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { learningAuth, auditLearning, notifyLearning } from '@/lib/learning/shared';
+import {
+  learningAuth, auditLearning, notifyLearning, isLearningHrOrAdmin, isScheduleTrainer, callerEmployeeId,
+} from '@/lib/learning/shared';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = learningAuth(request);
@@ -30,6 +32,24 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     },
   });
   if (!schedule) return NextResponse.json({ error: 'Schedule not found' }, { status: 404 });
+
+  // Closing writes history, competency levels and certificates for everyone
+  // present — only HR / L&D admin or this session's trainer (or co-trainer).
+  if (
+    !(await isLearningHrOrAdmin(request)) &&
+    !(await isScheduleTrainer(companyId, scheduleId, await callerEmployeeId(companyId, actor)))
+  ) {
+    return NextResponse.json({ error: "Only HR or this session's trainer can close it" }, { status: 403 });
+  }
+
+  if (schedule.status === 'CANCELLED') {
+    return NextResponse.json({ error: 'A cancelled training cannot be closed' }, { status: 400 });
+  }
+  // Closing twice would write duplicate history rows and certificates.
+  const alreadyClosed = await prisma.trainingHistory.count({ where: { companyId, trainingScheduleId: scheduleId, deletedAt: null } });
+  if (alreadyClosed > 0) {
+    return NextResponse.json({ error: 'This training is already closed — history has been written for it' }, { status: 409 });
+  }
 
   // Business rule: cannot close without attendance.
   if (schedule.attendances.length === 0) {

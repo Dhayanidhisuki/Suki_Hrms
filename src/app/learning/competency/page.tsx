@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge } from '@/components/ui';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import type { Column, FieldDef } from '@/components/ui';
@@ -161,7 +161,7 @@ export default function CompetencyPage() {
 
     if (!res.ok) {
       const err = await res.json();
-      throw new Error(err.error ?? 'Save failed');
+      throw saveError(err, 'Save failed');
     }
 
     setRefresh((n) => n + 1);
@@ -195,7 +195,7 @@ export default function CompetencyPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(values),
     });
-    if (!res.ok) throw new Error((await res.json()).error ?? 'Save failed');
+    if (!res.ok) throw saveError(await res.json().catch(() => null), 'Save failed');
     setRefresh((n) => n + 1);
   };
 

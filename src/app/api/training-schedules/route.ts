@@ -188,7 +188,8 @@ export async function POST(request: NextRequest) {
     data: {
       ...parsed.data,
       companyId,
-      status: parsed.data.status.toUpperCase(),
+      // COMPLETED only via POST /[id]/complete (history + certificates); a new session starts PENDING.
+      status: parsed.data.status.toUpperCase() === 'COMPLETED' ? 'PENDING' : parsed.data.status.toUpperCase(),
       scheduledDate: date ?? null,
       startTime: startTime ?? null,
       endTime: endTime ?? null,

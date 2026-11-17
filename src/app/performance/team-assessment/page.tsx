@@ -10,7 +10,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Button, DataTable, EmptyState, FormModal, PageHeader, SectionCard, Spinner, StatusBadge, StatusFilterTabs, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, EmptyState, FormModal, PageHeader, SectionCard, Spinner, StatusBadge, StatusFilterTabs, type Column, useConfirm } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -18,6 +18,10 @@ import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 import { ASSESSMENT_STATUS_LABEL, ASSESSMENT_STATUS_TONE } from '@/lib/performance/assessmentWorkflow';
 import { MEASUREMENT_TYPE_OPTIONS, type MeasurementType } from '@/lib/performance/measurement';
 import { empId } from '@/lib/employeeId';
+import { fetchCurrentUser } from '@/lib/currentUser';
+import CompetencyRatings, {
+  competencyDraftComplete, competencyPayload, initialCompetencyDraft, type CompetencyDraft, type GoalSetCompetencyRow,
+} from '@/components/performance/CompetencyRatings';
 
 interface GoalKpi {
   id: number;
@@ -33,6 +37,8 @@ interface GoalKpi {
   managerComments: string | null;
   reviewerRating: string | null;
   reviewerComments: string | null;
+  trackedActual?: number | null;
+  trackedMonths?: number;
   kpi: { id: number; code: string; name: string };
 }
 interface GoalKra { id: number; weightage: string; kraCode?: string | null; kraName?: string | null; kra: { code: string; name: string }; kpis: GoalKpi[] }
@@ -42,17 +48,24 @@ interface GoalSet {
   status: string;
   returnedToStage: string | null;
   returnRemark: string | null;
+  selfAssessmentDueAt?: string | null;
   cycle: { id: number; code: string; name: string };
   employee: { id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string } | null;
   kras: GoalKra[];
+  competencies?: GoalSetCompetencyRow[];
+  competencyWeightPct?: string | null;
 }
 
 const TYPE_LABEL = new Map(MEASUREMENT_TYPE_OPTIONS.map((o) => [o.value, o.label]));
-const RELEVANT = new Set(['MANAGER_ASSESSMENT', 'REVIEWER_ASSESSMENT', 'ASSESSMENT_RETURNED']);
+// SELF_ASSESSMENT rows are listed too, so a manager can see who has not
+// submitted yet and skip the self stage once its deadline has passed (Q3).
+const RELEVANT = new Set(['SELF_ASSESSMENT', 'MANAGER_ASSESSMENT', 'REVIEWER_ASSESSMENT', 'ASSESSMENT_RETURNED']);
 
-const TEAM_STATUSES = ['MANAGER_ASSESSMENT', 'REVIEWER_ASSESSMENT', 'ASSESSMENT_RETURNED'];
-const TEAM_TAB_LABELS = { ASSESSMENT_RETURNED: 'Returned' };
-const TEAM_TAB_TONES = { assessment_returned: 'danger' } as const;
+const TEAM_STATUSES = ['SELF_ASSESSMENT', 'MANAGER_ASSESSMENT', 'REVIEWER_ASSESSMENT', 'ASSESSMENT_RETURNED'];
+const TEAM_TAB_LABELS = { SELF_ASSESSMENT: 'Waiting on Employee', ASSESSMENT_RETURNED: 'Returned' };
+const TEAM_TAB_TONES = { self_assessment: 'warning', assessment_returned: 'danger' } as const;
+const isOverdue = (r: { status: string; selfAssessmentDueAt?: string | null }) =>
+  r.status === 'SELF_ASSESSMENT' && !!r.selfAssessmentDueAt && new Date(r.selfAssessmentDueAt) <= new Date();
 const getGoalSetStatus = (r: GoalSet) => r.status;
 
 type Draft = Record<number, { actualValue: string; rating: string; comments: string }>;
@@ -64,8 +77,10 @@ export default function TeamAssessmentPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [opening, setOpening] = useState<GoalSet | null>(null);
   const [draft, setDraft] = useState<Draft>({});
+  const [compDraft, setCompDraft] = useState<CompetencyDraft>({});
   const [busy, setBusy] = useState(false);
   const [returning, setReturning] = useState<GoalSet | null>(null);
+  const { confirm } = useConfirm();
 
   const tabs = useStatusTabs(rows, getGoalSetStatus, { statuses: TEAM_STATUSES, labels: TEAM_TAB_LABELS, tones: TEAM_TAB_TONES, includeUnknown: false });
   const dir = useEmployeeDirectory();
@@ -84,7 +99,11 @@ export default function TeamAssessmentPage() {
     try {
       const res = await fetch('/api/performance/goal-assignment');
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Failed to load');
-      const list: GoalSet[] = ((await res.json()).data ?? []).filter((r: GoalSet) => RELEVANT.has(r.status));
+      // The list API also returns the viewer's own goal set (it scopes to "me + my reports");
+      // this screen is only for rating others, so drop it.
+      const me = await fetchCurrentUser();
+      const ownId = me?.employeeId ?? null;
+      const list: GoalSet[] = ((await res.json()).data ?? []).filter((r: GoalSet) => RELEVANT.has(r.status) && r.employeeId !== ownId);
       const details = await Promise.all(list.map(async (r) => {
         const d = await fetch(`/api/performance/goal-assignment/${r.id}`);
         return d.ok ? ((await d.json()) as GoalSet) : null;
@@ -112,12 +131,14 @@ export default function TeamAssessmentPage() {
     for (const kra of row.kras) for (const kpi of kra.kpis) {
       const isManagerStage = stageFor(row) === 'MANAGER_ASSESSMENT';
       d[kpi.id] = {
-        actualValue: kpi.actualValue ?? '',
+        // Self-assessed actual first, else the Monthly KPI Entry roll-up.
+        actualValue: kpi.actualValue ?? (kpi.trackedActual != null ? String(kpi.trackedActual) : ''),
         rating: (isManagerStage ? kpi.managerRating : kpi.reviewerRating) ?? '',
         comments: (isManagerStage ? kpi.managerComments : kpi.reviewerComments) ?? '',
       };
     }
     setDraft(d);
+    setCompDraft(initialCompetencyDraft(row.competencies, stageFor(row) === 'REVIEWER_ASSESSMENT' ? 'reviewer' : 'manager'));
     setOpening(row);
     setError(null);
   };
@@ -137,7 +158,7 @@ export default function TeamAssessmentPage() {
       const res = await fetch(`/api/performance/goal-assignment/${row.id}/${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kpis, submit: doSubmit }),
+        body: JSON.stringify({ kpis, competencies: competencyPayload(compDraft), submit: doSubmit }),
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.error ?? 'Request failed');
@@ -166,10 +187,40 @@ export default function TeamAssessmentPage() {
     await load();
   };
 
+  const skipSelf = async (row: GoalSet) => {
+    const ok = await confirm({
+      title: 'Skip self-assessment',
+      message: `The self-assessment deadline has passed. Move ${row.employee ? `${row.employee.firstName} ${row.employee.lastName}` : 'this employee'} straight to your manager rating? This is recorded as "self-assessment skipped".`,
+      confirmLabel: 'Skip and rate now',
+    });
+    if (!ok) return;
+    setError(null);
+    const res = await fetch(`/api/performance/goal-assignment/${row.id}/skip-self-assessment`, { method: 'POST' });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(payload.error ?? 'Failed to skip self-assessment');
+      return;
+    }
+    setNotice('Self-assessment skipped — the set is now in Manager Assessment.');
+    await load();
+  };
+
   const columns: Column<GoalSet>[] = useMemo(() => [
     { key: 'employee', label: 'Employee', render: (r) => r.employee ? `${empId(r.employee)} —${r.employee.firstName} ${r.employee.lastName}` : '—' },
     { key: 'cycle', label: 'Cycle', render: (r) => r.cycle.code },
-    { key: 'stage', label: 'Your Action', render: (r) => stageFor(r) === 'REVIEWER_ASSESSMENT' ? 'Reviewer rating' : stageFor(r) ? 'Manager rating' : 'Waiting on employee' },
+    {
+      key: 'stage',
+      label: 'Your Action',
+      render: (r) => {
+        if (r.status === 'SELF_ASSESSMENT') {
+          const due = r.selfAssessmentDueAt ? r.selfAssessmentDueAt.slice(0, 10) : '—';
+          return isOverdue(r)
+            ? <span style={{ color: 'var(--color-danger)' }}>Self-assessment overdue (due {due})</span>
+            : `Waiting on employee (due ${due})`;
+        }
+        return stageFor(r) === 'REVIEWER_ASSESSMENT' ? 'Reviewer rating' : stageFor(r) ? 'Manager rating' : 'Waiting on employee';
+      },
+    },
     { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={ASSESSMENT_STATUS_TONE[r.status] ?? 'neutral'} dot>{ASSESSMENT_STATUS_LABEL[r.status] ?? r.status}</StatusBadge> },
   ], []);
 
@@ -217,6 +268,11 @@ export default function TeamAssessmentPage() {
                         <label className="block text-xs">
                           <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Actual (override)</span>
                           <input type="number" step="any" className="form-control" value={draft[kpi.id]?.actualValue ?? ''} onChange={(e) => setDraft((p) => ({ ...p, [kpi.id]: { ...p[kpi.id], actualValue: e.target.value } }))} />
+                          {kpi.trackedActual != null && (
+                            <span className="mt-0.5 block text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                              Monthly entries: {kpi.trackedActual} ({kpi.trackedMonths} month{kpi.trackedMonths === 1 ? '' : 's'})
+                            </span>
+                          )}
                         </label>
                       )}
                       <label className="block text-xs">
@@ -232,11 +288,27 @@ export default function TeamAssessmentPage() {
                 </div>
               </div>
             ))}
+            <CompetencyRatings
+              rows={opening.competencies ?? []}
+              stage={stageFor(opening) === 'REVIEWER_ASSESSMENT' ? 'reviewer' : 'manager'}
+              draft={compDraft}
+              onChange={setCompDraft}
+              weightLabel={opening.competencyWeightPct != null ? `${Number(opening.competencyWeightPct)}% of final score` : undefined}
+            />
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="primary" onClick={() => void submit(opening, true)} disabled={busy}>{busy ? 'Submitting…' : 'Submit'}</Button>
+            <Button
+              variant="primary"
+              onClick={() => void submit(opening, true)}
+              disabled={busy || !competencyDraftComplete(compDraft)}
+              title={!competencyDraftComplete(compDraft) ? 'Rate every competency first' : undefined}
+            >
+              {busy ? 'Submitting…' : 'Submit'}
+            </Button>
             <Button variant="secondary" onClick={() => void submit(opening, false)} disabled={busy}>Save Draft</Button>
-            <Button variant="danger" onClick={() => setReturning(opening)} disabled={busy}>Send Back</Button>
+            {opening.status !== 'ASSESSMENT_RETURNED' && (
+              <Button variant="danger" onClick={() => setReturning(opening)} disabled={busy}>Send Back</Button>
+            )}
           </div>
         </SectionCard>
       ) : loading ? (
@@ -251,7 +323,10 @@ export default function TeamAssessmentPage() {
             columns={columns}
             data={f.filtered}
             filters={f.controls}
-            onRowClick={open}
+            onRowClick={(r) => { if (stageFor(r)) open(r); }}
+            renderRowActions={(r) => isOverdue(r) ? (
+              <Button variant="secondary" size="sm" onClick={() => void skipSelf(r)}>Skip self-assessment</Button>
+            ) : null}
             emptyMessage={tabs.value ? `No ${tabs.items.find((i) => i.value === tabs.value)?.label.toLowerCase() ?? ''} assessments` : 'Nothing awaiting your action.'}
           />
         </>

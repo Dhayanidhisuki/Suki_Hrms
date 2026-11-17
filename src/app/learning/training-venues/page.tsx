@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 
 interface Venue {
@@ -72,7 +72,7 @@ export default function TrainingVenuesPage() {
     const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) });
     if (!res.ok) {
       const err = await res.json();
-      throw new Error(err.error ?? 'Save failed');
+      throw saveError(err, 'Save failed');
     }
     setRefresh((n) => n + 1);
   };
@@ -96,21 +96,22 @@ export default function TrainingVenuesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>Training Venues</h1>
-        <button onClick={handleAdd} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--primary)' }}>
-          + Add Venue
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Training Venues"
+        description="Rooms and places where classroom sessions are held."
+        actions={<Button variant="primary" onClick={handleAdd}>+ Add Venue</Button>}
+      />
 
       <KPIGrid columns={2}>
         <KPICard label="Venues" value={records.length} tone="info" />
         <KPICard label="Total Capacity" value={records.reduce((s, r) => s + (r.capacity ?? 0), 0)} tone="success" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable columns={columns} data={records} loading={loading} onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)} />
+      <DataTable variant="card" clientPaging columns={columns} data={records} loading={loading} onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)}
+        searchPlaceholder="Search venues..." emptyMessage="No venues yet. Add one with + Add Venue." />
 
       <FormModal
         title={editingId ? 'Edit Venue' : 'Add Venue'}

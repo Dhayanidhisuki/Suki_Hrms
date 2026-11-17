@@ -60,13 +60,13 @@ function dropAdminOnlyItems(mod: NavModule, hasAdminAccess: boolean): NavModule 
   return { ...mod, groups, href: first && mod.groups.some((g) => g.items.some((i) => i.adminOnly && i.href === mod.href)) ? first : mod.href };
 }
 
-function dropManagerOnlyItems(mod: NavModule, isManager: boolean, isInterviewer = false): NavModule {
+function dropManagerOnlyItems(mod: NavModule, isManager: boolean, isInterviewer = false, hasHrAccess = false): NavModule {
   if (isManager && isInterviewer) return mod;
   return {
     ...mod,
     groups: mod.groups.map((g) => ({
       ...g,
-      items: g.items.filter((i) => (isManager || !i.managerOnly) && (isInterviewer || !i.interviewerOnly)),
+      items: g.items.filter((i) => (isManager || !i.managerOnly || (hasHrAccess && i.hrAlso)) && (isInterviewer || !i.interviewerOnly)),
     })),
   };
 }
@@ -187,6 +187,11 @@ export function navigationFor(me: NavViewer | null): NavModule[] {
     const performance = navigation.find((mod) => mod.label === "Performance");
     const performanceView = performance ? employeeSelfServiceModule(performance) : null;
     if (performanceView) employeeNav.splice(1, 0, performanceView);
+    // Learning likewise: a reporting manager gets the self-service screens
+    // (Skill Matrix / Skill Coverage for their team); others get none here.
+    const learning = navigation.find((mod) => mod.key === "learning");
+    const learningView = learning && me.isManager && !disabled.has("learning") ? employeeSelfServiceModule(learning) : null;
+    if (learningView) employeeNav.splice(2, 0, learningView);
     return employeeNav.map((mod) => dropManagerOnlyItems(mod, !!me.isManager, !!me.isInterviewer));
   }
 
@@ -214,6 +219,11 @@ export function navigationFor(me: NavViewer | null): NavModule[] {
       if (mod.label === "Services" && !me?.essServicesEnabled) return false;
       return true;
     })
-    .map((mod) => dropAdminOnlyItems(trimServices(dropManagerOnlyItems(mod, !!me?.isManager, !!me?.isInterviewer)), !!me?.hasAdminAccess))
+    // Masters → Learning is the Learning module's setup; it goes when the
+    // superadmin switched Learning off for this company (its APIs are off too).
+    .map((mod) => (mod.key === "masters" && disabled.has("learning")
+      ? { ...mod, groups: mod.groups.filter((g) => g.label !== "Learning") }
+      : mod))
+    .map((mod) => dropAdminOnlyItems(trimServices(dropManagerOnlyItems(mod, !!me?.isManager, !!me?.isInterviewer, !!me?.hasHrAccess)), !!me?.hasAdminAccess))
     .filter((mod) => mod.groups.length > 0);
 }

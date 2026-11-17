@@ -1,10 +1,11 @@
 /**
  * Performance Cycles — BRD §7.
  *
- * Minimal on purpose: the cycle window, the goal-setting window and a
- * Draft/Active/Closed status. The assessment-phase windows the BRD also
- * lists (self, manager, reviewer, finalisation) belong with the assessment
- * module and are not modelled yet.
+ * The cycle window, the goal-setting window, a Draft/Active/Closed status,
+ * and the assessment settings: which approval chain the cycle uses, how many
+ * days employees get for self-assessment, and the achievement % cap.
+ * Starting an assessment copies the chain and deadline onto the goal set, so
+ * editing them later only affects assessments started afterwards.
  *
  * Goals can only be assigned inside an ACTIVE cycle, and BRD §41 bounds every
  * KPI's dates to the cycle window.
@@ -31,10 +32,19 @@ interface Cycle {
   goalSettingStart: string;
   goalSettingEnd: string;
   status: 'DRAFT' | 'ACTIVE' | 'CLOSED';
+  chainType: string;
+  selfAssessmentDeadlineDays: number;
+  achievementCapMinPct: string | number;
+  achievementCapMaxPct: string | number;
   _count: { goalSets: number };
 }
 
 const STATUS_TONE = { DRAFT: 'neutral', ACTIVE: 'success', CLOSED: 'danger' } as const;
+const CHAIN_LABEL: Record<string, string> = {
+  SELF_MANAGER: 'Self → Manager',
+  SELF_MANAGER_HR: 'Self → Manager → HR',
+  SELF_MANAGER_REVIEWER_HR: 'Self → Manager → Reviewer → HR',
+};
 
 const fields: FieldDef[] = [
   // Read-only on Edit. On Add it is swapped for the optional codeField (addFields below).
@@ -60,6 +70,20 @@ const fields: FieldDef[] = [
       { label: 'Closed', value: 'CLOSED' },
     ],
     helpText: 'Goals can only be assigned while the cycle is Active',
+  },
+  {
+    name: 'chainType', label: 'Assessment Approval Chain', type: 'select', required: true, defaultValue: 'SELF_MANAGER_HR',
+    options: Object.entries(CHAIN_LABEL).map(([value, label]) => ({ value, label })),
+    helpText: 'Reviewer = the employee\'s second reporting manager',
+  },
+  {
+    name: 'selfAssessmentDeadlineDays', label: 'Self-Assessment Days', type: 'number', required: true, defaultValue: 7,
+    helpText: 'After this many days the manager may skip the self-assessment (0 = straight away)',
+  },
+  { name: 'achievementCapMinPct', label: 'Achievement Cap Min %', type: 'number', required: true, defaultValue: 0 },
+  {
+    name: 'achievementCapMaxPct', label: 'Achievement Cap Max %', type: 'number', required: true, defaultValue: 120,
+    helpText: 'Each KPI\'s achievement % is limited to this range before weighting',
   },
 ];
 
@@ -100,7 +124,10 @@ export default function PerformanceCyclesPage() {
 
   const handleAdd = () => {
     setEditingId(null);
-    setInitialValues({ code: '', status: 'DRAFT', cycleType: 'ANNUAL' });
+    setInitialValues({
+      code: '', status: 'DRAFT', cycleType: 'ANNUAL',
+      chainType: 'SELF_MANAGER_HR', selfAssessmentDeadlineDays: 7, achievementCapMinPct: 0, achievementCapMaxPct: 120,
+    });
     setModalOpen(true);
   };
 
@@ -115,6 +142,10 @@ export default function PerformanceCyclesPage() {
       goalSettingStart: row.goalSettingStart.slice(0, 10),
       goalSettingEnd: row.goalSettingEnd.slice(0, 10),
       status: row.status,
+      chainType: row.chainType,
+      selfAssessmentDeadlineDays: row.selfAssessmentDeadlineDays,
+      achievementCapMinPct: Number(row.achievementCapMinPct),
+      achievementCapMaxPct: Number(row.achievementCapMaxPct),
     });
     setModalOpen(true);
   };
@@ -152,6 +183,18 @@ export default function PerformanceCyclesPage() {
       label: 'Goal setting',
       render: (row) => <span className="text-xs tabular-nums">{row.goalSettingStart.slice(0, 10)} → {row.goalSettingEnd.slice(0, 10)}</span>,
     },
+    {
+      key: 'chain',
+      label: 'Assessment',
+      render: (row) => (
+        <div className="leading-tight text-xs">
+          <div>{CHAIN_LABEL[row.chainType] ?? row.chainType}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            {row.selfAssessmentDeadlineDays} days self · cap {Number(row.achievementCapMinPct)}–{Number(row.achievementCapMaxPct)}%
+          </div>
+        </div>
+      ),
+    },
     { key: 'goalSets', label: 'Goal sets', render: (row) => <span className="tabular-nums">{row._count.goalSets}</span> },
     {
       key: 'status',
@@ -162,7 +205,7 @@ export default function PerformanceCyclesPage() {
 
   return (
     <div className="space-y-4">
-      <MasterGroupTabs groupLabel="HR Masters" />
+      <MasterGroupTabs groupLabel="Performance" />
       <PageHeader
         eyebrow="Performance Masters"
         title="Performance Cycles"

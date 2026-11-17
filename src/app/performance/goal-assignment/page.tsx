@@ -9,12 +9,12 @@
 
 'use client';
 
-import { Eye } from 'lucide-react';
+import { Eye, PencilLine, PlayCircle } from 'lucide-react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Button, Checkbox, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs,
-  type Column, type BadgeTone, RowAction,
+  Alert, Button, Checkbox, DataTable, FormModal, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs,
+  type Column, type BadgeTone, RowAction, useConfirm,
 } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -57,6 +57,7 @@ interface AssignmentRow {
   cycleId: number;
   status: string; // goal-setting statuses, then the assessment phase (see ASSESSMENT_STATUS_LABEL)
   createdAt: string;
+  selfAssessmentSubmittedAt?: string | null;
   submittedAt: string | null;
   employeeRemark: string | null;
   employee: { id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string } | null;
@@ -102,6 +103,9 @@ const ASSIGNMENT_TAB_LABELS = { PENDING_ACCEPTANCE: 'Pending Acceptance', IN_ASS
 const ASSIGNMENT_TAB_TONES = { pending_acceptance: 'warning', in_assessment: 'default', accepted: 'success' } as const;
 const IN_ASSESSMENT = new Set(['SELF_ASSESSMENT', 'MANAGER_ASSESSMENT', 'REVIEWER_ASSESSMENT', 'HR_FINALIZATION', 'ASSESSMENT_RETURNED']);
 const getAssignmentStatus = (r: AssignmentRow) => (IN_ASSESSMENT.has(r.status) ? 'IN_ASSESSMENT' : r.status);
+// A KPI target may be revised until the employee submits their self-assessment (BRD §36, Q5).
+const REVISABLE = new Set(['PENDING_ACCEPTANCE', 'ACCEPTED', 'SELF_ASSESSMENT']);
+type RevisingKpi = { id: number; label: string; target: string; unit: string };
 
 const fullName = (e: AssignmentRow['employee'] | Employee | null) =>
   e ? `${empId(e)} — ${e.firstName} ${e.lastName}` : 'Unknown employee';
@@ -129,6 +133,8 @@ export default function GoalAssignmentPage() {
   const [wizSearch, setWizSearch] = useState('');
   const [selected, setSelected] = useState<number[]>([]);
   const [viewing, setViewing] = useState<AssignmentRow | null>(null);
+  const [revising, setRevising] = useState<RevisingKpi | null>(null);
+  const { confirm } = useConfirm();
 
   const tabs = useStatusTabs(rows, getAssignmentStatus, { statuses: ASSIGNMENT_STATUSES, labels: ASSIGNMENT_TAB_LABELS, tones: ASSIGNMENT_TAB_TONES });
   // Cycle and department refetch from the server; designation / employee type / template slice the loaded rows.
@@ -250,6 +256,55 @@ export default function GoalAssignmentPage() {
     }
   };
 
+  // Opens the assessment phase: ACCEPTED → SELF_ASSESSMENT, one set at a time
+  // (the API snapshots the cycle's chain type and self-assessment deadline).
+  const startAssessment = async (targets: AssignmentRow[]) => {
+    const list = targets.filter((r) => r.status === 'ACCEPTED');
+    if (list.length === 0) return;
+    const ok = await confirm({
+      title: 'Start assessment',
+      message: list.length === 1
+        ? `Open self-assessment for ${fullName(list[0].employee)}? The employee can then enter actuals and self-ratings.`
+        : `Open self-assessment for ${list.length} employees with accepted goals?`,
+      confirmLabel: 'Start assessment',
+    });
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    const failures: string[] = [];
+    let started = 0;
+    for (const r of list) {
+      const res = await fetch(`/api/performance/goal-assignment/${r.id}/start-assessment`, { method: 'POST' });
+      if (res.ok) started += 1;
+      else failures.push(`${fullName(r.employee)}: ${(await res.json().catch(() => ({}))).error ?? 'failed'}`);
+    }
+    setBusy(false);
+    if (started) setNotice(`Self-assessment opened for ${started} employee${started === 1 ? '' : 's'}.`);
+    if (failures.length) setError(failures.join(' · '));
+    setViewing(null);
+    await fetchRows();
+  };
+
+  const requestRevision = async (values: Record<string, string | number | boolean>) => {
+    if (!revising) return;
+    const res = await fetch('/api/performance/kpi-revisions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        goalKpiId: revising.id,
+        revisedTarget: Number(values.revisedTarget),
+        revisionDate: String(values.revisionDate),
+        reason: String(values.reason ?? ''),
+      }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error ?? 'Failed to request revision');
+    setRevising(null);
+    setNotice('Target revision sent to HR for approval (Performance → KPI Revisions).');
+  };
+
+  const acceptedInView = f.filtered.filter((r) => r.status === 'ACCEPTED');
+
   const columns: Column<AssignmentRow>[] = [
     { key: 'employee', label: 'Employee Name', render: (r) => fullName(r.employee) },
     { key: 'template', label: 'Template Used', render: (r) => (r.template ? `${r.template.code} — ${r.template.name}` : '—') },
@@ -267,6 +322,7 @@ export default function GoalAssignmentPage() {
   ];
 
   const wizCycle = cycles.find((c) => String(c.id) === wizCycleId);
+  const canRevise = viewing != null && REVISABLE.has(viewing.status) && !viewing.selfAssessmentSubmittedAt;
 
   return (
     <div className="space-y-4">
@@ -277,7 +333,16 @@ export default function GoalAssignmentPage() {
         actions={
           viewing || wizard
             ? <Button variant="ghost" onClick={() => { setViewing(null); setWizard(false); }}>Back to list</Button>
-            : <Button variant="primary" onClick={() => { setWizard(true); setError(null); }}>Assign Goals</Button>
+            : (
+              <div className="flex flex-wrap gap-2">
+                {acceptedInView.length > 0 && (
+                  <Button variant="secondary" disabled={busy} onClick={() => void startAssessment(acceptedInView)}>
+                    Start assessment ({acceptedInView.length})
+                  </Button>
+                )}
+                <Button variant="primary" onClick={() => { setWizard(true); setError(null); }}>Assign Goals</Button>
+              </div>
+            )
         }
       />
 
@@ -288,7 +353,14 @@ export default function GoalAssignmentPage() {
         <SectionCard
           title={fullName(viewing.employee)}
           description={`${viewing.cycle.code} — ${viewing.template ? `${viewing.template.code} ${viewing.template.name}` : 'Custom'}`}
-          actions={<StatusBadge tone={STATUS_TONE[viewing.status] ?? 'neutral'} dot>{STATUS_LABEL[viewing.status] ?? viewing.status}</StatusBadge>}
+          actions={
+            <div className="flex items-center gap-2">
+              {viewing.status === 'ACCEPTED' && (
+                <Button variant="primary" disabled={busy} onClick={() => void startAssessment([viewing])}>Start assessment</Button>
+              )}
+              <StatusBadge tone={STATUS_TONE[viewing.status] ?? 'neutral'} dot>{STATUS_LABEL[viewing.status] ?? viewing.status}</StatusBadge>
+            </div>
+          }
         >
           {viewing.status === 'RETURNED' && viewing.employeeRemark && (
             <Alert tone="warning">Returned: “{viewing.employeeRemark}”</Alert>
@@ -306,6 +378,7 @@ export default function GoalAssignmentPage() {
                       <th className="px-2.5 py-2 font-medium">KPI</th>
                       <th className="px-2.5 py-2 font-medium">Target</th>
                       <th className="px-2.5 py-2 font-medium">Weight</th>
+                      {canRevise && <th className="px-2.5 py-2 font-medium" />}
                     </tr>
                   </thead>
                   <tbody>
@@ -314,6 +387,17 @@ export default function GoalAssignmentPage() {
                         <td className="px-2.5 py-2">{kpi.kpi.code} — {kpi.kpi.name}</td>
                         <td className="px-2.5 py-2 tabular-nums">{Number(kpi.target)} {kpi.unit}</td>
                         <td className="px-2.5 py-2 tabular-nums">{Number(kpi.weightage)}%</td>
+                        {canRevise && (
+                          <td className="px-2.5 py-2 text-right">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setRevising({ id: kpi.id, label: `${kpi.kpi.code} — ${kpi.kpi.name}`, target: kpi.target, unit: kpi.unit })}
+                            >
+                              <PencilLine className="mr-1 h-3.5 w-3.5" /> Revise target
+                            </Button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -474,13 +558,37 @@ export default function GoalAssignmentPage() {
           }
           emptyMessage={tabs.value ? `No ${tabs.items.find((i) => i.value === tabs.value)?.label.toLowerCase() ?? ''} goal assignments` : 'No goal assignments yet. Use Assign Goals to copy a template onto employees.'}
           renderRowActions={(row) => (
-            <RowAction label="View" onClick={() => void openView(row)}>
-              <Eye className="h-3.5 w-3.5" />
-            </RowAction>
+            <>
+              <RowAction label="View" onClick={() => void openView(row)}>
+                <Eye className="h-3.5 w-3.5" />
+              </RowAction>
+              {row.status === 'ACCEPTED' && (
+                <RowAction label="Start assessment" onClick={() => void startAssessment([row])}>
+                  <PlayCircle className="h-3.5 w-3.5" />
+                </RowAction>
+              )}
+            </>
           )}
         />
         </>
       )}
+
+      <FormModal
+        isOpen={revising !== null}
+        onClose={() => setRevising(null)}
+        title="Revise KPI target"
+        fields={[
+          {
+            name: 'revisedTarget', label: 'Revised target', type: 'number', required: true,
+            helpText: revising ? `${revising.label} — current target ${Number(revising.target)} ${revising.unit}. HR must approve before it applies.` : undefined,
+          },
+          { name: 'revisionDate', label: 'Revision date', type: 'date', required: true },
+          { name: 'reason', label: 'Reason', type: 'textarea', required: true, placeholder: 'Why the target is changing mid-cycle' },
+        ]}
+        initialValues={{ revisionDate: new Date().toISOString().slice(0, 10) }}
+        onSubmit={requestRevision}
+        submitLabel="Send for approval"
+      />
     </div>
   );
 }

@@ -12,7 +12,9 @@ import { getCompanyId } from '@/lib/companyScope';
 import { resolveActor } from '@/lib/performance/access';
 import { ASSESSMENT_COMPLETED, ASSESSMENT_RETURNED, ASSESSMENT_STAGE_HR } from '@/lib/performance/assessmentWorkflow';
 import { computeFinalScore } from '@/lib/performance/finalize';
+import { createAppraisalNeeds } from '@/lib/learning/automation';
 import { safeErrorMessage } from '@/lib/safeError';
+import { notifyGoalSetStatus } from '@/lib/performance/notify';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -51,13 +53,18 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         hrFinalizedByUserId: actor.userId,
         overallAchievementPct: computed.overallAchievementPct,
         overallScore: computed.overallScore,
+        kpiScorePct: computed.kpiScorePct,
+        competencyScorePct: computed.competencyScorePct,
         ratingScaleId: body.ratingScaleId !== undefined ? body.ratingScaleId : computed.ratingScaleId,
         returnedToStage: null,
         returnedByStage: null,
         returnRemark: null,
       },
     });
-    return NextResponse.json(updated);
+    // Weak competencies / KPIs become PERFORMANCE training needs for the manager / HR to review.
+    const trainingNeeds = await createAppraisalNeeds(scope.companyId, id);
+    notifyGoalSetStatus(scope.companyId, id, { actorUserId: actor.userId }); // final score to employee + manager
+    return NextResponse.json({ ...updated, trainingNeedsCreated: trainingNeeds });
   } catch (err) {
     console.error('[goal-assignment] hr-finalize failed', err);
     return NextResponse.json({ error: safeErrorMessage(err, 'Failed to finalise assessment') }, { status: 500 });

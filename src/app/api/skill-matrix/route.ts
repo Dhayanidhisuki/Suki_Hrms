@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { skillMatrixUpdateSchema } from '@/lib/validations/learning';
-import { isLearningAdmin, resolveTnaIfGapClosed, auditLearning, callerEmployeeId } from '@/lib/learning/shared';
+import { isLearningAdmin, isLearningHrOrAdmin, resolveTnaIfGapClosed, auditLearning, callerEmployeeId } from '@/lib/learning/shared';
 import type { PlatformActor } from '@/lib/platform/contracts';
 import { empId } from '@/lib/employeeId';
+import { skillMatrixRowId } from '@/lib/learning/skillMatrixRowId';
 
 export async function GET(request: NextRequest) {
   if (!request.headers.get('x-role-id')) {
@@ -29,8 +30,12 @@ export async function GET(request: NextRequest) {
   const where: Record<string, unknown> = { companyId, deletedAt: null };
   if (employeeId) where.id = parseInt(employeeId);
 
-  // §4/§30 "My Team" scope: only employees reporting to the caller.
-  if (myTeam) {
+  // §4/§30 "My Team" scope: only employees reporting to the caller. A caller
+  // without an HR / L&D role always gets this scope (their direct reports, or
+  // their own record when they ask for it) — the matrix is company-wide
+  // proficiency data and was readable by any signed-in login.
+  const isHr = await isLearningHrOrAdmin(request);
+  if (myTeam || !isHr) {
     const actor: PlatformActor = {
       userId: Number(request.headers.get('x-user-id')) || null,
       employeeId: null, // resolved from x-user-id (callerEmployeeId); never from a client header
@@ -38,16 +43,15 @@ export async function GET(request: NextRequest) {
       ipAddress: null,
     };
     const callerEmpId = await callerEmployeeId(companyId, actor);
-    where.reportingManagerId = callerEmpId ?? -1;
+    if (!isHr && employeeId && Number(employeeId) === callerEmpId) {
+      where.id = callerEmpId; // own record only
+    } else {
+      where.reportingManagerId = callerEmpId ?? -1;
+    }
   }
-  if (search) {
-    where.OR = [
-      { firstName: { contains: search } },
-      { lastName: { contains: search } },
-      { oldEmployeeCode: { contains: search } },
-      { employeeCode: { contains: search } },
-    ];
-  }
+  // `search` is applied to the finished rows below (employee name / codes AND
+  // skill or competency name / code), not here — filtering employees here
+  // meant a search for "Machine Setup" found no one.
 
   const employees = await prisma.employee.findMany({
     where,
@@ -210,7 +214,7 @@ export async function GET(request: NextRequest) {
       const gapStatus: 'met' | 'open' | 'critical' = gap <= 0 ? 'met' : gap === 1 ? 'open' : 'critical';
 
       rows.push({
-        id: emp.id * 1_000_000 + req.competencyId,
+        id: skillMatrixRowId(emp.id, 'COMPETENCY', req.competencyId),
         employeeId: emp.id,
         employeeCode: empId(emp),
         employeeName: fullName,
@@ -248,7 +252,7 @@ export async function GET(request: NextRequest) {
       const gapStatus: 'met' | 'open' | 'critical' = gap <= 0 ? 'met' : gap === 1 ? 'open' : 'critical';
 
       rows.push({
-        id: emp.id * 2_000_000 + req.skillId,
+        id: skillMatrixRowId(emp.id, 'SKILL', req.skillId),
         employeeId: emp.id,
         employeeCode: empId(emp),
         employeeName: fullName,
@@ -281,6 +285,19 @@ export async function GET(request: NextRequest) {
     rows = rows.filter((r) => r.gapStatus === gapStatus);
   }
 
+  // Search box ("Search employee or skill…"): every word must appear in the
+  // row's employee name / employee code / old code, or its skill / competency
+  // name / code — so "Machine Setup" keeps only that item and "Bala Machine
+  // Setup" one person's row. Case-insensitive.
+  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length) {
+    const codesOf = new Map(employeesWithJob.map((e) => [e.id, `${e.employeeCode ?? ''} ${e.oldEmployeeCode ?? ''}`]));
+    rows = rows.filter((r) => {
+      const hay = `${r.employeeName} ${r.employeeCode} ${codesOf.get(r.employeeId) ?? ''} ${r.competencyName} ${r.competencyCode ?? ''}`.toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    });
+  }
+
   const sortKey =
     view === 'department' ? 'departmentName' :
     view === 'role' ? 'designationName' :
@@ -303,15 +320,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  // §51: proficiency levels may only be set by authorized users (admin roles)
-  // or through an approved assessment process.
-  if (!(await isLearningAdmin(request))) {
-    return NextResponse.json(
-      { error: 'Only HR/Company Admin may update proficiency levels directly' },
-      { status: 403 }
-    );
-  }
-
   const companyCheck = getCompanyId(request);
   if ('error' in companyCheck) return companyCheck.error;
   const { companyId } = companyCheck;
@@ -326,6 +334,25 @@ export async function POST(request: NextRequest) {
   }
 
   const { employeeId, competencyId, itemType, currentLevelId, targetLevelId } = parsed.data;
+
+  // §51: proficiency levels may only be set by authorized users or through an
+  // approved assessment process. Authorized = HR / Company Admin, or the
+  // employee's direct reporting manager (the supervisor who observed the work —
+  // shop-floor skill-matrix practice); never the employee themselves.
+  if (!(await isLearningAdmin(request))) {
+    const me = await callerEmployeeId(companyId, {
+      userId: Number(request.headers.get('x-user-id')) || null, employeeId: null, source: 'user', ipAddress: null,
+    });
+    const report = me && me !== employeeId
+      ? await prisma.employee.findFirst({ where: { id: employeeId, companyId, reportingManagerId: me }, select: { id: true } })
+      : null;
+    if (!report) {
+      return NextResponse.json(
+        { error: "Only HR / Company Admin or the employee's reporting manager may update proficiency levels" },
+        { status: 403 }
+      );
+    }
+  }
 
   // SKILL rows target EmployeeSkillLevel; COMPETENCY rows target
   // EmployeeCompetency. The matrix reuses `competencyId` to carry either id,

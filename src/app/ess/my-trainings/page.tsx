@@ -33,6 +33,10 @@ interface NominationRow {
   reason: string | null;
   priority: string;
   schedule: ScheduleLite | null;
+  /** This employee's own check-in for the session, if any. */
+  attendance?: { status: string; markedAt: string | null } | null;
+  /** True once this employee has submitted feedback for the session. */
+  feedbackGiven?: boolean;
 }
 
 interface HistoryRow {
@@ -443,6 +447,9 @@ export default function MyTrainingsPage() {
     { key: 'createdAt', label: 'Requested On', render: (r) => r.createdAt?.slice(0, 10) ?? '—' },
   ];
 
+  // Sessions that have taken place and still need this employee's feedback (server decides).
+  const feedbackPendingIds = new Set(data.pendingFeedback.map((n) => n.trainingScheduleId));
+
   const nominationColumns: Column<NominationRow>[] = [
     {
       key: 'program',
@@ -463,6 +470,18 @@ export default function MyTrainingsPage() {
       key: 'checkin',
       label: 'Check-in',
       render: (r) => {
+        // Already checked in (by the employee, or attendance marked by HR / the trainer).
+        if (r.attendance) {
+          const at = r.attendance.markedAt
+            ? new Date(r.attendance.markedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
+            : null;
+          const label = r.attendance.status.charAt(0) + r.attendance.status.slice(1).toLowerCase();
+          return (
+            <span className="text-xs font-medium" style={{ color: r.attendance.status === 'ABSENT' ? 'var(--color-danger)' : 'var(--color-success)' }}>
+              {r.attendance.status === 'ABSENT' ? 'Absent' : `✓ Checked in${at ? ` ${at}` : ''} · ${label}`}
+            </span>
+          );
+        }
         const today = new Date().toISOString().slice(0, 10);
         const isToday = r.schedule?.scheduledDate?.slice(0, 10) === today;
         const canCheckIn = isToday && ['APPROVED', 'NOMINATED'].includes(r.status) && ['SCHEDULED', 'IN_PROGRESS'].includes(r.schedule?.status ?? '');
@@ -482,10 +501,12 @@ export default function MyTrainingsPage() {
       key: 'feedback',
       label: 'Feedback',
       render: (r) =>
-        r.schedule?.status === 'COMPLETED' ? (
+        feedbackPendingIds.has(r.trainingScheduleId) ? (
           <Button size="xs" variant="primary" onClick={() => setFeedbackModal(r.trainingScheduleId)}>
             Give Feedback
           </Button>
+        ) : r.feedbackGiven ? (
+          <span className="text-xs font-medium" style={{ color: 'var(--color-success)' }}>✓ Given</span>
         ) : '—',
     },
   ];
@@ -532,13 +553,19 @@ export default function MyTrainingsPage() {
       label: '',
       render: (a) => {
         const submitted = a.latestAttempt?.submittedAt;
-        const canTake = !submitted && a.attemptCount < a.maxAttempts;
+        // attemptCount counts submitted attempts only (the server allows a new
+        // one while it is below maxAttempts). An unsubmitted attempt resumes; a
+        // failed one can be retaken while attempts remain; a pass, or one still
+        // being graded, can't.
+        const inProgress = !!a.latestAttempt && !submitted;
         const grading = a.latestAttempt?.result === 'GRADING_PENDING';
+        const passed = !!submitted && a.latestAttempt?.result === 'PASS';
+        const canTake = inProgress || (!grading && !passed && a.attemptCount < a.maxAttempts);
         return (
           <div className="text-right">
             {canTake ? (
               <Button size="xs" variant="primary" onClick={() => void openTake(a.id)}>
-                {a.latestAttempt && !submitted ? 'Resume' : 'Take Test'}
+                {inProgress ? 'Resume' : a.attemptCount > 0 ? 'Retake Test' : 'Take Test'}
               </Button>
             ) : grading ? (
               <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Awaiting grading</span>

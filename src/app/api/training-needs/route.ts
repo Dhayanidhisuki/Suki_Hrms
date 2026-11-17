@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { trainingNeedSchema } from '@/lib/validations/learning';
-import { learningAuth, auditLearning, notifyLearning } from '@/lib/learning/shared';
+import {
+  learningAuth, auditLearning, notifyLearning, isLearningHrSide, selfAndTeamEmployeeIds, essLearningReadFilter,
+} from '@/lib/learning/shared';
 
 export async function GET(request: NextRequest) {
   const auth = learningAuth(request);
   if ('error' in auth) return auth.error;
-  const { companyId } = auth;
+  const { companyId, actor } = auth;
+  // ESS-only logins see only their own / their team's needs (null = HR, no limit).
+  const essScope = await essLearningReadFilter(request, companyId, actor, { approvalModule: 'TRAINING' });
 
   const { searchParams } = new URL(request.url);
   const page = parseInt(searchParams.get('page') ?? '1');
@@ -29,6 +33,7 @@ export async function GET(request: NextRequest) {
     ...(priority ? { priority } : {}),
     ...(tnaYear ? { tnaYear: parseInt(tnaYear) } : {}),
     ...(programId ? { trainingProgramId: parseInt(programId) } : {}),
+    ...(essScope ? { AND: [essScope] } : {}),
   };
 
   const [data, total] = await Promise.all([
@@ -58,8 +63,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
+  // An ESS-only login (plain employee / reporting manager) may raise a need
+  // only for themselves or their direct reports. Nobody creates a need that is
+  // already approved — approval goes through PATCH and the approval chain.
+  if (!(await isLearningHrSide(request))) {
+    const allowed = await selfAndTeamEmployeeIds(companyId, actor);
+    if (!allowed.has(parsed.data.employeeId)) {
+      return NextResponse.json({ error: 'You can only raise training needs for yourself or your own team' }, { status: 403 });
+    }
+  }
+  const status = parsed.data.status.toUpperCase() === 'DRAFT' ? 'DRAFT' : 'SUBMITTED';
+
   const record = await prisma.trainingNeedRequest.create({
-    data: { ...parsed.data, companyId, currentStageOrder: 0 },
+    data: { ...parsed.data, status, companyId, currentStageOrder: 0 },
   });
 
   await auditLearning(companyId, actor, 'TrainingNeedRequest', record.id, 'CREATE', null, record, 'TNA request raised');

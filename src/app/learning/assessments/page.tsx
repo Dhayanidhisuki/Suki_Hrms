@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
-import { Alert, Button, Checkbox, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, SectionCard } from '@/components/ui';
+import { saveError, Alert, Button, Checkbox, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, SectionCard } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 
 interface Assessment {
@@ -154,7 +154,7 @@ export default function AssessmentsPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    if (!res.ok) throw new Error((await res.json()).error ?? 'Save failed');
+    if (!res.ok) throw saveError(await res.json().catch(() => null), 'Save failed');
     setRefresh((n) => n + 1);
   };
 

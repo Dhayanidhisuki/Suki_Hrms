@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusFilterTabs } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusFilterTabs } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -84,7 +84,7 @@ export default function BudgetsPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(values),
     });
-    if (!res.ok) throw new Error((await res.json()).error ?? 'Save failed');
+    if (!res.ok) throw saveError(await res.json().catch(() => null), 'Save failed');
     setRefresh((n) => n + 1);
   };
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -69,7 +69,7 @@ export default function MethodsPage() {
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
     const url = editingId ? `/api/training-methods/${editingId}` : '/api/training-methods';
     const res = await fetch(url, { method: editingId ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) });
-    if (!res.ok) throw new Error((await res.json()).error ?? 'Save failed');
+    if (!res.ok) throw saveError(await res.json().catch(() => null), 'Save failed');
     setRefresh((n) => n + 1);
   };
 

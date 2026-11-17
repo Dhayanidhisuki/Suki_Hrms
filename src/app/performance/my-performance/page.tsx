@@ -30,6 +30,11 @@ interface GoalSet {
   status: string;
   overallAchievementPct: string | null;
   overallScore: string | null;
+  kpiScorePct?: string | null;
+  competencyScorePct?: string | null;
+  kpiWeightPct?: string | null;
+  competencyWeightPct?: string | null;
+  competencies?: Array<{ id: number; name: string; weightage: string; selfRating: string | null; managerRating: string | null; reviewerRating: string | null }>;
   ratingScale: RatingScale | null;
   cycle: { id: number; code: string; name: string; startDate: string; endDate: string };
   kras: GoalKra[];
@@ -87,12 +92,51 @@ export default function MyPerformancePage() {
             description={`${set.cycle.startDate.slice(0, 10)} → ${set.cycle.endDate.slice(0, 10)}`}
             actions={
               <div className="flex items-center gap-2">
-                {set.overallAchievementPct != null && <StatusBadge tone="info">{Number(set.overallAchievementPct).toFixed(1)}%</StatusBadge>}
+                {(set.overallScore ?? set.overallAchievementPct) != null && (
+                  <StatusBadge tone="info">Final {Number(set.overallScore ?? set.overallAchievementPct).toFixed(1)}%</StatusBadge>
+                )}
                 {set.ratingScale && <StatusBadge tone="success" dot>{set.ratingScale.grade} — {set.ratingScale.label}</StatusBadge>}
               </div>
             }
           >
+            {Number(set.competencyWeightPct ?? 0) > 0 && (
+              <div className="mb-3 grid gap-3 sm:grid-cols-3">
+                {[
+                  { label: `KPIs (${Number(set.kpiWeightPct ?? 100)}% of score)`, value: set.kpiScorePct != null ? `${Number(set.kpiScorePct).toFixed(1)}%` : '—' },
+                  { label: `Competencies (${Number(set.competencyWeightPct)}% of score)`, value: set.competencyScorePct != null ? `${Number(set.competencyScorePct).toFixed(1)}%` : '—' },
+                  { label: 'Final score', value: set.overallScore != null ? `${Number(set.overallScore).toFixed(1)}%` : '—' },
+                ].map((t) => (
+                  <div key={t.label} className="rounded-lg border p-2.5" style={{ borderColor: 'var(--border-main)' }}>
+                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{t.label}</div>
+                    <div className="mt-0.5 font-semibold tabular-nums">{t.value}</div>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="space-y-3">
+              {(set.competencies?.length ?? 0) > 0 && (
+                <div className="rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
+                  <div className="border-b p-2.5 font-medium" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>Competencies &amp; behaviour</div>
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left" style={{ color: 'var(--text-muted)' }}>
+                        <th className="px-2.5 py-2 font-medium">Competency</th>
+                        <th className="px-2.5 py-2 font-medium">Weight</th>
+                        <th className="px-2.5 py-2 font-medium">Self / Manager / Reviewer</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {set.competencies!.map((c) => (
+                        <tr key={c.id} className="border-t" style={{ borderColor: 'var(--border-main)' }}>
+                          <td className="px-2.5 py-2">{c.name}</td>
+                          <td className="px-2.5 py-2 tabular-nums">{Number(c.weightage)}%</td>
+                          <td className="px-2.5 py-2 tabular-nums">{c.selfRating ?? '—'} / {c.managerRating ?? '—'} / {c.reviewerRating ?? '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               {set.kras.map((kra) => (
                 <div key={kra.id} className="rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
                   <div className="flex items-center justify-between gap-3 border-b p-2.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>

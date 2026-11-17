@@ -5,6 +5,7 @@
 
 import { z } from 'zod';
 import { MEASUREMENT_FREQUENCIES, MEASUREMENT_TYPES } from '@/lib/performance/measurement';
+import { ASSESSMENT_CHAIN_TYPES } from '@/lib/performance/assessmentWorkflow';
 
 const code = z.string().trim().min(1).max(30).transform((s) => s.toUpperCase());
 const status = z.enum(['ACTIVE', 'INACTIVE']);
@@ -23,8 +24,18 @@ export const performanceCycleSchema = z
     goalSettingStart: dateOnly,
     goalSettingEnd: dateOnly,
     status: z.enum(['DRAFT', 'ACTIVE', 'CLOSED']).default('DRAFT'),
+    // Assessment settings (Q1, Q3, Q6). Optional with no default: left out on
+    // create the database defaults apply, left out on edit the stored value stays.
+    chainType: z.enum(ASSESSMENT_CHAIN_TYPES).optional(),
+    selfAssessmentDeadlineDays: z.coerce.number().int().min(0).max(365).optional(), // 0 = manager may skip straight away
+    achievementCapMinPct: z.coerce.number().min(0).max(1000).optional(),
+    achievementCapMaxPct: z.coerce.number().min(1).max(1000).optional(),
   })
   .refine((v) => v.endDate > v.startDate, { message: 'End date must be after start date', path: ['endDate'] })
+  .refine((v) => v.achievementCapMinPct == null || v.achievementCapMaxPct == null || v.achievementCapMaxPct > v.achievementCapMinPct, {
+    message: 'Maximum achievement cap must be above the minimum',
+    path: ['achievementCapMaxPct'],
+  })
   .refine((v) => v.goalSettingEnd >= v.goalSettingStart, {
     message: 'Goal setting end must be on or after goal setting start',
     path: ['goalSettingEnd'],
@@ -69,6 +80,9 @@ export const kpiSchema = z
     weightage,
     frequency: z.enum(MEASUREMENT_FREQUENCIES),
     dataSource: z.string().trim().max(150).nullish(),
+    // How monthly actuals roll up into the assessment actual. Optional so an
+    // edit that leaves it out keeps the stored value.
+    aggregation: z.enum(['AVERAGE', 'SUM', 'LATEST']).optional(),
     status: status.default('ACTIVE'),
   })
   .refine((v) => v.minThreshold == null || v.maxTarget == null || v.maxTarget >= v.minThreshold, {

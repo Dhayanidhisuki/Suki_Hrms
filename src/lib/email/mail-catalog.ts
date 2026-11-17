@@ -11,7 +11,7 @@
  *                 button, status chip. The company can move text around it,
  *                 but cannot edit or remove it (`locked`).
  * Platform notification events (leave, attendance, approvals, documents,
- * learning, F&F…) are listed from the database instead — NotificationEvent /
+ * performance, learning, F&F…) are listed from the database instead — NotificationEvent /
  * NotificationTemplate — and edited on the same page.
  */
 
@@ -289,6 +289,7 @@ export function notificationGroup(code: string, moduleCode: string): string {
     case 'CORE': return 'Employee Lifecycle';
     case 'PAYR': return 'Payroll';
     case 'TRDV': return 'Learning';
+    case 'PERF': return 'Performance';
     case 'FNFS': return 'Full & Final';
     default: return 'Other';
   }
@@ -296,7 +297,7 @@ export function notificationGroup(code: string, moduleCode: string): string {
 
 export const GROUP_ORDER = [
   'Recruitment', 'Recruitment Approvals', 'Attendance', 'Leave', 'Approval Workflow', 'Employee Lifecycle', 'Documents',
-  'Visitor & Gate Pass', 'Learning', 'Full & Final', 'Payroll', 'Announcements', 'Account & Security', 'Other',
+  'Visitor & Gate Pass', 'Performance', 'Learning', 'Full & Final', 'Payroll', 'Announcements', 'Account & Security', 'Other',
 ];
 
 /* ------------------------------------------------------------------ validation */

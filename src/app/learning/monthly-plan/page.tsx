@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { Alert, Button, DataTable, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusPillTabs } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusPillTabs } from '@/components/ui';
 import type { BadgeTone, ButtonVariant, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
@@ -38,7 +38,8 @@ interface MonthlyPlan {
 }
 
 interface Opt { id: number; name: string; }
-interface AnnualPlan { id: number; year: number; name: string | null; }
+// Yearly plans carry a title and a financial-year label such as "2026-27".
+interface AnnualPlan { id: number; year: string; title: string | null; }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const STATUS_TONE: Record<string, BadgeTone> = {
@@ -175,7 +176,7 @@ export default function MonthlyPlanPage() {
     });
     if (!res.ok) {
       const e = await res.json();
-      throw new Error(e.error ?? 'Create failed');
+      throw saveError(e, 'Create failed');
     }
     setModalOpen(false);
     setRefresh((n) => n + 1);
@@ -240,7 +241,7 @@ export default function MonthlyPlanPage() {
     { name: 'year', label: 'Year', type: 'number', required: true, defaultValue: new Date().getFullYear() },
     { name: 'month', label: 'Month', type: 'select', required: true, options: MONTHS.map((m, i) => ({ label: m, value: i + 1 })) },
     { name: 'departmentId', label: 'Department', type: 'select', options: [{ label: '— All —', value: 0 }, ...departments.map((d) => ({ label: d.name, value: d.id }))] },
-    { name: 'trainingPlanId', label: 'Source Annual Plan', type: 'select', options: [{ label: '— None —', value: 0 }, ...annualPlans.map((p) => ({ label: `${p.name ?? 'Plan'} (${p.year})`, value: p.id }))] },
+    { name: 'trainingPlanId', label: 'Source Annual Plan', type: 'select', options: [{ label: '— None —', value: 0 }, ...annualPlans.map((p) => ({ label: `${p.title || 'Training plan'} (${p.year})`, value: p.id }))] },
     { name: 'generateFromAnnual', label: 'Generate lines from annual plan', type: 'checkbox', defaultValue: false },
     { name: 'remarks', label: 'Remarks', type: 'text' },
   ];

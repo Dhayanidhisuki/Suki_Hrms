@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { Tabs } from '@/components/ui';
 import TrainingNeedsPage from '../training-needs/page';

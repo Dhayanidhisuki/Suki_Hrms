@@ -13,6 +13,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, EmptyState, PageHeader, SectionCard, Spinner, StatusBadge } from '@/components/ui';
 import { MEASUREMENT_TYPE_OPTIONS, type MeasurementType } from '@/lib/performance/measurement';
+import CompetencyRatings, {
+  competencyDraftComplete, competencyPayload, initialCompetencyDraft, type CompetencyDraft, type GoalSetCompetencyRow,
+} from '@/components/performance/CompetencyRatings';
 
 interface GoalKpi {
   id: number;
@@ -24,6 +27,9 @@ interface GoalKpi {
   actualValue: string | null;
   selfRating: string | null;
   employeeComments: string | null;
+  /** Monthly KPI Entry values rolled up for this KPI (null when none entered). */
+  trackedActual?: number | null;
+  trackedMonths?: number;
   kpi: { id: number; code: string; name: string };
 }
 interface GoalKra {
@@ -41,6 +47,8 @@ interface GoalSet {
   returnRemark: string | null;
   cycle: { id: number; code: string; name: string; startDate: string; endDate: string };
   kras: GoalKra[];
+  competencies?: GoalSetCompetencyRow[];
+  competencyWeightPct?: string | null;
 }
 
 const TYPE_LABEL = new Map(MEASUREMENT_TYPE_OPTIONS.map((o) => [o.value, o.label]));
@@ -50,6 +58,7 @@ type Draft = Record<number, { actualValue: string; selfRating: string; employeeC
 export default function MyAssessmentPage() {
   const [sets, setSets] = useState<GoalSet[]>([]);
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
+  const [compDrafts, setCompDrafts] = useState<Record<number, CompetencyDraft>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -85,10 +94,17 @@ export default function MyAssessmentPage() {
           if (next[set.id]) continue;
           const d: Draft = {};
           for (const kra of set.kras) for (const kpi of kra.kpis) {
-            d[kpi.id] = { actualValue: kpi.actualValue ?? '', selfRating: kpi.selfRating ?? '', employeeComments: kpi.employeeComments ?? '' };
+            // Pre-fill from Monthly KPI Entry when nothing has been typed yet.
+            const tracked = kpi.trackedActual != null ? String(kpi.trackedActual) : '';
+            d[kpi.id] = { actualValue: kpi.actualValue ?? tracked, selfRating: kpi.selfRating ?? '', employeeComments: kpi.employeeComments ?? '' };
           }
           next[set.id] = d;
         }
+        return next;
+      });
+      setCompDrafts((prev) => {
+        const next = { ...prev };
+        for (const set of loaded) if (!next[set.id]) next[set.id] = initialCompetencyDraft(set.competencies, 'self');
         return next;
       });
     } catch (err) {
@@ -119,7 +135,7 @@ export default function MyAssessmentPage() {
       const res = await fetch(`/api/performance/goal-assignment/${set.id}/self-assessment`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kpis, submit }),
+        body: JSON.stringify({ kpis, competencies: competencyPayload(compDrafts[set.id] ?? {}), submit }),
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.error ?? 'Request failed');
@@ -150,7 +166,9 @@ export default function MyAssessmentPage() {
       ) : (
         sets.map((set) => {
           const draft = drafts[set.id] ?? {};
-          const complete = set.kras.every((k) => k.kpis.every((p) => draft[p.id]?.actualValue !== '' && draft[p.id]?.selfRating !== ''));
+          const compDraft = compDrafts[set.id] ?? {};
+          const complete = set.kras.every((k) => k.kpis.every((p) => draft[p.id]?.actualValue !== '' && draft[p.id]?.selfRating !== ''))
+            && competencyDraftComplete(compDraft);
           return (
             <SectionCard
               key={set.id}
@@ -181,6 +199,11 @@ export default function MyAssessmentPage() {
                           <label className="block text-xs">
                             <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Actual achieved</span>
                             <input type="number" step="any" className="form-control" value={draft[kpi.id]?.actualValue ?? ''} onChange={(e) => setField(set.id, kpi.id, 'actualValue', e.target.value)} />
+                            {kpi.trackedActual != null && (
+                              <span className="mt-0.5 block text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                                Monthly entries: {kpi.trackedActual} ({kpi.trackedMonths} month{kpi.trackedMonths === 1 ? '' : 's'})
+                              </span>
+                            )}
                           </label>
                           <label className="block text-xs">
                             <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Self rating (1-5)</span>
@@ -195,10 +218,17 @@ export default function MyAssessmentPage() {
                     </div>
                   </div>
                 ))}
+                <CompetencyRatings
+                  rows={set.competencies ?? []}
+                  stage="self"
+                  draft={compDraft}
+                  onChange={(next) => setCompDrafts((prev) => ({ ...prev, [set.id]: next }))}
+                  weightLabel={set.competencyWeightPct != null ? `${Number(set.competencyWeightPct)}% of final score` : undefined}
+                />
               </div>
 
               <div className="mt-4 flex flex-wrap gap-2">
-                <Button variant="primary" onClick={() => void save(set, true)} disabled={busy === set.id || !complete} title={!complete ? 'Fill in actual + self-rating for every KPI first' : undefined}>
+                <Button variant="primary" onClick={() => void save(set, true)} disabled={busy === set.id || !complete} title={!complete ? 'Fill in actual + self-rating for every KPI and rate every competency first' : undefined}>
                   {busy === set.id ? 'Submitting…' : 'Submit'}
                 </Button>
                 <Button variant="secondary" onClick={() => void save(set, false)} disabled={busy === set.id}>Save Draft</Button>

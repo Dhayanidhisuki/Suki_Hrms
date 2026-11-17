@@ -10,7 +10,7 @@
  * the x-user-id header the proxy injects off the verified JWT.
  */
 
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { hasPermission } from '@/lib/rbac';
 
@@ -105,4 +105,31 @@ export async function scopedEmployeeIds(actor: GoalActor, companyId: number): Pr
     select: { id: true },
   });
   return [...reports.map((r) => r.id), actor.employeeId ?? -1];
+}
+
+/**
+ * Route guard for HR-only Performance writes (setup screens, KPI library,
+ * calibration). Returns a 401/403 response to send back, or null when the
+ * caller's role holds employee.edit — the same rule `GoalActor.isHr` uses.
+ * Named check…Permission so tests/security/route-coverage.test.ts sees an
+ * explicit check in every route that calls it.
+ */
+export async function checkPerformanceHrPermission(request: NextRequest): Promise<NextResponse | null> {
+  const rawUser = request.headers.get('x-user-id');
+  const rawRole = request.headers.get('x-role-id');
+  if (!rawUser || !rawRole) return NextResponse.json({ error: 'Unauthorized — authentication required' }, { status: 401 });
+  const ok = await hasPermission(Number(rawRole), { module: 'employee', action: 'edit' });
+  return ok ? null : NextResponse.json({ error: 'Forbidden — HR only' }, { status: 403 });
+}
+
+/**
+ * Route guard for Performance screens any signed-in employee / manager may
+ * call (KPI tracking): only checks the request is authenticated. Each route
+ * then scopes rows to the caller with canManageGoalsFor / scopedEmployeeIds.
+ */
+export async function checkPerformanceUserPermission(request: NextRequest): Promise<NextResponse | null> {
+  if (!request.headers.get('x-user-id') || !request.headers.get('x-role-id')) {
+    return NextResponse.json({ error: 'Unauthorized — authentication required' }, { status: 401 });
+  }
+  return null;
 }

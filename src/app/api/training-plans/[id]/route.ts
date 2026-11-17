@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { trainingPlanSchema } from '@/lib/validations/learning';
-import { auditLearning, isLearningAdmin, learningApprovalStep, notifyLearning } from '@/lib/learning/shared';
+import { auditLearning, isLearningAdmin, isLearningHrSide, learningApprovalStep, notifyLearning } from '@/lib/learning/shared';
 
 function unauthorized() {
   return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -48,8 +48,19 @@ export async function PUT(
 
   const companyCheck = getCompanyId(request);
   if ('error' in companyCheck) return companyCheck.error;
+  // Editing a plan is HR's job; the proxy lets ESS logins reach this route only
+  // for the approval actions (PATCH).
+  if (!(await isLearningHrSide(request))) {
+    return NextResponse.json({ error: 'Only HR can edit a training plan' }, { status: 403 });
+  }
 
   const { id } = await params;
+  const own = await prisma.trainingPlan.findFirst({
+    where: { id: parseInt(id), companyId: companyCheck.companyId, deletedAt: null },
+    select: { id: true },
+  });
+  if (!own) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
   const body = await request.json();
   const parsed = trainingPlanSchema.safeParse(body);
   if (!parsed.success) {
@@ -60,7 +71,7 @@ export async function PUT(
   }
 
   const record = await prisma.trainingPlan.update({
-    where: { id: parseInt(id) },
+    where: { id: own.id },
     data: { ...parsed.data, status: parsed.data.status.toUpperCase() },
   });
 
@@ -93,6 +104,13 @@ export async function PATCH(
   const body = await request.json().catch(() => null);
   const action = String(body?.action ?? '').toUpperCase();
   const reason = typeof body?.reason === 'string' ? body.reason : null;
+
+  // Submitting / resubmitting is the plan owner's (HR's) step. Approve, return
+  // and reject are checked by the approval chain below, which may name an
+  // employee approver (reporting manager / specific user).
+  if ((action === 'SUBMIT' || action === 'RESUBMIT') && !(await isLearningHrSide(request))) {
+    return NextResponse.json({ error: 'Only HR can submit a training plan' }, { status: 403 });
+  }
 
   if (action === 'SUBMIT') {
     if (!['DRAFT', 'RETURNED'].includes(existing.status)) {

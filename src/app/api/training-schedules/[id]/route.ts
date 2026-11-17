@@ -55,6 +55,26 @@ export async function PUT(
   const date = scheduledDate ? new Date(scheduledDate) : undefined;
   const excludeId = parseInt(id);
 
+  // The session must belong to the caller's company — the update below is by
+  // id alone, so without this a session of another company could be edited.
+  const current = await prisma.trainingSchedule.findFirst({
+    where: { id: excludeId, companyId, deletedAt: null },
+    select: { status: true },
+  });
+  if (!current) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  }
+
+  // A session becomes COMPLETED only through POST /[id]/complete, which
+  // enforces the attendance / assessment / feedback gates and writes the
+  // training history and certificates. Setting the status here would skip all of it.
+  if (parsed.data.status?.toUpperCase() === 'COMPLETED' && current.status !== 'COMPLETED') {
+    return NextResponse.json(
+      { error: 'Use "Close session" to complete a training — it checks attendance and writes training history and certificates' },
+      { status: 400 }
+    );
+  }
+
   // §17: schedule-level mentor must be an active TrainingMentor master record.
   if (mentorId) {
     const mentor = await prisma.trainingMentor.findFirst({
@@ -139,7 +159,7 @@ export async function PUT(
   }
 
   const record = await prisma.trainingSchedule.update({
-    where: { id: parseInt(id) },
+    where: { id: excludeId },
     data: {
       ...parsed.data,
       status: parsed.data.status?.toUpperCase(),

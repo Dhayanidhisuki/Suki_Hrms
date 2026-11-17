@@ -50,6 +50,8 @@ export type NavLeaf = {
   managerQueue?: boolean;
   /** Hidden entirely unless the logged-in login manages at least one employee. */
   managerOnly?: boolean;
+  /** With managerOnly: an HR-side login still sees it even with no reports (HR acts for every manager). */
+  hrAlso?: boolean;
   /**
    * Only for roles with Administration access (Company Admin). An HR Admin
    * sees the Dashboard module as HR Overview alone; the server redirects the
@@ -307,6 +309,41 @@ export const navigation: NavModule[] = [
             { label: "Performance Cycles", href: "/masters/performance-cycles" },
             { label: "KRA Master", short: "KRA", href: "/masters/kra" },
             { label: "KPI Master", short: "KPI", href: "/masters/kpi" },
+            { label: "Rating Scale", short: "Rating", href: "/masters/rating-scales" },
+            { label: "Industry Setup", short: "Industry", href: "/masters/performance-library" },
+          ] },
+        ],
+      },
+      {
+        // Learning setup (moved out of the Learning menu 2026-11-17). Each
+        // /masters/learning/* page re-exports its src/app/learning/* page, so
+        // the old /learning URLs keep working for links and notifications.
+        label: "Learning",
+        items: [
+          { label: "Skills & Competency", href: "/masters/learning/competencies", ready: true, tabs: [
+            { label: "Competencies", href: "/masters/learning/competencies" },
+            { label: "Skills", href: "/masters/learning/skills" },
+            { label: "Skill Levels", href: "/masters/learning/skill-levels" },
+            { label: "Industry Setup", short: "Industry", href: "/masters/learning/industry-setup" },
+          ] },
+          { label: "Training Setup", href: "/masters/learning/programs", ready: true, tabs: [
+            { label: "Programs", href: "/masters/learning/programs" },
+            { label: "Trainers", href: "/masters/learning/trainers" },
+            { label: "Mentors", href: "/masters/learning/mentors" },
+            { label: "Venues", href: "/masters/learning/venues" },
+            { label: "Providers", href: "/masters/learning/providers" },
+            { label: "Methods", href: "/masters/learning/methods" },
+            { label: "Resources", href: "/masters/learning/resources" },
+          ] },
+          { label: "Tests & Certificates", href: "/masters/learning/question-bank", ready: true, tabs: [
+            { label: "Question Bank", href: "/masters/learning/question-bank" },
+            { label: "Certification Types", short: "Certifications", href: "/masters/learning/certifications" },
+            { label: "Checklists", href: "/masters/learning/checklists" },
+          ] },
+          { label: "Policies & Budget", href: "/masters/learning/policies", ready: true, tabs: [
+            { label: "Policies", href: "/masters/learning/policies" },
+            { label: "Budgets", href: "/masters/learning/budgets" },
+            { label: "Documents", href: "/masters/learning/documents" },
           ] },
         ],
       },
@@ -577,7 +614,7 @@ export const navigation: NavModule[] = [
   {
     // KPI/KRA Performance Management — BRD §17 goal setting plus §18-§27
     // assessment (docs/PERFORMANCE_ASSESSMENT_SCOPE_2026-09-22.md). Masters
-    // live under Masters > HR Masters.
+    // live under Masters > Performance > Performance Setup.
     label: "Performance",
     icon: "award",
     href: "/performance",
@@ -592,6 +629,16 @@ export const navigation: NavModule[] = [
           { label: "Goal Templates", href: "/performance/goal-templates", ready: true },
           { label: "Goal Assignment", href: "/performance/goal-assignment", ready: true },
           { label: "My Goals", href: "/performance/my-goals", ready: true, selfService: true },
+          // HR approves target changes managers request from Goal Assignment (BRD §36).
+          { label: "KPI Revisions", short: "Revisions", href: "/performance/kpi-revisions", ready: true },
+        ],
+      },
+      {
+        label: "Tracking",
+        items: [
+          // Monthly actuals entered by the reporting manager / HOD (and HR). A plain
+          // Employee-role manager needs selfService to see it; managerOnly hides it from everyone else.
+          { label: "Monthly KPI Entry", short: "KPI Entry", href: "/performance/kpi-tracking", ready: true, selfService: true, managerOnly: true, hrAlso: true },
         ],
       },
       {
@@ -599,7 +646,9 @@ export const navigation: NavModule[] = [
         items: [
           { label: "My Assessment", href: "/performance/my-assessment", ready: true, selfService: true },
           { label: "My Performance", href: "/performance/my-performance", ready: true, selfService: true },
-          { label: "Team Assessment", short: "Team", href: "/performance/team-assessment", ready: true, managerQueue: true, managerOnly: true },
+          // selfService + managerOnly: a reporting manager is usually a plain Employee-role login, so
+          // without selfService the ESS menu dropped this and managers had no way to rate their team.
+          { label: "Team Assessment", short: "Team", href: "/performance/team-assessment", ready: true, managerQueue: true, managerOnly: true, selfService: true },
           // Reporting managers enter the Individual % for their team here (HR enters the Company % under Workforce → Benefits).
           { label: "Team Incentive", short: "Team Incentive", href: "/performance/team-incentive", ready: true, selfService: true, managerOnly: true },
           { label: "HR Finalisation", short: "Finalisation", href: "/performance/hr-finalization", ready: true },
@@ -619,24 +668,62 @@ export const navigation: NavModule[] = [
         label: "Overview",
         items: [{ label: "Training Dashboard", short: "Dashboard", href: "/learning/dashboard", ready: true }],
       },
+      // The menu reads as the training cycle, in order (2026-11-17): find the
+      // gaps → plan → train → check the results. Setup (competencies, skills,
+      // programs, trainers, question bank, policies…) lives under Masters →
+      // Learning. The old /learning/operations and /learning/masters tab pages
+      // stay reachable by URL; every page they held has its own link here.
       {
-        label: "Competency",
+        label: "1 · Find Gaps",
         items: [
-          { label: "Competency Management", short: "Competency", href: "/learning/competency", ready: true },
-          { label: "Skill Matrix", href: "/learning/skill-matrix", ready: true },
-          { label: "Skill Levels", href: "/learning/skill-levels", ready: true },
+          // selfService + managerOnly + hrAlso: a plain-Employee reporting manager rates and reviews their own
+          // team here (the API scopes them to their direct reports); HR keeps it whether or not they manage anyone.
+          { label: "Skill Matrix", href: "/learning/skill-matrix", ready: true, selfService: true, managerOnly: true, hrAlso: true },
+          { label: "Training Needs", href: "/learning/training-needs", ready: true },
+          // Cross-training: qualified people per skill vs target, single points of failure.
+          { label: "Skill Coverage", short: "Coverage", href: "/learning/skill-coverage", ready: true, selfService: true, managerOnly: true, hrAlso: true },
         ],
       },
       {
-        label: "Training",
+        label: "2 · Plan",
         items: [
-          { label: "Yearly Training Plan", short: "Training Plan", href: "/learning/training-plan", ready: true },
+          { label: "Yearly Training Plan", short: "Yearly Plan", href: "/learning/training-plan", ready: true },
           { label: "Monthly Training Plan", short: "Monthly Plan", href: "/learning/monthly-plan", ready: true },
-          { label: "Training Calendar", href: "/learning/training-calendar", ready: true },
-          { label: "Operations", short: "Operations", href: "/learning/operations", ready: true },
-          { label: "Masters", short: "Masters", href: "/learning/masters", ready: true },
-          { label: "Audit Trail", short: "Audit", href: "/learning/audit", ready: true },
+        ],
+      },
+      {
+        label: "3 · Train",
+        items: [
+          { label: "Training Calendar", short: "Sessions", href: "/learning/training-calendar", ready: true },
+          { label: "Nominations", href: "/learning/nominations", ready: true },
+          // E-learning content (video / document / link / text / quiz modules) and ordered learning paths.
+          { label: "Online Courses", href: "/learning/courses", ready: true, tabs: [
+            { label: "Courses", href: "/learning/courses" },
+            { label: "Learning Paths", href: "/learning/learning-paths" },
+          ] },
+        ],
+      },
+      {
+        label: "4 · Results",
+        items: [
+          { label: "Assessments", short: "Tests", href: "/learning/assessments", ready: true },
+          { label: "Effectiveness", href: "/learning/effectiveness", ready: true },
+          { label: "Certificates", href: "/learning/certificates", ready: true },
+        ],
+      },
+      {
+        label: "More",
+        items: [
+          { label: "Other Programs", href: "/learning/induction", ready: true, tabs: [
+            { label: "Induction", href: "/learning/induction" },
+            { label: "On-the-Job Training", short: "OJT", href: "/learning/ojt" },
+            { label: "Mandatory Compliance", short: "Compliance", href: "/learning/compliance" },
+            { label: "External Training", short: "External", href: "/learning/external" },
+            { label: "Development Plans (IDP)", short: "IDP", href: "/learning/idp" },
+            { label: "Recommendations", href: "/learning/recommendations" },
+          ] },
           { label: "Training Reports", short: "Reports", href: "/learning/reports", ready: true },
+          { label: "Audit Trail", short: "Audit", href: "/learning/audit", ready: true },
         ],
       },
     ],
@@ -812,6 +899,8 @@ export const navigation: NavModule[] = [
           { label: "Leave Encashment", short: "Encashment", href: "/ess/leave-encashment", ready: true },
           { label: "Holiday Calendar", short: "Holidays", href: "/ess/holiday-calendar", ready: true },
           { label: "My Trainings", href: "/ess/my-trainings", ready: true },
+          // E-learning: assigned and self-chosen courses, learning paths, quizzes.
+          { label: "My Courses", href: "/ess/my-courses", ready: true },
           { label: "My Interviews", href: "/ess/my-interviews", ready: true, interviewerOnly: true },
           { label: "Remote & Field Work", short: "Remote/Field", href: "/ess/remote-field", ready: true, selfService: true },
         ],

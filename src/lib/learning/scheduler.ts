@@ -5,8 +5,10 @@
  *  1. Finds TrainingSchedule rows with scheduledDate within the next 24h
  *     that are still SCHEDULED/PENDING and have not been reminded yet, and
  *     fires TRAINING_REMINDER to every approved nominee.
- *  2. Finds EmployeeCompetency rows whose certification expires within the
- *     next 30 days (and a second pass at 7 days) and fires CERT_EXPIRING.
+ *  2. Finds certifications expiring within the next 30 days — on
+ *     EmployeeCompetency and on Learning-issued TrainingCertificate rows —
+ *     and fires CERT_EXPIRING once at 30 days and once at 7 days.
+ *  Both use a fixed correlationId per alert and skip ones already sent.
  *
  * Started once per Node server instance from src/instrumentation.ts;
  * guarded on globalThis so dev HMR never starts a second timer, and a run
@@ -15,6 +17,7 @@
 
 import { prisma } from '@/lib/prisma';
 import { emitPlatformEvent } from '@/lib/platform/events';
+import { createRecertNeeds } from './automation';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -32,6 +35,24 @@ const g = globalThis as unknown as { __learningScheduler?: SchedulerState };
 export function getLearningSchedulerState(): SchedulerState | null {
   return g.__learningScheduler ?? null;
 }
+
+/**
+ * Each scheduled alert gets a fixed correlationId (stored on every
+ * NotificationDelivery row it produces), so an hourly tick can tell it was
+ * already sent and not send it again. Without this, a nominee got a reminder
+ * every hour for the 24 hours before a session, and an expiring certificate
+ * an alert every hour for 30 days.
+ */
+async function alreadySent(companyId: number, correlationIds: string[]): Promise<Set<string>> {
+  if (correlationIds.length === 0) return new Set();
+  const rows = await prisma.notificationDelivery.findMany({
+    where: { companyId, correlationId: { in: correlationIds } },
+    select: { correlationId: true },
+  });
+  return new Set(rows.map((r) => r.correlationId).filter((c): c is string => c != null));
+}
+
+const ymd = (d: Date | null) => (d ? d.toISOString().slice(0, 10).replace(/-/g, '') : 'nodate');
 
 async function fireTrainingReminders(now: Date): Promise<number> {
   const windowStart = now;
@@ -62,6 +83,12 @@ async function fireTrainingReminders(now: Date): Promise<number> {
 
   let sent = 0;
   for (const s of schedules) {
+    if (s.nominations.length === 0) continue;
+    // One reminder per nominee per session date (a rescheduled session reminds again).
+    const keyFor = (empId: number) => `trn-rem-${s.id}-${empId}-${ymd(s.scheduledDate)}`;
+    const done = await alreadySent(s.companyId, s.nominations.map((n) => keyFor(n.employeeId)));
+    const due = s.nominations.filter((n) => !done.has(keyFor(n.employeeId)));
+    if (due.length === 0) continue;
     const dateStr = s.scheduledDate ? s.scheduledDate.toISOString().slice(0, 10) : '—';
     // Resolve venue name separately only when a venueId is set.
     let venueName = '—';
@@ -69,8 +96,9 @@ async function fireTrainingReminders(now: Date): Promise<number> {
       const v = await prisma.trainingVenue.findFirst({ where: { id: s.venueId, companyId: s.companyId }, select: { name: true } });
       venueName = v?.name ?? '—';
     }
-    for (const nom of s.nominations) {
+    for (const nom of due) {
       void emitPlatformEvent(s.companyId, 'TRAINING_REMINDER', {
+        correlationId: keyFor(nom.employeeId),
         moduleCode: 'TRDV',
         sourceEntityType: 'TrainingSchedule',
         sourceEntityId: s.id,
@@ -91,9 +119,14 @@ async function fireTrainingReminders(now: Date): Promise<number> {
   return sent;
 }
 
+/** Alert stage for a certificate: first at 30 days to expiry, again at 7 days. */
+const expiryStage = (days: number) => (days <= 7 ? 7 : 30);
+
 async function fireCertExpiryAlerts(now: Date): Promise<number> {
-  // Certifications expiring in the next 30 days. We re-fire on each daily
-  // tick; the notification service dedupes by eventInstanceId if needed.
+  // Certifications expiring in the next 30 days, from both places a
+  // certification can live: the employee's competency record and the
+  // certificates Learning issues when a session is closed. Each one alerts
+  // once at the 30-day stage and once at the 7-day stage (alreadySent).
   const windowEnd = new Date(now.getTime() + 30 * DAY_MS);
 
   const rows = await prisma.employeeCompetency.findMany({
@@ -111,10 +144,57 @@ async function fireCertExpiryAlerts(now: Date): Promise<number> {
     },
   });
 
+  const issued = await prisma.trainingCertificate.findMany({
+    where: { deletedAt: null, expiryDate: { gte: now, lte: windowEnd } },
+    select: {
+      id: true,
+      companyId: true,
+      employeeId: true,
+      certificateNumber: true,
+      expiryDate: true,
+    },
+  });
+
+  const daysTo = (d: Date | null) => (d ? Math.ceil((d.getTime() - now.getTime()) / DAY_MS) : 0);
+  const compKey = (c: { id: number; expiryDate: Date | null }) =>
+    `cert-exp-ec-${c.id}-${ymd(c.expiryDate)}-${expiryStage(daysTo(c.expiryDate))}`;
+  const certKey = (c: { id: number; expiryDate: Date | null }) =>
+    `cert-exp-tc-${c.id}-${ymd(c.expiryDate)}-${expiryStage(daysTo(c.expiryDate))}`;
+
+  const byCompany = new Map<number, string[]>();
+  for (const c of rows) byCompany.set(c.companyId, [...(byCompany.get(c.companyId) ?? []), compKey(c)]);
+  for (const c of issued) byCompany.set(c.companyId, [...(byCompany.get(c.companyId) ?? []), certKey(c)]);
+  const done = new Set<string>();
+  for (const [companyId, keys] of byCompany) {
+    for (const k of await alreadySent(companyId, keys)) done.add(k);
+  }
+
   let sent = 0;
-  for (const c of rows) {
-    const days = c.expiryDate ? Math.ceil((c.expiryDate.getTime() - now.getTime()) / DAY_MS) : 0;
+  for (const c of issued) {
+    if (done.has(certKey(c))) continue;
     void emitPlatformEvent(c.companyId, 'CERT_EXPIRING', {
+      correlationId: certKey(c),
+      moduleCode: 'TRDV',
+      sourceEntityType: 'TrainingCertificate',
+      sourceEntityId: c.id,
+      subjectEmpId: c.employeeId,
+      linkPath: '/learning/certificates',
+      data: {
+        Certificate: {
+          Number: c.certificateNumber ?? '—',
+          ExpiryDate: c.expiryDate ?? null,
+          DaysToExpiry: daysTo(c.expiryDate),
+        },
+      },
+    }).catch((err) => console.warn(`[learning/cert-expiry] cert ${c.id}:`, (err as Error).message));
+    sent++;
+  }
+
+  for (const c of rows) {
+    if (done.has(compKey(c))) continue;
+    const days = daysTo(c.expiryDate);
+    void emitPlatformEvent(c.companyId, 'CERT_EXPIRING', {
+      correlationId: compKey(c),
       moduleCode: 'TRDV',
       sourceEntityType: 'EmployeeCompetency',
       sourceEntityId: c.id,
@@ -273,6 +353,21 @@ async function triggerEffectivenessEvals(now: Date): Promise<number> {
   return created;
 }
 
+/**
+ * Certificates expiring within 60 days (or already expired) → REFRESHER
+ * training needs, per company. Idempotent (skips ones with an open need).
+ */
+async function raiseRecertificationNeeds(): Promise<number> {
+  const companies = await prisma.trainingCertificate.findMany({
+    where: { deletedAt: null, isActive: true, expiryDate: { lte: new Date(Date.now() + 60 * DAY_MS) } },
+    select: { companyId: true },
+    distinct: ['companyId'],
+  });
+  let created = 0;
+  for (const c of companies) created += (await createRecertNeeds(c.companyId, 60)).created;
+  return created;
+}
+
 async function tick(state: SchedulerState) {
   if (state.running) return;
   state.running = true;
@@ -283,8 +378,9 @@ async function tick(state: SchedulerState) {
     const certs = await fireCertExpiryAlerts(now);
     const inductions = await autoAssignInductions(now);
     const evals = await triggerEffectivenessEvals(now);
-    if (reminders || certs || inductions || evals) {
-      console.log(`[learning/scheduler] reminders: ${reminders}, cert alerts: ${certs}, inductions: ${inductions}, evals: ${evals}`);
+    const recert = await raiseRecertificationNeeds();
+    if (reminders || certs || inductions || evals || recert) {
+      console.log(`[learning/scheduler] reminders: ${reminders}, cert alerts: ${certs}, inductions: ${inductions}, evals: ${evals}, re-training needs: ${recert}`);
     }
   } catch (err) {
     console.error('[learning/scheduler] tick crashed', err);

@@ -19,6 +19,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { isGoalOwner, isLevel1ManagerFor, isLevel2ManagerFor, resolveActor } from '@/lib/performance/access';
 import { safeErrorMessage } from '@/lib/safeError';
+import { notifyGoalSetStatus } from '@/lib/performance/notify';
 import {
   ASSESSMENT_RETURNABLE_FROM,
   ASSESSMENT_RETURNED,
@@ -64,6 +65,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
       where: { id },
       data: { status: 'RETURNED', returnedAt: new Date(), employeeRemark: remark },
     });
+    notifyGoalSetStatus(scope.companyId, id, { actorUserId: actor.userId }); // tell the manager
     return NextResponse.json(updated);
   } catch (err) {
     console.error('[goal-assignment] return failed', err);
@@ -106,6 +108,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         returnRemark: remark,
       },
     });
+    notifyGoalSetStatus(scope.companyId, id, { actorUserId: actor.userId }); // tell whoever it resumes with
     return NextResponse.json(updated);
   } catch (err) {
     console.error('[goal-assignment] return failed', err);

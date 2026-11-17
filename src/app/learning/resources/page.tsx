@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -69,7 +69,7 @@ export default function ResourcesPage() {
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
     const url = editingId ? `/api/training-resources/${editingId}` : '/api/training-resources';
     const res = await fetch(url, { method: editingId ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) });
-    if (!res.ok) throw new Error((await res.json()).error ?? 'Save failed');
+    if (!res.ok) throw saveError(await res.json().catch(() => null), 'Save failed');
     setRefresh((n) => n + 1);
   };
 

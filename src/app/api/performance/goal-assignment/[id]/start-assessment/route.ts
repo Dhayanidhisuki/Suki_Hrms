@@ -13,6 +13,8 @@ import { getCompanyId } from '@/lib/companyScope';
 import { canManageGoalsFor, resolveActor } from '@/lib/performance/access';
 import { ASSESSMENT_STAGE_SELF, ASSESSMENT_STARTABLE_FROM, assertStatus, selfAssessmentDueDate } from '@/lib/performance/assessmentWorkflow';
 import { safeErrorMessage } from '@/lib/safeError';
+import { notifyGoalSetStatus } from '@/lib/performance/notify';
+import { copyCycleCompetencies } from '@/lib/performance/competencies';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -46,6 +48,9 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         selfAssessmentDueAt: selfAssessmentDueDate(set.cycle),
       },
     });
+    // Competency lines + the KPI/competency score blend, frozen for this set.
+    await copyCycleCompetencies(id, set.cycleId);
+    notifyGoalSetStatus(scope.companyId, id, { actorUserId: actor.userId }); // self-assessment open
     return NextResponse.json(updated);
   } catch (err) {
     console.error('[goal-assignment] start-assessment failed', err);

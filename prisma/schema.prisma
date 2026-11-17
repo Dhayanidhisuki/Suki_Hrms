@@ -6495,7 +6495,15 @@ model PerformanceCycle {
   achievementCapMinPct   Decimal @default(0) @db.Decimal(5, 2) // Q6
   achievementCapMaxPct   Decimal @default(120) @db.Decimal(5, 2)
 
-  goalSets EmployeeGoalSet[]
+  // Industry preset the cycle was set up from (MANUFACTURING | IT | null) and
+  // the score blend: overallScore = kpiScore × kpiWeightPct% + competencyScore
+  // × competencyWeightPct%. Defaults 100/0 keep the original KPI-only score.
+  industryPreset      String? @db.NVarChar(20)
+  kpiWeightPct        Decimal @default(100) @db.Decimal(5, 2)
+  competencyWeightPct Decimal @default(0) @db.Decimal(5, 2)
+
+  goalSets     EmployeeGoalSet[]
+  competencies PerformanceCompetency[]
 
   @@unique([companyId, code])
   @@index([companyId, status])
@@ -6514,6 +6522,8 @@ model RatingScale {
   grade     String   @db.NVarChar(10) // e.g. "A+"
   minScore  Decimal  @db.Decimal(5, 2)
   maxScore  Decimal  @db.Decimal(5, 2)
+  // Soft calibration guideline: % of employees expected in this band (warn only).
+  guidelinePct Decimal? @db.Decimal(5, 2)
   sortOrder Int      @default(0)
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
@@ -6575,6 +6585,9 @@ model Kpi {
   weightage       Decimal  @db.Decimal(5, 2)
   frequency       String   @db.NVarChar(20) // MONTHLY | QUARTERLY | HALF_YEARLY | ANNUAL
   dataSource      String?  @db.NVarChar(150)
+  // How monthly actuals (KpiPeriodActual) roll up into the assessment actual:
+  // AVERAGE (rates, %), SUM (counts against a cycle total), LATEST (point-in-time).
+  aggregation     String   @default("AVERAGE") @db.NVarChar(10)
   status          String   @default("ACTIVE") @db.NVarChar(20)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -6710,10 +6723,17 @@ model EmployeeGoalSet {
   overallAchievementPct Decimal? @db.Decimal(7, 2)
   overallScore          Decimal? @db.Decimal(7, 2)
   ratingScaleId         Int?
+  // Score blend snapshotted from the cycle when assessment starts, and the two
+  // part-scores overallScore is built from (overallAchievementPct = KPI part).
+  kpiWeightPct          Decimal? @db.Decimal(5, 2)
+  competencyWeightPct   Decimal? @db.Decimal(5, 2)
+  kpiScorePct           Decimal? @db.Decimal(7, 2)
+  competencyScorePct    Decimal? @db.Decimal(7, 2)
 
   cycle       PerformanceCycle  @relation(fields: [cycleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   ratingScale RatingScale?      @relation(fields: [ratingScaleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   kras        EmployeeGoalKra[]
+  competencies GoalSetCompetency[]
 
   @@unique([companyId, employeeId, cycleId])
   @@index([companyId, status])
@@ -6779,6 +6799,7 @@ model EmployeeGoalKpi {
   goalKra      EmployeeGoalKra @relation(fields: [goalKraId], references: [id], onDelete: Cascade)
   kpi          Kpi             @relation(fields: [kpiId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   kpiRevisions KpiRevision[]
+  periodActuals KpiPeriodActual[]
 
   @@unique([goalKraId, kpiId])
   @@index([kpiId])
@@ -6790,6 +6811,74 @@ model EmployeeGoalKpi {
 /// why, and who approved it. Applying an approved revision updates
 /// EmployeeGoalKpi.target directly (overwritten there, since that is the
 /// live working value — the history lives here).
+/// Behaviour / competency items rated in a cycle (e.g. Manufacturing: Safety &
+/// 5S, Discipline; IT: Ownership, Collaboration). Weightage Σ per cycle = 100.
+/// Copied onto each goal set (GoalSetCompetency) when its assessment starts.
+model PerformanceCompetency {
+  id          Int      @id @default(autoincrement())
+  cycleId     Int
+  code        String   @db.NVarChar(30)
+  name        String   @db.NVarChar(150)
+  description String?  @db.NVarChar(500)
+  weightage   Decimal  @db.Decimal(5, 2)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  cycle PerformanceCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+
+  @@unique([cycleId, code])
+  @@map("PerformanceCompetency")
+}
+
+/// The employee's competency lines for one goal set, with the 1-5 ratings of
+/// each assessment stage. competencyScorePct = Σ(weight × final rating) / 5.
+model GoalSetCompetency {
+  id               Int      @id @default(autoincrement())
+  goalSetId        Int
+  competencyId     Int?
+  code             String   @db.NVarChar(30)
+  name             String   @db.NVarChar(150)
+  description      String?  @db.NVarChar(500)
+  weightage        Decimal  @db.Decimal(5, 2)
+  selfRating       Decimal? @db.Decimal(5, 2)
+  managerRating    Decimal? @db.Decimal(5, 2)
+  reviewerRating   Decimal? @db.Decimal(5, 2)
+  selfComments     String?  @db.NVarChar(1000)
+  managerComments  String?  @db.NVarChar(1000)
+  reviewerComments String?  @db.NVarChar(1000)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  goalSet EmployeeGoalSet @relation(fields: [goalSetId], references: [id], onDelete: Cascade)
+
+  @@unique([goalSetId, code])
+  @@map("GoalSetCompetency")
+}
+
+/// Monthly actual for one employee KPI, entered by the HOD / reporting manager
+/// (BRD §35 periodic tracking; KUN: "monthly PMS KPIs updated by HODs"). Rolled
+/// up by Kpi.aggregation into EmployeeGoalKpi.actualValue for the assessment,
+/// and the month's weighted score is the suggested PMS Individual %.
+model KpiPeriodActual {
+  id              Int      @id @default(autoincrement())
+  companyId       Int
+  goalKpiId       Int
+  year            Int
+  month           Int
+  actualValue     Decimal  @db.Decimal(18, 4)
+  remarks         String?  @db.NVarChar(500)
+  enteredByUserId Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  goalKpi EmployeeGoalKpi @relation(fields: [goalKpiId], references: [id], onDelete: Cascade)
+
+  @@unique([goalKpiId, year, month])
+  @@index([companyId, year, month])
+  @@map("KpiPeriodActual")
+}
+
 model KpiRevision {
   id                Int       @id @default(autoincrement())
   goalKpiId         Int
@@ -10207,4 +10296,155 @@ model AttendanceMailLog {
   @@unique([companyId, kind, runKey])
   @@index([companyId, startedAt])
   @@map("AttendanceMailLog")
+}
+
+// ── Learning: e-learning courses & learning paths (2026-11-16) ──────────────
+// docs/LEARNING_INDUSTRY_ENHANCEMENT_2026-11-16.md. Course → modules (VIDEO |
+// DOCUMENT | LINK | TEXT | QUIZ); LearningPath = ordered courses; an enrolment
+// per employee per course with per-module progress. Completing a course writes
+// TrainingHistory (learning hours), optionally a TrainingCertificate, and — when
+// it has a passed quiz — raises the linked skill to skillLevelOnCompletion.
+model Course {
+  id                       Int       @id @default(autoincrement())
+  companyId                Int
+  code                     String    @db.NVarChar(30)
+  title                    String    @db.NVarChar(200)
+  description              String?   @db.NVarChar(2000)
+  category                 String?   @db.NVarChar(50)
+  level                    String?   @db.NVarChar(20) // BEGINNER | INTERMEDIATE | ADVANCED
+  skillId                  Int?
+  skillLevelOnCompletionId Int?
+  estimatedMinutes         Int       @default(0)
+  isMandatory              Boolean   @default(false)
+  validityMonths           Int?
+  issueCertificate         Boolean   @default(false)
+  status                   String    @default("DRAFT") @db.NVarChar(20) // DRAFT | PUBLISHED | ARCHIVED
+  createdByUserId          Int?
+  deletedAt                DateTime?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  modules     CourseModule[]
+  pathCourses LearningPathCourse[]
+  enrollments CourseEnrollment[]
+
+  @@unique([companyId, code])
+  @@index([companyId, status])
+  @@map("Course")
+}
+
+model CourseModule {
+  id              Int      @id @default(autoincrement())
+  courseId        Int
+  sortOrder       Int      @default(0)
+  title           String   @db.NVarChar(200)
+  contentType     String   @db.NVarChar(20) // VIDEO | DOCUMENT | LINK | TEXT | QUIZ
+  url             String?  @db.NVarChar(1000)
+  body            String?  @db.NVarChar(Max)
+  /// QUIZ: [{ "question": "...", "options": ["a","b"], "answer": 0 }] — answers never sent to learners.
+  quizJson        String?  @db.NVarChar(Max)
+  passMark        Int?
+  durationMinutes Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  course   Course                 @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  progress CourseModuleProgress[]
+
+  @@index([courseId])
+  @@map("CourseModule")
+}
+
+model LearningPath {
+  id          Int       @id @default(autoincrement())
+  companyId   Int
+  code        String    @db.NVarChar(30)
+  title       String    @db.NVarChar(200)
+  description String?   @db.NVarChar(2000)
+  audience    String?   @db.NVarChar(200)
+  status      String    @default("DRAFT") @db.NVarChar(20) // DRAFT | PUBLISHED | ARCHIVED
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  courses LearningPathCourse[]
+
+  @@unique([companyId, code])
+  @@map("LearningPath")
+}
+
+model LearningPathCourse {
+  id        Int @id @default(autoincrement())
+  pathId    Int
+  courseId  Int
+  sortOrder Int @default(0)
+
+  path   LearningPath @relation(fields: [pathId], references: [id], onDelete: Cascade)
+  course Course       @relation(fields: [courseId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([pathId, courseId])
+  @@map("LearningPathCourse")
+}
+
+model CourseEnrollment {
+  id               Int       @id @default(autoincrement())
+  companyId        Int
+  courseId         Int
+  employeeId       Int
+  pathId           Int?
+  source           String    @default("ASSIGNED") @db.NVarChar(20) // ASSIGNED | SELF | PATH
+  status           String    @default("ENROLLED") @db.NVarChar(20) // ENROLLED | IN_PROGRESS | COMPLETED | CANCELLED
+  progressPct      Decimal   @default(0) @db.Decimal(5, 2)
+  dueDate          DateTime? @db.Date
+  assignedByUserId Int?
+  startedAt        DateTime?
+  completedAt      DateTime?
+  certificateId    Int?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  course   Course                 @relation(fields: [courseId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  progress CourseModuleProgress[]
+
+  @@unique([courseId, employeeId])
+  @@index([companyId, employeeId])
+  @@map("CourseEnrollment")
+}
+
+model CourseModuleProgress {
+  id           Int       @id @default(autoincrement())
+  enrollmentId Int
+  moduleId     Int
+  completedAt  DateTime?
+  score        Decimal?  @db.Decimal(5, 2)
+  attempts     Int       @default(0)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  enrollment CourseEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  module     CourseModule     @relation(fields: [moduleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([enrollmentId, moduleId])
+  @@map("CourseModuleProgress")
+}
+
+/// Company-defined KPI library role pack (Masters → Performance Setup → Industry →
+/// KPI library → "+ Add role pack"). Same shape as the built-in packs in
+/// src/lib/performance/industryLibrary.ts; definitionJson holds the KRAs → KPIs.
+/// Importing it creates KRAs, KPIs and an Active goal template like a built-in pack.
+model KpiLibraryPack {
+  id              Int       @id @default(autoincrement())
+  companyId       Int
+  industry        String    @db.NVarChar(20) // MANUFACTURING | IT | OTHER
+  role            String    @db.NVarChar(150)
+  description     String?   @db.NVarChar(1000)
+  templateCode    String    @db.NVarChar(30)
+  definitionJson  String    @db.NVarChar(Max)
+  createdByUserId Int?
+  deletedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([companyId])
+  @@map("KpiLibraryPack")
 }

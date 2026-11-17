@@ -1,16 +1,40 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { trainingNeedSchema } from '@/lib/validations/learning';
-import { learningAuth, auditLearning, notifyLearning, learningApprovalStep } from '@/lib/learning/shared';
+import {
+  learningAuth, auditLearning, notifyLearning, learningApprovalStep, isLearningHrSide, selfAndTeamEmployeeIds,
+  essLearningReadFilter,
+} from '@/lib/learning/shared';
+import type { PlatformActor } from '@/lib/platform/contracts';
+
+/** Statuses an ESS-only login may still edit or remove (nothing approved or planned yet). */
+const ESS_EDITABLE = ['DRAFT', 'SUBMITTED', 'PENDING', 'RETURNED'];
+
+/**
+ * An ESS-only login (plain employee / reporting manager) may only touch needs
+ * of themselves or their direct reports. Returns the 403 response, or null when
+ * allowed. HR-side logins are never limited here.
+ */
+async function essScopeError(
+  request: NextRequest, companyId: number, actor: PlatformActor, employeeIds: number[],
+): Promise<NextResponse | null> {
+  if (await isLearningHrSide(request)) return null;
+  const allowed = await selfAndTeamEmployeeIds(companyId, actor);
+  return employeeIds.every((id) => allowed.has(id))
+    ? null
+    : NextResponse.json({ error: 'You can only change training needs for yourself or your own team' }, { status: 403 });
+}
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = learningAuth(request);
   if ('error' in auth) return auth.error;
-  const { companyId } = auth;
+  const { companyId, actor } = auth;
   const { id } = await params;
+  // ESS-only logins may open only their own / their team's needs.
+  const essScope = await essLearningReadFilter(request, companyId, actor, { approvalModule: 'TRAINING' });
 
   const record = await prisma.trainingNeedRequest.findFirst({
-    where: { id: parseInt(id), companyId, deletedAt: null },
+    where: { id: parseInt(id), companyId, deletedAt: null, ...(essScope ? { AND: [essScope] } : {}) },
   });
   if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   return NextResponse.json(record);
@@ -34,9 +58,18 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
+  const scopeErr = await essScopeError(request, companyId, actor, [existing.employeeId, parsed.data.employeeId]);
+  if (scopeErr) return scopeErr;
+  if (!(await isLearningHrSide(request)) && !ESS_EDITABLE.includes(existing.status)) {
+    return NextResponse.json({ error: `A ${existing.status.toLowerCase()} training need can no longer be edited` }, { status: 409 });
+  }
+
+  // Status only changes through PATCH (approve / return / resubmit). The form
+  // sends none, and the schema's default ("DRAFT") used to reset an approved
+  // need back to draft on every edit.
   const record = await prisma.trainingNeedRequest.update({
     where: { id: numericId },
-    data: parsed.data,
+    data: { ...parsed.data, status: existing.status },
   });
 
   await auditLearning(companyId, actor, 'TrainingNeedRequest', numericId, 'UPDATE', existing, record);
@@ -54,6 +87,12 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     where: { id: numericId, companyId, deletedAt: null },
   });
   if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
+  const scopeErr = await essScopeError(request, companyId, actor, [existing.employeeId]);
+  if (scopeErr) return scopeErr;
+  if (!(await isLearningHrSide(request)) && !ESS_EDITABLE.includes(existing.status)) {
+    return NextResponse.json({ error: `A ${existing.status.toLowerCase()} training need can no longer be removed` }, { status: 409 });
+  }
 
   await prisma.trainingNeedRequest.update({
     where: { id: numericId },
@@ -86,6 +125,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   }
   if (action === 'RESUBMIT' && existing.status !== 'RETURNED') {
     return NextResponse.json({ error: 'Only a returned request can be resubmitted' }, { status: 409 });
+  }
+  // Approve / reject / return are checked by the approval chain below;
+  // resubmitting is the requester's step, so limit it like an edit.
+  if (action === 'RESUBMIT') {
+    const scopeErr = await essScopeError(request, companyId, actor, [existing.employeeId]);
+    if (scopeErr) return scopeErr;
   }
   if (action !== 'RESUBMIT' && !['DRAFT', 'PENDING', 'SUBMITTED'].includes(existing.status)) {
     return NextResponse.json({ error: `Request is already ${existing.status}` }, { status: 409 });

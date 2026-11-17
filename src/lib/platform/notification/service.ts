@@ -24,6 +24,7 @@ import { employeeNamespace, loadEmployeeInfo, resolveRecipients, type EmployeeIn
 import { selectTemplate } from './templates';
 import { getMailBrand } from '@/lib/email/branding';
 import { registerMissingEvent } from './event-registry';
+import { appBaseUrl } from '@/lib/appBaseUrl';
 
 export { dispatchPending } from './dispatcher';
 
@@ -59,6 +60,8 @@ export function buildRenderContext(input: {
   ctx: PlatformEventContext;
   /** The company's own support / HR address. */
   supportEmail?: string | null;
+  /** The app's public address for {{Link.*}} (appBaseUrl()); omitted = links stay as paths. */
+  baseUrl?: string | null;
 }): RenderContext {
   const data = input.ctx.data ?? {};
   const today = new Date();
@@ -76,8 +79,26 @@ export function buildRenderContext(input: {
       ...(data.Company ?? {}),
     },
     System: { Today: today, Now: today, SupportEmail: support, ...(data.System ?? {}) },
-    Link: { RequestDetail: input.ctx.linkPath ?? '', ...(data.Link ?? {}) },
+    Link: absoluteLinks({ RequestDetail: input.ctx.linkPath ?? '', ...(data.Link ?? {}) }, input.baseUrl),
   };
+}
+
+/**
+ * {{Link.*}} values a module passes as app paths ("/performance/my-goals") are
+ * turned into full addresses so they work from an inbox. The address comes only
+ * from configuration (appBaseUrl: APP_BASE_URL, else NEXTAUTH_URL), never from a
+ * request. Values that are already full URLs, empty, or not paths are left as
+ * they are; with no base configured the path stays (as before). The in-app inbox
+ * row keeps its own linkPath — this only affects the rendered text.
+ */
+export function absoluteLinks(links: Record<string, unknown>, baseUrl: string | null | undefined): Record<string, unknown> {
+  const base = (baseUrl ?? '').replace(/\/+$/, '');
+  if (!base) return links;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(links)) {
+    out[k] = typeof v === 'string' && v.startsWith('/') && !v.startsWith('//') ? `${base}${v}` : v;
+  }
+  return out;
 }
 
 function maskAddress(address: string | null): string | null {
@@ -196,8 +217,9 @@ export async function notify(companyId: number, eventCode: string, ctx: Platform
     expiresAt,
   };
 
+  const baseUrl = appBaseUrl();
   for (const r of recipients) {
-    const renderCtx = buildRenderContext({ company, subject, requester, recipient: r.info, ctx, supportEmail });
+    const renderCtx = buildRenderContext({ company, subject, requester, recipient: r.info, ctx, supportEmail, baseUrl });
     for (const channel of channels) {
       const address = addressFor(r, channel);
       if (address.skip) continue;

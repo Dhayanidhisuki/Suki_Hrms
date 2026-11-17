@@ -17,7 +17,10 @@ import { ASSESSMENT_COMPLETED, ASSESSMENT_RETURNED, ASSESSMENT_STAGE_MANAGER, st
 import { isMeasurementType, type AchievementCaps } from '@/lib/performance/measurement';
 import { scoreKpi } from '@/lib/performance/scoring';
 import { computeFinalScore } from '@/lib/performance/finalize';
+import { createAppraisalNeeds } from '@/lib/learning/automation';
 import { safeErrorMessage } from '@/lib/safeError';
+import { notifyGoalSetStatus } from '@/lib/performance/notify';
+import { missingCompetencyRatings, parseCompetencyInputs, saveCompetencyRatings } from '@/lib/performance/competencies';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -36,7 +39,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     if (!actor) return NextResponse.json({ error: 'Unauthorized — authentication required' }, { status: 401 });
     const id = Number((await params).id);
 
-    const body = (await request.json().catch(() => ({}))) as { kpis?: KpiInput[]; submit?: boolean };
+    const body = (await request.json().catch(() => ({}))) as { kpis?: KpiInput[]; competencies?: unknown; submit?: boolean };
     const kpiInputs = Array.isArray(body.kpis) ? body.kpis : [];
     const submit = body.submit === true;
 
@@ -83,6 +86,13 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       });
     }
 
+    // Competency / behaviour ratings for this stage (blended into the final score).
+    const compErr = await saveCompetencyRatings(id, 'manager', parseCompetencyInputs(body.competencies));
+    if (compErr) return NextResponse.json({ error: compErr }, { status: 400 });
+    if (submit && (await missingCompetencyRatings(id, 'manager')) > 0) {
+      return NextResponse.json({ error: 'Rate every competency (1-5) before submitting' }, { status: 400 });
+    }
+
     if (!submit) {
       return NextResponse.json({ saved: true, submitted: false });
     }
@@ -113,11 +123,16 @@ export async function POST(request: NextRequest, { params }: Ctx) {
               overallAchievementPct: finalScore.overallAchievementPct,
               overallScore: finalScore.overallScore,
               ratingScaleId: finalScore.ratingScaleId,
+              kpiScorePct: finalScore.kpiScorePct,
+              competencyScorePct: finalScore.competencyScorePct,
             }
           : {}),
       },
     });
-    return NextResponse.json({ saved: true, submitted: true, data: updated });
+    // On the Self → Manager chain the appraisal completes here: raise training needs for weak areas.
+    const trainingNeedsCreated = nextStatus === ASSESSMENT_COMPLETED ? await createAppraisalNeeds(scope.companyId, id) : 0;
+    notifyGoalSetStatus(scope.companyId, id, { actorUserId: actor.userId }); // reviewer / HR / completed
+    return NextResponse.json({ saved: true, submitted: true, data: updated, trainingNeedsCreated });
   } catch (err) {
     console.error('[goal-assignment] manager-assessment failed', err);
     return NextResponse.json({ error: safeErrorMessage(err, 'Failed to save manager assessment') }, { status: 500 });

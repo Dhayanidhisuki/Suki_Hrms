@@ -10,6 +10,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveActor } from '@/lib/performance/access';
 import { safeErrorMessage } from '@/lib/safeError';
+import { notifyKpiRevision } from '@/lib/performance/notify';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -40,6 +41,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         data: { target: revision.revisedTarget },
       }),
     ]);
+    notifyKpiRevision(scope.companyId, id, { actorUserId: actor.userId }); // manager + employee
     return NextResponse.json(updatedRevision);
   } catch (err) {
     console.error('[kpi-revisions] approve failed', err);

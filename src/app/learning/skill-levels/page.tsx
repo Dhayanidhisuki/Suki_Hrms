@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import type { Column, FieldDef } from '@/components/ui';
 
@@ -45,26 +45,33 @@ export default function SkillLevelsPage() {
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
-      const res = await fetch(`/api/skill-levels?${params}`);
-      if (!res.ok) throw new Error('Failed to fetch');
-      const json: ApiResponse = await res.json();
-      setRecords(json.data);
-      setPagination(json.pagination);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error');
-    } finally {
-      setLoading(false);
-    }
-  }, [page, search]);
+  // Bumped after a save / delete to reload the list.
+  const [refresh, setRefresh] = useState(0);
 
+  // Loads inside the effect (same pattern as the Programs page) and ignores a
+  // reply that arrives after the page / search has changed or the page closed.
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    let active = true;
+    const load = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
+        const res = await fetch(`/api/skill-levels?${params}`);
+        if (!res.ok) throw new Error('Failed to fetch');
+        const json: ApiResponse = await res.json();
+        if (!active) return;
+        setRecords(json.data);
+        setPagination(json.pagination);
+      } catch (err) {
+        if (active) setError(err instanceof Error ? err.message : 'Unknown error');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, [page, search, refresh]);
 
   const handleAdd = () => {
     setEditingId(null);
@@ -103,10 +110,10 @@ export default function SkillLevelsPage() {
 
     if (!res.ok) {
       const err = await res.json();
-      throw new Error(err.error ?? 'Save failed');
+      throw saveError(err, 'Save failed');
     }
 
-    fetchData();
+    setRefresh((n) => n + 1);
     refetchStats();
   };
 
@@ -117,7 +124,7 @@ export default function SkillLevelsPage() {
       setError(err.error ?? 'Delete failed');
       return;
     }
-    fetchData();
+    setRefresh((n) => n + 1);
     refetchStats();
   };
 

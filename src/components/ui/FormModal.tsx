@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import Field, { FieldDef, FieldValue } from './Field';
 import ConfirmDialog from './ConfirmDialog';
 import Icon from '@/components/layout/NavIcons';
+import { FormSubmitError } from './formSubmitError';
 
 /**
  * A field's effective grid width. Explicit span always wins. Otherwise it
@@ -244,7 +245,22 @@ export default function FormModal({
       await onSubmit(values as Record<string, string | number | boolean>);
       onClose();
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Submission failed');
+      if (err instanceof FormSubmitError) {
+        // Each server message goes under its own field; the summary names them
+        // (by label) so the user knows what to fix without guessing.
+        const onForm = fields.filter((f) => err.fieldErrors[f.name]);
+        const notOnForm = Object.keys(err.fieldErrors).filter((k) => !fields.some((f) => f.name === k));
+        setErrors((prev) => ({ ...prev, ...Object.fromEntries(onForm.map((f) => [f.name, `${f.label} ${err.fieldErrors[f.name]}`])) }));
+        const parts = [
+          ...onForm.map((f) => `${f.label} ${err.fieldErrors[f.name]}`),
+          ...notOnForm.map((k) => `${k} ${err.fieldErrors[k]}`),
+        ];
+        setSubmitError(`Please correct: ${parts.join('; ')}`);
+        const first = onForm[0]?.name;
+        if (first) fieldRefs.current[first]?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+      } else {
+        setSubmitError(err instanceof Error ? err.message : 'Submission failed');
+      }
     } finally {
       setSubmitting(false);
     }

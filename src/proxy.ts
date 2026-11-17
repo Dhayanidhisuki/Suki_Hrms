@@ -118,7 +118,7 @@ const LEARNING_API_PREFIXES = [
   '/api/skill-requirements', '/api/employee-skill-levels', '/api/training-documents', '/api/external-trainings',
   '/api/idp', '/api/training-recommendations', '/api/training-reports', '/api/training-cost-items',
   '/api/training-mentors', '/api/training-resources', '/api/training-providers', '/api/certification-masters',
-  '/api/training-methods',
+  '/api/training-methods', '/api/learning-automation', '/api/courses', '/api/learning-paths', '/api/my-courses',
 ];
 
 function isLearningApi(pathname: string) {
@@ -138,9 +138,14 @@ const ESS_LEARNING_HIDDEN_READS = [
 ];
 const ESS_LEARNING_WRITES = [
   '/api/my-trainings', '/api/assessment-attempts', '/api/training-feedback', '/api/training-effectiveness',
+  // training-plan-lines is not here: no employee / manager screen writes plan lines (HR only).
   '/api/training-nominations', '/api/training-attendance', '/api/training-needs', '/api/training-plans',
-  '/api/training-plan-lines', '/api/skill-matrix', '/api/employee-skill-levels', '/api/external-trainings',
+  '/api/skill-matrix', '/api/employee-skill-levels', '/api/external-trainings',
   '/api/training-documents',
+  // A reporting manager turns their own team's skill gaps into training needs (handler checks the team).
+  '/api/learning-automation/gap-needs',
+  // The learner's own e-learning: self-enrol and module progress (handler scopes to the caller).
+  '/api/my-courses',
 ];
 const SCHEDULE_CHECK_IN = /^\/api\/training-schedules\/\d+\/check-in\/?$/;
 type RecruitmentKind = 'candidate' | 'offer' | 'interview' | 'joining' | 'appointment' | 'jobPosting' | 'requisition' | 'applicant';

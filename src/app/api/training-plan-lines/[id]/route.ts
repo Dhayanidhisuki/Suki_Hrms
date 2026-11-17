@@ -2,10 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { trainingPlanLineSchema } from '@/lib/validations/learning';
-import { isLearningAdmin } from '@/lib/learning/shared';
+import { isLearningAdmin, isLearningHrSide } from '@/lib/learning/shared';
 
 function unauthorized() {
   return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+}
+
+/** Plan lines are HR's planning data — no employee / manager screen writes them. */
+function hrOnly() {
+  return NextResponse.json({ error: 'Only HR can change training plan lines' }, { status: 403 });
 }
 
 export async function PUT(
@@ -18,8 +23,14 @@ export async function PUT(
   if ('error' in companyCheck) return companyCheck.error;
   const { companyId } = companyCheck;
 
+  if (!(await isLearningHrSide(request))) return hrOnly();
+
   const { id } = await params;
   const numericId = parseInt(id);
+  // The line must belong to the caller's company (the update below is by id).
+  const own = await prisma.trainingPlanLine.findFirst({ where: { id: numericId, companyId, deletedAt: null }, select: { id: true } });
+  if (!own) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
   const body = await request.json();
   const parsed = trainingPlanLineSchema.partial().safeParse(body);
   if (!parsed.success) {
@@ -31,7 +42,7 @@ export async function PUT(
 
   if (parsed.data.trainingPlanId) {
     const plan = await prisma.trainingPlan.findFirst({
-      where: { id: parsed.data.trainingPlanId, deletedAt: null },
+      where: { id: parsed.data.trainingPlanId, companyId, deletedAt: null },
     });
     if (!plan) return NextResponse.json({ error: 'Invalid training plan' }, { status: 400 });
   }
@@ -137,6 +148,8 @@ export async function DELETE(
   const companyCheck = getCompanyId(request);
   if ('error' in companyCheck) return companyCheck.error;
   const { companyId } = companyCheck;
+
+  if (!(await isLearningHrSide(request))) return hrOnly();
 
   const { id } = await params;
   const record = await prisma.trainingPlanLine.findFirst({

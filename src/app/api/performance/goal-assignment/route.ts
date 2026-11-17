@@ -6,6 +6,7 @@ import { canManageGoalsFor, isGoalOwner, resolveActor, scopedEmployeeIds } from 
 import { canReissueAssignment, goalSetCreateFromTemplate } from '@/lib/performance/copyTemplate';
 import { findIneffectiveKras, validateWeightages } from '@/lib/performance/weightage';
 import { safeErrorMessage } from '@/lib/safeError';
+import { notifyGoalSetStatus } from '@/lib/performance/notify';
 
 /**
  * Bulk goal assignment — copy an Active template onto one or more employees
@@ -245,6 +246,8 @@ export async function POST(request: NextRequest) {
       assigned.push(row.id);
     }
 
+    // Each employee gets a "goals assigned" mail (a re-issue after a return gets one too).
+    for (const goalSetId of assigned) notifyGoalSetStatus(scope.companyId, goalSetId, { actorUserId: actor.userId });
     return NextResponse.json({ assigned, skipped, assignedCount: assigned.length, skippedCount: skipped.length }, { status: 201 });
   } catch (err) {
     console.error('[goal-assignment] POST failed', err);

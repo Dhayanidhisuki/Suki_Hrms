@@ -72,19 +72,43 @@ export async function GET(request: NextRequest) {
   });
   const scheduleMap = new Map(schedules.map((s) => [s.id, s]));
 
+  // The employee's own check-in per session, so the page can show "Checked in"
+  // instead of offering Check In again (a repeat click only said "Already checked in").
+  const myAttendance = scheduleIds.length
+    ? await prisma.trainingAttendance.findMany({
+        where: { companyId, employeeId, trainingScheduleId: { in: scheduleIds }, deletedAt: null },
+        select: { trainingScheduleId: true, status: true, markedAt: true },
+      })
+    : [];
+  const attendanceBySchedule = new Map(myAttendance.map((a) => [a.trainingScheduleId, { status: a.status, markedAt: a.markedAt }]));
+  const feedbackGivenIds = new Set(feedback.map((f) => f.trainingScheduleId));
+
   const nominatedSchedules = nominations.map((n) => ({
     ...n,
     schedule: scheduleMap.get(n.trainingScheduleId) ?? null,
+    attendance: attendanceBySchedule.get(n.trainingScheduleId) ?? null,
+    feedbackGiven: feedbackGivenIds.has(n.trainingScheduleId),
   }));
 
   const upcoming = nominatedSchedules.filter(
     (n) => n.schedule && n.schedule.status === 'SCHEDULED' && n.schedule.scheduledDate && new Date(n.schedule.scheduledDate) >= new Date()
   );
 
-  // Trainings completed without feedback → FEEDBACK_PENDING.
+  // Feedback opens once the session has taken place — in progress, completed,
+  // or its date has passed — not only after it is closed: closing can itself
+  // require everyone's feedback (policy / schedule flag), so waiting for
+  // COMPLETED would make the two wait on each other.
   const feedbackGiven = new Set(feedback.map((f) => f.trainingScheduleId));
+  const endOfToday = new Date();
+  endOfToday.setHours(23, 59, 59, 999);
+  const feedbackOpen = (s: { status: string; scheduledDate: Date | null }) =>
+    s.status === 'COMPLETED' || s.status === 'IN_PROGRESS' ||
+    ((s.status === 'SCHEDULED' || s.status === 'PENDING') && s.scheduledDate != null && s.scheduledDate <= endOfToday);
   const pendingFeedback = nominatedSchedules.filter(
-    (n) => n.schedule && n.schedule.status === 'COMPLETED' && !feedbackGiven.has(n.trainingScheduleId)
+    (n) =>
+      n.schedule && feedbackOpen(n.schedule) &&
+      (n.status === 'APPROVED' || n.status === 'NOMINATED') &&
+      !feedbackGiven.has(n.trainingScheduleId)
   );
 
   // §51: mandatory trainings must surface in the employee's pending list.

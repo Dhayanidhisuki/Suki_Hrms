@@ -6,6 +6,7 @@
 
 'use client';
 
+import Link from 'next/link';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
@@ -248,6 +249,22 @@ export default function PerformanceIncentivePage() {
   }, [loadData]);
 
   const configYearMonth = useMemo(() => yearMonthForDate(config.effectiveFrom), [config.effectiveFrom]);
+
+  // Performance → Monthly KPI Entry score for the same month, per employee — shown
+  // beside Individual % as a suggestion (score × the 50% individual share).
+  const [kpiMonthScores, setKpiMonthScores] = useState<Map<number, number>>(new Map());
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const res = await fetch(`/api/performance/kpi-tracking?year=${configYearMonth.year}&month=${configYearMonth.month}`).catch(() => null);
+      if (!res?.ok || cancelled) return;
+      const body = await res.json().catch(() => ({}));
+      const map = new Map<number, number>();
+      for (const r of body.rows ?? []) if (typeof r.scorePct === 'number') map.set(r.employeeId, r.scorePct);
+      setKpiMonthScores(map);
+    })();
+    return () => { cancelled = true; };
+  }, [configYearMonth.year, configYearMonth.month]);
 
   const yearOptions = useMemo(() => {
     const current = new Date().getFullYear();
@@ -543,6 +560,7 @@ export default function PerformanceIncentivePage() {
   };
 
   const modalRow = filteredRows.find((r) => r.employeeId === modalEmployeeId) ?? null;
+  const modalKpiScore = modalRow ? kpiMonthScores.get(modalRow.employeeId) ?? null : null;
 
   const saveModal = async () => {
     const row = modalRow;
@@ -664,6 +682,10 @@ export default function PerformanceIncentivePage() {
     { key: 'month', label: 'Month', numeric: true, render: (r) => MONTH_OPTIONS.find((m) => m.value === r.month)?.label ?? r.month },
     { key: 'companyPercent', label: 'Company %', numeric: true, render: (r) => `${r.companyPercent.toFixed(2)}%` },
     { key: 'individualPercent', label: 'Individual %', numeric: true, render: (r) => `${r.individualPercent.toFixed(2)}%` },
+    {
+      key: 'kpiMonthScore', label: 'KPI Score', numeric: true,
+      render: (r) => { const v = kpiMonthScores.get(r.employeeId); return v != null ? `${v.toFixed(1)}%` : '—'; },
+    },
     { key: 'totalPercent', label: 'PMS %', numeric: true, className: 'font-medium', render: (r) => `${r.totalPercent.toFixed(2)}%` },
     { key: 'status', label: 'Status', render: (r) => <PmsStatusBadge status={r.status} /> },
     {
@@ -935,9 +957,9 @@ export default function PerformanceIncentivePage() {
                     >
                       {bulkBusy ? 'Working…' : `Send for approval${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
                     </Button>
-                    <a href="/approvals/payroll/performance-incentive" className="inline-flex items-center px-1 text-xs font-semibold" style={{ color: 'var(--primary)' }}>
+                    <Link href="/approvals/payroll/performance-incentive" className="inline-flex items-center px-1 text-xs font-semibold" style={{ color: 'var(--primary)' }}>
                       Go to Performance Incentive Approval →
-                    </a>
+                    </Link>
                   </>
                 )}
                 <Button size="sm" variant="primary" disabled={bulkBusy} onClick={openAdd}>
@@ -1051,6 +1073,19 @@ export default function PerformanceIncentivePage() {
                     onChange={(e) => setModalForm((f) => ({ ...f, individualPercent: e.target.value === '' ? '' : Number(e.target.value) }))}
                     className="form-control"
                   />
+                  {modalKpiScore != null && (
+                    <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      KPI month score {modalKpiScore}% → suggested {Math.min(50, Math.round(modalKpiScore * 0.5 * 100) / 100).toFixed(2)}% (score × 50% share)
+                      <button
+                        type="button"
+                        className="cursor-pointer font-semibold"
+                        style={{ color: 'var(--primary)' }}
+                        onClick={() => setModalForm((f) => ({ ...f, individualPercent: Math.min(50, Math.round(modalKpiScore * 0.5 * 100) / 100) }))}
+                      >
+                        Apply
+                      </button>
+                    </span>
+                  )}
                 </ModalField>
               ) : (
                 <ModalField label="Individual Value (₹)">

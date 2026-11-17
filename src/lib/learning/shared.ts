@@ -91,6 +91,75 @@ async function roleHoldsAnyPermission(request: NextRequest): Promise<boolean> {
   return roleId ? hasAnyPermission(roleId) : false;
 }
 
+/**
+ * True when the caller's role holds at least one permission — the same
+ * "HR-side login" test the proxy's Learning gate uses (src/proxy.ts). An
+ * ESS-only login (plain employee / reporting manager) fails it.
+ */
+export async function isLearningHrSide(request: NextRequest): Promise<boolean> {
+  return roleHoldsAnyPermission(request);
+}
+
+/**
+ * Employees an ESS-only login may act for in Learning: the caller and their
+ * direct reports (Employee.reportingManagerId). Empty when the login has no
+ * linked employee record. HR-side callers are not limited — check
+ * isLearningHrSide first.
+ */
+export async function selfAndTeamEmployeeIds(companyId: number, actor: PlatformActor): Promise<Set<number>> {
+  const self = await callerEmployeeId(companyId, actor);
+  if (!self) return new Set();
+  const team = await prisma.employee.findMany({
+    where: { companyId, reportingManagerId: self, deletedAt: null },
+    select: { id: true },
+  });
+  return new Set([self, ...team.map((t) => t.id)]);
+}
+
+/**
+ * Read scope for training needs / nominations. Returns null for an HR-side
+ * login (no limit). For an ESS-only login (plain employee / reporting manager)
+ * returns a Prisma `where` fragment matching only:
+ *  - records of the caller or their direct reports,
+ *  - (nominations) records the caller raised as the nominating manager,
+ *  - waiting records whose current approval stage names the caller's role or
+ *    the caller as a specific user, so a configured chain approver still sees
+ *    what waits for them.
+ * An ESS login with no linked employee and no approver stage matches nothing.
+ */
+export async function essLearningReadFilter(
+  request: NextRequest,
+  companyId: number,
+  actor: PlatformActor,
+  opts: { approvalModule: string; managerField?: boolean },
+): Promise<Record<string, unknown> | null> {
+  if (await isLearningHrSide(request)) return null;
+  const self = await callerEmployeeId(companyId, actor);
+  const allowed = await selfAndTeamEmployeeIds(companyId, actor);
+  const or: Record<string, unknown>[] = [];
+  if (allowed.size > 0) or.push({ employeeId: { in: [...allowed] } });
+  if (opts.managerField && self) or.push({ managerEmployeeId: self });
+
+  const roleId = Number(request.headers.get('x-role-id')) || null;
+  const chain = await prisma.approvalChainConfig.findMany({
+    where: { companyId, module: opts.approvalModule, isActive: true },
+    orderBy: { stageOrder: 'asc' },
+    select: { stageOrder: true, approverType: true, approverRoleId: true, approverUserId: true },
+  });
+  const myStages = chain
+    .filter((c) =>
+      (c.approverType === 'ROLE' && roleId != null && c.approverRoleId === roleId) ||
+      (c.approverType === 'SPECIFIC_USER' && actor.userId != null && c.approverUserId === actor.userId))
+    .map((c) => c.stageOrder);
+  if (myStages.length > 0) {
+    // A record at stage 0 has not moved yet, so it sits at the chain's first stage.
+    const stageOrders = myStages.includes(chain[0].stageOrder) ? [...myStages, 0] : myStages;
+    // Waiting statuses: needs start SUBMITTED, nominations PENDING / NOMINATED.
+    or.push({ status: { in: ['PENDING', 'SUBMITTED', 'NOMINATED'] }, currentStageOrder: { in: stageOrders } });
+  }
+  return or.length > 0 ? { OR: or } : { id: -1 };
+}
+
 /* ------------------------------------------------------------------ */
 /* §4 role-scoped actions — trainers/mentors act on their own records  */
 /* ------------------------------------------------------------------ */
@@ -184,6 +253,45 @@ export function notifyLearning(
   });
 }
 
+/**
+ * TRAINING_SCHEDULED to each employee with the session's program, date, time
+ * and venue — sent when a session is created from an approved plan line (its
+ * nominees start approved) and when a nomination gets its final approval.
+ * Fire-and-forget like notifyLearning.
+ */
+export function notifyTrainingScheduled(companyId: number, scheduleId: number, employeeIds: number[]): void {
+  if (employeeIds.length === 0) return;
+  void (async () => {
+    const s = await prisma.trainingSchedule.findFirst({
+      where: { id: scheduleId, companyId, deletedAt: null },
+      select: { title: true, scheduledDate: true, startTime: true, endTime: true, venueId: true, meetingLink: true, trainingProgram: { select: { name: true } } },
+    });
+    if (!s) return;
+    const venue = s.venueId
+      ? (await prisma.trainingVenue.findFirst({ where: { id: s.venueId, companyId }, select: { name: true } }))?.name ?? null
+      : null;
+    const time = [s.startTime, s.endTime].filter(Boolean).join(' – ') || null;
+    for (const employeeId of employeeIds) {
+      await emitPlatformEvent(companyId, 'TRAINING_SCHEDULED', {
+        moduleCode: 'TRDV',
+        sourceEntityType: 'TrainingSchedule',
+        sourceEntityId: scheduleId,
+        subjectEmpId: employeeId,
+        linkPath: '/ess/my-trainings',
+        data: {
+          Training: {
+            Program: s.trainingProgram?.name ?? s.title,
+            Date: s.scheduledDate ? s.scheduledDate.toISOString().slice(0, 10) : null,
+            Time: time,
+            Venue: venue ?? (s.meetingLink ? 'Online' : null),
+            MeetingLink: s.meetingLink,
+          },
+        },
+      });
+    }
+  })().catch((err) => console.warn(`[learning/notify] TRAINING_SCHEDULED for schedule ${scheduleId} failed:`, (err as Error).message));
+}
+
 /* ------------------------------------------------------------------ */
 /* Multi-level approval engine (BRD §21)                               */
 /* ------------------------------------------------------------------ */
@@ -233,8 +341,18 @@ export async function learningApprovalStep(
     return { outcome: 'CANCELLED' };
   }
 
-  // No chain configured → legacy single-step behaviour.
+  // No chain configured → single-step, but still only a real approver: an HR
+  // or admin role, or the subject employee's reporting manager. Before this,
+  // any Learning user could approve their own (or anyone's) request.
   if (chain.length === 0) {
+    if (!(await canApproveWithoutChain(request, companyId, actor, opts.subjectEmployeeId))) {
+      return {
+        error: NextResponse.json(
+          { error: opts.subjectEmployeeId ? "Only HR or the employee's reporting manager can do this" : 'Only HR can do this' },
+          { status: 403 }
+        ),
+      };
+    }
     if (opts.action === 'APPROVE') return { outcome: 'APPROVED' };
     if (opts.action === 'REJECT') return { outcome: 'REJECTED' };
     if (opts.action === 'RETURN') return { outcome: 'RETURNED' };
@@ -268,6 +386,22 @@ export async function learningApprovalStep(
     return { outcome: 'ADVANCED', nextStageOrder: next.stageOrder, stageName: next.stageName };
   }
   return { outcome: 'APPROVED' };
+}
+
+/** Approver rule when no ApprovalChainConfig exists for the module. */
+async function canApproveWithoutChain(
+  request: NextRequest,
+  companyId: number,
+  actor: PlatformActor,
+  subjectEmployeeId?: number | null,
+): Promise<boolean> {
+  if (await isLearningHrOrAdmin(request)) return true;
+  if (!subjectEmployeeId || !actor.userId) return false;
+  const [subject, self] = await Promise.all([
+    prisma.employee.findFirst({ where: { id: subjectEmployeeId, companyId }, select: { reportingManagerId: true } }),
+    prisma.employee.findFirst({ where: { userId: actor.userId, companyId }, select: { id: true } }),
+  ]);
+  return !!subject?.reportingManagerId && subject.reportingManagerId === self?.id;
 }
 
 async function canActOnStage(
@@ -573,4 +707,67 @@ export async function adjustBudgetUtilization(
     where: { id: budget.id },
     data: { utilizedAmount: { increment: delta } },
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* Approvals badge — nominations this viewer can act on               */
+/* ------------------------------------------------------------------ */
+/**
+ * PENDING nominations the signed-in user can act on at their current stage,
+ * using the same rules as canActOnStage: admins see all; otherwise each
+ * nomination counts only when its current stage's approver is this viewer
+ * (reporting manager of the nominee, an HR role, the stage's role, or the
+ * named user). With no chain configured, HR/admin roles see all and a
+ * manager sees their direct reports' nominations.
+ */
+export async function countNominationsAwaitingViewer(request: NextRequest, companyId: number): Promise<number> {
+  const userId = Number(request.headers.get('x-user-id')) || null;
+  const roleId = Number(request.headers.get('x-role-id')) || null;
+  if (await isLearningAdmin(request)) {
+    return prisma.trainingNomination.count({ where: { companyId, status: 'PENDING', deletedAt: null } });
+  }
+  const isHr = await isLearningHrOrAdmin(request);
+  const self = userId
+    ? await prisma.employee.findFirst({ where: { userId, companyId }, select: { id: true } })
+    : null;
+
+  const chain = await prisma.approvalChainConfig.findMany({
+    where: { companyId, module: 'TRAINING_NOMINATION', isActive: true },
+    orderBy: { stageOrder: 'asc' },
+    select: { stageOrder: true, approverType: true, approverRoleId: true, approverUserId: true },
+  });
+
+  if (chain.length === 0) {
+    if (isHr) return prisma.trainingNomination.count({ where: { companyId, status: 'PENDING', deletedAt: null } });
+    if (!self) return 0;
+    const reports = await prisma.employee.findMany({ where: { companyId, reportingManagerId: self.id }, select: { id: true } });
+    if (reports.length === 0) return 0;
+    return prisma.trainingNomination.count({
+      where: { companyId, status: 'PENDING', deletedAt: null, employeeId: { in: reports.map((r) => r.id) } },
+    });
+  }
+
+  const pending = await prisma.trainingNomination.findMany({
+    where: { companyId, status: 'PENDING', deletedAt: null },
+    select: { employeeId: true, currentStageOrder: true },
+  });
+  if (pending.length === 0) return 0;
+  const managers = await prisma.employee.findMany({
+    where: { companyId, id: { in: [...new Set(pending.map((p) => p.employeeId))] } },
+    select: { id: true, reportingManagerId: true },
+  });
+  const managerOf = new Map(managers.map((m) => [m.id, m.reportingManagerId]));
+
+  let count = 0;
+  for (const n of pending) {
+    const stage = chain.find((c) => c.stageOrder === (n.currentStageOrder || chain[0].stageOrder));
+    if (!stage) continue;
+    const canAct =
+      (stage.approverType === 'REPORTING_MANAGER' && self != null && managerOf.get(n.employeeId) === self.id) ||
+      (stage.approverType === 'HR' && isHr) ||
+      (stage.approverType === 'ROLE' && roleId != null && stage.approverRoleId === roleId) ||
+      (stage.approverType === 'SPECIFIC_USER' && userId != null && stage.approverUserId === userId);
+    if (canAct) count += 1;
+  }
+  return count;
 }

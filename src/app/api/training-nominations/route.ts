@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { trainingNominationSchema } from '@/lib/validations/learning';
-import { learningAuth, auditLearning, notifyLearning, isLearningAdmin, callerEmployeeId } from '@/lib/learning/shared';
+import {
+  learningAuth, auditLearning, notifyLearning, isLearningAdmin, callerEmployeeId, isLearningHrSide, selfAndTeamEmployeeIds,
+  essLearningReadFilter,
+} from '@/lib/learning/shared';
 
 export async function GET(request: NextRequest) {
   const auth = learningAuth(request);
@@ -39,6 +42,10 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // ESS-only logins see only their own / their team's nominations, the ones
+  // they raised, and ones waiting on them at an approval stage (null = HR).
+  const essScope = await essLearningReadFilter(request, companyId, actor, { approvalModule: 'TRAINING_NOMINATION', managerField: true });
+
   const where = {
     companyId,
     deletedAt: null,
@@ -48,6 +55,7 @@ export async function GET(request: NextRequest) {
     ...(reason ? { reason } : {}),
     ...(programId ? { trainingSchedule: { trainingProgramId: parseInt(programId) } } : {}),
     ...(teamScope ?? {}),
+    ...(essScope ? { AND: [essScope] } : {}),
   };
 
   const [data, total] = await Promise.all([
@@ -75,6 +83,20 @@ export async function POST(request: NextRequest) {
   const parsed = trainingNominationSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
+  }
+
+  // An ESS-only login (plain employee / reporting manager) may nominate only
+  // themselves or their direct reports, and the nomination always waits for
+  // approval — it can't be created already APPROVED.
+  const hrSide = await isLearningHrSide(request);
+  let essManagerId: number | null = null;
+  if (!hrSide) {
+    const allowed = await selfAndTeamEmployeeIds(companyId, actor);
+    if (!allowed.has(parsed.data.employeeId)) {
+      return NextResponse.json({ error: 'You can only nominate yourself or your own team' }, { status: 403 });
+    }
+    const self = await callerEmployeeId(companyId, actor);
+    essManagerId = self && self !== parsed.data.employeeId ? self : null;
   }
 
   // Business rule (BRD §51): block inactive/terminated employees.
@@ -162,7 +184,12 @@ export async function POST(request: NextRequest) {
   }
 
   const record = await prisma.trainingNomination.create({
-    data: { ...parsed.data, companyId, currentStageOrder: 0 },
+    data: {
+      ...parsed.data,
+      ...(hrSide ? {} : { status: 'PENDING', managerEmployeeId: essManagerId }),
+      companyId,
+      currentStageOrder: 0,
+    },
   });
 
   await auditLearning(companyId, actor, 'TrainingNomination', record.id, 'CREATE', null, record, 'Nomination submitted');

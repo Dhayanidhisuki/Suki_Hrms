@@ -8,7 +8,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { Alert, Button, DataTable, ConfirmDialog, FilePreviewModal, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, ConfirmDialog, FilePreviewModal, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
@@ -93,7 +93,7 @@ export default function DocumentsPage() {
       if (progRef.current?.value) fd.append('trainingProgramId', progRef.current.value);
       if (rolesRef.current?.value.trim()) fd.append('accessRoles', rolesRef.current.value.trim());
       const res = await fetch('/api/training-documents', { method: 'POST', body: fd });
-      if (!res.ok) throw new Error((await res.json()).error ?? 'Upload failed');
+      if (!res.ok) throw saveError(await res.json().catch(() => null), 'Upload failed');
       if (fileRef.current) fileRef.current.value = '';
       if (titleRef.current) titleRef.current.value = '';
       if (rolesRef.current) rolesRef.current.value = '';

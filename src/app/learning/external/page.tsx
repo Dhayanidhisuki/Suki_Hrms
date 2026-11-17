@@ -6,7 +6,7 @@
  */
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, PreviewButton, SearchableSelect, StatusBadge, StatusFilterTabs } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, PreviewButton, SearchableSelect, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, ButtonVariant, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
@@ -172,7 +172,7 @@ export default function ExternalTrainingsPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(values),
     });
-    if (!res.ok) throw new Error((await res.json()).error ?? 'Save failed');
+    if (!res.ok) throw saveError(await res.json().catch(() => null), 'Save failed');
     setEditing(null);
     setRefresh((n) => n + 1);
   };

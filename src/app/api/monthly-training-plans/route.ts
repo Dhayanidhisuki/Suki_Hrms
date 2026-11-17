@@ -70,10 +70,17 @@ export async function POST(request: NextRequest) {
   // §15: annual plan → monthly plan conversion.
   let generated: typeof lines = [];
   if (generateFromAnnual) {
+    // Yearly plans are labelled by Indian financial year ("2026-27", April–March),
+    // so Dec 2026 and Feb 2027 both come from "2026-27"; a plan labelled just
+    // "2026" still matches too. A chosen Source Annual Plan wins over the year.
+    const fyStart = header.month >= 4 ? header.year : header.year - 1;
+    const yearLabels = [`${fyStart}-${String((fyStart + 1) % 100).padStart(2, '0')}`, String(header.year)];
     const annualLines = await prisma.trainingPlanLine.findMany({
       where: {
         companyId, deletedAt: null, isActive: true, plannedMonth: header.month,
-        trainingPlan: { year: String(header.year), deletedAt: null, ...(header.departmentId ? { departmentId: header.departmentId } : {}) },
+        ...(header.trainingPlanId
+          ? { trainingPlanId: header.trainingPlanId, trainingPlan: { companyId, deletedAt: null } }
+          : { trainingPlan: { year: { in: yearLabels }, deletedAt: null, ...(header.departmentId ? { departmentId: header.departmentId } : {}) } }),
       },
       include: { trainingProgram: { select: { id: true } } },
     });

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { trainingPlanLineSchema } from '@/lib/validations/learning';
-import { resolveBudget, budgetExceeded, isLearningAdmin } from '@/lib/learning/shared';
+import { resolveBudget, budgetExceeded, isLearningAdmin, isLearningHrSide } from '@/lib/learning/shared';
 
 export async function GET(request: NextRequest) {
   if (!request.headers.get('x-role-id')) {
@@ -56,6 +56,10 @@ export async function POST(request: NextRequest) {
   const companyCheck = getCompanyId(request);
   if ('error' in companyCheck) return companyCheck.error;
   const { companyId } = companyCheck;
+  // Plan lines are HR's planning data — no employee / manager screen writes them.
+  if (!(await isLearningHrSide(request))) {
+    return NextResponse.json({ error: 'Only HR can change training plan lines' }, { status: 403 });
+  }
 
   const body = await request.json();
   const parsed = trainingPlanLineSchema.safeParse(body);

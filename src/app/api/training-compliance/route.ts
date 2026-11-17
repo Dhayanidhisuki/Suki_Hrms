@@ -8,19 +8,21 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { learningAuth } from '@/lib/learning/shared';
+import { learningAuth, essLearningReadFilter } from '@/lib/learning/shared';
 
 export async function GET(request: NextRequest) {
   const auth = learningAuth(request);
   if ('error' in auth) return auth.error;
-  const { companyId } = auth;
+  const { companyId, actor } = auth;
+  // ESS-only logins see only their own / their team's mandatory trainings (null = HR).
+  const essScope = await essLearningReadFilter(request, companyId, actor, { approvalModule: 'TRAINING_NOMINATION', managerField: true });
 
   const { searchParams } = new URL(request.url);
   const statusFilter = searchParams.get('status') ?? '';
   const departmentId = searchParams.get('departmentId');
 
   const mandatory = await prisma.trainingNomination.findMany({
-    where: { companyId, deletedAt: null, reason: 'MANDATORY' },
+    where: { companyId, deletedAt: null, reason: 'MANDATORY', ...(essScope ? { AND: [essScope] } : {}) },
     include: {
       trainingSchedule: {
         select: {

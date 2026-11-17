@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusFilterTabs } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusFilterTabs, useConfirm } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -39,6 +39,38 @@ export default function CertificatesPage() {
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [raising, setRaising] = useState(false);
+  const { confirm } = useConfirm();
+
+  // Re-qualification: certificates expired / expiring within 60 days → REFRESHER training needs.
+  const raiseRecert = async () => {
+    const ok = await confirm({
+      title: 'Raise re-training needs',
+      message: 'Create a re-qualification training need for every certificate that has expired or expires within 60 days? People who already have an open need for that program are skipped. (The learning scheduler also does this daily.)',
+      confirmLabel: 'Raise needs',
+    });
+    if (!ok) return;
+    setRaising(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/learning-automation/recert-needs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ withinDays: 60 }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? 'Could not raise re-training needs');
+      setNotice(
+        `${body.checked} certificate(s) expired or due within ${body.withinDays} days: ${body.created} re-training need(s) created, ${body.skippedOpen} already had one. Approve them under Training Needs.` +
+        (body.coursesReassigned ? ` ${body.coursesReassigned} e-learning course(s) reopened for re-certification — they show again in the learner's My Courses.` : ''),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not raise re-training needs');
+    } finally {
+      setRaising(false);
+    }
+  };
   const [refresh, setRefresh] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -127,7 +159,7 @@ export default function CertificatesPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(values),
     });
-    if (!res.ok) throw new Error((await res.json()).error ?? 'Save failed');
+    if (!res.ok) throw saveError(await res.json().catch(() => null), 'Save failed');
     setRefresh((n) => n + 1);
   };
 
@@ -171,9 +203,14 @@ export default function CertificatesPage() {
         title="Training Certificates"
         description="Issue certificates for completed trainings and track upcoming expiries."
         actions={
-          <Button variant="primary" onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}>
-            + Issue Certificate
-          </Button>
+          <>
+            <Button variant="secondary" disabled={raising} onClick={() => void raiseRecert()}>
+              {raising ? 'Raising…' : 'Raise re-training needs (≤ 60 days)'}
+            </Button>
+            <Button variant="primary" onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}>
+              + Issue Certificate
+            </Button>
+          </>
         }
       />
 
@@ -184,6 +221,7 @@ export default function CertificatesPage() {
       </KPIGrid>
 
       {error && <Alert tone="danger">{error}</Alert>}
+      {notice && <Alert tone="success" onDismiss={() => setNotice(null)}>{notice}</Alert>}
 
       <StatusFilterTabs tabs={tabs} />
       <DataTable

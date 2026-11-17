@@ -2,11 +2,13 @@
 
 import { useState, useEffect } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusPillTabs } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusPillTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId } from '@/lib/employeeId';
 
 interface TrainingNeed {
   id: number;
@@ -134,6 +136,24 @@ export default function TrainingNeedsPage() {
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
+  // Needs carry only an employee id — show the person (name · Emp ID) instead.
+  const directory = useEmployeeDirectory();
+  const employeeLabel = (id: number) => {
+    const e = directory.byId.get(id);
+    return e ? `${e.name} · ${empId(e)}` : directory.loading ? '…' : `#${id}`;
+  };
+  const programLabel = (id: number | null) => (id == null ? '—' : programs.find((p) => p.value === String(id))?.label ?? `#${id}`);
+
+  // The form picks the employee and program by name instead of typing an internal number.
+  const employeeOptions = [...directory.byId.values()]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((e) => ({ value: e.id, label: `${e.name} · ${empId(e)}${e.department ? ` — ${e.department}` : ''}` }));
+  const formFields: FieldDef[] = fields.map((f) => {
+    if (f.name === 'employeeId') return { ...f, label: 'Employee', type: 'select', placeholder: 'Choose an employee', options: employeeOptions };
+    if (f.name === 'trainingProgramId') return { ...f, label: 'Training Program', type: 'select', placeholder: 'Optional', options: programs.map((p) => ({ value: Number(p.value), label: p.label })) };
+    return f;
+  });
+
   useEffect(() => {
     fetch('/api/training-programs')
       .then((r) => (r.ok ? r.json() : []))
@@ -210,7 +230,7 @@ export default function TrainingNeedsPage() {
     const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     if (!res.ok) {
       const err = await res.json();
-      throw new Error(err.error ?? 'Save failed');
+      throw saveError(err, 'Save failed');
     }
     setRefresh((n) => n + 1);
   };
@@ -236,7 +256,8 @@ export default function TrainingNeedsPage() {
   };
 
   const columns: Column<TrainingNeed>[] = [
-    { key: 'employeeId', label: 'Employee', sortable: true },
+    { key: 'employeeId', label: 'Employee', render: (row) => <span className="font-medium">{employeeLabel(row.employeeId)}</span> },
+    { key: 'trainingProgramId', label: 'Program', render: (row) => programLabel(row.trainingProgramId) },
     { key: 'source', label: 'Source' },
     { key: 'priority', label: 'Priority' },
     { key: 'reason', label: 'Reason', render: (row) => row.reason ?? '—' },
@@ -324,7 +345,7 @@ export default function TrainingNeedsPage() {
 
       <FormModal
         title={editingId ? 'Edit Training Need' : 'Raise Training Need'}
-        fields={fields}
+        fields={formFields}
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
