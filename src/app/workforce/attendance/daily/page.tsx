@@ -51,6 +51,15 @@ interface ShiftMasterOption {
   graceMinutes: number;
 }
 
+type SourceGroup = 'Matrix' | 'eSSL' | 'Biometric' | 'App/Web';
+const SOURCE_GROUP_LABEL: Record<SourceGroup, string> = {
+  Matrix: 'Matrix device',
+  eSSL: 'eSSL device',
+  Biometric: 'Biometric device',
+  'App/Web': 'App / Web',
+};
+const SOURCE_GROUP_ORDER: SourceGroup[] = ['Matrix', 'eSSL', 'Biometric', 'App/Web'];
+
 interface AttendanceRow {
   id: number;
   employeeId: number;
@@ -80,6 +89,10 @@ interface AttendanceRow {
   outSource: string | null;
   /** Feed that wrote the row ('biometric' | 'app' | 'manual' …). */
   source?: string | null;
+  /** Where the employee is expected to punch, by attendance site (API: attendanceSourceGroups.ts). */
+  sourceGroup?: SourceGroup | null;
+  /** Where today's punch actually came from: eSSL / Matrix / App / Web / Manual (empty = no punch). */
+  sourceTags?: string[];
   /** Web punch selfie vs face photos: match | mismatch | noface | multiple | spoof | small | noprofile | error. */
   inPhotoCheck?: string | null;
   inPhotoScore?: number | null;
@@ -798,6 +811,18 @@ export default function DailyAttendancePage() {
   const missingOut = records.filter(needsOutPunch);
   const lateCount = records.filter((r) => lateShown(r) > 0).length;
   const lateMinutesTotal = records.reduce((a, r) => a + lateShown(r), 0);
+  // Punched / expected per source — shows whose device or app data is missing.
+  const sourceSummary = useMemo(() => {
+    const by = new Map<SourceGroup, { total: number; punched: number }>();
+    for (const r of records) {
+      if (!r.sourceGroup) continue;
+      const g = by.get(r.sourceGroup) ?? { total: 0, punched: 0 };
+      g.total += 1;
+      if (r.inTime || r.outTime) g.punched += 1;
+      by.set(r.sourceGroup, g);
+    }
+    return SOURCE_GROUP_ORDER.filter((s) => by.has(s)).map((s) => ({ group: s, ...by.get(s)! }));
+  }, [records]);
 
   /**
    * Group filters a dashboard KPI links here with (?status=__punchedIn …) and
@@ -841,6 +866,18 @@ export default function DailyAttendancePage() {
         : []),
       { key: 'shift', label: 'Shifts', get: (r) => r.shiftMaster?.name },
       {
+        // Expected source by attendance site (Matrix / eSSL / App / Web), plus where
+        // the punch actually came from. With Exceptions → No punch: whose data is missing.
+        key: 'source',
+        label: 'Sources',
+        options: [
+          ...SOURCE_GROUP_ORDER.map((s) => ({ value: `group:${s}`, label: SOURCE_GROUP_LABEL[s], test: (r: AttendanceRow) => r.sourceGroup === s })),
+          { value: 'via:App', label: 'Punched via App', test: (r: AttendanceRow) => !!r.sourceTags?.includes('App') },
+          { value: 'via:Web', label: 'Punched via Web', test: (r: AttendanceRow) => !!r.sourceTags?.includes('Web') },
+          { value: 'via:Manual', label: 'Marked manually', test: (r: AttendanceRow) => !!r.sourceTags?.includes('Manual') },
+        ],
+      },
+      {
         key: 'exceptions',
         label: 'Exceptions',
         options: [
@@ -849,6 +886,7 @@ export default function DailyAttendancePage() {
           { value: 'lom', label: 'LOM', test: (r) => lomShown(r) > 0 },
           { value: 'ot', label: 'OT', test: (r) => r.otMinutesCalculated > 0 || r.otPayableMinutes > 0 },
           { value: 'missing', label: 'Missing Punch', test: (r) => r.status === 'MissingPunch' || !r.inTime !== !r.outTime },
+          { value: 'nopunch', label: 'No punch', test: (r) => !r.inTime && !r.outTime },
           { value: 'manual', label: 'Manual override', test: (r) => !!r.metricsManual },
         ],
       },
@@ -1345,6 +1383,20 @@ export default function DailyAttendancePage() {
             {legendButton('', 'All', records.length)}
             {barStatuses.map((s) => legendButton(s, STATUS_LABELS[s] ?? s, statusCounts[s], statusColor(s)))}
           </div>
+          {sourceSummary.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap items-baseline gap-x-5 gap-y-1 border-t pt-2.5 text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
+              <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
+                Punched by source
+              </span>
+              {sourceSummary.map((g) => (
+                <span key={g.group}>
+                  {SOURCE_GROUP_LABEL[g.group]}{' '}
+                  <strong style={{ color: 'var(--text-primary)' }}>{g.punched}</strong> / {g.total}
+                  {g.total > g.punched && <span style={{ color: 'var(--color-danger)' }}> · {g.total - g.punched} no punch</span>}
+                </span>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
