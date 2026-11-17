@@ -87,10 +87,17 @@ export function roleLines(description: string | null | undefined, max = 10, widt
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&');
-  let items = plain
-    .split(/\r?\n/)
-    .map((l) => l.replace(/^\s*(?:[-*•○●▪◦]|\d+[.)])\s*/, '').trim())
-    .filter(Boolean);
+  const BULLET = /^\s*(?:[-*•○●▪◦]|\d+[.)])\s*/;
+  const rows = plain.split(/\r?\n/).filter((l) => l.trim());
+  // A JD written with headings ("Role summary", "Key responsibilities") and
+  // bullets: the bullets are the roles; headings and summary prose are not.
+  // With a "Key responsibilities" / "Duties" heading, only the bullets under it
+  // (not "Skills and qualifications" further down).
+  const head = rows.findIndex((l) => !BULLET.test(l) && /responsibilit|duties|key result/i.test(l));
+  const under: string[] = [];
+  if (head >= 0) for (const l of rows.slice(head + 1)) { if (!BULLET.test(l)) break; under.push(l); }
+  const bulleted = under.length ? under : rows.filter((l) => BULLET.test(l));
+  let items = (bulleted.length ? bulleted : rows).map((l) => l.replace(BULLET, '').trim()).filter(Boolean);
   if (items.length === 1) items = items[0].split(/(?<=\.)\s+(?=[A-Z])/).map((s) => s.trim()).filter(Boolean);
   const out: string[] = [];
   for (const item of items) {
@@ -212,7 +219,7 @@ export async function candidateLetterSources(input: CandidateLetterInput): Promi
   const cand = await prisma.candidate.findFirst({
     where: { id: input.candidateId },
     select: {
-      title: true, firstName: true, lastName: true, designationId: true,
+      title: true, firstName: true, lastName: true, designationId: true, departmentId: true,
       designation: { select: { name: true } },
       detail: { select: { gender: true, communicationAddress: true, permanentAddress: true } },
       joiningForm: { select: { communicationAddress: true, permanentAddress: true } },
@@ -242,9 +249,17 @@ export async function candidateLetterSources(input: CandidateLetterInput): Promi
   if (input.offer) {
     const designation = cand.designation?.name ?? '';
     out['offer.rolesTitle'] = designation ? `${designation} – Roles & Responsibilities` : 'Your Roles & Responsibilities';
-    const jd = cand.designationId
-      ? await prisma.jobDescription.findFirst({ where: { designationId: cand.designationId }, orderBy: { id: 'desc' }, select: { description: true } })
-      : null;
+    // Only an Active, not-deleted JD — a draft or archived one (often test text)
+    // must not print in an offer. Same pick as the JD attached to recruitment
+    // mails (jd-attachment.ts): the candidate's own department first.
+    const jds = cand.designationId
+      ? await prisma.jobDescription.findMany({
+          where: { designationId: cand.designationId, status: 'Active', deletedAt: null },
+          orderBy: { id: 'desc' },
+          select: { description: true, departmentId: true },
+        })
+      : [];
+    const jd = jds.find((j) => j.departmentId === cand.departmentId) ?? jds[0] ?? null;
     const roles = roleLines(jd?.description);
     const lines = roles.length ? roles : ['○ As assigned by your reporting manager, in line with the role and the company\'s policies.'];
     for (let i = 0; i < 10; i++) out[`offer.role${i + 1}`] = lines[i] ?? '';

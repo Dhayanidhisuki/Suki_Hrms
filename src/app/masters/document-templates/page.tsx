@@ -239,7 +239,7 @@ export default function DocumentTemplatesPage() {
     const res = await fetch(`/api/masters/document-templates/${selected}/publish`, { method: 'POST' });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) return toast.error(j.error ?? 'Could not publish');
-    toast.success(`Version ${j.versionNo} is live`);
+    toast.success(`${isLetter ? 'Version' : 'Settings version'} ${j.versionNo} is live`);
     await Promise.all([loadList(), loadDetail(selected)]);
   };
 
@@ -411,11 +411,17 @@ export default function DocumentTemplatesPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>{detail.label}</h2>
                           {summary && <StatusBadge tone={SOURCE_TAG[summary.source].tone} size="xs" dot>{SOURCE_TAG[summary.source].label}</StatusBadge>}
-                          {detail.draft && <StatusBadge tone="warning" size="xs">Draft v{detail.draft.versionNo}</StatusBadge>}
+                          {detail.draft && <StatusBadge tone="warning" size="xs">{isLetter ? 'Draft' : 'Settings draft'} v{detail.draft.versionNo}</StatusBadge>}
                           {dirty && <StatusBadge tone="warning" size="xs">Unsaved changes</StatusBadge>}
                         </div>
                         <div className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-                          {detail.published ? `Live: version ${detail.published.versionNo}, published ${fmtDate(detail.published.publishedAt)}` : summary?.source === 'UPLOAD' ? `Printing from your uploaded PDF (${summary.uploadFileName})` : 'Printing with the ready-made wording and layout'}
+                          {!isLetter && summary?.source === 'UPLOAD'
+                            ? `Printing from your uploaded PDF (${summary.uploadFileName}) — its versions are under Own designed PDF${detail.published ? `. Settings v${detail.published.versionNo} apply only to the built-in layout` : ''}`
+                            : detail.published
+                              ? `Live: ${isLetter ? 'version' : 'settings'} ${detail.published.versionNo}, published ${fmtDate(detail.published.publishedAt)}`
+                              : summary?.source === 'UPLOAD'
+                                ? `Printing from your uploaded PDF (${summary.uploadFileName})`
+                                : 'Printing with the ready-made wording and layout'}
                           {detail.editing === 'DEFAULT' && isLetter ? ' · the editor shows the ready-made wording to start from' : ''}
                           {detail.draft?.sourceFileName ? ` · draft imported from ${detail.draft.sourceFileName}` : ''}
                         </div>
@@ -431,7 +437,7 @@ export default function DocumentTemplatesPage() {
                         {detail.published && <Button size="sm" variant="ghost" onClick={() => void remove('published')}><RotateCcw className="mr-1 h-3.5 w-3.5" />Stop using</Button>}
                         <Button size="sm" variant="secondary" disabled={(!dirty && !startingFresh) || saving} onClick={() => void saveDraft()}>{saving ? 'Saving…' : 'Save draft'}</Button>
                         <Button size="sm" variant="primary" disabled={(!dirty && !startingFresh && !detail.draft) || saving} onClick={() => void publish()}>
-                          Publish{detail.draft ? ` v${detail.draft.versionNo}` : ''}
+                          Publish{isLetter ? '' : ' settings'}{detail.draft ? ` v${detail.draft.versionNo}` : ''}
                         </Button>
                       </div>
                     </div>

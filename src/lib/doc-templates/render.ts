@@ -29,6 +29,9 @@ import {
 const MISSING = rgb(0.72, 0.42, 0.04);
 const BODY_SIZE = 10.5;
 const LINE = 15;
+const SALARY_ROW_H = 17;
+/** Height of a salary table: header row + its rows + the gap after it. */
+const salaryTableHeight = (rows: number) => SALARY_ROW_H * (rows + 1) + 8;
 
 export type BlockData = {
   /** [name, monthly, yearly] rows — the offer's salary breakup. */
@@ -95,6 +98,8 @@ export async function renderLetterContent(input: RenderInput): Promise<RenderRes
   stampDeterministicMetadata(doc, { anchor: input.anchor ?? null, title: `${input.content.title}${input.referenceNo ? ` — ${input.referenceNo}` : ''}` });
   const chrome = await prepareChrome(doc, input.brand);
   const flow = new Flow(doc, chrome);
+  /** The writable height of a fresh page. */
+  const pageRoom = () => (chrome.background ? bodyTop(chrome) : M.top) - bodyBottom(chrome);
   const missing = new Set<string>();
   const width = M.right - M.left;
 
@@ -195,9 +200,13 @@ export async function renderLetterContent(input: RenderInput): Promise<RenderRes
     }
     const colX = [M.left + 6, M.left + width * 0.58, M.right - 6];
     const head = ['Particulars', 'Monthly', 'Yearly'];
-    const rowH = 17;
+    const rowH = SALARY_ROW_H;
+    // Keep the table on one page when it fits on one; a longer one repeats its header row.
+    flow.need(Math.min(salaryTableHeight(rows.length), pageRoom()));
     const drawRow = (cells: string[], bold: boolean, shade: boolean) => {
+      const before = flow.pages.length;
       flow.need(rowH);
+      if (flow.pages.length !== before && cells !== head) drawRow(head, true, true);
       if (shade) {
         flow.page.drawRectangle({ x: M.left, y: flow.y - 5, width, height: rowH, color: rgb(0.94, 0.95, 0.97) });
       }
@@ -277,7 +286,10 @@ export async function renderLetterContent(input: RenderInput): Promise<RenderRes
   const resolved = resolveSections(input.content, input.match);
   for (const { section, body } of resolved) {
     if (section.showHeading && section.heading) {
-      flow.need(LINE * 3);
+      // A heading stays with a salary table that opens its section.
+      const first = parseBody(body)[0];
+      const opensWithTable = first?.type === 'block' && first.block === 'SALARY_TABLE' && (input.data?.salaryRows?.length ?? 0) > 0;
+      flow.need(LINE * 3 + (opensWithTable ? Math.min(salaryTableHeight(input.data!.salaryRows!.length), pageRoom() - LINE * 3) : 0));
       flow.y -= 4;
       flow.page.drawText(pdfSafe(section.heading), { x: M.left, y: flow.y, size: 11, font: chrome.bold, color: chrome.accent });
       flow.y -= LINE + 1;

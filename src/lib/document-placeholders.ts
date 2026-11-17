@@ -20,7 +20,7 @@
 import { createHash } from 'crypto';
 import path from 'path';
 import { readFile } from 'fs/promises';
-import { PDFDict, PDFDocument, PDFName, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFObject, type PDFPage } from 'pdf-lib';
 import { LOGO_SOURCE, placeholderKey, type TemplateField } from './document-placeholder-sources';
 import { stampDeterministicMetadata } from './pdf-metadata';
 
@@ -525,16 +525,25 @@ async function expandTemplate(bytes: Uint8Array, fit: { top: number; bottom: num
   const cached = expandCache.get(key);
   if (cached) return cached;
   const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
-  const orig = doc.getPage(0);
-  const { width: W, height: H } = orig.getSize();
-  const above = await doc.embedPage(orig, { left: 0, bottom: fit.top, right: W, top: H });
-  const below = await doc.embedPage(orig, { left: 0, bottom: cut, right: W, top: fit.bottom });
-  const footer = await doc.embedPage(orig, { left: 0, bottom: 0, right: W, top: cut });
-  const page = doc.insertPage(1, [W, H]);
-  page.drawPage(below, { x: 0, y: cut - delta });
-  page.drawPage(above, { x: 0, y: fit.top });
-  page.drawPage(footer, { x: 0, y: 0 }); // last: it covers whatever the moved part reaches into
-  doc.removePage(0);
+  const page = doc.getPage(0);
+  const { width: W, height: H } = page.getSize();
+  // The page's own drawing is played three times, each clipped to its part and
+  // the middle one shifted down. Placing the parts as embedded page copies
+  // (embedPage / drawPage) is what this did before: Apple's PDF engine
+  // (Preview, Mail, Safari) then drops header bands and labels of Figma-exported
+  // designs (their transparency groups), though Chrome draws them.
+  const raw = page.node.get(PDFName.of('Contents'));
+  const original = raw instanceof PDFArray ? raw.asArray() : raw ? [raw] : [];
+  const ops = (text: string) => doc.context.register(doc.context.flateStream(text));
+  const n = (v: number) => (Math.round(v * 1000) / 1000).toString();
+  const parts: PDFObject[] = [];
+  const part = (y0: number, y1: number, dy: number) => {
+    parts.push(ops(`q 0 ${n(y0)} ${n(W)} ${n(y1 - y0)} re W n 1 0 0 1 0 ${n(dy)} cm\n`), ...original, ops('\nQ\n'));
+  };
+  part(cut - delta, fit.bottom - delta, -delta); // the part between the cut and the table, moved down
+  part(fit.top, H, 0); // above the table
+  part(0, cut, 0); // last: it covers whatever the moved part reaches into
+  page.node.set(PDFName.of('Contents'), doc.context.obj(parts));
   const out = await doc.save();
   if (expandCache.size > 12) expandCache.delete(expandCache.keys().next().value!);
   expandCache.set(key, out);

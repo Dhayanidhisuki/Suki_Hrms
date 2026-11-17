@@ -162,6 +162,10 @@ export const SAMPLE_LETTER: LetterFields = {
       ['Basic', 'Rs. 32,000', 'Rs. 3,84,000'], ['HRA', 'Rs. 16,000', 'Rs. 1,92,000'], ['Special allowance', 'Rs. 28,160', 'Rs. 3,37,920'], ['PF (employer contribution)', 'Rs. 3,840', 'Rs. 46,080'],
     ]),
     'offer.monthlyCtc': 'Rs. 80,000', 'offer.annualCtc': 'Rs. 9,60,000', 'salary.monthlyCtc': 'Rs. 80,000',
+    // Monthly gross = monthly CTC less the employer PF in the table above.
+    'offer.monthlyGrossPlain': '76160', 'salary.annualCtc': '9,60,000', 'salary.annualIncrease': '1,20,000',
+    'person.city': 'Chennai', 'person.state': 'Tamil Nadu', 'person.postalCode': '600045',
+    'intern.regNoText': ', Reg No. 2023CS0142', 'intern.startLong': '1st December 2026', 'intern.endLong': '28th February 2027',
     'offer.role1': 'Design and build features across the product.', 'offer.role2': 'Review code and mentor engineers.', 'offer.role3': 'Work with product and QA on releases.',
   },
 };
