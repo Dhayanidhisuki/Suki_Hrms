@@ -10,7 +10,8 @@
  * Each row carries the line's own status (OK = pending, HOLD, PROCESSED) and
  * its pay components split three ways:
  *   salary     earning heads that count toward Gross (Basic, HRA, …)
- *   benefits   earning heads paid outside Gross (petrol, incentives, …) and
+ *   benefits   the heads set up in Masters > Benefit Rates (canteen, petrol,
+ *              …), earning heads paid outside Gross (incentives, …) and
  *              one-off (ad-hoc) earnings
  *   deductions deduction heads other than the statutory columns
  *
@@ -45,6 +46,15 @@ export async function GET(request: NextRequest) {
     (await prisma.payrollRun.findFirst({ where: { companyId: scope.companyId, year, month } }));
   if (!run) return NextResponse.json({ run: null, rows: [], heads: { salary: [], benefits: [], deductions: [] } });
 
+  // Pay heads the company set up as benefits (Masters > Benefit Rates). They
+  // are benefits on these reports whether payroll paid them inside Gross or
+  // as a one-off line.
+  const benefitRates = await prisma.benefitRateByEmployeeType.findMany({
+    where: { companyId: scope.companyId, salaryComponentId: { not: null } },
+    select: { salaryComponentId: true },
+  });
+  const benefitComponentIds = new Set(benefitRates.map((b) => b.salaryComponentId));
+
   const lines = await prisma.payrollLine.findMany({
     where: { payrollRunId: run.id },
     include: {
@@ -76,7 +86,8 @@ export async function GET(request: NextRequest) {
       const name = c.salaryComponent.name;
       const type = c.salaryComponent.type;
       const bucket = type === 'deduction' ? deductions
-        : type === 'earning' ? (c.isAdhoc || !c.salaryComponent.includeInGross ? benefits : salary)
+        : type === 'earning'
+          ? (c.isAdhoc || !c.salaryComponent.includeInGross || benefitComponentIds.has(c.salaryComponentId) ? benefits : salary)
         : null; // employer contributions are the statutory columns below
       if (!bucket) continue;
       bucket[name] = (bucket[name] ?? 0) + amount;

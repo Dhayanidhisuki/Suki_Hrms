@@ -6,7 +6,7 @@
  *   overall     everything in one sheet (salary heads, OT, incentives,
  *               statutory, LOM, net) with each employee's status
  *   salary      only the salary heads
- *   benefits    only what is paid outside Gross (petrol, incentives, one-offs)
+ *   benefits    only the benefit heads (Benefit Rates master, incentives, one-offs)
  *   deductions  PF and ESI, employee and employer share
  *   lom / lop   Loss of Minutes amount / Loss of Pay days
  *
@@ -90,7 +90,7 @@ const VIEWS: Record<PayrollReportView, { title: string; description: string; fil
     title: 'Overall Salary Processing Report',
     description: 'Everything payroll worked out for the month, per employee: salary heads, OT, incentives, deductions, LOM, LOP and net pay.',
     file: 'overall_salary_processing',
-    note: 'Total Other Earnings already includes OT and incentives. Total Other Deductions already includes LOM and LWF. Net Pay = Gross Earnings + Total Other Earnings − PF − ESI − PT − TDS − Total Other Deductions.',
+    note: 'Gross Earnings is the salary and benefit heads that count toward Gross. Total Other Earnings already includes OT, incentives and one-off benefits. Total Other Deductions already includes LOM and LWF. Net Pay = Gross Earnings + Total Other Earnings − PF − ESI − PT − TDS − Total Other Deductions.',
   },
   salary: {
     title: 'Salary Report',
@@ -99,7 +99,7 @@ const VIEWS: Record<PayrollReportView, { title: string; description: string; fil
   },
   benefits: {
     title: 'Benefits Report',
-    description: 'Only what is paid outside Gross: petrol, incentives and one-off earnings added to the month.',
+    description: 'Only the benefit heads: those set up in Masters > Benefit Rates (canteen, petrol and so on), incentives paid outside Gross and one-off earnings added to the month.',
     file: 'benefits_report',
   },
   deductions: {
@@ -148,6 +148,7 @@ function columnsFor(view: PayrollReportView, heads: Data['heads']): Col[] {
         days('payableDays', 'Pay Days', (r) => r.payableDays),
         days('lopDays', 'LOP Days', (r) => r.lopDays),
         ...salaryHeads,
+        ...benefitHeads,
         amt('grossEarnings', 'Gross Earnings', (r) => r.grossEarnings),
         amt('otAmount', 'OT Amount', (r) => r.otAmount),
         amt('otIncentiveAmount', 'OT Incentive', (r) => r.otIncentiveAmount),
@@ -164,7 +165,7 @@ function columnsFor(view: PayrollReportView, heads: Data['heads']): Col[] {
         STATUS_COL,
       ];
     case 'salary':
-      return [...IDENTITY, days('payableDays', 'Pay Days', (r) => r.payableDays), ...salaryHeads, amt('grossEarnings', 'Gross Earnings', (r) => r.grossEarnings), STATUS_COL];
+      return [...IDENTITY, days('payableDays', 'Pay Days', (r) => r.payableDays), ...salaryHeads, amt('salaryTotal', 'Salary Total', (r) => sum(r.salary)), STATUS_COL];
     case 'benefits':
       return [...IDENTITY, ...benefitHeads, amt('benefitsTotal', 'Total Benefits', (r) => sum(r.benefits)), STATUS_COL];
     case 'deductions':
@@ -209,7 +210,7 @@ export default function PayrollProcessingReport({ view }: { view: PayrollReportV
   const [status, setStatus] = usePersistedState('status', 'all');
   const [onlyRelevant, setOnlyRelevant] = usePersistedState('onlyRelevant', true);
   const [data, setData] = useState<Data | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [confirm, setConfirm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [paymentDate, setPaymentDate] = useState('');
@@ -296,9 +297,11 @@ export default function PayrollProcessingReport({ view }: { view: PayrollReportV
     const rows: Cell[][] = shown.map((r) => cols.map((c) => {
       const v = c.get(r);
       if (v === null || v === undefined) return '';
-      return c.kind === 'money' ? Number(Number(v).toFixed(2)) : v;
+      // As text with two decimals: the workbook builder then formats the
+      // column as an amount even when the pay head's name gives no hint.
+      return c.kind === 'money' ? Number(v).toFixed(2) : v;
     }));
-    if (shown.length > 0) rows.push(cols.map((c, i) => (i === 0 ? 'TOTAL' : totals[i] === null ? '' : Number((totals[i] as number).toFixed(2)))));
+    if (shown.length > 0) rows.push(cols.map((c, i) => (i === 0 ? 'TOTAL' : totals[i] === null ? '' : (totals[i] as number).toFixed(2))));
     const t = arrangeExport.table(headers, rows);
     return [t.headers, t.rows] as const;
   };
