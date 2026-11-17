@@ -1,10 +1,14 @@
 /**
  * POST /api/payroll/runs/[id]/auto-payroll
  *
- * One-click automation: Calculate → Approve → Mark all OK lines as PROCESSED.
- * Skips email for now (per user request) — status is visible in employee login.
- * HOLD lines are left as HOLD; only OK lines are marked PROCESSED.
- * If the run is already APPROVED, only the PROCESSED marking runs.
+ * One-click automation: Calculate → Approve.
+ *
+ * It no longer marks the lines PROCESSED (2026-11-17). Processed now means the
+ * salary was credited: finance marks it from Reports > Payroll > Overall Salary
+ * Processing (lines/mark-processed) once the bank credit is done, or HR uses
+ * Mark Processed on Salary Processing. Marking here set every employee to
+ * Processed — and opened their payslip — before any salary had been paid.
+ * HOLD lines are left as HOLD; OK lines stay pending.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -57,7 +61,8 @@ export async function POST(
     }
   }
 
-  // Step 3: Mark all OK lines as PROCESSED
+  // Step 3 (reporting only): where each line stands. Nothing is marked
+  // PROCESSED here any more — see the header.
   const lines = await prisma.payrollLine.findMany({
     where: { payrollRunId: runId },
     select: {
@@ -76,16 +81,9 @@ export async function POST(
     },
   });
 
-  const okLineIds = lines.filter((l) => l.status === 'OK').map((l) => l.id);
-  if (okLineIds.length > 0) {
-    await prisma.payrollLine.updateMany({
-      where: { id: { in: okLineIds } },
-      data: { status: 'PROCESSED' },
-    });
-  }
-
+  const pendingCount = lines.filter((l) => l.status === 'OK').length;
   const holdLines = lines.filter((l) => l.status === 'HOLD');
-  const processedCount = okLineIds.length;
+  const processedCount = lines.filter((l) => l.status === 'PROCESSED').length;
   const holdCount = holdLines.length;
 
   // Resolve notification email for each processed employee:
@@ -94,7 +92,7 @@ export async function POST(
   // addresses so the frontend can display them and future email wiring
   // has the data ready.
   const processedEmployees = lines
-    .filter((l) => l.status === 'PROCESSED' || okLineIds.includes(l.id))
+    .filter((l) => l.status === 'PROCESSED')
     .map((l) => {
       const officeEmail = l.employee.officeEmail;
       const personalEmail = l.employee.personalDetails?.personalEmail ?? null;
@@ -109,13 +107,14 @@ export async function POST(
     });
 
   return NextResponse.json({
-    message: approved
-      ? `Auto-payroll complete: ${processedCount} processed, ${holdCount} on hold`
+    message: approved || run.status === 'APPROVED'
+      ? `Payroll calculated and approved: ${pendingCount} pending payment, ${holdCount} on hold. Mark them Processed once the salary is credited.`
       : `Calculated with ${holdCount} employee(s) on HOLD — approval was skipped. Resolve the hold reasons and recalculate before approving.`,
     calculated: calcResult?.calculated ?? 0,
     onHold: holdCount,
     approved,
     processed: processedCount,
+    pending: pendingCount,
     processedEmployees,
     holdEmployees: holdLines.map((l) => ({
       employeeCode: l.employee.employeeCode,

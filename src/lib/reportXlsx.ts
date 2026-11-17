@@ -16,6 +16,8 @@
 
 import { saveBlob } from './downloadUrl';
 import { chipColor } from './chipColor';
+import { BRAND_HEADER_ROWS, drawBrandFooter, drawBrandHeader, widenForBrand } from './reportBranding';
+import { getReportBrand } from './reportBrandingClient';
 
 export type Cell = string | number | null | undefined;
 
@@ -264,8 +266,14 @@ export async function reportXlsxBlob(headers: string[], rows: Cell[][], meta: Re
   const kinds: ColKind[] = head.map((h, i) => kindOf(h, dataRows.map((r) => (r[i] == null ? '' : String(r[i])))));
   const categoryCol = head.map((h) => CATEGORY_COLOR_HEADER.test(h));
 
+  // The company's letterhead block (logo, name, address, Suki mark) sits above
+  // the table when the brand can be read; otherwise the plain title block.
+  const brand = await getReportBrand();
+  /** Row of the table's header: after the 4 brand rows + the generated-on line, or the 3 title rows + a gap. */
+  const H = brand ? BRAND_HEADER_ROWS + 2 : 5;
+
   const ws = wb.addWorksheet(sheetName(meta.title), {
-    views: [{ state: 'frozen', ySplit: 5, xSplit: width > 8 ? Math.min(2, width - 1) : 0, showGridLines: false }],
+    views: [{ state: 'frozen', ySplit: H, xSplit: width > 8 ? Math.min(2, width - 1) : 0, showGridLines: false }],
     pageSetup: {
       orientation: width > 6 ? 'landscape' : 'portrait',
       paperSize: 9, // A4
@@ -273,32 +281,59 @@ export async function reportXlsxBlob(headers: string[], rows: Cell[][], meta: Re
       fitToWidth: 1,
       fitToHeight: 0,
       margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 },
-      printTitlesRow: '5:5',
+      printTitlesRow: `${H}:${H}`,
     },
     headerFooter: { oddFooter: `&L${meta.title.replace(/&/g, '&&')}&RPage &P of &N` },
   });
 
+  // Column widths from content — set first, so the brand logos can be placed
+  // against the real sheet width.
+  for (let i = 0; i < width; i++) {
+    let w = String(head[i]).length;
+    for (const row of rows) {
+      const v = row[i];
+      if (v == null) continue;
+      const k = kinds[i];
+      const len = k === 'money' && NUM.test(String(v).trim())
+        ? Number(v).toLocaleString('en-US', { minimumFractionDigits: 2 }).length
+        : k === 'date' ? 11 : String(v).length;
+      if (len > w) w = len;
+    }
+    ws.getColumn(i + 1).width = Math.min(Math.max(w + 2, 8), 45);
+  }
+
   // Title block.
-  const titleRow = ws.getRow(1);
-  titleRow.getCell(1).value = meta.title;
-  titleRow.getCell(1).font = { bold: true, size: 14, color: { argb: C.title } };
-  titleRow.height = 22;
   const filterText = meta.filters?.length ? `Filtered by ${meta.filters.map((f) => `${f.label}: ${f.value}`).join(' · ')}` : '';
-  ws.getRow(2).getCell(1).value = [meta.subtitle, filterText].filter(Boolean).join(' · ');
-  ws.getRow(2).getCell(1).font = { size: 11, color: { argb: C.muted } };
-  ws.getRow(3).getCell(1).value = `Generated on ${generatedOn()} · ${dataRows.length} row${dataRows.length === 1 ? '' : 's'}`;
-  ws.getRow(3).getCell(1).font = { size: 9, italic: true, color: { argb: C.muted } };
-  if (width > 1) {
-    ws.mergeCells(1, 1, 1, width);
-    ws.mergeCells(2, 1, 2, width);
-    ws.mergeCells(3, 1, 3, width);
+  const subtitle = [meta.subtitle, filterText].filter(Boolean).join(' · ');
+  const generatedLine = `Generated on ${generatedOn()} · ${dataRows.length} row${dataRows.length === 1 ? '' : 's'}`;
+  if (brand) {
+    widenForBrand(ws, width);
+    drawBrandHeader(wb, ws, brand, { width, title: meta.title, subtitle });
+    const gen = ws.getRow(BRAND_HEADER_ROWS + 1).getCell(1);
+    gen.value = generatedLine;
+    gen.font = { size: 9, italic: true, color: { argb: C.muted } };
+    if (width > 1) ws.mergeCells(BRAND_HEADER_ROWS + 1, 1, BRAND_HEADER_ROWS + 1, width);
+  } else {
+    const titleRow = ws.getRow(1);
+    titleRow.getCell(1).value = meta.title;
+    titleRow.getCell(1).font = { bold: true, size: 14, color: { argb: C.title } };
+    titleRow.height = 22;
+    ws.getRow(2).getCell(1).value = subtitle;
+    ws.getRow(2).getCell(1).font = { size: 11, color: { argb: C.muted } };
+    ws.getRow(3).getCell(1).value = generatedLine;
+    ws.getRow(3).getCell(1).font = { size: 9, italic: true, color: { argb: C.muted } };
+    if (width > 1) {
+      ws.mergeCells(1, 1, 1, width);
+      ws.mergeCells(2, 1, 2, width);
+      ws.mergeCells(3, 1, 3, width);
+    }
   }
 
   const thin = { style: 'thin' as const, color: { argb: C.border } };
   const box = { top: thin, left: thin, bottom: thin, right: thin };
 
   // Header row.
-  const hr = ws.getRow(5);
+  const hr = ws.getRow(H);
   head.forEach((h, i) => {
     const cell = hr.getCell(i + 1);
     cell.value = h;
@@ -310,9 +345,9 @@ export async function reportXlsxBlob(headers: string[], rows: Cell[][], meta: Re
   hr.height = 30;
 
   // Data rows.
-  let r = 6;
+  let r = H + 1;
   let zebra = false;
-  let lastData = 5;
+  let lastData = H;
   let afterBlank = false;
   for (const row of rows) {
     const blank = row.every((c) => c == null || String(c).trim() === '');
@@ -349,22 +384,10 @@ export async function reportXlsxBlob(headers: string[], rows: Cell[][], meta: Re
   }
 
   // Filters over header + data (not the TOTAL row).
-  if (lastData > 5) ws.autoFilter = { from: { row: 5, column: 1 }, to: { row: lastData, column: width } };
+  if (lastData > H) ws.autoFilter = { from: { row: H, column: 1 }, to: { row: lastData, column: width } };
 
-  // Column widths from content.
-  for (let i = 0; i < width; i++) {
-    let w = String(head[i]).length;
-    for (const row of rows) {
-      const v = row[i];
-      if (v == null) continue;
-      const k = kinds[i];
-      const len = k === 'money' && NUM.test(String(v).trim())
-        ? Number(v).toLocaleString('en-US', { minimumFractionDigits: 2 }).length
-        : k === 'date' ? 11 : String(v).length;
-      if (len > w) w = len;
-    }
-    ws.getColumn(i + 1).width = Math.min(Math.max(w + 2, 8), 45);
-  }
+  // Signature lines and the system-generated note, under the last row.
+  if (brand) drawBrandFooter(ws, brand, { afterRow: r - 1, width });
 
   const bytes = await wb.xlsx.writeBuffer();
   return new Blob([bytes], { type: XLSX_MIME });

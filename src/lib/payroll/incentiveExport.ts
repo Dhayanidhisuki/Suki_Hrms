@@ -14,6 +14,8 @@
  * cell styles and freeze panes on write, confirmed by a round-trip test.
  */
 
+import { fetchCurrentUser } from '@/lib/currentUser';
+
 /** Two-decimal thousands separator. Renders 4400 as 4,400.00. */
 export const MONEY_FMT = '#,##0.00';
 /** The format the manual register used. */
@@ -87,10 +89,12 @@ function triggerDownload(filename: string, blob: Blob): void {
  * file downloadXlsx saves, as a Blob for the in-app Preview (FilePreview.tsx).
  */
 export async function xlsxBlob(filename: string, spec: SheetSpec): Promise<Blob> {
+  // Named in the file's "system generated … by" line.
+  const me = await fetchCurrentUser().catch(() => null);
   const res = await fetch('/api/reports/payroll/export-xlsx', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...spec, filename }),
+    body: JSON.stringify({ ...spec, filename, generatedBy: me?.employeeName || me?.email || '' }),
   });
   if (!res.ok) throw new Error('Could not build the Excel file');
   return res.blob();

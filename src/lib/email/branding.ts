@@ -3,8 +3,10 @@
  *
  * Source order for every value:
  *   1. MailBranding (Masters → Mail Templates), what the company admin entered;
- *   2. the Company record (name, address, phone, email, logo);
- *   3. nothing — the line is left out of the mail.
+ *   2. Company Branding (Masters → Company Branding, the DocumentBranding
+ *      row): logo, name, address, phone and email entered once for everything;
+ *   3. the Company record (name, address, phone, email, logo);
+ *   4. nothing — the line is left out of the mail.
  * No company's details are written into the code.
  */
 
@@ -87,8 +89,34 @@ export type CompanyForMail = {
   state: string | null; pincode: string | null; phone: string | null; email: string | null; logoFilePath: string | null;
 };
 
-export function loadCompanyForMail(id: number): Promise<CompanyForMail | null> {
-  return prisma.company.findUnique({ where: { id }, select: COMPANY_MAIL_SELECT });
+/**
+ * The company as mail sees it: the Company record, with whatever Company
+ * Branding sets laid over it. A company that filled in Company Branding
+ * therefore gets the same logo and details on its mail without entering them
+ * again on Mail Templates; one that never did sees no change.
+ */
+export async function loadCompanyForMail(id: number): Promise<CompanyForMail | null> {
+  const [company, doc] = await Promise.all([
+    prisma.company.findUnique({ where: { id }, select: COMPANY_MAIL_SELECT }),
+    prisma.documentBranding
+      .findUnique({
+        where: { companyId: id },
+        select: { logoFilePath: true, showLogo: true, headerName: true, headerAddress: true, headerPhone: true, headerEmail: true },
+      })
+      .catch(() => null), // table not on this database yet: the Company record alone
+  ]);
+  if (!company || !doc) return company;
+  const trimmed = (v: string | null | undefined) => (v ?? '').trim();
+  const address = trimmed(doc.headerAddress);
+  return {
+    ...company,
+    name: trimmed(doc.headerName) || company.name,
+    // One free-text address replaces the structured lines as a whole.
+    ...(address ? { addressLine1: address, addressLine2: null, city: null, state: null, pincode: null } : {}),
+    phone: trimmed(doc.headerPhone) || company.phone,
+    email: trimmed(doc.headerEmail) || company.email,
+    logoFilePath: (doc.showLogo !== false && doc.logoFilePath) || company.logoFilePath,
+  };
 }
 
 /** The values a company admin can set — the MailBranding row, or a draft of it. */

@@ -244,11 +244,11 @@ export default function SalaryRegisterPage() {
   /** Full-column export spec — always the complete KUN layout, never the UI subset. */
   function exportSpec() {
     if (!data || !shownTotals) return null;
+    // Company name, address and logo come from the company's branding (added
+    // to the Excel by the export route), so only the title and period are here.
     const titleRows = [
-      ['KUN AEROSPACE PRIVATE LIMITED'],
-      ['NO.22&23, AMBATTUR INDUSTRIAL ESTATE, CHENNAI - 600 058'],
       ['SALARY REGISTER'],
-      [],
+      [`${MONTH_OPTIONS[month - 1].label} ${year}`],
     ];
     const rows: Cell[][] = shownRows.map((r) =>
       REGISTER_COLUMNS.map((c) => {

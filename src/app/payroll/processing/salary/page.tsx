@@ -7,7 +7,7 @@
  * UI pass (2026-09): pipeline stepper for the run status, KPI totals strip,
  * grouped action toolbar and INR formatting. Actions/fields are unchanged.
  *
- * Pass 2 (2026-09): Auto Payroll button (Calculate + Approve + mark PROCESSED),
+ * Pass 2 (2026-09): Auto Payroll button (Calculate + Approve; since 2026-11-17 it no longer marks PROCESSED — that is the "salary credited" step),
  * multi-select with bulk status change (OK / HOLD with comments), inline
  * editable money columns, delete employee from run, add individual employee,
  * summary dialog showing Completed / On Hold / Pending breakdown.
@@ -679,7 +679,7 @@ export default function PayrollSalaryPage() {
                   <span className="mx-1 h-5 w-px" style={{ backgroundColor: 'var(--border-main)' }} aria-hidden />
                   <Button variant="success" size="sm" loading={busy} onClick={() => setConfirm({
                     title: 'Run Auto Payroll',
-                    message: `Generate payroll lines for every eligible employee in the ${monthName(run.month)} ${run.year} run — calculates, approves, and marks lines processed in one step.`,
+                    message: `Generate payroll lines for every eligible employee in the ${monthName(run.month)} ${run.year} run — calculates and approves in one step. Employees stay Pending until the salary is credited: finance marks them Processed from Reports > Payroll > Overall, or use Mark Processed here.`,
                     confirmLabel: 'Run Auto Payroll',
                     run: handleAutoPayroll,
                   })}>

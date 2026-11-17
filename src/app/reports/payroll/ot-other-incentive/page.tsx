@@ -424,9 +424,9 @@ export default function OtOtherIncentiveReportPage() {
   /** One spec drives both the .xlsx and the .csv, so they cannot disagree. */
   const arrangeExport = useReportExportOrder();
   const buildExportSpec = () => {
+    // Company name, address and logo come from the company's branding (added
+    // to the Excel by the export route), so only the report title is here.
     const titleRows = [
-      ['KUN AEROSPACE PVT LTD'],
-      ['NO.22&23, AMBATTUR INDUSTRIAL ESTATE,CHENNAI 58.'],
       [`OVERTIME SALARY REGISTER FOR THE MONTH OF ${monthLabel}'${year}`],
     ];
 

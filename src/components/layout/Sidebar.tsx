@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, LogOut, Search, X } from "lucide-react";
+import { ChevronDown, Folder, LayoutGrid, LogOut, Search, X } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { navIcon } from "./navIconMap";
-import { allNavLeaves, leafHrefs, type NavModule, type NavLeaf } from "./navigation";
+import { allNavLeaves, leafHrefs, reportFolderHref, REPORTS_MODULE_KEY, REPORTS_OVERVIEW_GROUP, type NavModule, type NavLeaf } from "./navigation";
 import { navigationFor, canSeeLeaf as canSeeLeafFor } from "./navAccess";
 import { clearCurrentUser, fetchCurrentUser } from "@/lib/currentUser";
 import { signOut as signOutEverywhere } from "@/lib/sessionClient";
@@ -294,7 +294,67 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     );
   };
 
+  // Reports: the group holding the current report (a combined link counts on
+  // every one of its pages), else the folder page itself.
+  const activeReportFolder = (() => {
+    const mod = visibleNavigation.find((m) => m.key === REPORTS_MODULE_KEY);
+    if (!mod) return null;
+    let best: { label: string; len: number } | null = null;
+    for (const group of mod.groups) {
+      if (group.label === REPORTS_OVERVIEW_GROUP) continue;
+      for (const leaf of group.items) {
+        for (const href of leafHrefs(leaf)) {
+          if (matchesPath(href) && (!best || href.length > best.len)) best = { label: group.label, len: href.length };
+        }
+      }
+    }
+    if (best) return best.label;
+    return mod.groups.find((g) => pathname === reportFolderHref(g.label))?.label ?? null;
+  })();
+
+  /**
+   * Reports lists its areas as folders, not every report: one link per group,
+   * opening the folder page that shows that area's reports. Module search
+   * above still finds a single report by name.
+   */
+  const renderReportFolders = (mod: NavModule) => {
+    const linkClass = (active: boolean) =>
+      `flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium transition-all duration-150 ${
+        active
+          ? "bg-[var(--primary)] font-semibold text-white shadow-sm"
+          : "text-slate-300 hover:bg-[var(--sidebar-hover)] hover:text-white"
+      }`;
+    return (
+      <div className="space-y-0.5">
+        <Link href={mod.href} onClick={onClose} title="All Reports" className={linkClass(pathname === mod.href)}>
+          <LayoutGrid className="h-3.5 w-3.5 shrink-0 opacity-80" />
+          <span className="min-w-0 flex-1 truncate">All Reports</span>
+        </Link>
+        {mod.groups.map((group) => {
+          if (group.label === REPORTS_OVERVIEW_GROUP) return null;
+          const count = group.items.filter(canSeeLeaf).length;
+          if (count === 0) return null;
+          const active = activeReportFolder === group.label;
+          return (
+            <Link
+              key={group.label}
+              href={reportFolderHref(group.label)}
+              onClick={onClose}
+              title={`${group.label} reports`}
+              className={linkClass(active)}
+            >
+              <Folder className="h-3.5 w-3.5 shrink-0 opacity-80" />
+              <span className="min-w-0 flex-1 truncate">{group.label}</span>
+              <span className={`shrink-0 text-[10px] font-semibold ${active ? "text-white/80" : "text-slate-500"}`}>{count}</span>
+            </Link>
+          );
+        })}
+      </div>
+    );
+  };
+
   const renderGroups = (mod: NavModule) =>
+    mod.key === REPORTS_MODULE_KEY ? renderReportFolders(mod) :
     mod.groups.map((group) => {
       const items = group.items.filter(canSeeLeaf);
       if (items.length === 0) return null;

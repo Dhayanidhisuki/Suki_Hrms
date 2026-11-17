@@ -12,6 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { clearDocBrandCache, docBrandFallbacks, loadCompanyForDoc, loadMailBrandingPart } from '@/lib/doc-templates/branding';
 import { parseDocBrandingInput } from '@/lib/doc-templates/branding-input';
 import { scopedRequest } from '@/lib/doc-templates/route-scope';
+import { clearMailBrandCache } from '@/lib/email/branding';
 
 export async function GET(request: NextRequest) {
   const s = await scopedRequest(request);
@@ -51,5 +52,6 @@ export async function PUT(request: NextRequest) {
     update: { ...parsed.data, updatedByUserId: s.userId },
   });
   clearDocBrandCache(s.companyId);
+  clearMailBrandCache(s.companyId); // mail falls back to these details
   return NextResponse.json({ ok: true });
 }
