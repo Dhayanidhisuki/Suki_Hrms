@@ -83,14 +83,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       data: { status: 'PROCESSED' },
     });
     const userId = Number(request.headers.get('x-user-id')) || null;
-    const employeeId = Number(request.headers.get('x-employee-id')) || null;
     await audit({
       companyId: scope.companyId,
       entityType: 'PayrollRun',
       entityId: runId,
       entityRef: `${run.year}-${String(run.month).padStart(2, '0')}`,
       action: 'MARK_PROCESSED',
-      actor: { userId, employeeId, source: 'user' },
+      actor: { userId, source: 'user' },
       after: { lines: res.count, paymentDate: paymentDate ?? null, reference: reference || null, from: 'reports' },
       remark: `Salary marked as processed for ${res.count} employee(s)${paymentDate ? `, paid on ${paymentDate}` : ''}${reference ? `, ref ${reference}` : ''}`,
     });
