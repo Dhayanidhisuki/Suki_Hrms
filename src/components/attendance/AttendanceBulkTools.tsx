@@ -14,6 +14,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
 import { Button, OverlayModal, SearchableSelect, useToast } from '@/components/ui';
+import FilePicker from '@/components/ui/FilePicker';
 
 export const BULK_STATUS_OPTIONS = [
   { value: 'Present', label: 'Present' },
@@ -204,7 +205,6 @@ export interface TemplateRow {
   remarks?: string | null;
 }
 
-const HEADERS = ['Emp ID', 'Name', 'Date', 'Shift', 'Status', 'In', 'Out', 'Leave type', 'Half day', 'Remarks'];
 const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
 
 /** Excel cell → text: serial dates → DD-MM-YYYY, day fractions → HH:MM. */
@@ -247,6 +247,9 @@ export function BulkUploadModal({
   const [preview, setPreview] = useState<BulkResponse | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [saved, setSaved] = useState<BulkResponse | null>(null);
+  const [fileLabel, setFileLabel] = useState<string | null>(null);
+  // Remounting the picker lets the same file be chosen again after editing it.
+  const [pickerKey, setPickerKey] = useState(0);
   const leaveTypes = useLeaveTypes(open);
 
   // Closing starts the next upload fresh.
@@ -255,38 +258,43 @@ export function BulkUploadModal({
     setItems(null);
     setPreview(null);
     setSaved(null);
+    setFileLabel(null);
+    setPickerKey((k) => k + 1);
     onClose();
   };
 
-  const download = () => {
-    const rows = getTemplateRows();
-    const sheet = XLSX.utils.aoa_to_sheet([
-      HEADERS,
-      ...rows.map((r) => [r.empId, r.name, ddmmyyyy(r.date), r.shift ?? '', statusLabel(r.status), r.inTime ?? '', r.outTime ?? '', r.leaveType ?? '', '', r.remarks ?? '']),
-    ]);
-    sheet['!cols'] = [10, 24, 12, 16, 14, 8, 8, 18, 9, 30].map((wch) => ({ wch }));
-    const help = XLSX.utils.aoa_to_sheet([
-      ['How to fill this sheet'],
-      ['Change Status, In, Out, Leave type, Half day or Remarks. Leave a row as it is to skip it.'],
-      ['Dates: DD-MM-YYYY. Times: 24-hour HH:MM (09:30, 18:30).'],
-      ['Present / Half day / On duty with In and Out blank take the employee\'s shift timing.'],
-      ['Leave needs a Leave type (and Half day = Yes for half a day); the leave balance is deducted.'],
-      ['Days with an approved leave, or in a frozen month, cannot be changed here.'],
-      [],
-      ['Statuses'],
-      ...BULK_STATUS_OPTIONS.map((o) => [o.label]),
-      [],
-      ['Leave types'],
-      ...leaveTypes.map((t) => [t.name]),
-    ]);
-    help['!cols'] = [{ wch: 90 }];
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, sheet, 'Attendance');
-    XLSX.utils.book_append_sheet(wb, help, 'Read me');
-    XLSX.writeFile(wb, `${fileName}.xlsx`);
+  // The styled sheet is built on the server (exceljs can't run in the browser bundle).
+  const download = async () => {
+    setBusy('Preparing the sheet…');
+    try {
+      const res = await fetch('/api/workforce/attendance/bulk/template', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          heading: subtitle.split(' · ')[0] ?? '',
+          fileName,
+          leaveTypes: leaveTypes.map((t) => t.name),
+          rows: getTemplateRows().map((r) => ({ ...r, status: statusLabel(r.status) || null })),
+        }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Could not prepare the sheet (${res.status})`);
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${fileName}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not download the sheet');
+    } finally {
+      setBusy(null);
+    }
   };
 
   const onFile = async (file: File) => {
+    setFileLabel(file.name);
     setPreview(null);
     setSaved(null);
     setBusy('Checking…');
@@ -320,8 +328,10 @@ export function BulkUploadModal({
       setPreview(await postBulk(parsed, true, 'upload', (n) => setBusy(`Checking ${n} / ${parsed.length}…`)));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not read the file');
+      setFileLabel(null);
     } finally {
       setBusy(null);
+      setPickerKey((k) => k + 1);
     }
   };
 
@@ -369,7 +379,11 @@ export function BulkUploadModal({
       size="5xl"
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {busy && <span className="mr-auto text-sm" style={{ color: 'var(--text-secondary)' }}>{busy}</span>}
+          {busy ? (
+            <span className="mr-auto text-sm" style={{ color: 'var(--text-secondary)' }}>{busy}</span>
+          ) : (
+            !shown && <span className="mr-auto text-xs" style={{ color: 'var(--text-muted)' }}>Choose the filled sheet above — Save turns on once it has been checked.</span>
+          )}
           {errorRows.length > 0 && <Button variant="ghost" size="sm" onClick={downloadErrors}>Download errors</Button>}
           <Button variant="ghost" size="sm" onClick={close}>{saved ? 'Done' : 'Cancel'}</Button>
           {!saved && (
@@ -380,33 +394,33 @@ export function BulkUploadModal({
         </div>
       }
     >
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border p-3" style={{ borderColor: 'var(--border-main)' }}>
-          <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>1. Download</p>
-          <p className="mb-2 mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>Excel of the rows in view, current values filled in.</p>
-          <Button size="sm" onClick={download}>Download sheet</Button>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
+          <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>1. Download the sheet</p>
+          <p className="mb-3 mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
+            An Excel file of the rows in view, one per employee per day, with today&apos;s values filled in and drop-downs for Status and Leave type.
+          </p>
+          <Button size="sm" onClick={() => void download()} disabled={!!busy}>Download sheet</Button>
         </div>
-        <div className="rounded-xl border p-3" style={{ borderColor: 'var(--border-main)' }}>
+        <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
           <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>2. Edit in Excel</p>
           <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
-            Change Status, In, Out, Leave type or Remarks. Present / Half day / On duty with blank In and Out take the shift timing.
+            Change Status, In, Out, Leave type, Half day or Remarks in the blue columns. Present / Half day / On duty with blank In and Out take the shift timing.
           </p>
         </div>
-        <div className="rounded-xl border p-3" style={{ borderColor: 'var(--border-main)' }}>
-          <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>3. Upload</p>
-          <p className="mb-2 mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>Checked first — nothing is saved until you press Save.</p>
-          <input
-            type="file"
-            accept=".xlsx,.xls,.csv"
-            disabled={!!busy}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void onFile(f);
-              e.target.value = '';
-            }}
-            className="text-xs"
-          />
-        </div>
+      </div>
+
+      <div className="mt-4">
+        <p className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>3. Upload the filled sheet</p>
+        <FilePicker
+          key={pickerKey}
+          accept=".xlsx,.xls,.csv"
+          fileName={fileLabel}
+          hint="Click to choose, or drop the Excel file here. It is checked first — nothing is saved until you press Save."
+          onChange={(f) => {
+            if (f && !busy) void onFile(f);
+          }}
+        />
       </div>
 
       {shown && (
