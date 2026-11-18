@@ -17,7 +17,6 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
-import { runForCompany } from '@/lib/companyScopedModels';
 import { circulate, mailPayslips } from '@/lib/payroll/payFlow';
 
 const bodySchema = z.object({ lineIds: z.array(z.number().int().positive()).min(1).max(5000).optional() });
@@ -41,7 +40,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const companyId = scope.companyId;
     const ids = r.mailLineIds;
     after(() =>
-      runForCompany(companyId, () => mailPayslips(companyId, runId, ids)).catch((err) =>
+      mailPayslips(companyId, runId, ids).catch((err: unknown) =>
         console.error('[payroll circulate] payslip mail run failed:', err),
       ),
     );

@@ -237,7 +237,7 @@ export async function circulate(
     }
   }
 
-  const mailConfigured = await isMailConfigured(companyId);
+  const mailConfigured = await isMailConfigured();
 
   await audit({
     companyId,
@@ -291,7 +291,6 @@ export async function mailPayslips(companyId: number, runId: number, lineIds: nu
         body: `Dear ${name},\n\nYour salary for ${period} has been credited. Your payslip is attached and is also available in the employee portal under Payslips.\n\nRegards,\nHR`,
       });
       const sent = await sendEmail({
-        companyId,
         to,
         subject: `Payslip for ${period}`,
         text: mail.text,
