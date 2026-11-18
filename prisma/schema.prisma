@@ -2112,6 +2112,11 @@ model SalaryComponent {
   // salary-expense GL in the JV export.
   glCode            String?   @db.NVarChar(30)
   glName            String?   @db.NVarChar(150)
+  // Suggested monthly amount (2026-11-18) for components typed per employee
+  // (deductions, Additional earnings). New Revision pre-fills it and HR can
+  // change it per employee. NULL = no suggestion. Fixed earnings don't use it:
+  // they take their amount from percentOfGross.
+  defaultAmount     Decimal?  @db.Decimal(12, 2)
   isActive          Boolean   @default(true)
   deletedAt         DateTime?
   createdAt         DateTime  @default(now())

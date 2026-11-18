@@ -34,6 +34,7 @@ interface SalaryComponentRow {
   glCode: string | null;
   glName: string | null;
   percentOfGross: number | null;
+  defaultAmount?: string | number | null;
   deletedAt?: string | null;
 }
 
@@ -162,6 +163,14 @@ function buildFields(isEditing: boolean, isSystem: boolean): FieldDef[] {
     helpText: 'Optional. Leave blank to enter the amount for each employee on their Salary Details.',
     showIf: (v) => v.type === 'earning' && v.grossTier === 'FIXED',
   },
+  {
+    name: 'defaultAmount',
+    label: 'Default Amount (₹ per month)',
+    type: 'number',
+    placeholder: 'e.g. 500',
+    helpText: 'Optional. Pre-filled when this component is added to an employee\'s salary; HR can change it for each employee. Leave blank for no suggestion.',
+    showIf: (v) => !(v.type === 'earning' && v.grossTier === 'FIXED'),
+  },
   { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true, hidden: true },
   ];
 }
@@ -241,6 +250,7 @@ export default function SalaryComponentsPage() {
       glName: row.glName ?? '',
       isActive: row.isActive,
       percentOfGross: row.percentOfGross ?? undefined,
+      defaultAmount: row.defaultAmount != null ? Number(row.defaultAmount) : undefined,
     });
     setModalOpen(true);
   };
@@ -401,7 +411,7 @@ export default function SalaryComponentsPage() {
     },
     {
       key: 'percentOfGross',
-      label: '% of Gross',
+      label: '% of Gross / Default ₹',
       render: (r) =>
         r.type === 'earning' && r.grossTier === 'FIXED' ? (
           <input
@@ -420,6 +430,10 @@ export default function SalaryComponentsPage() {
             className="w-16 rounded border px-1 py-0.5 text-xs"
             style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
           />
+        ) : r.defaultAmount != null && Number(r.defaultAmount) > 0 ? (
+          <span title="Default amount — pre-filled in New Revision, can be changed per employee" style={{ color: 'var(--text-primary)' }}>
+            ₹{Number(r.defaultAmount).toLocaleString('en-IN')}
+          </span>
         ) : (
           <span style={{ color: 'var(--text-muted)' }}>—</span>
         ),

@@ -88,6 +88,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         // allowed on system rows so Basic/HRA/etc. can be mapped for the JV.
         glCode: parsed.data.glCode ?? undefined,
         glName: parsed.data.glName ?? undefined,
+        defaultAmount: parsed.data.defaultAmount,
       },
     });
     const appliesPercentSystem = record.type === 'earning' && record.grossTier === 'FIXED';

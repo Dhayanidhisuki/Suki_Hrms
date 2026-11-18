@@ -832,7 +832,7 @@ function EmployeeCtcComponentsSection({ employeeId, onChange }: { employeeId: st
  * catalog. FormModal only handles flat fields, so the "new revision" form is
  * hand-built here to support adding/removing component rows.
  */
-interface SalaryComponentMeta { id: number; code: string; name: string; type: string; grossTier: string; percentOfGross: number | null; includeInPf: boolean; includeInEsi: boolean }
+interface SalaryComponentMeta { id: number; code: string; name: string; type: string; grossTier: string; percentOfGross: number | null; defaultAmount?: string | number | null; includeInPf: boolean; includeInEsi: boolean }
 
 interface DeductionContext {
   pfApplicable: boolean;
@@ -1090,6 +1090,12 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
         if (meta && meta.grossTier === 'FIXED' && meta.percentOfGross !== null && grossSalary !== '') {
           next = next.map((r, i) => (i === idx ? { ...r, amount: String(round2((Number(grossSalary) * meta.percentOfGross!) / 100)) } : r));
         }
+        // A component with a Default Amount (Masters > Salary Components, e.g.
+        // a Medical Insurance deduction) starts at that amount. It stays an
+        // ordinary editable field, so HR can raise or lower it per employee.
+        if (meta && !(meta.type === 'earning' && meta.grossTier === 'FIXED') && meta.defaultAmount != null && Number(meta.defaultAmount) > 0) {
+          next = next.map((r, i) => (i === idx ? { ...r, amount: String(Number(meta.defaultAmount)) } : r));
+        }
       }
       return next;
     });
@@ -1304,7 +1310,12 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
               const missing = fixedComponents.filter((c) => !present.has(String(c.id)));
               if (missing.length > 0) {
                 setCompRows((rs) => [
-                  ...missing.map((c) => ({ salaryComponentId: String(c.id), amount: '', source: 'fixed' as const })),
+                  ...missing.map((c) => ({
+                    salaryComponentId: String(c.id),
+                    // A Fixed deduction with a Default Amount starts at it; Fixed earnings are filled from Gross × %.
+                    amount: !(c.type === 'earning') && c.defaultAmount != null && Number(c.defaultAmount) > 0 ? String(Number(c.defaultAmount)) : '',
+                    source: 'fixed' as const,
+                  })),
                   ...rs,
                 ]);
               }

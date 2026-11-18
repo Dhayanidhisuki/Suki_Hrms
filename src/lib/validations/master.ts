@@ -511,14 +511,24 @@ export const salaryComponentSchema = z.object({
   // existing rule untouched, null or 0 removes it so the amount is typed per
   // employee; only meaningful for type = 'earning'.
   percentOfGross: optionalNumber(z.coerce.number().min(0).max(100)),
+  // Suggested monthly amount for components typed per employee (deductions,
+  // Additional earnings). New Revision pre-fills it; HR can change it for each
+  // employee. Blank clears it. Ignored for Fixed earnings (they use the %).
+  defaultAmount: optionalNumber(z.coerce.number().min(0).max(9999999999)),
 });
 
 // A NON_PAYROLL component must never be touched by payroll — force every
 // payroll-facing flag off regardless of what was submitted, so it can't be
 // wired into Gross/PF/ESI/Gratuity by accident via the flag checkboxes.
-export function normalizeSalaryComponentFlags<T extends { grossTier?: string; includeInGross?: boolean; includeInPf?: boolean; includeInEsi?: boolean; includeInGratuity?: boolean }>(data: T): T {
-  if (data.grossTier !== 'NON_PAYROLL') return data;
-  return { ...data, includeInGross: false, includeInPf: false, includeInEsi: false, includeInGratuity: false };
+// A Fixed earning takes its amount from % of Gross, so it never keeps a
+// default amount.
+export function normalizeSalaryComponentFlags<T extends { type?: string; grossTier?: string; includeInGross?: boolean; includeInPf?: boolean; includeInEsi?: boolean; includeInGratuity?: boolean; defaultAmount?: number | null }>(data: T): T {
+  let out = data;
+  if (out.type === 'earning' && out.grossTier === 'FIXED' && out.defaultAmount != null) {
+    out = { ...out, defaultAmount: null };
+  }
+  if (out.grossTier !== 'NON_PAYROLL') return out;
+  return { ...out, includeInGross: false, includeInPf: false, includeInEsi: false, includeInGratuity: false };
 }
 
 // ─── Slab overlap validation (app-layer, Q5) ─────────────────────────────────
