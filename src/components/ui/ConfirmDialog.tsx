@@ -47,9 +47,16 @@ export default function ConfirmDialog({
           <h2 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
             {title}
           </h2>
-          <p className="mt-2 text-sm" style={{ color: 'var(--text-muted)' }}>
-            {message}
-          </p>
+          {/* A rich message (lists, inputs) can hold block elements, which a <p> may not. */}
+          {typeof message === 'string' ? (
+            <p className="mt-2 text-sm" style={{ color: 'var(--text-muted)' }}>
+              {message}
+            </p>
+          ) : (
+            <div className="mt-2 text-sm" style={{ color: 'var(--text-muted)' }}>
+              {message}
+            </div>
+          )}
         </div>
         <div
           className="flex justify-end gap-2 border-t px-5 py-3"
