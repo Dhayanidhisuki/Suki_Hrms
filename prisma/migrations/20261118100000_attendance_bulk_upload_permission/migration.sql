@@ -13,10 +13,10 @@ IF NOT EXISTS (SELECT 1 FROM [dbo].[Permission] WHERE [code] = 'workforce.attend
             'Bulk upload attendance from Excel (Daily / Monthly Attendance)', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 
 INSERT INTO [dbo].[RolePermission] ([roleId], [permissionId], [createdAt])
-SELECT rp.[roleId], bulk.[id], CURRENT_TIMESTAMP
+SELECT rp.[roleId], bp.[id], CURRENT_TIMESTAMP
 FROM [dbo].[RolePermission] rp
 JOIN [dbo].[Permission] edit ON edit.[id] = rp.[permissionId] AND edit.[code] = 'workforce.attendance.edit'
-CROSS JOIN (SELECT [id] FROM [dbo].[Permission] WHERE [code] = 'workforce.attendance.bulkupload') bulk
+CROSS JOIN (SELECT [id] FROM [dbo].[Permission] WHERE [code] = 'workforce.attendance.bulkupload') bp
 WHERE NOT EXISTS (
-    SELECT 1 FROM [dbo].[RolePermission] x WHERE x.[roleId] = rp.[roleId] AND x.[permissionId] = bulk.[id]
+    SELECT 1 FROM [dbo].[RolePermission] x WHERE x.[roleId] = rp.[roleId] AND x.[permissionId] = bp.[id]
 );
