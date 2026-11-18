@@ -76,6 +76,8 @@ export async function GET(request: NextRequest) {
         unit: { select: { code: true } },
       },
     });
+    const me = await prisma.employee.findUnique({ where: { id: ownEmployeeId }, select: { employeeCode: true } });
+    if (me?.employeeCode) myScopeCodes.EMPLOYEE = me.employeeCode;
     if (jobInfo) {
       if (jobInfo.department?.code) myScopeCodes.DEPARTMENT = jobInfo.department.code;
       if (jobInfo.subDepartment?.code) myScopeCodes.SUB_DEPARTMENT = jobInfo.subDepartment.code;

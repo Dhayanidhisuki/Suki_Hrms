@@ -33,6 +33,8 @@ export async function POST(request: NextRequest) {
       month,
       employee: { companyId: scope.companyId, deletedAt: null },
       ...(employeeIdFilter ? { employeeId: employeeIdFilter } : {}),
+      // Already pushed to Salary Processing: verification is part of that hand-off.
+      status: { not: 'READY_FOR_PAYROLL' },
     },
     data: { verifiedAt: null, verifiedByUserId: null },
   });

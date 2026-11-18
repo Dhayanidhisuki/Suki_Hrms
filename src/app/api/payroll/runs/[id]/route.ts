@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { summariseBatch } from '@/lib/payroll/payStage';
 
 export async function GET(
   request: NextRequest,
@@ -25,15 +26,18 @@ export async function GET(
       lines: {
         include: {
           employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
+          batch: { select: { batchNo: true } },
           components: { include: { salaryComponent: { select: { id: true, code: true, name: true, type: true } } } },
         },
         orderBy: { employeeId: 'asc' },
       },
+      batches: { orderBy: { batchNo: 'asc' }, include: { lines: { select: { status: true, payStatus: true, netSalary: true, circulatedAt: true } } } },
     },
   });
   if (!run) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 
-  return NextResponse.json(run);
+  // Batches as the page shows them (counts per payment status), not their raw lines.
+  return NextResponse.json({ ...run, batches: run.batches.map(summariseBatch) });
 }

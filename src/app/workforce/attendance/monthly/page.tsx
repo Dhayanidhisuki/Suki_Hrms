@@ -10,8 +10,9 @@
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Search, ShieldCheck, TriangleAlert, Users } from 'lucide-react';
-import { FormModal, PersonPhoto, KPICard, OverlayModal, useToast, type FieldDef, PageHeader, Button, PreviewButton, SearchableSelect, Checkbox, EmptyState, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
+import { ConfirmDialog, FormModal, PersonPhoto, KPICard, OverlayModal, useToast, type FieldDef, PageHeader, Button, PreviewButton, SearchableSelect, Checkbox, EmptyState, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { dayStatus, type DayStatusBucket } from '@/lib/attendanceDayStatus';
@@ -278,6 +279,8 @@ export default function MonthlyAttendancePage() {
   const [verifyingId, setVerifyingId] = useState<number | null>(null);
   const [finaliseOpen, setFinaliseOpen] = useState(false);
   const [reopenModalOpen, setReopenModalOpen] = useState(false);
+  const [pushOpen, setPushOpen] = useState(false);
+  const router = useRouter();
 
   const numDays = daysInMonth(year, month);
   const dayList = useMemo(() => Array.from({ length: numDays }, (_, i) => i + 1), [numDays]);
@@ -484,6 +487,35 @@ export default function MonthlyAttendancePage() {
       }),
     );
   const reopenInfo = data.find((e) => e.summary?.reopenedAt)?.summary ?? null;
+
+  // ── Push to Salary Processing (after the month is frozen) ──────────────
+  // Only verified employees go; unverified ones stay frozen and can be pushed
+  // later, once verified, with the same button.
+  const push = useMemo(() => ({
+    ready: data.filter((e) => e.summary?.status === 'FROZEN' && e.summary.verifiedAt).length,
+    notVerified: data.filter((e) => e.summary?.status === 'FROZEN' && !e.summary.verifiedAt).length,
+    pushed: data.filter((e) => e.summary?.status === 'READY_FOR_PAYROLL').length,
+  }), [data]);
+  const salaryProcessingUrl = `/payroll/processing/salary?year=${year}&month=${month}`;
+  const pushToPayroll = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch('/api/workforce/attendance/monthly/push-to-payroll', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ year, month }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Could not push to Salary Processing');
+      toast.success(json.message ?? 'Pushed to Salary Processing');
+      setPushOpen(false);
+      router.push(salaryProcessingUrl);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not push to Salary Processing');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const runAction = async (url: string, body: Record<string, unknown>, successMsg: string) => {
     setBusy(true);
@@ -743,6 +775,21 @@ export default function MonthlyAttendancePage() {
             {locked && (
               <Button disabled={busy} onClick={() => setReopenModalOpen(true)}>
                 Reopen month
+              </Button>
+            )}
+            {locked && push.ready > 0 && (
+              <Button
+                variant="primary"
+                disabled={busy || loading}
+                onClick={() => setPushOpen(true)}
+                title="Send the verified employees' attendance to Salary Processing"
+              >
+                Push to Salary Processing ({push.ready})
+              </Button>
+            )}
+            {push.pushed > 0 && (
+              <Button variant={push.ready > 0 ? undefined : 'primary'} onClick={() => router.push(salaryProcessingUrl)} title={`${push.pushed} employee(s) already pushed`}>
+                Open Salary Processing
               </Button>
             )}
           </div>
@@ -1070,9 +1117,13 @@ export default function MonthlyAttendancePage() {
                         <button
                           type="button"
                           onClick={() => toggleEmployeeVerified(emp)}
-                          disabled={locked || !emp.summary || verifyingId === emp.employeeId}
+                          // Verifying stays open on a frozen month, so a late employee can still be verified and pushed;
+                          // once pushed to Salary Processing it is fixed.
+                          disabled={(locked && emp.summary?.status !== 'FROZEN') || !emp.summary || verifyingId === emp.employeeId}
                           title={
-                            !emp.summary
+                            emp.summary?.status === 'READY_FOR_PAYROLL'
+                              ? 'Pushed to Salary Processing'
+                              : !emp.summary
                               ? 'No monthly summary yet — finalise the month first'
                               : verified
                                 ? `Verified by ${emp.summary?.verifiedByName ?? 'unknown'}, ${new Date(emp.summary!.verifiedAt!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} — click to unverify`
@@ -1219,6 +1270,27 @@ export default function MonthlyAttendancePage() {
         </div>
       </OverlayModal>
 
+      <ConfirmDialog
+        isOpen={pushOpen}
+        title={`Push ${monthLabel} to Salary Processing`}
+        tone="primary"
+        confirmLabel={busy ? 'Pushing…' : `Push ${push.ready} verified`}
+        onClose={() => { if (!busy) setPushOpen(false); }}
+        onConfirm={() => void pushToPayroll()}
+        message={
+          <div className="space-y-2 text-sm" style={{ color: 'var(--text-primary)' }}>
+            <p>
+              <strong>{push.ready}</strong> verified employee{push.ready === 1 ? '' : 's'} will go to Salary Processing, and payroll for {monthLabel} is calculated from their attendance.
+            </p>
+            {push.notVerified > 0 && (
+              <p style={{ color: 'var(--color-warning)' }}>
+                {push.notVerified} employee{push.notVerified === 1 ? ' is' : 's are'} not verified and will be left out (held in payroll). Verify them later and push again.
+              </p>
+            )}
+            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Salary Processing opens next.</p>
+          </div>
+        }
+      />
       <FormModal
         title={`Reopen ${monthLabel}`}
         fields={reopenFields}

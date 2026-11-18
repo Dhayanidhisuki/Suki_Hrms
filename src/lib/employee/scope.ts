@@ -198,7 +198,10 @@ export async function visibleEmployeeWhere(
   return { OR: fragments };
 }
 
-export type AnnouncementAudienceScopeType = 'DEPARTMENT' | 'SUB_DEPARTMENT' | 'DESIGNATION' | 'EMPLOYEE_TYPE' | 'UNIT';
+// EMPLOYEE = named employees by employeeCode — used by the system for the
+// payroll "salary credited" notice (src/lib/payroll/payFlow.ts), not offered
+// in the HR announcement form.
+export type AnnouncementAudienceScopeType = 'DEPARTMENT' | 'SUB_DEPARTMENT' | 'DESIGNATION' | 'EMPLOYEE_TYPE' | 'UNIT' | 'EMPLOYEE';
 
 /**
  * Prisma `where` fragment for `Employee`, restricting to an Announcement's
@@ -224,6 +227,8 @@ export function announcementAudienceEmployeeWhere(
       return { jobInfos: { some: { effectiveTo: null, employeeType: { code: { in: values } } } } };
     case 'UNIT':
       return { jobInfos: { some: { effectiveTo: null, unit: { code: { in: values } } } } };
+    case 'EMPLOYEE':
+      return { employeeCode: { in: values } };
     default:
       return null;
   }

@@ -71,6 +71,9 @@ export async function PATCH(
   if (line.payrollRun.status === 'LOCKED' || line.payrollRun.status === 'POSTED') {
     return NextResponse.json({ error: `Run is ${line.payrollRun.status} — cannot edit` }, { status: 409 });
   }
+  if (line.status === 'PROCESSED' && line.batchId) {
+    return NextResponse.json({ error: 'This employee is already processed and sent to Reports — the line can no longer be edited.' }, { status: 409 });
+  }
 
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== 'object') {
@@ -133,6 +136,9 @@ export async function DELETE(
   if (!line) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (line.payrollRun.status === 'LOCKED' || line.payrollRun.status === 'POSTED') {
     return NextResponse.json({ error: `Run is ${line.payrollRun.status} — cannot delete` }, { status: 409 });
+  }
+  if (line.status === 'PROCESSED' && line.batchId) {
+    return NextResponse.json({ error: 'This employee is already processed and sent to Reports — it cannot be removed from the run.' }, { status: 409 });
   }
 
   // Delete components first (cascade may not be set in Prisma schema)

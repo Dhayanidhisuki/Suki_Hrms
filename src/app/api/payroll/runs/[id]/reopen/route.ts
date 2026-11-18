@@ -29,6 +29,17 @@ export async function POST(
     return NextResponse.json({ error: `Cannot reopen a run that is ${run.status}` }, { status: 409 });
   }
 
+  // Once employees are processed into a batch (sent to Reports / paid) the
+  // run cannot go back to Calculated — a recalculation would no longer match
+  // what finance is paying.
+  const batches = await prisma.payrollBatch.count({ where: { payrollRunId: runId } });
+  if (batches > 0) {
+    return NextResponse.json(
+      { error: `Cannot reopen: ${batches} batch(es) of this run are already processed and sent to Reports. Held employees can still be released and processed in a new batch.` },
+      { status: 409 },
+    );
+  }
+
   const updated = await prisma.payrollRun.update({
     where: { id: runId },
     data: { status: 'CALCULATED', approvedAt: null, approvedByUserId: null },

@@ -304,6 +304,7 @@ model Company {
   roles                      Role[]
   users                      User[]
   payrollRuns                PayrollRun[]
+  payrollBatches             PayrollBatch[]
   salaryRevisionRequests     SalaryRevisionRequest[]
   salaryArrears              SalaryArrear[]
   bonusRecords               BonusRecord[]
@@ -3794,11 +3795,18 @@ model PayrollRun {
   postedAt          DateTime?
   postedByUserId    Int?
 
+  // Set when the month came through Monthly Attendance > Push to Salary
+  // Processing (2026-11-18 flow). Such a run's payslips stay hidden in ESS
+  // until HR circulates them (PayrollLine.circulatedAt). False on every older
+  // run, so months paid before the flow existed keep their payslips visible.
+  payslipOnCirculate Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   company              Company        @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   lines                PayrollLine[]
+  batches              PayrollBatch[]
   // Arrears applied into this run as ad-hoc PayrollLineComponent rows —
   // see SalaryArrear.appliedPayrollRunId.
   appliedArrears       SalaryArrear[]
@@ -3862,10 +3870,30 @@ model PayrollLine {
   esiApplicable Boolean @default(false)
   ptApplicable  Boolean @default(false)
 
-  // OK | HOLD — per-employee exception flag, distinct from the run's own
-  // status (e.g. attendance not finalized for this employee yet).
-  status     String  @default("OK") @db.NVarChar(20)
-  holdReason String? @db.NVarChar(500)
+  // OK | HOLD | PROCESSED — per-employee flag, distinct from the run's own
+  // status. OK = calculated, pending. HOLD = held (attendance not ready, or HR
+  // held it: holdByUserId set — a recalculation keeps an HR hold). PROCESSED =
+  // HR processed it into a batch sent to Reports (batchId, payStatus).
+  status       String  @default("OK") @db.NVarChar(20)
+  holdReason   String? @db.NVarChar(500)
+  holdByUserId Int?
+
+  // Salary credit, per employee, once the line is in a batch (2026-11-18):
+  // IN_PROGRESS (sent to Reports, not paid) | HOLD (finance held the payment,
+  // payHoldReason) | CREDITED. Finance sets it from Reports, HR from Salary
+  // Processing — one column, so both pages always agree. Null on lines
+  // processed before batches existed (they count as credited).
+  batchId          Int?
+  payStatus        String?   @db.NVarChar(20)
+  payHoldReason    String?   @db.NVarChar(500)
+  creditedAt       DateTime?
+  creditedByUserId Int?
+  paymentRef       String?   @db.NVarChar(100)
+  // Circulate: payslip released to ESS + announcement + payslip mail.
+  circulatedAt       DateTime?
+  circulatedByUserId Int?
+  payslipMailedAt    DateTime?
+  payslipMailError   String?   @db.NVarChar(500)
 
   // What the payslip prints that the masters keep no history of, captured when
   // the run is approved and again when it is locked (src/lib/payroll/payslip-facts.ts),
@@ -3884,11 +3912,35 @@ model PayrollLine {
 
   payrollRun PayrollRun             @relation(fields: [payrollRunId], references: [id])
   employee   Employee               @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  batch      PayrollBatch?          @relation(fields: [batchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   components PayrollLineComponent[]
 
   @@unique([payrollRunId, employeeId])
   @@index([employeeId])
+  @@index([batchId])
   @@map("PayrollLine")
+}
+
+/// One "Process" click on Salary Processing: the employees HR released for
+/// payment together, sent to Reports for finance to credit. Batch 1 is the
+/// first lot; employees held then and processed later make Batch 2, and so
+/// on. Its status is worked out from its lines (In Progress until every line
+/// is Credited).
+model PayrollBatch {
+  id              Int      @id @default(autoincrement())
+  companyId       Int
+  payrollRunId    Int
+  batchNo         Int
+  createdAt       DateTime @default(now())
+  createdByUserId Int?
+
+  company    Company       @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payrollRun PayrollRun    @relation(fields: [payrollRunId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  lines      PayrollLine[]
+
+  @@unique([payrollRunId, batchNo])
+  @@index([companyId])
+  @@map("PayrollBatch")
 }
 
 // Itemization for the payslip — both the LOP-adjusted recurring components

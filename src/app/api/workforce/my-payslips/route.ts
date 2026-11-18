@@ -46,13 +46,16 @@ export async function GET(request: NextRequest) {
       id: true,
       netSalary: true,
       status: true,
-      payrollRun: { select: { id: true, year: true, month: true, status: true, updatedAt: true } },
+      circulatedAt: true,
+      payrollRun: { select: { id: true, year: true, month: true, status: true, updatedAt: true, payslipOnCirculate: true } },
     },
     orderBy: [{ payrollRun: { year: 'desc' } }, { payrollRun: { month: 'desc' } }],
   });
 
   const data = lines.map((l) => {
-    const published = PUBLISHED_STATUSES.includes(l.payrollRun.status);
+    // A run pushed from Monthly Attendance shows the payslip only once HR
+    // circulated it (after the salary was credited) — 2026-11-18.
+    const published = PUBLISHED_STATUSES.includes(l.payrollRun.status) && (!l.payrollRun.payslipOnCirculate || l.circulatedAt !== null);
     return {
       id: l.id,
       status: l.status,
@@ -65,7 +68,7 @@ export async function GET(request: NextRequest) {
       // Processing state, not the raw run status — an employee has no use for
       // the difference between CALCULATED and VALIDATED.
       payrollStatus: published ? 'PUBLISHED' : 'PROCESSING',
-      processedOn: l.payrollRun.updatedAt,
+      processedOn: l.circulatedAt ?? l.payrollRun.updatedAt,
       payslipAvailable: published,
       netSalary: published ? l.netSalary : null,
     };

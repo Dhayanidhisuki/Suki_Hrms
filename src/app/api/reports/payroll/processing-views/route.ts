@@ -24,6 +24,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { empId } from '@/lib/employeeId';
+import { payStage, summariseBatch } from '@/lib/payroll/payStage';
 
 const num = (v: unknown) => Number(v ?? 0);
 
@@ -44,7 +45,7 @@ export async function GET(request: NextRequest) {
   const run =
     (await prisma.payrollRun.findFirst({ where: { companyId: scope.companyId, year, month, status: { not: 'DRAFT' } }, orderBy: { id: 'desc' } })) ??
     (await prisma.payrollRun.findFirst({ where: { companyId: scope.companyId, year, month } }));
-  if (!run) return NextResponse.json({ run: null, rows: [], heads: { salary: [], benefits: [], deductions: [] } });
+  if (!run) return NextResponse.json({ run: null, rows: [], batches: [], heads: { salary: [], benefits: [], deductions: [] } });
 
   // Pay heads the company set up as benefits (Masters > Benefit Rates). They
   // are benefits on these reports whether payroll paid them inside Gross or
@@ -58,6 +59,7 @@ export async function GET(request: NextRequest) {
   const lines = await prisma.payrollLine.findMany({
     where: { payrollRunId: run.id },
     include: {
+      batch: { select: { batchNo: true } },
       employee: {
         select: {
           id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, middleName: true, lastName: true,
@@ -107,6 +109,13 @@ export async function GET(request: NextRequest) {
       category: job?.category?.name ?? null,
       status: l.status,
       holdReason: l.holdReason,
+      // Payment side (2026-11-18): batch, credit status, circulation.
+      stage: payStage(l),
+      batchNo: l.batch?.batchNo ?? null,
+      payHoldReason: l.payHoldReason,
+      creditedAt: l.creditedAt,
+      paymentRef: l.paymentRef,
+      circulatedAt: l.circulatedAt,
       totalWorkingDays: l.totalWorkingDays,
       payableDays: num(l.payableDays),
       lopDays: l.lopDays,
@@ -139,8 +148,15 @@ export async function GET(request: NextRequest) {
   rows.sort((a, b) => a.employeeCode.localeCompare(b.employeeCode, undefined, { numeric: true }));
   const order = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k]) => k);
 
+  const batches = await prisma.payrollBatch.findMany({
+    where: { payrollRunId: run.id },
+    orderBy: { batchNo: 'asc' },
+    include: { lines: { select: { status: true, payStatus: true, netSalary: true, circulatedAt: true } } },
+  });
+
   return NextResponse.json({
     run: { id: run.id, year: run.year, month: run.month, status: run.status },
+    batches: batches.map(summariseBatch),
     rows,
     heads: { salary: order(seen.salary), benefits: order(seen.benefits), deductions: order(seen.deductions) },
   });

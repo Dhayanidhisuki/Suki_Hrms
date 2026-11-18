@@ -30,10 +30,13 @@ export async function POST(
     return NextResponse.json({ error: 'Calculate the run before approving it' }, { status: 400 });
   }
 
-  const holdCount = await prisma.payrollLine.count({ where: { payrollRunId: runId, status: 'HOLD' } });
-  if (holdCount > 0) {
+  // Held employees no longer block approval (2026-11-18): HR processes the
+  // rest now and the held ones in a later batch. A run with nobody payable is
+  // still refused — approving it would only lock in zero figures.
+  const okCount = await prisma.payrollLine.count({ where: { payrollRunId: runId, status: 'OK' } });
+  if (okCount === 0) {
     return NextResponse.json(
-      { error: `Cannot approve: ${holdCount} employee line(s) are on HOLD. Resolve them (e.g. finalize attendance, fix the underlying issue) and recalculate before approving.` },
+      { error: 'Cannot approve: no employee is ready to pay — every line is on hold. Resolve the hold reasons (e.g. verify attendance) and recalculate first.' },
       { status: 409 }
     );
   }

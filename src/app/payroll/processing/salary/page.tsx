@@ -11,6 +11,14 @@
  * multi-select with bulk status change (OK / HOLD with comments), inline
  * editable money columns, delete employee from run, add individual employee,
  * summary dialog showing Completed / On Hold / Pending breakdown.
+ *
+ * Pay flow (2026-11-18): Monthly Attendance pushes verified employees here
+ * (?year=&month=). Auto Payroll calculates + approves even with employees on
+ * hold; "Process" sends the selected Pending employees to Reports as the next
+ * batch (In Progress). Finance — or HR here — sets each one In Progress /
+ * Payment Hold / Credited (same column as Reports). Credited employees can be
+ * circulated: payslip in ESS + announcement + payslip mail. Statuses:
+ * src/lib/payroll/payStage.ts.
  */
 
 'use client';
@@ -24,6 +32,7 @@ import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 import PayrollDetailDialog from '@/components/payroll/PayrollDetailDialog';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { PAY_STAGE_LABEL, PAY_STAGE_TONE, countStages, payStage, type BatchSummary, type PayStage } from '@/lib/payroll/payStage';
 
 interface LineComponent {
   id: number;
@@ -53,6 +62,16 @@ interface PayrollLine {
   netSalary: string;
   status: string;
   holdReason: string | null;
+  holdByUserId: number | null;
+  batchId: number | null;
+  batch: { batchNo: number } | null;
+  payStatus: string | null;
+  payHoldReason: string | null;
+  creditedAt: string | null;
+  paymentRef: string | null;
+  circulatedAt: string | null;
+  payslipMailedAt: string | null;
+  payslipMailError: string | null;
   employee: { id: number; oldEmployeeCode: string | null; employeeCode?: string; firstName: string; lastName: string };
   components: LineComponent[];
 }
@@ -65,6 +84,7 @@ interface PayrollRun {
   month: number;
   status: RunStatus;
   lines: PayrollLine[];
+  batches: BatchSummary[];
 }
 
 interface RunSummary {
@@ -100,11 +120,12 @@ const fmt = (v: string | number | null | undefined) => inr.format(Number(v ?? 0)
 const monthName = (m: number) => new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' });
 
 // ── Inline editable money cell ──────────────────────────────────────
-// PayrollLine.status: OK (calculated, not yet processed — shown as "Pending"), HOLD, PROCESSED.
-const LINE_STATUSES = ['OK', 'HOLD', 'PROCESSED'];
-const LINE_LABELS = { ok: 'Pending', hold: 'On Hold', processed: 'Processed' };
-const LINE_TONES = { ok: 'default', processed: 'success' } as const;
-const getLineStatus = (l: PayrollLine) => l.status;
+// One status per employee, the same as Reports shows (src/lib/payroll/payStage.ts).
+const LINE_STATUSES: PayStage[] = ['PENDING', 'HOLD', 'IN_PROGRESS', 'PAY_HOLD', 'CREDITED'];
+const LINE_LABELS = { pending: 'Pending', hold: 'On Hold', in_progress: 'In Progress', pay_hold: 'Payment Hold', credited: 'Credited' };
+const LINE_TONES = { pending: 'default', hold: 'danger', in_progress: 'warning', pay_hold: 'danger', credited: 'success' } as const;
+const getLineStatus = (l: PayrollLine) => payStage(l);
+const PAYABLE_RUN: RunStatus[] = ['APPROVED', 'LOCKED', 'POSTED'];
 const HOLD_REASON_DEF: FilterDef<PayrollLine> = { key: 'holdReason', label: 'Hold Reasons', width: 'w-52', get: (l) => (l.status === 'HOLD' ? l.holdReason : null) };
 
 function EditableCell({
@@ -193,6 +214,13 @@ export default function PayrollSalaryPage() {
   // On-hold dialog
   const [holdDialogOpen, setHoldDialogOpen] = useState(false);
   const [holdReason, setHoldReason] = useState('');
+  // 'hr' = hold before processing; 'pay' = payment hold inside a batch.
+  const [holdMode, setHoldMode] = useState<'hr' | 'pay'>('hr');
+
+  // Credited dialog
+  const [creditOpen, setCreditOpen] = useState(false);
+  const [paymentDate, setPaymentDate] = useState('');
+  const [reference, setReference] = useState('');
 
   // Summary dialog
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -237,6 +265,19 @@ export default function PayrollSalaryPage() {
       if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [year, month, toast]);
+
+  // Opened from Monthly Attendance > Push to Salary Processing: ?year=&month=.
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const y = Number(sp.get('year'));
+    const m = Number(sp.get('month'));
+    if (Number.isInteger(y) && y > 2000 && Number.isInteger(m) && m >= 1 && m <= 12) {
+      void Promise.resolve().then(() => {
+        setYear(y);
+        setMonth(m);
+      });
+    }
+  }, []);
 
   useEffect(() => {
     fetchRun();
@@ -301,27 +342,30 @@ export default function PayrollSalaryPage() {
     }
   };
 
-  // ── Bulk status change ─────────────────────────────────────────────
-  const handleBulkStatus = async (status: 'OK' | 'HOLD' | 'PROCESSED', reason?: string) => {
-    if (!run || visibleSelected.length === 0) return;
+  // ── Pay flow: process → credit status → circulate ─────────────────
+  const postJson = async (url: string, body: Record<string, unknown>, fallback: string) => {
     setBusy(true);
     try {
-      const res = await fetch(`/api/payroll/runs/${run.id}/lines/bulk-status`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lineIds: visibleSelected, status, holdReason: reason }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? 'Bulk update failed');
-      toast.success(json.message ?? 'Updated');
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? fallback);
+      toast.success(json.message ?? 'Done');
       setSelectedIds(new Set());
       await fetchRun();
+      return true;
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      toast.error(err instanceof Error ? err.message : fallback);
+      return false;
     } finally {
       setBusy(false);
     }
   };
+  const processLines = (lineIds: number[]) =>
+    run && postJson(`/api/payroll/runs/${run.id}/batches`, { lineIds }, 'Could not process the employees');
+  const setPay = (lineIds: number[], payStatus: 'IN_PROGRESS' | 'HOLD' | 'CREDITED', extra: Record<string, unknown> = {}) =>
+    run && postJson(`/api/payroll/runs/${run.id}/lines/pay-status`, { lineIds, payStatus, from: 'salary-processing', ...extra }, 'Could not change the payment status');
+  const circulateLines = (lineIds?: number[]) =>
+    run && postJson(`/api/payroll/runs/${run.id}/circulate`, lineIds ? { lineIds } : {}, 'Could not circulate');
 
   // ── Delete line ────────────────────────────────────────────────────
   const handleDeleteLine = async (line: PayrollLine) => {
@@ -398,11 +442,14 @@ export default function PayrollSalaryPage() {
   const lines = useMemo(() => run?.lines ?? [], [run]);
   const totals = useMemo(() => {
     const sum = (k: keyof PayrollLine) => lines.reduce((acc, l) => acc + Number(l[k] ?? 0), 0);
+    const c = countStages(lines);
     return {
       employees: lines.length,
-      hold: lines.filter((l) => l.status === 'HOLD').length,
-      processed: lines.filter((l) => l.status === 'PROCESSED').length,
-      pending: lines.filter((l) => l.status === 'OK').length,
+      stages: c,
+      hold: c.HOLD,
+      processed: c.IN_PROGRESS + c.PAY_HOLD + c.CREDITED,
+      pending: c.PENDING,
+      toCirculate: lines.filter((l) => payStage(l) === 'CREDITED' && l.payStatus === 'CREDITED' && !l.circulatedAt).length,
       gross: sum('grossEarnings'),
       ot: sum('otAmount'),
       deductions: sum('pfEmployee') + sum('esiEmployee') + sum('professionalTax') + sum('tds') + sum('otherDeductionsTotal'),
@@ -426,6 +473,16 @@ export default function PayrollSalaryPage() {
   const filteredLines = f.filtered;
   // Bulk actions act only on selected rows that are still visible (search, tab and dropdowns can hide selected rows).
   const visibleSelected = filteredLines.filter((l) => selectedIds.has(l.id)).map((l) => l.id);
+  // What each bulk button acts on: the selected rows in the status it applies to.
+  const selLines = filteredLines.filter((l) => selectedIds.has(l.id));
+  const sel = {
+    pending: selLines.filter((l) => payStage(l) === 'PENDING').map((l) => l.id),
+    hold: selLines.filter((l) => payStage(l) === 'HOLD').map((l) => l.id),
+    inBatch: selLines.filter((l) => l.payStatus === 'IN_PROGRESS' || l.payStatus === 'HOLD').map((l) => l.id),
+    payHold: selLines.filter((l) => l.payStatus === 'HOLD').map((l) => l.id),
+    notInProgress: selLines.filter((l) => (l.payStatus === 'HOLD' || l.payStatus === 'CREDITED') && !l.circulatedAt).map((l) => l.id),
+    toCirculate: selLines.filter((l) => l.payStatus === 'CREDITED' && !l.circulatedAt).map((l) => l.id),
+  };
 
   const stepperSteps = useMemo(() => {
     if (!run) return [];
@@ -440,6 +497,8 @@ export default function PayrollSalaryPage() {
 
   const canEdit = run && (run.status === 'DRAFT' || run.status === 'CALCULATED');
   const canAutoPayroll = run && run.status !== 'LOCKED' && run.status !== 'POSTED';
+  const payable = !!run && PAYABLE_RUN.includes(run.status);
+  const holdable = !!run && run.status !== 'LOCKED' && run.status !== 'POSTED';
 
   const totalDeductions = (r: PayrollLine) =>
     Number(r.pfEmployee) + Number(r.esiEmployee) + Number(r.professionalTax) + Number(r.tds) + Number(r.otherDeductionsTotal);
@@ -541,9 +600,25 @@ export default function PayrollSalaryPage() {
       key: 'status',
       label: 'Status',
       render: (r) => {
-        if (r.status === 'HOLD') return <StatusBadge tone="danger" dot title={r.holdReason ?? undefined}>HOLD</StatusBadge>;
-        if (r.status === 'PROCESSED') return <StatusBadge tone="success" dot>PROCESSED</StatusBadge>;
-        return <StatusBadge tone="info" dot>Pending</StatusBadge>;
+        const st = payStage(r);
+        const tip =
+          st === 'HOLD' ? r.holdReason ?? undefined
+          : st === 'PAY_HOLD' ? r.payHoldReason ?? undefined
+          : st === 'CREDITED' && r.creditedAt ? `Credited ${new Date(r.creditedAt).toLocaleDateString('en-GB')}${r.paymentRef ? ` · ref ${r.paymentRef}` : ''}`
+          : undefined;
+        const mail = r.circulatedAt
+          ? r.payslipMailError ? `Mail failed: ${r.payslipMailError}` : r.payslipMailedAt ? 'Payslip mailed' : 'Payslip released in ESS'
+          : null;
+        return (
+          <div className="flex flex-col items-start gap-0.5">
+            <StatusBadge tone={PAY_STAGE_TONE[st]} dot title={tip}>{PAY_STAGE_LABEL[st]}</StatusBadge>
+            {(r.batch || r.circulatedAt) && (
+              <span className="text-[11px]" style={{ color: r.payslipMailError ? 'var(--color-danger)' : 'var(--text-secondary)' }} title={mail ?? undefined}>
+                {r.batch ? `Batch ${r.batch.batchNo}` : ''}{r.batch && r.circulatedAt ? ' · ' : ''}{r.circulatedAt ? 'Circulated' : ''}
+              </span>
+            )}
+          </div>
+        );
       },
     },
     {
@@ -679,13 +754,40 @@ export default function PayrollSalaryPage() {
                   <span className="mx-1 h-5 w-px" style={{ backgroundColor: 'var(--border-main)' }} aria-hidden />
                   <Button variant="success" size="sm" loading={busy} onClick={() => setConfirm({
                     title: 'Run Auto Payroll',
-                    message: `Generate payroll lines for every eligible employee in the ${monthName(run.month)} ${run.year} run — calculates and approves in one step. Employees stay Pending until the salary is credited: finance marks them Processed from Reports > Payroll > Overall, or use Mark Processed here.`,
+                    message: `Calculate every employee in the ${monthName(run.month)} ${run.year} run from attendance and approve it. Employees on hold stay held. Then select the employees to pay — or Process all pending — to send them to Reports as a batch.`,
                     confirmLabel: 'Run Auto Payroll',
                     run: handleAutoPayroll,
                   })}>
                     Auto Payroll
                   </Button>
                 </>
+              )}
+
+              {/* Pay flow: process the rest, circulate the credited */}
+              {payable && totals.pending > 0 && (
+                <Button variant="primary" size="sm" disabled={busy} onClick={() => setConfirm({
+                  title: 'Process all pending employees',
+                  message: `Process all ${totals.pending} Pending employee(s) as the next batch and send them to Reports? They show In Progress until the salary is credited. Employees on hold are not included.`,
+                  confirmLabel: `Process ${totals.pending}`,
+                  run: () => void processLines(lines.filter((l) => l.status === 'OK').map((l) => l.id)),
+                })}>
+                  Process all pending ({totals.pending})
+                </Button>
+              )}
+              {totals.toCirculate > 0 && (
+                <Button variant="success" size="sm" disabled={busy} onClick={() => setConfirm({
+                  title: 'Circulate payslips',
+                  message: `Circulate to all ${totals.toCirculate} Credited employee(s)? Their payslip opens in the employee portal with an announcement, and — if mail is set up — each gets the payslip PDF by mail. Only Credited employees are included.`,
+                  confirmLabel: `Circulate ${totals.toCirculate}`,
+                  run: () => void circulateLines(),
+                })}>
+                  Circulate / Announce ({totals.toCirculate})
+                </Button>
+              )}
+              {run.batches?.length > 0 && (
+                <Link href={`/reports/payroll/overall?year=${run.year}&month=${run.month}`} className="inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:brightness-95" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }}>
+                  View in Reports
+                </Link>
               )}
 
               {/* Summary button */}
@@ -730,31 +832,67 @@ export default function PayrollSalaryPage() {
               )}
             </div>
 
-            {/* Bulk actions for selected rows */}
-            {visibleSelected.length > 0 && canEdit && (
+            {/* Bulk actions for selected rows — each button acts on the selected employees it applies to */}
+            {visibleSelected.length > 0 && run.status !== 'POSTED' && (
               <div className="flex flex-wrap items-center gap-2 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
                 <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                   {visibleSelected.length} selected:
                 </span>
-                <Button size="sm" disabled={busy} onClick={() => setConfirm({
-                  title: 'Mark Complete',
-                  message: `Mark ${visibleSelected.length} selected employee line(s) Complete?`,
-                  confirmLabel: 'Mark Complete',
-                  run: () => handleBulkStatus('OK'),
-                })}>
-                  Mark Complete
-                </Button>
-                <Button size="sm" variant="danger" disabled={busy} onClick={() => { setHoldReason(''); setHoldDialogOpen(true); }}>
-                  Put On Hold
-                </Button>
-                <Button size="sm" variant="success" disabled={busy} onClick={() => setConfirm({
-                  title: 'Mark Processed',
-                  message: `Mark ${visibleSelected.length} selected employee line(s) as Processed?`,
-                  confirmLabel: 'Mark Processed',
-                  run: () => handleBulkStatus('PROCESSED'),
-                })}>
-                  Mark Processed
-                </Button>
+                {payable && sel.pending.length > 0 && (
+                  <Button size="sm" variant="primary" disabled={busy} onClick={() => setConfirm({
+                    title: 'Process and send to Reports',
+                    message: `Process ${sel.pending.length} Pending employee(s) as the next batch? They go to Reports as In Progress until the salary is credited.`,
+                    confirmLabel: `Process ${sel.pending.length}`,
+                    run: () => void processLines(sel.pending),
+                  })}>
+                    Process ({sel.pending.length})
+                  </Button>
+                )}
+                {holdable && sel.pending.length > 0 && (
+                  <Button size="sm" variant="danger" disabled={busy} onClick={() => { setHoldMode('hr'); setHoldReason(''); setHoldDialogOpen(true); }}>
+                    Put On Hold ({sel.pending.length})
+                  </Button>
+                )}
+                {holdable && sel.hold.length > 0 && (
+                  <Button size="sm" disabled={busy} onClick={() => setConfirm({
+                    title: 'Release hold',
+                    message: `Release ${sel.hold.length} held employee(s) back to Pending, ready to process?`,
+                    confirmLabel: 'Release',
+                    run: () => void postJson(`/api/payroll/runs/${run.id}/lines/bulk-status`, { lineIds: sel.hold, status: 'OK' }, 'Could not release the hold'),
+                  })}>
+                    Release Hold ({sel.hold.length})
+                  </Button>
+                )}
+                {sel.inBatch.length > 0 && (
+                  <Button size="sm" variant="success" disabled={busy} onClick={() => { setPaymentDate(''); setReference(''); setCreditOpen(true); }}>
+                    Mark Credited ({sel.inBatch.length})
+                  </Button>
+                )}
+                {sel.inBatch.length - sel.payHold.length > 0 && (
+                  <Button size="sm" variant="danger" disabled={busy} onClick={() => { setHoldMode('pay'); setHoldReason(''); setHoldDialogOpen(true); }}>
+                    Payment Hold ({sel.inBatch.length - sel.payHold.length})
+                  </Button>
+                )}
+                {sel.notInProgress.length > 0 && (
+                  <Button size="sm" disabled={busy} onClick={() => setConfirm({
+                    title: 'Back to In Progress',
+                    message: `Set ${sel.notInProgress.length} employee(s) back to In Progress (not credited yet)?`,
+                    confirmLabel: 'Set In Progress',
+                    run: () => void setPay(sel.notInProgress, 'IN_PROGRESS'),
+                  })}>
+                    Back to In Progress ({sel.notInProgress.length})
+                  </Button>
+                )}
+                {sel.toCirculate.length > 0 && (
+                  <Button size="sm" variant="success" disabled={busy} onClick={() => setConfirm({
+                    title: 'Circulate payslips',
+                    message: `Circulate to ${sel.toCirculate.length} Credited employee(s)? Their payslip opens in the employee portal with an announcement, and — if mail is set up — each gets the payslip PDF by mail.`,
+                    confirmLabel: `Circulate ${sel.toCirculate.length}`,
+                    run: () => void circulateLines(sel.toCirculate),
+                  })}>
+                    Circulate ({sel.toCirculate.length})
+                  </Button>
+                )}
                 <button
                   className="text-xs hover:underline"
                   style={{ color: 'var(--text-secondary)' }}
@@ -776,6 +914,31 @@ export default function PayrollSalaryPage() {
           <KPICard label="Total Deductions" value={fmt(totals.deductions)} subtitle="PF + ESI + PT + TDS + other" tone="danger" />
           <KPICard label="Total Net Payable" value={fmt(totals.net)} tone="success" />
         </KPIGrid>
+      )}
+
+      {/* Batches sent to Reports */}
+      {run && run.batches?.length > 0 && (
+        <SectionCard title="Batches sent to Reports" description="Each Process makes one batch. Finance marks each employee Credited or On Hold in Reports; you can do the same here.">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {run.batches.map((b) => (
+              <div key={b.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Batch {b.batchNo}</span>
+                  <StatusBadge tone={b.status === 'COMPLETED' ? 'success' : 'warning'} size="sm" dot>{b.status === 'COMPLETED' ? 'Completed' : 'In Progress'}</StatusBadge>
+                </div>
+                <div className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  {new Date(b.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} · {b.employees} employee{b.employees === 1 ? '' : 's'} · {fmt(b.net)}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+                  {b.counts.CREDITED > 0 && <StatusBadge tone="success" size="sm">{b.counts.CREDITED} credited</StatusBadge>}
+                  {b.counts.IN_PROGRESS > 0 && <StatusBadge tone="warning" size="sm">{b.counts.IN_PROGRESS} in progress</StatusBadge>}
+                  {b.counts.PAY_HOLD > 0 && <StatusBadge tone="danger" size="sm">{b.counts.PAY_HOLD} on hold</StatusBadge>}
+                  {b.circulated > 0 && <StatusBadge tone="info" size="sm">{b.circulated} circulated</StatusBadge>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </SectionCard>
       )}
 
       {/* Employee grid */}
@@ -842,14 +1005,20 @@ export default function PayrollSalaryPage() {
       {/* On-hold comment dialog */}
       <OverlayModal
         open={holdDialogOpen}
-        title="Put On Hold"
-        subtitle={`${visibleSelected.length} employee(s) will be put on hold. Enter a reason:`}
+        title={holdMode === 'pay' ? 'Payment Hold' : 'Put On Hold'}
+        subtitle={holdMode === 'pay'
+          ? `${sel.inBatch.length - sel.payHold.length} employee(s) in a batch will show On Hold for that batch until credited. Enter a reason:`
+          : `${sel.pending.length} Pending employee(s) will be put on hold and left out of processing. Enter a reason:`}
         onClose={() => setHoldDialogOpen(false)}
         size="md"
         footer={
           <>
             <Button size="sm" onClick={() => setHoldDialogOpen(false)}>Cancel</Button>
-            <Button size="sm" variant="danger" disabled={!holdReason.trim() || busy} loading={busy} onClick={() => { handleBulkStatus('HOLD', holdReason); setHoldDialogOpen(false); }}>
+            <Button size="sm" variant="danger" disabled={!holdReason.trim() || busy} loading={busy} onClick={() => {
+              if (holdMode === 'pay') void setPay(sel.inBatch.filter((id) => !sel.payHold.includes(id)), 'HOLD', { reason: holdReason });
+              else void postJson(`/api/payroll/runs/${run?.id}/lines/bulk-status`, { lineIds: sel.pending, status: 'HOLD', holdReason }, 'Could not put on hold');
+              setHoldDialogOpen(false);
+            }}>
               Confirm Hold
             </Button>
           </>
@@ -865,6 +1034,37 @@ export default function PayrollSalaryPage() {
         />
       </OverlayModal>
 
+      {/* Mark credited dialog */}
+      <OverlayModal
+        open={creditOpen}
+        title="Mark salary Credited"
+        subtitle={`${sel.inBatch.length} employee(s) will show Credited here and in Reports.`}
+        onClose={() => setCreditOpen(false)}
+        size="md"
+        footer={
+          <>
+            <Button size="sm" onClick={() => setCreditOpen(false)}>Cancel</Button>
+            <Button size="sm" variant="success" disabled={busy} loading={busy} onClick={() => {
+              void setPay(sel.inBatch, 'CREDITED', { ...(paymentDate ? { paymentDate } : {}), ...(reference.trim() ? { reference: reference.trim() } : {}) });
+              setCreditOpen(false);
+            }}>
+              Mark Credited
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-3 pb-4 sm:grid-cols-2">
+          <label className="block text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+            Payment date
+            <input type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} className="mt-1 h-9 w-full rounded-md border px-3 text-sm font-normal" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} />
+          </label>
+          <label className="block text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+            Bank reference (UTR)
+            <input value={reference} maxLength={100} onChange={(e) => setReference(e.target.value)} placeholder="Optional" className="mt-1 h-9 w-full rounded-md border px-3 text-sm font-normal" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} />
+          </label>
+        </div>
+      </OverlayModal>
+
       {/* Summary dialog */}
       <OverlayModal
         open={summaryOpen && run !== null}
@@ -875,19 +1075,13 @@ export default function PayrollSalaryPage() {
         {run && (
             <div className="space-y-4 pb-4">
               {/* Status counts */}
-              <div className="grid grid-cols-3 gap-3">
-                <div className="rounded-lg border p-4 text-center" style={{ borderColor: 'var(--border-main)' }}>
-                  <div className="text-2xl font-bold" style={{ color: 'var(--color-success)' }}>{totals.processed}</div>
-                  <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Processed</div>
-                </div>
-                <div className="rounded-lg border p-4 text-center" style={{ borderColor: 'var(--border-main)' }}>
-                  <div className="text-2xl font-bold" style={{ color: 'var(--color-warning)' }}>{totals.pending}</div>
-                  <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Pending (OK)</div>
-                </div>
-                <div className="rounded-lg border p-4 text-center" style={{ borderColor: 'var(--border-main)' }}>
-                  <div className="text-2xl font-bold" style={{ color: 'var(--color-danger)' }}>{totals.hold}</div>
-                  <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>On Hold</div>
-                </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                {LINE_STATUSES.map((st) => (
+                  <div key={st} className="rounded-lg border p-4 text-center" style={{ borderColor: 'var(--border-main)' }}>
+                    <div className="text-2xl font-bold" style={{ color: st === 'CREDITED' ? 'var(--color-success)' : st === 'HOLD' || st === 'PAY_HOLD' ? 'var(--color-danger)' : st === 'IN_PROGRESS' ? 'var(--color-warning)' : 'var(--text-primary)' }}>{totals.stages[st]}</div>
+                    <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>{PAY_STAGE_LABEL[st]}</div>
+                  </div>
+                ))}
               </div>
 
               {/* Processed list */}

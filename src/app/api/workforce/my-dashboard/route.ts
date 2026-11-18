@@ -156,6 +156,8 @@ export async function GET(request: NextRequest) {
       where: {
         employeeId: ownEmployeeId,
         payrollRun: { companyId: scope.companyId, status: { in: ['APPROVED', 'LOCKED'] } },
+        // Pushed-from-attendance runs: only after HR circulated the payslip.
+        OR: [{ circulatedAt: { not: null } }, { payrollRun: { payslipOnCirculate: false } }],
       },
       select: {
         id: true,

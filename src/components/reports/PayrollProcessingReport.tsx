@@ -14,9 +14,11 @@
  * so a figure is the same on every one. The Pending / On Hold / Processed
  * buttons filter the table and the Excel file together.
  *
- * On the overall report, finance marks the pending employees as Processed
- * once the salary is credited; Salary Processing shows the same status
- * because it is the same payroll line.
+ * Batches (2026-11-18): every "Process" on Salary Processing sends a batch
+ * here. On the overall report finance selects employees and marks them
+ * Credited, Payment Hold or back to In Progress; Salary Processing shows the
+ * same status at once (one column, lines/pay-status). Statuses:
+ * src/lib/payroll/payStage.ts.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -30,6 +32,7 @@ import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 import RunStatusNotice from '@/components/payroll/RunStatusNotice';
 import { monthPeriod } from '@/lib/reportPeriod';
 import type { Cell } from '@/lib/reportXlsx';
+import { PAY_STAGES, PAY_STAGE_LABEL, PAY_STAGE_TONE, type BatchSummary, type PayStage } from '@/lib/payroll/payStage';
 
 export type PayrollReportView = 'overall' | 'salary' | 'benefits' | 'deductions' | 'lom' | 'lop';
 
@@ -43,6 +46,12 @@ interface Row {
   category: string | null;
   status: string;
   holdReason: string | null;
+  stage: PayStage;
+  batchNo: number | null;
+  payHoldReason: string | null;
+  creditedAt: string | null;
+  paymentRef: string | null;
+  circulatedAt: string | null;
   totalWorkingDays: number;
   payableDays: number;
   lopDays: number;
@@ -74,6 +83,7 @@ interface Row {
 interface Data {
   run: { id: number; year: number; month: number; status: string } | null;
   rows: Row[];
+  batches: BatchSummary[];
   heads: { salary: string[]; benefits: string[]; deductions: string[] };
 }
 
@@ -120,8 +130,6 @@ const VIEWS: Record<PayrollReportView, { title: string; description: string; fil
 };
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const STATUS_LABEL: Record<string, string> = { OK: 'Pending', HOLD: 'On Hold', PROCESSED: 'Processed' };
-const PAYABLE_RUN = ['APPROVED', 'LOCKED', 'POSTED'];
 const NOW = new Date();
 
 const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -136,7 +144,8 @@ const IDENTITY: Col[] = [
   text('department', 'Department', (r) => r.department),
   text('designation', 'Designation', (r) => r.designation),
 ];
-const STATUS_COL = text('status', 'Status', (r) => STATUS_LABEL[r.status] ?? r.status);
+const STATUS_COL = text('status', 'Status', (r) => PAY_STAGE_LABEL[r.stage]);
+const BATCH_COL = text('batchNo', 'Batch', (r) => (r.batchNo ? `Batch ${r.batchNo}` : null));
 
 function columnsFor(view: PayrollReportView, heads: Data['heads']): Col[] {
   const salaryHeads = heads.salary.map((h) => amt(`salary:${h}`, h, (r) => r.salary[h] ?? 0));
@@ -162,6 +171,7 @@ function columnsFor(view: PayrollReportView, heads: Data['heads']): Col[] {
         amt('lwfAmount', 'LWF', (r) => r.lwfAmount),
         amt('otherDeductionsTotal', 'Total Other Deductions', (r) => r.otherDeductionsTotal),
         amt('netSalary', 'Net Pay', (r) => r.netSalary),
+        BATCH_COL,
         STATUS_COL,
       ];
     case 'salary':
@@ -211,10 +221,24 @@ export default function PayrollProcessingReport({ view }: { view: PayrollReportV
   const [onlyRelevant, setOnlyRelevant] = usePersistedState('onlyRelevant', true);
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
-  const [confirm, setConfirm] = useState(false);
+  const [batch, setBatch] = usePersistedState('batch', 'all');
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [dialog, setDialog] = useState<null | 'CREDITED' | 'HOLD' | 'IN_PROGRESS'>(null);
   const [saving, setSaving] = useState(false);
   const [paymentDate, setPaymentDate] = useState('');
   const [reference, setReference] = useState('');
+  const [reason, setReason] = useState('');
+
+  // Opened from Salary Processing > View in Reports: ?year=&month=.
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const y = Number(sp.get('year'));
+    const m = Number(sp.get('month'));
+    if (Number.isInteger(y) && y > 2000 && Number.isInteger(m) && m >= 1 && m <= 12) {
+      setYear(y);
+      setMonth(m);
+    }
+  }, [setYear, setMonth]);
 
   const load = useCallback(async (y: number, m: number) => {
     setLoading(true);
@@ -236,9 +260,12 @@ export default function PayrollProcessingReport({ view }: { view: PayrollReportV
 
   const relevant = RELEVANT[view];
   // The view's own rows first (who has LOM / LOP / a benefit), then the dropdowns, then the status buttons.
+  const batchNos = useMemo(() => (data?.batches ?? []).map((b) => String(b.batchNo)), [data]);
+  const activeBatch = batch !== 'all' && batchNos.includes(batch) ? batch : 'all';
   const viewRows = useMemo(
-    () => (data?.rows ?? []).filter((r) => !relevant || !onlyRelevant || relevant.test(r)),
-    [data, relevant, onlyRelevant],
+    () => (data?.rows ?? []).filter((r) =>
+      (!relevant || !onlyRelevant || relevant.test(r)) && (activeBatch === 'all' || String(r.batchNo) === activeBatch)),
+    [data, relevant, onlyRelevant, activeBatch],
   );
   const filterDefs = useMemo<FilterDef<Row>[]>(() => [
     { key: 'department', label: 'Departments', get: (r) => r.department },
@@ -247,13 +274,14 @@ export default function PayrollProcessingReport({ view }: { view: PayrollReportV
   ], []);
   const tableFilters = useTableFilters(viewRows, filterDefs);
   const counts = useMemo(() => {
-    const c: Record<string, number> = { all: tableFilters.filtered.length, OK: 0, HOLD: 0, PROCESSED: 0 };
-    for (const r of tableFilters.filtered) c[r.status] = (c[r.status] ?? 0) + 1;
+    const c: Record<string, number> = { all: tableFilters.filtered.length };
+    for (const st of PAY_STAGES) c[st] = 0;
+    for (const r of tableFilters.filtered) c[r.stage] = (c[r.stage] ?? 0) + 1;
     return c;
   }, [tableFilters.filtered]);
   const activeStatus = status !== 'all' && counts[status] ? status : 'all';
   const shown = useMemo(
-    () => (activeStatus === 'all' ? tableFilters.filtered : tableFilters.filtered.filter((r) => r.status === activeStatus)),
+    () => (activeStatus === 'all' ? tableFilters.filtered : tableFilters.filtered.filter((r) => r.stage === activeStatus)),
     [tableFilters.filtered, activeStatus],
   );
 
@@ -270,10 +298,14 @@ export default function PayrollProcessingReport({ view }: { view: PayrollReportV
     ...(c.kind === 'text' ? {} : { numeric: true, numericValue: (r: Row) => Number(c.get(r) ?? 0) }),
     render: (r: Row) => {
       if (c.key === 'status') {
+        const tip = r.stage === 'HOLD' ? r.holdReason
+          : r.stage === 'PAY_HOLD' ? r.payHoldReason
+          : r.stage === 'CREDITED' && r.creditedAt ? `Credited ${new Date(r.creditedAt).toLocaleDateString('en-GB')}${r.paymentRef ? ` · ref ${r.paymentRef}` : ''}${r.circulatedAt ? ' · payslip circulated' : ''}`
+          : null;
         return (
-          <span title={r.status === 'HOLD' && r.holdReason ? r.holdReason : undefined}>
-            <StatusBadge tone={r.status === 'PROCESSED' ? 'success' : r.status === 'HOLD' ? 'warning' : 'info'} dot>
-              {STATUS_LABEL[r.status] ?? r.status}
+          <span title={tip ?? undefined}>
+            <StatusBadge tone={PAY_STAGE_TONE[r.stage]} dot>
+              {PAY_STAGE_LABEL[r.stage]}
             </StatusBadge>
           </span>
         );
@@ -289,7 +321,8 @@ export default function PayrollProcessingReport({ view }: { view: PayrollReportV
   const periodLabel = `${MONTHS[month - 1]} ${year}`;
   const exportTitle = `${meta.title} — ${periodLabel}`;
   const exportFilters = [
-    ...(activeStatus !== 'all' ? [{ label: 'Status', value: STATUS_LABEL[activeStatus] ?? activeStatus }] : []),
+    ...(activeBatch !== 'all' ? [{ label: 'Batch', value: `Batch ${activeBatch}` }] : []),
+    ...(activeStatus !== 'all' ? [{ label: 'Status', value: PAY_STAGE_LABEL[activeStatus as PayStage] ?? activeStatus }] : []),
     ...tableFilters.active,
   ];
   const exportFile = () => {
@@ -308,44 +341,77 @@ export default function PayrollProcessingReport({ view }: { view: PayrollReportV
   const fileName = `${meta.file}_${year}_${String(month).padStart(2, '0')}.xlsx`;
   const exportMeta = { title: exportTitle, fileName, filters: exportFilters };
 
-  // ── Finance: salary credited → mark the pending employees as Processed ────
-  const pendingShown = useMemo(() => shown.filter((r) => r.status === 'OK'), [shown]);
-  const canMark = view === 'overall' && !!data?.run && PAYABLE_RUN.includes(data.run.status) && pendingShown.length > 0;
-  const pendingNet = pendingShown.reduce((t, r) => t + r.netSalary, 0);
+  // ── Finance: per employee in a batch — Credited / Payment Hold / In Progress ──
+  // Only on the overall report; the same status shows on Salary Processing.
+  const actionable = (r: Row) => view === 'overall' && r.status === 'PROCESSED' && !r.circulatedAt && r.stage !== 'PENDING' && r.stage !== 'HOLD';
+  const selRows = useMemo(() => shown.filter((r) => selected.has(r.lineId) && actionable(r)), [shown, selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  const forStatus = (st: 'CREDITED' | 'HOLD' | 'IN_PROGRESS') =>
+    selRows.filter((r) => (st === 'CREDITED' ? r.stage !== 'CREDITED' : st === 'HOLD' ? r.stage !== 'PAY_HOLD' : r.stage !== 'IN_PROGRESS'));
+  const dialogRows = dialog ? forStatus(dialog) : [];
+  const dialogNet = dialogRows.reduce((t, r) => t + r.netSalary, 0);
 
-  const markProcessed = async () => {
-    if (!data?.run) return;
+  const applyStatus = async () => {
+    if (!data?.run || !dialog || !dialogRows.length) return;
     setSaving(true);
     try {
-      const res = await fetch(`/api/payroll/runs/${data.run.id}/lines/mark-processed`, {
+      const res = await fetch(`/api/payroll/runs/${data.run.id}/lines/pay-status`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          lineIds: pendingShown.map((r) => r.lineId),
-          ...(paymentDate ? { paymentDate } : {}),
-          ...(reference.trim() ? { reference: reference.trim() } : {}),
+          lineIds: dialogRows.map((r) => r.lineId),
+          payStatus: dialog,
+          from: 'reports',
+          ...(dialog === 'CREDITED' && paymentDate ? { paymentDate } : {}),
+          ...(dialog === 'CREDITED' && reference.trim() ? { reference: reference.trim() } : {}),
+          ...(dialog === 'HOLD' ? { reason: reason.trim() } : {}),
         }),
       });
       const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j.error ?? 'Could not mark the salary as processed');
-      toast.success(j.message ?? 'Marked as Processed');
-      setConfirm(false);
+      if (!res.ok) throw new Error(j.error ?? 'Could not change the status');
+      toast.success(j.message ?? 'Status changed');
+      setDialog(null);
+      setSelected(new Set());
       setPaymentDate('');
       setReference('');
+      setReason('');
       await load(year, month);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not mark the salary as processed');
+      toast.error(err instanceof Error ? err.message : 'Could not change the status');
     } finally {
       setSaving(false);
     }
   };
 
+  const selectable = useMemo(() => shown.filter(actionable), [shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  const allSelected = selectable.length > 0 && selectable.every((r) => selected.has(r.lineId));
+  const selectColumn: Column<Row> = {
+    key: 'select',
+    label: (
+      <Checkbox
+        checked={allSelected}
+        onChange={() => setSelected(allSelected ? new Set() : new Set(selectable.map((r) => r.lineId)))}
+        aria-label="Select all"
+      />
+    ) as unknown as string,
+    render: (r) => (actionable(r) ? (
+      <Checkbox
+        checked={selected.has(r.lineId)}
+        onChange={() => setSelected((prev) => { const n = new Set(prev); if (n.has(r.lineId)) n.delete(r.lineId); else n.add(r.lineId); return n; })}
+        aria-label="Select row"
+      />
+    ) : null),
+    className: 'w-10',
+  };
+  const columnsShown = view === 'overall' && selectable.length > 0 ? [selectColumn, ...tableColumns] : tableColumns;
+
   const inputStyle = { background: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-primary)' } as const;
   const pills = [
     { value: 'all', label: 'All', count: counts.all },
-    { value: 'OK', label: 'Pending', count: counts.OK },
-    { value: 'HOLD', label: 'On Hold', count: counts.HOLD },
-    { value: 'PROCESSED', label: 'Processed', count: counts.PROCESSED },
+    ...PAY_STAGES.map((st) => ({ value: st, label: PAY_STAGE_LABEL[st], count: counts[st] })),
+  ];
+  const batchPills = [
+    { value: 'all', label: 'All employees', count: (data?.rows ?? []).length },
+    ...(data?.batches ?? []).map((b) => ({ value: String(b.batchNo), label: `Batch ${b.batchNo}`, count: b.employees })),
   ];
 
   return (
@@ -356,11 +422,6 @@ export default function PayrollProcessingReport({ view }: { view: PayrollReportV
         description={meta.description}
         actions={
           <div className="flex flex-wrap gap-2">
-            {canMark && (
-              <Button variant="secondary" size="sm" onClick={() => setConfirm(true)} disabled={saving}>
-                Mark {pendingShown.length} pending as Processed
-              </Button>
-            )}
             <PreviewButton
               disabled={!shown.length}
               source={shown.length ? xlsxPreviewSource(exportFile, exportMeta) : null}
@@ -400,11 +461,41 @@ export default function PayrollProcessingReport({ view }: { view: PayrollReportV
           <Alert tone="info">This payroll run has no employees.</Alert>
         ) : (
           <>
+            {(data.batches?.length ?? 0) > 0 && (
+              <div className="mb-3 space-y-2">
+                <StatusPillTabs items={batchPills} value={activeBatch} onChange={(v) => { setBatch(v); setSelected(new Set()); }} idPrefix={`payroll-${view}-batch`} />
+                {activeBatch !== 'all' && (() => {
+                  const b = data.batches.find((x) => String(x.batchNo) === activeBatch);
+                  if (!b) return null;
+                  return (
+                    <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      <StatusBadge tone={b.status === 'COMPLETED' ? 'success' : 'warning'} size="sm" dot>Batch {b.batchNo}: {b.status === 'COMPLETED' ? 'Completed' : 'In Progress'}</StatusBadge>
+                      <span>sent {new Date(b.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} · {b.employees} employees · net {money(b.net)} · {b.counts.CREDITED} credited · {b.counts.PAY_HOLD} on hold · {b.counts.IN_PROGRESS} in progress</span>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
             <div className="mb-3">
-              <StatusPillTabs items={pills} value={activeStatus} onChange={setStatus} idPrefix={`payroll-${view}-status`} />
+              <StatusPillTabs items={pills} value={activeStatus} onChange={(v) => { setStatus(v); setSelected(new Set()); }} idPrefix={`payroll-${view}-status`} />
             </div>
+            {selRows.length > 0 && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2" style={{ borderColor: 'var(--border-main)', background: 'var(--bg-subtle)' }}>
+                <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>{selRows.length} selected:</span>
+                {forStatus('CREDITED').length > 0 && (
+                  <Button size="sm" variant="success" disabled={saving} onClick={() => setDialog('CREDITED')}>Mark Credited ({forStatus('CREDITED').length})</Button>
+                )}
+                {forStatus('HOLD').length > 0 && (
+                  <Button size="sm" variant="danger" disabled={saving} onClick={() => setDialog('HOLD')}>Put On Hold ({forStatus('HOLD').length})</Button>
+                )}
+                {forStatus('IN_PROGRESS').length > 0 && (
+                  <Button size="sm" disabled={saving} onClick={() => setDialog('IN_PROGRESS')}>Back to In Progress ({forStatus('IN_PROGRESS').length})</Button>
+                )}
+                <button className="text-xs hover:underline" style={{ color: 'var(--text-secondary)' }} onClick={() => setSelected(new Set())}>Clear selection</button>
+              </div>
+            )}
             <DataTable
-              columns={tableColumns}
+              columns={columnsShown}
               data={shown}
               rowKey={(r) => r.lineId}
               filters={tableFilters.controls}
@@ -423,31 +514,36 @@ export default function PayrollProcessingReport({ view }: { view: PayrollReportV
       </SectionCard>
 
       <ConfirmDialog
-        isOpen={confirm}
-        title="Mark salary as Processed"
-        tone="success"
-        confirmLabel={saving ? 'Saving…' : `Mark ${pendingShown.length} as Processed`}
-        onClose={() => { if (!saving) setConfirm(false); }}
-        onConfirm={() => void markProcessed()}
+        isOpen={dialog !== null}
+        title={dialog === 'CREDITED' ? 'Mark salary Credited' : dialog === 'HOLD' ? 'Put payment On Hold' : 'Back to In Progress'}
+        tone={dialog === 'HOLD' ? 'danger' : dialog === 'CREDITED' ? 'success' : 'primary'}
+        confirmLabel={saving ? 'Saving…' : `Apply to ${dialogRows.length}`}
+        onClose={() => { if (!saving) setDialog(null); }}
+        onConfirm={() => { if (dialog === 'HOLD' && !reason.trim()) { toast.error('Give a reason for the hold'); return; } void applyStatus(); }}
         message={
           <div className="space-y-3 text-sm" style={{ color: 'var(--text-primary)' }}>
             <p>
-              {pendingShown.length} pending employee{pendingShown.length === 1 ? '' : 's'} for {periodLabel}, net pay {money(pendingNet)}, will be marked as
-              Processed. Salary Processing will show the same status. Use this after the salary has been credited.
+              {dialogRows.length} employee{dialogRows.length === 1 ? '' : 's'} for {periodLabel}, net pay {money(dialogNet)}, will show{' '}
+              <strong>{dialog === 'CREDITED' ? 'Credited' : dialog === 'HOLD' ? 'On Hold' : 'In Progress'}</strong> here and on Salary Processing.
             </p>
-            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Only the employees shown on screen now are marked, so apply the department or other filters first if you paid a part. Employees on hold are not touched.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
+            {dialog === 'CREDITED' && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Payment date
+                  <input type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} className="mt-1 h-9 w-full rounded-md border px-3 text-sm font-normal" style={inputStyle} />
+                </label>
+                <label className="block text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Bank reference (UTR)
+                  <input value={reference} maxLength={100} onChange={(e) => setReference(e.target.value)} placeholder="Optional" className="mt-1 h-9 w-full rounded-md border px-3 text-sm font-normal" style={inputStyle} />
+                </label>
+              </div>
+            )}
+            {dialog === 'HOLD' && (
               <label className="block text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                Payment date
-                <input type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} className="mt-1 h-9 w-full rounded-md border px-3 text-sm font-normal" style={inputStyle} />
+                Reason
+                <textarea value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Bank account mismatch" className="mt-1 w-full rounded-md border px-3 py-2 text-sm font-normal" style={{ ...inputStyle, minHeight: 70 }} />
               </label>
-              <label className="block text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                Bank reference (UTR)
-                <input value={reference} maxLength={100} onChange={(e) => setReference(e.target.value)} placeholder="Optional" className="mt-1 h-9 w-full rounded-md border px-3 text-sm font-normal" style={inputStyle} />
-              </label>
-            </div>
+            )}
           </div>
         }
       />

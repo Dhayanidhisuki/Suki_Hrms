@@ -34,6 +34,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       id: parseInt(lineId),
       employeeId: ownEmployeeId,
       payrollRun: { companyId: scope.companyId, status: { in: PUBLISHED_STATUSES } },
+      // Runs pushed from Monthly Attendance: only once HR circulated the payslip (2026-11-18).
+      OR: [{ circulatedAt: { not: null } }, { payrollRun: { payslipOnCirculate: false } }],
     },
     include: {
       payrollRun: { select: { year: true, month: true, status: true } },

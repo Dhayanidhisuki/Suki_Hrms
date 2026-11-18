@@ -43,14 +43,14 @@ export async function POST(
     calcResult = await calculatePayrollRun(runId);
   }
 
-  // Step 2: Approve (if not yet approved) — but never approve a run where
-  // every line (or any line) is still on HOLD, e.g. because attendance for
-  // the period wasn't finalized yet. Approving a HOLD-only run used to
-  // silently lock in all-zero figures (see docs/WORKLOG 2026-10-07).
+  // Step 2: Approve (if not yet approved). Held employees no longer block it
+  // (2026-11-18): HR processes the rest now and the held ones in a later
+  // batch. A run with nobody payable is still not approved — approving a
+  // HOLD-only run used to silently lock in all-zero figures (WORKLOG 2026-10-07).
   let approved = false;
   if (run.status !== 'APPROVED') {
-    const holdCount = await prisma.payrollLine.count({ where: { payrollRunId: runId, status: 'HOLD' } });
-    if (holdCount === 0) {
+    const okCount = await prisma.payrollLine.count({ where: { payrollRunId: runId, status: 'OK' } });
+    if (okCount > 0) {
       await prisma.payrollRun.update({
         where: { id: runId },
         data: { status: 'APPROVED', approvedAt: new Date(), approvedByUserId: userId },
@@ -108,8 +108,8 @@ export async function POST(
 
   return NextResponse.json({
     message: approved || run.status === 'APPROVED'
-      ? `Payroll calculated and approved: ${pendingCount} pending payment, ${holdCount} on hold. Mark them Processed once the salary is credited.`
-      : `Calculated with ${holdCount} employee(s) on HOLD — approval was skipped. Resolve the hold reasons and recalculate before approving.`,
+      ? `Payroll calculated and approved: ${pendingCount} pending, ${holdCount} on hold. Select the employees to pay (or Process all pending) to send them to Reports.`
+      : `Calculated, but every employee is on hold — approval was skipped. Resolve the hold reasons (e.g. verify attendance) and run it again.`,
     calculated: calcResult?.calculated ?? 0,
     onHold: holdCount,
     approved,

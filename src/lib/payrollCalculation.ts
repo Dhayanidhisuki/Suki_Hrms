@@ -75,7 +75,17 @@ function applyRounding(amount: number, mode: string): number {
   }
 }
 
-export async function calculatePayrollRun(payrollRunId: number) {
+/**
+ * opts.onlyEmployeeIds: recalculate just these employees (e.g. a held
+ * employee whose attendance was verified after the run was approved). The
+ * run keeps its status when it is already past CALCULATED.
+ *
+ * Never touched by a recalculation (2026-11-18):
+ *   - a line already PROCESSED into a batch (sent to Reports / paid);
+ *   - an HR hold (holdByUserId set) stays HOLD with HR's reason — the
+ *     figures are refreshed, the decision is not.
+ */
+export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmployeeIds?: number[] } = {}) {
   const run = await prisma.payrollRun.findUniqueOrThrow({ where: { id: payrollRunId } });
   const { companyId, year, month } = run;
   const totalWorkingDays = daysInMonth(year, month);
@@ -83,7 +93,7 @@ export async function calculatePayrollRun(payrollRunId: number) {
 
   const [employees, pfRate, esiRate, ptSlabs, tdsSlabs, otPlans, benefitRates, deductionRates, lomConfig, roundingConfig, validationConfig, otIncentiveSlabs, attendanceBonusConfig, lwfRates, healthInsuranceConfig, incentivePolicies, allowanceConfigs, statePtConfigs, licDeductionConfig, tdsRegimeConfig] = await Promise.all([
     prisma.employee.findMany({
-      where: { companyId, deletedAt: null, isActive: true },
+      where: { companyId, deletedAt: null, isActive: true, ...(opts.onlyEmployeeIds ? { id: { in: opts.onlyEmployeeIds } } : {}) },
       select: {
         id: true,
         // Enrolments decide who gets an "all employee types" benefit component.
@@ -193,6 +203,8 @@ export async function calculatePayrollRun(payrollRunId: number) {
   const pastLines = tdsRegimeConfig
     ? await prisma.payrollLine.findMany({
         where: {
+          // Not this run: a partial recalculation of an approved run must not count this month twice.
+          payrollRunId: { not: payrollRunId },
           payrollRun: {
             companyId,
             status: { in: ['APPROVED', 'LOCKED'] },
@@ -254,7 +266,17 @@ export async function calculatePayrollRun(payrollRunId: number) {
     exclusionsByEmp.set(x.employeeId, m);
   }
 
+  // Lines already in this run: a processed line is left alone, an HR hold is kept.
+  const existingLines = await prisma.payrollLine.findMany({
+    where: { payrollRunId },
+    select: { employeeId: true, status: true, holdByUserId: true, holdReason: true },
+  });
+  const existingByEmp = new Map(existingLines.map((l) => [l.employeeId, l]));
+
   for (const emp of employees) {
+    const prevLine = existingByEmp.get(emp.id);
+    if (prevLine?.status === 'PROCESSED') continue;
+    const hrHold = prevLine?.status === 'HOLD' && prevLine.holdByUserId != null;
     const revision = emp.salaryRevisions[0];
     const jobInfo = emp.jobInfos[0];
     if (!revision) continue; // no salary structure at all — nothing to run payroll on
@@ -1234,22 +1256,25 @@ export async function calculatePayrollRun(payrollRunId: number) {
           netSalary,
           esiApplicable,
           ptApplicable,
-          status: lineStatus,
-          holdReason,
+          status: hrHold ? 'HOLD' : lineStatus,
+          holdReason: hrHold ? prevLine!.holdReason : holdReason,
         },
       }),
     ]);
-    if (lineStatus === 'HOLD') {
+    if (hrHold || lineStatus === 'HOLD') {
       onHold++;
     } else {
       calculated++;
     }
   }
 
-  await prisma.payrollRun.update({
-    where: { id: payrollRunId },
-    data: { status: 'CALCULATED', calculatedAt: now },
-  });
+  // A partial recalculation of an approved run leaves the run where it is.
+  if (!opts.onlyEmployeeIds || run.status === 'DRAFT' || run.status === 'CALCULATED') {
+    await prisma.payrollRun.update({
+      where: { id: payrollRunId },
+      data: { status: 'CALCULATED', calculatedAt: now },
+    });
+  }
 
   return { calculated, onHold };
 }
