@@ -83,24 +83,25 @@ export async function POST(
   // A hold payroll made because attendance was missing / not verified has zero
   // figures: releasing it would pay nothing. It clears by itself once the
   // attendance is verified and pushed again (or the run recalculated).
-  if (!hold) {
-    const attendanceHeld = lines.filter((l) => changeable.includes(l.id) && l.status === 'HOLD' && l.holdByUserId == null && /attendance/i.test(l.holdReason ?? ''));
-    if (attendanceHeld.length) {
-      return NextResponse.json(
-        { error: `${attendanceHeld.length} of the selected employees are held because their attendance is missing or not verified — their salary is not calculated yet. Verify their attendance in Monthly Attendance and push again; they then show as Pending.` },
-        { status: 409 },
-      );
-    }
+  const attendanceHeld = hold
+    ? []
+    : lines.filter((l) => changeable.includes(l.id) && l.status === 'HOLD' && l.holdByUserId == null && /attendance/i.test(l.holdReason ?? '')).map((l) => l.id);
+  const toChange = changeable.filter((id) => !attendanceHeld.includes(id));
+  const attendanceNote = attendanceHeld.length
+    ? `${attendanceHeld.length} held for attendance (missing or not verified) were left on hold — verify their attendance in Monthly Attendance and push again; they then show as Pending.`
+    : '';
+  if (toChange.length === 0) {
+    return NextResponse.json({ error: attendanceNote }, { status: 409 });
   }
   await prisma.payrollLine.updateMany({
-    where: { id: { in: changeable }, payrollRunId: runId, status: { not: 'PROCESSED' } },
+    where: { id: { in: toChange }, payrollRunId: runId, status: { not: 'PROCESSED' } },
     data: { status: parsed.data.status, holdReason: hold ? parsed.data.holdReason!.trim() : null, holdByUserId: hold ? userId : null },
   });
 
   const label = hold ? 'On Hold' : 'Pending';
   return NextResponse.json({
-    message: `${changeable.length} employee(s) set to ${label}${skipped ? `, ${skipped} already processed left alone` : ''}`,
-    updated: changeable.length,
+    message: `${toChange.length} employee(s) set to ${label}${skipped ? `, ${skipped} already processed left alone` : ''}.${attendanceNote ? ` ${attendanceNote}` : ''}`,
+    updated: toChange.length,
     status: parsed.data.status,
   });
 }

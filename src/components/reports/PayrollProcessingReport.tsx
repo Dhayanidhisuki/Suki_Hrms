@@ -21,7 +21,7 @@
  * src/lib/payroll/payStage.ts.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert, Button, Checkbox, ConfirmDialog, DataTable, ExportExcelButton, PageHeader, PeriodFilter, PreviewButton, SectionCard,
   Spinner, StatusBadge, StatusPillTabs, useToast, xlsxPreviewSource, type Column,
@@ -240,17 +240,23 @@ export default function PayrollProcessingReport({ view }: { view: PayrollReportV
     }
   }, [setYear, setMonth]);
 
+  // Only the latest request may set the data: opening with ?year=&month= starts
+  // a load for the remembered month and one for the URL's month, and the older
+  // answer must not land last.
+  const loadSeq = useRef(0);
   const load = useCallback(async (y: number, m: number) => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
       const res = await fetch(`/api/reports/payroll/processing-views?year=${y}&month=${m}`);
       const j = await res.json().catch(() => ({}));
+      if (seq !== loadSeq.current) return;
       if (!res.ok) throw new Error(j.error ?? 'Failed to load the report');
       setData(j);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load the report');
+      if (seq === loadSeq.current) toast.error(err instanceof Error ? err.message : 'Failed to load the report');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [toast]);
 

@@ -809,14 +809,15 @@ export default function PayrollSalaryPage() {
               {run.status === 'APPROVED' && (
                 <>
                   <span className="mx-1 h-5 w-px" style={{ backgroundColor: 'var(--border-main)' }} aria-hidden />
-                  <Button size="sm" disabled={busy} onClick={() => setConfirm({
+                  {/* Once a batch is sent to Reports the run cannot go back to Calculated. */}
+                  {!(run.batches?.length > 0) && <Button size="sm" disabled={busy} onClick={() => setConfirm({
                     title: 'Reopen Payroll Run',
                     message: `Reopen the ${monthName(run.month)} ${run.year} run? This reverts it to Calculated so it can be recalculated and re-approved.`,
                     confirmLabel: 'Reopen',
                     run: () => runAction(`/api/payroll/runs/${run.id}/reopen`, 'POST'),
                   })}>
                     Reopen
-                  </Button>
+                  </Button>}
                   <Button variant="danger" size="sm" disabled={busy} onClick={() => setConfirm({
                     title: 'Lock Payroll Run',
                     message: `Lock the ${monthName(run.month)} ${run.year} run? A locked run can't be edited — this is the point of no return before posting.`,
