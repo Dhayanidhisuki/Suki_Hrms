@@ -10,10 +10,12 @@
  *   2. MonthlyAttendanceSummary.status = READY_FOR_PAYROLL — the formal
  *      hand-off to payroll. Before 2026-09-25 this state locked nothing:
  *      the guard checked FROZEN only, so "ready for payroll" was writable.
- *   3. A PayrollRun for the employee's company / year / month is APPROVED,
- *      LOCKED or POSTED — payroll processed. Covers months whose summary
- *      was never explicitly frozen, and makes the payroll side authoritative
- *      even if someone reopened attendance by hand in the database.
+ *   3. Payroll has taken the employee's month: the run is LOCKED or POSTED,
+ *      or it is APPROVED and the employee's line is OK or PROCESSED (see
+ *      getPayrollMonthLock — since 2026-11-19 an approved run no longer
+ *      locks employees who are held or not yet in it). Covers months whose
+ *      summary was never explicitly frozen, and makes the payroll side
+ *      authoritative even if someone reopened attendance by hand.
  *
  * Reads are never blocked; only writes consult this. See
  * docs/TIME_OFFICE_FLOW_AUDIT_2026-09-25.md §C for what leaked before.
@@ -52,6 +54,67 @@ export async function isPayrollProcessed(companyId: number, year: number, month:
   return run?.status ?? null;
 }
 
+/**
+ * Payroll's hold on a month, per employee (2026-11-19). A month's payroll can
+ * be approved for some employees while others are still held or not yet
+ * pushed — they go out later as a new batch (src/lib/payroll/payFlow.ts) — so
+ * an APPROVED run must not lock everyone's attendance:
+ *
+ *   LOCKED / POSTED run → every employee is locked (all: true);
+ *   APPROVED run        → only employees whose line is OK (approved, waiting
+ *                         for a batch) or PROCESSED (in a batch / paid).
+ *                         A HOLD line or no line leaves attendance open.
+ *
+ * `lines` maps employeeId → line status for the locking lines only.
+ */
+export interface PayrollMonthLock {
+  runId: number;
+  runStatus: string;
+  all: boolean;
+  lines: Map<number, 'OK' | 'PROCESSED'>;
+}
+
+export async function getPayrollMonthLock(companyId: number, year: number, month: number, db: Db = prisma): Promise<PayrollMonthLock | null> {
+  const run = await db.payrollRun.findFirst({
+    where: { companyId, year, month, status: { in: [...LOCKED_PAYROLL_STATUSES] } },
+    select: { id: true, status: true },
+  });
+  if (!run) return null;
+  if (run.status !== 'APPROVED') return { runId: run.id, runStatus: run.status, all: true, lines: new Map() };
+  const lines = await db.payrollLine.findMany({
+    where: { payrollRunId: run.id, status: { in: ['OK', 'PROCESSED'] } },
+    select: { employeeId: true, status: true },
+  });
+  return { runId: run.id, runStatus: run.status, all: false, lines: new Map(lines.map((l) => [l.employeeId, l.status as 'OK' | 'PROCESSED'])) };
+}
+
+/**
+ * The payroll half for one employee: why payroll locks their month, or null.
+ * 'PROCESSED' = in a salary batch; 'OK' = approved, not batched yet; otherwise
+ * the run's own status (LOCKED / POSTED).
+ */
+export async function employeePayrollLock(employeeId: number, companyId: number, year: number, month: number, db: Db = prisma): Promise<string | null> {
+  const run = await db.payrollRun.findFirst({
+    where: { companyId, year, month, status: { in: [...LOCKED_PAYROLL_STATUSES] } },
+    select: { id: true, status: true },
+  });
+  if (!run) return null;
+  if (run.status !== 'APPROVED') return run.status;
+  const line = await db.payrollLine.findUnique({
+    where: { payrollRunId_employeeId: { payrollRunId: run.id, employeeId } },
+    select: { status: true },
+  });
+  return line && (line.status === 'OK' || line.status === 'PROCESSED') ? line.status : null;
+}
+
+/** Plain-words reason for an employeePayrollLock result. */
+export function payrollLockMessage(lock: string, year: number, month: number): string {
+  const label = periodLabel(year, month);
+  if (lock === 'PROCESSED') return `Salary for ${label} is already processed into a batch for this employee — attendance for that month can no longer be changed.`;
+  if (lock === 'OK') return `Payroll for ${label} is approved for this employee — put them on hold in Salary Processing to correct their attendance.`;
+  return `Payroll for ${label} is ${lock.toLowerCase()} — attendance for that month can no longer be changed.`;
+}
+
 /** Why this employee's month cannot be written, or null when it is open. */
 export async function getAttendanceLock(employeeId: number, date: Date, db: Db = prisma): Promise<AttendanceLock | null> {
   const year = date.getUTCFullYear();
@@ -76,14 +139,9 @@ export async function getAttendanceLock(employeeId: number, date: Date, db: Db =
 
   const employee = await db.employee.findUnique({ where: { id: employeeId }, select: { companyId: true } });
   if (!employee) return null;
-  const payrollStatus = await isPayrollProcessed(employee.companyId, year, month, db);
-  if (payrollStatus) {
-    return {
-      reason: 'PAYROLL_PROCESSED',
-      year,
-      month,
-      message: `Payroll for ${label} is ${payrollStatus.toLowerCase()} — attendance for that month can no longer be changed.`,
-    };
+  const payrollLock = await employeePayrollLock(employeeId, employee.companyId, year, month, db);
+  if (payrollLock) {
+    return { reason: 'PAYROLL_PROCESSED', year, month, message: payrollLockMessage(payrollLock, year, month) };
   }
   return null;
 }

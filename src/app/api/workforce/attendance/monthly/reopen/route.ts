@@ -13,7 +13,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { reopenMonthSchema } from '@/lib/validations/workforce';
-import { isPayrollProcessed, LOCKED_SUMMARY_STATUSES } from '@/lib/attendanceFreeze';
+import { getPayrollMonthLock, LOCKED_SUMMARY_STATUSES } from '@/lib/attendanceFreeze';
 
 export async function POST(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.edit');
@@ -40,22 +40,24 @@ export async function POST(request: NextRequest) {
 
   const userId = Number(request.headers.get('x-user-id'));
 
-  // Hard lock (client rule 2026-09-07): once payroll for the month is
-  // processed, attendance is closed for good. Reopen the payroll run first
-  // — attendance must never silently diverge from what was paid.
-  const payrollStatus = await isPayrollProcessed(scope.companyId, year, month);
-  if (payrollStatus) {
+  // Hard lock (client rule 2026-09-07): attendance must never silently diverge
+  // from what payroll approved or paid. Since 2026-11-19 that is per employee
+  // (getPayrollMonthLock): a LOCKED / POSTED run still closes the whole month,
+  // but an APPROVED run only keeps its approved (OK) and processed employees —
+  // the held / not-yet-pushed ones can be reopened, corrected and pushed again
+  // as a later batch.
+  const label = `${year}-${String(month).padStart(2, '0')}`;
+  const payrollLock = await getPayrollMonthLock(scope.companyId, year, month);
+  if (payrollLock?.all) {
     return NextResponse.json(
-      {
-        error: `Payroll for ${year}-${String(month).padStart(2, '0')} is ${payrollStatus.toLowerCase()} — attendance cannot be reopened. Reopen payroll first.`,
-      },
+      { error: `Payroll for ${label} is ${payrollLock.runStatus.toLowerCase()} — attendance cannot be reopened. Reopen payroll first.` },
       { status: 409 }
     );
   }
 
   // Both locked states reopen to OPEN. READY_FOR_PAYROLL used to be a dead
   // end: it locked nothing yet could not be reopened either.
-  const targets = await prisma.monthlyAttendanceSummary.findMany({
+  const candidates = await prisma.monthlyAttendanceSummary.findMany({
     where: {
       year,
       month,
@@ -65,6 +67,24 @@ export async function POST(request: NextRequest) {
     },
     select: { id: true, employeeId: true },
   });
+  const kept = { approved: 0, processed: 0 };
+  const targets = candidates.filter((t) => {
+    const line = payrollLock?.lines.get(t.employeeId);
+    if (line === 'OK') kept.approved++;
+    if (line === 'PROCESSED') kept.processed++;
+    return !line;
+  });
+  const keptText = [
+    kept.processed ? `${kept.processed} already processed into a salary batch` : null,
+    kept.approved ? `${kept.approved} approved in payroll (hold them in Salary Processing to correct them)` : null,
+  ].filter(Boolean).join(', ');
+
+  if (targets.length === 0 && keptText) {
+    return NextResponse.json(
+      { error: `Nothing to reopen for ${label}: ${keptText}. Their attendance stays locked.` },
+      { status: 409 }
+    );
+  }
 
   const result = await prisma.monthlyAttendanceSummary.updateMany({
     where: { id: { in: targets.map((t) => t.id) } },
@@ -86,5 +106,10 @@ export async function POST(request: NextRequest) {
     await Promise.all(targets.map((t) => refreshMonthlySummary(t.employeeId, year, month)));
   }
 
-  return NextResponse.json({ message: `Reopened ${result.count} record(s)` });
+  return NextResponse.json({
+    message: `Reopened ${result.count} employee(s)${keptText ? `; left locked: ${keptText}` : ''}.`,
+    reopened: result.count,
+    keptApproved: kept.approved,
+    keptProcessed: kept.processed,
+  });
 }

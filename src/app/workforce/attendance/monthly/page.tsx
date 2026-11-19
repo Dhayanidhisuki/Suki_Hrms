@@ -12,7 +12,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Search, ShieldCheck, TriangleAlert, Users } from 'lucide-react';
-import { ConfirmDialog, FormModal, PersonPhoto, KPICard, OverlayModal, useToast, type FieldDef, PageHeader, Button, PreviewButton, SearchableSelect, Checkbox, EmptyState, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
+import { ConfirmDialog, DateInput, FormModal, PersonPhoto, KPICard, OverlayModal, useToast, type FieldDef, PageHeader, Button, PreviewButton, SearchableSelect, Checkbox, EmptyState, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { dayStatus, type DayStatusBucket } from '@/lib/attendanceDayStatus';
@@ -278,6 +278,8 @@ export default function MonthlyAttendancePage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [verifyingId, setVerifyingId] = useState<number | null>(null);
   const [finaliseOpen, setFinaliseOpen] = useState(false);
+  /** "Attendance up to" in the Finalise dialog — today for the running month, else the last day. */
+  const [finaliseUpTo, setFinaliseUpTo] = useState('');
   const [reopenModalOpen, setReopenModalOpen] = useState(false);
   const [pushOpen, setPushOpen] = useState(false);
   const router = useRouter();
@@ -467,8 +469,14 @@ export default function MonthlyAttendancePage() {
     };
   }, [rows, elapsedDays, isOffDay]);
 
-  const monthStatus: PeriodStatus = data.find((e) => e.summary)?.summary?.status ?? 'OPEN';
+  // A month can be mixed: after payroll is approved for some employees, the
+  // rest can be reopened and sent again. The month shows the earliest step
+  // anyone is still on, so the next action (Finalise / Freeze) appears.
+  const summaryStatuses = new Set(data.map((e) => e.summary?.status).filter(Boolean) as PeriodStatus[]);
+  const monthStatus: PeriodStatus =
+    (['OPEN', 'FINALIZED', 'FROZEN', 'READY_FOR_PAYROLL'] as PeriodStatus[]).find((s) => summaryStatuses.has(s)) ?? 'OPEN';
   const locked = LOCKED.includes(monthStatus);
+  const anyLocked = LOCKED.some((s) => summaryStatuses.has(s));
 
   // The month in view as bulk-upload rows: one per employee per day, current values filled in.
   const uploadTemplateRows = (): TemplateRow[] =>
@@ -763,7 +771,7 @@ export default function MonthlyAttendancePage() {
             <PreviewButton size="md" source={`/api/biometric/export?year=${year}&month=${month}`} title={`Monthly Attendance — ${month}/${year}`} fileName={`attendance-${year}-${month}.csv`} />
             <Button onClick={() => downloadUrl(`/api/biometric/export?year=${year}&month=${month}`)}>Export CSV</Button>
             {monthStatus === 'OPEN' && (
-              <Button variant="primary" disabled={busy || loading || !data.length || isFutureMonth} title={isFutureMonth ? 'A month can only be finalised once it has started' : undefined} onClick={() => setFinaliseOpen(true)}>
+              <Button variant="primary" disabled={busy || loading || !data.length || isFutureMonth} title={isFutureMonth ? 'A month can only be finalised once it has started' : undefined} onClick={() => { setFinaliseUpTo(isoDate(year, month, Math.max(1, elapsedDays))); setFinaliseOpen(true); }}>
                 Finalise month
               </Button>
             )}
@@ -772,12 +780,16 @@ export default function MonthlyAttendancePage() {
                 Freeze month
               </Button>
             )}
-            {locked && (
-              <Button disabled={busy} onClick={() => setReopenModalOpen(true)}>
+            {anyLocked && (
+              <Button
+                disabled={busy}
+                onClick={() => setReopenModalOpen(true)}
+                title="Reopens every employee not yet approved or processed in payroll"
+              >
                 Reopen month
               </Button>
             )}
-            {locked && push.ready > 0 && (
+            {push.ready > 0 && (
               <Button
                 variant="primary"
                 disabled={busy || loading}
@@ -1252,14 +1264,31 @@ export default function MonthlyAttendancePage() {
           <p className="text-xs italic" style={{ color: 'var(--text-secondary)' }}>
             Day counts are an estimate that treats Sundays as the weekly off; finalise uses each employee&apos;s own weekly-off pattern and joining date.
           </p>
+          <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+            <label className="block text-sm font-medium" style={{ color: 'var(--text-primary)' }} htmlFor="finalise-up-to">
+              Attendance up to
+            </label>
+            <div className="mt-1.5 max-w-[220px]">
+              <DateInput
+                id="finalise-up-to"
+                value={finaliseUpTo}
+                min={isoDate(year, month, 1)}
+                max={isoDate(year, month, Math.max(1, elapsedDays))}
+                onChange={(e) => setFinaliseUpTo(e.target.value)}
+              />
+            </div>
+            <p className="mt-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
+              Present, absent, LOP, leave, weekly off and holiday are counted up to this date. Later days are left empty — not LOP — and are paid as working days.
+            </p>
+          </div>
           <div className="flex justify-end gap-2">
             <Button onClick={() => setFinaliseOpen(false)} disabled={busy}>Cancel</Button>
             <Button
               variant="primary"
               loading={busy}
-              disabled={busy}
+              disabled={busy || !finaliseUpTo}
               onClick={async () => {
-                await runAction('/api/workforce/attendance/monthly/finalize', { year, month }, 'Finalised');
+                await runAction('/api/workforce/attendance/monthly/finalize', { year, month, upTo: finaliseUpTo }, 'Finalised');
                 setFinaliseOpen(false);
                 setSelected(new Set());
               }}
