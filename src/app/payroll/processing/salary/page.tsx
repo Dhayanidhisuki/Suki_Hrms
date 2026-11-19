@@ -215,7 +215,7 @@ export default function PayrollSalaryPage() {
   const [holdDialogOpen, setHoldDialogOpen] = useState(false);
   const [holdReason, setHoldReason] = useState('');
   // 'hr' = hold before processing; 'pay' = payment hold inside a batch.
-  const [holdMode, setHoldMode] = useState<'hr' | 'pay'>('hr');
+  const [holdMode, setHoldMode] = useState<'hr' | 'pay' | 'pending'>('hr');
 
   // Credited dialog
   const [creditOpen, setCreditOpen] = useState(false);
@@ -481,6 +481,8 @@ export default function PayrollSalaryPage() {
     inBatch: selLines.filter((l) => l.payStatus === 'IN_PROGRESS' || l.payStatus === 'HOLD').map((l) => l.id),
     payHold: selLines.filter((l) => l.payStatus === 'HOLD').map((l) => l.id),
     notInProgress: selLines.filter((l) => (l.payStatus === 'HOLD' || l.payStatus === 'CREDITED') && !l.circulatedAt).map((l) => l.id),
+    // In a batch and not paid yet: can be taken out of the batch, back to Pending.
+    toPending: selLines.filter((l) => l.status === 'PROCESSED' && (l.payStatus === 'IN_PROGRESS' || l.payStatus === 'HOLD') && !l.circulatedAt).map((l) => l.id),
     toCirculate: selLines.filter((l) => l.payStatus === 'CREDITED' && !l.circulatedAt).map((l) => l.id),
   };
 
@@ -884,6 +886,11 @@ export default function PayrollSalaryPage() {
                     Back to In Progress ({sel.notInProgress.length})
                   </Button>
                 )}
+                {run.status === 'APPROVED' && sel.toPending.length > 0 && (
+                  <Button size="sm" disabled={busy} onClick={() => { setHoldMode('pending'); setHoldReason(''); setHoldDialogOpen(true); }}>
+                    Move back to Pending ({sel.toPending.length})
+                  </Button>
+                )}
                 {sel.toCirculate.length > 0 && (
                   <Button size="sm" variant="success" disabled={busy} onClick={() => setConfirm({
                     title: 'Circulate payslips',
@@ -1006,21 +1013,24 @@ export default function PayrollSalaryPage() {
       {/* On-hold comment dialog */}
       <OverlayModal
         open={holdDialogOpen}
-        title={holdMode === 'pay' ? 'Payment Hold' : 'Put On Hold'}
+        title={holdMode === 'pay' ? 'Payment Hold' : holdMode === 'pending' ? 'Move back to Pending' : 'Put On Hold'}
         subtitle={holdMode === 'pay'
           ? `${sel.inBatch.length - sel.payHold.length} employee(s) in a batch will show On Hold for that batch until credited. Enter a reason:`
-          : `${sel.pending.length} Pending employee(s) will be put on hold and left out of processing. Enter a reason:`}
+          : holdMode === 'pending'
+            ? `${sel.toPending.length} employee(s) will be taken out of their batch and removed from Reports, back to Pending. To correct their attendance afterwards, put them On Hold and reopen the month. Enter a reason:`
+            : `${sel.pending.length} Pending employee(s) will be put on hold and left out of processing. Enter a reason:`}
         onClose={() => setHoldDialogOpen(false)}
         size="md"
         footer={
           <>
             <Button size="sm" onClick={() => setHoldDialogOpen(false)}>Cancel</Button>
-            <Button size="sm" variant="danger" disabled={!holdReason.trim() || busy} loading={busy} onClick={() => {
+            <Button size="sm" variant={holdMode === 'pending' ? 'primary' : 'danger'} disabled={!holdReason.trim() || busy} loading={busy} onClick={() => {
               if (holdMode === 'pay') void setPay(sel.inBatch.filter((id) => !sel.payHold.includes(id)), 'HOLD', { reason: holdReason });
+              else if (holdMode === 'pending') void postJson(`/api/payroll/runs/${run?.id}/lines/move-to-pending`, { lineIds: sel.toPending, reason: holdReason }, 'Could not move back to Pending');
               else void postJson(`/api/payroll/runs/${run?.id}/lines/bulk-status`, { lineIds: sel.pending, status: 'HOLD', holdReason }, 'Could not put on hold');
               setHoldDialogOpen(false);
             }}>
-              Confirm Hold
+              {holdMode === 'pending' ? 'Move to Pending' : 'Confirm Hold'}
             </Button>
           </>
         }

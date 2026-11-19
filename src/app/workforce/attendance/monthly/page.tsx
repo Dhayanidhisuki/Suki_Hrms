@@ -16,7 +16,8 @@ import { ConfirmDialog, DateInput, FormModal, PersonPhoto, KPICard, OverlayModal
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { dayStatus, type DayStatusBucket } from '@/lib/attendanceDayStatus';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { saveBlob } from '@/lib/downloadUrl';
+import { attendanceGridFileName, attendanceGridXlsxBlob, type AttendanceGridSheet } from '@/lib/attendanceGrid';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { empId } from '@/lib/employeeId';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
@@ -437,6 +438,61 @@ export default function MonthlyAttendancePage() {
   const filteredRows = extraFilters.filtered;
 
   const filtering = !!(search.trim() || departmentFilter || designationFilter || typeFilter || issueFilter || verifiedFilter) || extraFilters.activeCount > 0;
+  // ── Export Excel: the grid exactly as on screen (rows shown, same codes) ──
+  const exportSheet = (): AttendanceGridSheet => {
+    const issueLabel = ISSUE_OPTIONS.find((o) => o.value === issueFilter)?.label;
+    const filters = [
+      ...(search.trim() ? [{ label: 'Search', value: search.trim() }] : []),
+      ...(departmentFilter ? [{ label: 'Department', value: departmentFilter === '__none' ? 'No department' : departmentFilter }] : []),
+      ...(designationFilter ? [{ label: 'Designation', value: designationFilter }] : []),
+      ...(typeFilter ? [{ label: 'Employee type', value: typeFilter }] : []),
+      ...(issueLabel ? [{ label: 'Status', value: issueLabel }] : []),
+      ...(verifiedFilter ? [{ label: 'Verification', value: verifiedFilter === 'verified' ? 'Verified' : 'Not verified' }] : []),
+      ...extraFilters.active,
+    ];
+    return {
+      title: `Monthly Attendance — ${monthLabel}`,
+      subtitle: `Status: ${PERIOD_LABEL[monthStatus] ?? monthStatus}`,
+      filters,
+      year,
+      month,
+      lead: [{ header: 'Emp ID', width: 11 }, { header: 'Name', width: 24 }, { header: 'Department', width: 16 }, { header: 'Designation', width: 16 }],
+      tail: [...TOTAL_COLS.map((c) => ({ header: c.label, width: c.key === 'ot' ? 8 : 7.5 })), { header: 'Verified', width: 10 }],
+      rows: filteredRows.map(({ emp, byDay, t }) => ({
+        lead: [empId(emp), emp.name, emp.department ?? '', emp.designation ?? ''],
+        days: dayList.map((d) => {
+          const rec = byDay.get(d);
+          const iso = isoDate(year, month, d);
+          const weeklyOff = emp.weeklyOffDates ? emp.weeklyOffDates.includes(iso) : isSunday(d);
+          let bucket: DayStatusBucket;
+          if (rec) bucket = dayBucket(rec, holidays.has(iso));
+          else if (weeklyOff) bucket = 'weekly-off';
+          else if (holidays.has(iso)) bucket = 'holiday';
+          else bucket = 'none';
+          return bucket === 'none' ? '' : CELL[bucket].short;
+        }),
+        tail: [t.present, t.absent, t.lop, t.leave, t.mp, hm(t.ot), emp.summary?.verifiedAt ? 'Yes' : 'No'],
+      })),
+      legend: ['P', 'EO', 'HD', 'A', 'LOP', 'MP', 'L', 'WO', 'HO'],
+    };
+  };
+  const [exporting, setExporting] = useState(false);
+  const exportExcel = async () => {
+    if (!filteredRows.length) {
+      toast.error('There is nothing to export for this selection.');
+      return;
+    }
+    setExporting(true);
+    try {
+      const sheet = exportSheet();
+      saveBlob(await attendanceGridXlsxBlob(sheet), attendanceGridFileName(sheet, 'xlsx'));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Export failed');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const clearFilters = () => {
     extraFilters.reset();
     setSearch('');
@@ -768,8 +824,14 @@ export default function MonthlyAttendancePage() {
                 <ChevronRight size={16} />
               </button>
             </div>
-            <PreviewButton size="md" source={`/api/biometric/export?year=${year}&month=${month}`} title={`Monthly Attendance — ${month}/${year}`} fileName={`attendance-${year}-${month}.csv`} />
-            <Button onClick={() => downloadUrl(`/api/biometric/export?year=${year}&month=${month}`)}>Export CSV</Button>
+            <PreviewButton
+              size="md"
+              disabled={!filteredRows.length}
+              source={() => attendanceGridXlsxBlob(exportSheet())}
+              title={`Monthly Attendance — ${monthLabel}`}
+              fileName={`Monthly Attendance - ${monthLabel}.xlsx`}
+            />
+            <Button loading={exporting} disabled={loading || !filteredRows.length} onClick={() => void exportExcel()}>Export Excel</Button>
             {monthStatus === 'OPEN' && (
               <Button variant="primary" disabled={busy || loading || !data.length || isFutureMonth} title={isFutureMonth ? 'A month can only be finalised once it has started' : undefined} onClick={() => { setFinaliseUpTo(isoDate(year, month, Math.max(1, elapsedDays))); setFinaliseOpen(true); }}>
                 Finalise month

@@ -162,6 +162,79 @@ export async function setPayStatus(
   };
 }
 
+// ── Move back to Pending ────────────────────────────────────────────────────
+
+/**
+ * HR (Salary Processing): take employees out of their batch and back to
+ * Pending, e.g. when their attendance turns out wrong after the push. Only In
+ * Progress or Payment Hold employees whose payslip is not circulated — a
+ * Credited salary is paid. A batch left with no employees is removed, so it
+ * disappears from Reports too. The reason goes to the audit log.
+ */
+export async function moveBackToPending(
+  companyId: number,
+  runId: number,
+  lineIds: number[],
+  reason: string,
+  userId: number | null,
+): Promise<FlowResult<{ moved: number; skipped: number; removedBatches: number[]; message: string }>> {
+  const run = await loadRun(companyId, runId);
+  if (!run) return { ok: false, error: 'Payroll run not found', status: 404 };
+  if (run.status !== 'APPROVED') {
+    return { ok: false, error: `This run is ${run.status} — employees can be moved back to Pending only while the run is Approved.`, status: 409 };
+  }
+  if (!reason.trim()) return { ok: false, error: 'Give a reason for moving back to Pending', status: 400 };
+
+  const lines = await prisma.payrollLine.findMany({
+    where: { id: { in: lineIds }, payrollRunId: runId },
+    select: { id: true, status: true, payStatus: true, circulatedAt: true, batchId: true, employee: { select: { employeeCode: true } } },
+  });
+  if (lines.length !== new Set(lineIds).size) return { ok: false, error: 'Some lines do not belong to this run', status: 400 };
+
+  const eligible = lines.filter((l) => l.status === 'PROCESSED' && (l.payStatus === 'IN_PROGRESS' || l.payStatus === 'HOLD') && !l.circulatedAt);
+  const skipped = lines.length - eligible.length;
+  if (eligible.length === 0) {
+    return { ok: false, error: 'Only In Progress or Payment Hold employees can be moved back to Pending. Credited salaries are already paid.', status: 409 };
+  }
+
+  const ids = eligible.map((l) => l.id);
+  const batchIds = [...new Set(eligible.map((l) => l.batchId).filter((b): b is number => b !== null))];
+
+  const result = await prisma.$transaction(async (tx) => {
+    const res = await tx.payrollLine.updateMany({
+      where: { id: { in: ids }, payrollRunId: runId, status: 'PROCESSED', payStatus: { in: ['IN_PROGRESS', 'HOLD'] }, circulatedAt: null },
+      data: { status: 'OK', batchId: null, payStatus: null, payHoldReason: null, creditedAt: null, creditedByUserId: null, paymentRef: null },
+    });
+    // Batches the move emptied.
+    const empty = await tx.payrollBatch.findMany({
+      where: { id: { in: batchIds }, payrollRunId: runId, lines: { none: {} } },
+      select: { id: true, batchNo: true },
+    });
+    if (empty.length) await tx.payrollBatch.deleteMany({ where: { id: { in: empty.map((b) => b.id) } } });
+    return { count: res.count, removed: empty.map((b) => b.batchNo).sort((a, b) => a - b) };
+  });
+
+  await audit({
+    companyId,
+    entityType: 'PayrollRun',
+    entityId: runId,
+    entityRef: `${run.year}-${String(run.month).padStart(2, '0')}`,
+    action: 'MOVE_TO_PENDING',
+    actor: { userId, source: 'user' },
+    after: { lines: result.count, employees: eligible.map((l) => l.employee.employeeCode), removedBatches: result.removed, reason: reason.trim() },
+    remark: `${result.count} employee(s) moved back from their batch to Pending: ${reason.trim().slice(0, 200)}`,
+  });
+
+  const removedNote = result.removed.length ? ` Batch ${result.removed.join(', ')} had no one left and was removed.` : '';
+  return {
+    ok: true,
+    moved: result.count,
+    skipped,
+    removedBatches: result.removed,
+    message: `${result.count} employee(s) moved back to Pending.${removedNote}${skipped ? ` ${skipped} skipped (Credited, circulated or not in a batch).` : ''} To correct attendance, put them On Hold and reopen the month.`,
+  };
+}
+
 // ── Circulate ───────────────────────────────────────────────────────────────
 
 /** Announcement audience values are one NVARCHAR(2000) column: split long lists. */

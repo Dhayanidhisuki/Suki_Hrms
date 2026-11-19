@@ -41,6 +41,10 @@ export interface ReportXlsxMeta {
    * columns, follow a moved order) — pass `useReportExportOrder().table`.
    */
   arrange?: (headers: string[], rows: string[][]) => { headers: string[]; rows: string[][] };
+  /** Per-column overrides: fixed width (characters) and centred cells — e.g. one narrow column per day. */
+  columns?: ({ width?: number; center?: boolean; numFmt?: string } | undefined)[];
+  /** Per-cell colour for data rows (not TOTAL / section rows), e.g. an attendance code. Hex "#RRGGBB". */
+  cellStyle?: (col: number, value: Cell) => { fill?: string; color?: string; bold?: boolean } | null | undefined;
 }
 
 export interface ActiveFilter {
@@ -330,7 +334,7 @@ function addReportSheet(
         : k === 'date' ? 11 : String(v).length;
       if (len > w) w = len;
     }
-    ws.getColumn(i + 1).width = Math.min(Math.max(w + 2, 8), 45);
+    ws.getColumn(i + 1).width = meta.columns?.[i]?.width ?? Math.min(Math.max(w + 2, 8), 45);
   }
 
   // Title block.
@@ -370,7 +374,7 @@ function addReportSheet(
     cell.value = h;
     cell.font = { bold: true, color: { argb: C.headerText } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C.headerFill } };
-    cell.alignment = { vertical: 'middle', horizontal: kinds[i] === 'text' || kinds[i] === 'date' ? 'left' : 'right', wrapText: true };
+    cell.alignment = { vertical: 'middle', horizontal: meta.columns?.[i]?.center ? 'center' : kinds[i] === 'text' || kinds[i] === 'date' ? 'left' : 'right', wrapText: true };
     cell.border = box;
   });
   hr.height = 30;
@@ -393,10 +397,10 @@ function addReportSheet(
     for (let i = 0; i < width; i++) {
       const cell = excelRow.getCell(i + 1);
       cell.value = section ? (i === 0 ? String(row[0]) : null) : convert(kinds[i], row[i]);
-      const fmt = NUM_FMT[kinds[i]];
+      const fmt = meta.columns?.[i]?.numFmt ?? NUM_FMT[kinds[i]];
       if (fmt && typeof cell.value !== 'string') cell.numFmt = fmt;
       cell.border = box;
-      cell.alignment = { vertical: 'middle', horizontal: typeof cell.value === 'number' || kinds[i] === 'percent' ? 'right' : 'left' };
+      cell.alignment = { vertical: 'middle', horizontal: meta.columns?.[i]?.center ? 'center' : typeof cell.value === 'number' || kinds[i] === 'percent' ? 'right' : 'left' };
       if (total || section) {
         cell.font = { bold: true };
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C.totalFill } };
@@ -408,6 +412,11 @@ function addReportSheet(
         const c = chipColor(cell.value);
         cell.font = { ...cell.font, color: { argb: colorArgb(c) } };
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: tintArgb(c, 0.22) } };
+      }
+      const st = !total && !section ? meta.cellStyle?.(i, row[i]) : null;
+      if (st) {
+        if (st.fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: colorArgb(st.fill) } };
+        if (st.color || st.bold) cell.font = { ...cell.font, ...(st.color ? { color: { argb: colorArgb(st.color) } } : {}), ...(st.bold ? { bold: true } : {}) };
       }
     }
     if (!total && !section) { zebra = !zebra; lastData = r; }

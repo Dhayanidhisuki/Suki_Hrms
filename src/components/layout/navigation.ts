@@ -1006,6 +1006,7 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Attendance Summary", short: "Summary", href: "/reports/attendance-summary", ready: true, description: "Company attendance totals for a period, with a per-employee breakdown." },
           { label: "Attendance Statement", short: "Statement", href: "/reports/attendance/statement", ready: true, description: "Daily in/out, shift, late, early-out and OT per employee for a month." },
+          { label: "Muster Report", short: "Muster", href: "/reports/attendance/muster", ready: true, description: "Names against dates for the month — P, A, L, WO, HO per day, with totals. Excel and PDF." },
           { label: "Leave Report", short: "Leave", href: "/reports/attendance/leave-summary", ready: true, description: "Leave applications and balances per employee for the month." },
           { label: "Comp-Off Report", short: "Comp-Off", href: "/reports/attendance/comp-off", ready: true, description: "Comp-off balances, transactions and requests matched to OT days settled as comp-off." },
         ],
