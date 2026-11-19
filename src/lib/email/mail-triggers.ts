@@ -418,6 +418,8 @@ async function sampleBlocks(t: CatalogTrigger, forInbox: boolean): Promise<{ blo
       blocks.qr = { src: await QRCode.toDataURL('SAMPLE-QR-PASS', { width: 320, margin: 2 }), text: 'SAMPLE-QR-PASS' };
     }
   }
+  // Initials stand in for photos in the preview (the real mail attaches each person's photo).
+  if (t.locked.includes('PHOTOS')) blocks.photos = [{ src: null, name: 'Priya Ramesh', caption: 'Software Engineer · Product Engineering' }];
   if (t.locked.includes('BUTTON')) blocks.button = { label: BUTTON_LABELS[t.code] ?? 'View my visitors', url: 'https://example.com' };
   if (t.locked.includes('STATUS')) {
     const action = t.code.replace('VISITOR_PASS_', '');

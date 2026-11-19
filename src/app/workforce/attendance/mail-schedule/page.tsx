@@ -63,6 +63,14 @@ interface Schedule {
   weeklyToHr: boolean;
   weeklyToManagers: boolean;
 }
+/** AttendanceMailExtra — second daily times and rotational-shift punch mails (2026-11-19). */
+interface Extra {
+  employeeDailyTime2: string | null;
+  hrDailyTime2: string | null;
+  rotationalPunchEnabled: boolean;
+  rotationalPunchInMinutes: number;
+  rotationalPunchOutMinutes: number;
+}
 interface Role { id: number; name: string; users: number; reachable: number; missingOfficeEmail: string[] }
 interface Log {
   id: number; kind: Kind; runKey: string; reportFrom: string; reportTo: string; status: string;
@@ -139,6 +147,9 @@ function OnOff({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =>
 export default function AttendanceMailPage() {
   const toast = useToast();
   const [s, setS] = useState<Schedule | null>(null);
+  const [x, setX] = useState<Extra | null>(null);
+  const [extraMissing, setExtraMissing] = useState(false);
+  const [rotational, setRotational] = useState<{ employees: number; mailsToday: number } | null>(null);
   const [saved, setSaved] = useState<string>('');
   const [roles, setRoles] = useState<Role[]>([]);
   const [logs, setLogs] = useState<Log[]>([]);
@@ -155,8 +166,18 @@ export default function AttendanceMailPage() {
     const res = await fetch('/api/workforce/attendance/mail-schedule');
     const json = await res.json().catch(() => ({}));
     if (!res.ok) { setLoadError(json.error ?? 'Could not load the schedule'); return; }
+    const ex: Extra = {
+      employeeDailyTime2: json.extra?.employeeDailyTime2 ?? null,
+      hrDailyTime2: json.extra?.hrDailyTime2 ?? null,
+      rotationalPunchEnabled: json.extra?.rotationalPunchEnabled ?? false,
+      rotationalPunchInMinutes: json.extra?.rotationalPunchInMinutes ?? 15,
+      rotationalPunchOutMinutes: json.extra?.rotationalPunchOutMinutes ?? 15,
+    };
     setS(json.schedule);
-    setSaved(JSON.stringify(json.schedule));
+    setX(ex);
+    setExtraMissing(json.extra?.tableMissing === true);
+    setRotational(json.rotational ?? null);
+    setSaved(JSON.stringify([json.schedule, ex]));
     setRoles(json.roles ?? []);
     setLogs(json.logs ?? []);
     setMailConfigured(json.mailConfigured !== false);
@@ -166,8 +187,9 @@ export default function AttendanceMailPage() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const dirty = useMemo(() => !!s && JSON.stringify(s) !== saved, [s, saved]);
+  const dirty = useMemo(() => !!s && JSON.stringify([s, x]) !== saved, [s, x, saved]);
   const set = <K extends keyof Schedule>(k: K, v: Schedule[K]) => setS((prev) => (prev ? { ...prev, [k]: v } : prev));
+  const setExtra = <K extends keyof Extra>(k: K, v: Extra[K]) => setX((prev) => (prev ? { ...prev, [k]: v } : prev));
 
   const roleIds = useMemo(() => (s?.hrRoleIds ?? '').split(',').map((x) => x.trim()).filter(Boolean), [s?.hrRoleIds]);
   const chosenRoles = useMemo(() => roles.filter((r) => roleIds.includes(String(r.id))), [roles, roleIds]);
@@ -187,7 +209,11 @@ export default function AttendanceMailPage() {
       return;
     }
     setSaving(true);
-    const body = Object.fromEntries(Object.entries(s).filter(([k]) => !['id', 'companyId', 'updatedByUserId', 'createdAt', 'updatedAt'].includes(k)));
+    if (x?.employeeDailyTime2 && x.employeeDailyTime2 === s.employeeDailyTime) { toast.error('The employee mail\'s second time is the same as the first'); return; }
+    if (x?.hrDailyTime2 && x.hrDailyTime2 === s.hrDailyTime) { toast.error('The HR summary\'s second time is the same as the first'); return; }
+    const body: Record<string, unknown> = Object.fromEntries(Object.entries(s).filter(([k]) => !['id', 'companyId', 'updatedByUserId', 'createdAt', 'updatedAt'].includes(k)));
+    // The additions table isn't in this database yet: save the rest without them.
+    if (x && !extraMissing) body.extra = x;
     const res = await fetch('/api/workforce/attendance/mail-schedule', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -310,6 +336,13 @@ export default function AttendanceMailPage() {
                 <InlineSelect fullWidth value={s.employeeDailyFor} options={FOR_OPTIONS} onChange={(v) => set('employeeDailyFor', v)} ariaLabel="Employee mail reports" />
               </div>
             </div>
+            <SecondTime
+              value={x?.employeeDailyTime2 ?? null}
+              onChange={(v) => setExtra('employeeDailyTime2', v)}
+              disabled={extraMissing}
+              label="Employee mail second send time"
+              fallback="13:00"
+            />
             <div><Label>Send on</Label><DayPicker value={s.employeeDailyDays} onChange={(v) => set('employeeDailyDays', v)} /></div>
             <Checkbox checked={s.skipNonWorkingDays} onChange={(v) => set('skipNonWorkingDays', v)} label="Skip employees on weekly off or a holiday" />
             {officeEmail && (
@@ -347,6 +380,13 @@ export default function AttendanceMailPage() {
                 <InlineSelect fullWidth value={s.hrDailyFor} options={FOR_OPTIONS} onChange={(v) => set('hrDailyFor', v)} ariaLabel="HR summary reports" />
               </div>
             </div>
+            <SecondTime
+              value={x?.hrDailyTime2 ?? null}
+              onChange={(v) => setExtra('hrDailyTime2', v)}
+              disabled={extraMissing}
+              label="HR summary second send time"
+              fallback="18:00"
+            />
             <div><Label>Send on</Label><DayPicker value={s.hrDailyDays} onChange={(v) => set('hrDailyDays', v)} /></div>
             <div>
               <Label>Send to roles</Label>
@@ -427,6 +467,47 @@ export default function AttendanceMailPage() {
           {cardFooter('WEEKLY')}
         </SectionCard>
       </div>
+
+      {x && (
+        <SectionCard
+          title={<span className="inline-flex items-center gap-2"><CalendarClock size={16} /> Rotational shifts — mail after each punch</span>}
+          description="Employees on a rotational shift have no fixed day, so instead of the daily time they get their mail a few minutes after they punch in, and again after they punch out."
+          actions={<OnOff on={x.rotationalPunchEnabled} onChange={(v) => setExtra('rotationalPunchEnabled', v)} label="Rotational shift punch mails on" />}
+        >
+          <div className={`space-y-3 ${x.rotationalPunchEnabled ? '' : 'opacity-60'}`}>
+            <div className="grid max-w-xl grid-cols-2 gap-3">
+              <MinutesInput
+                label="After punch in"
+                value={x.rotationalPunchInMinutes}
+                onChange={(v) => setExtra('rotationalPunchInMinutes', v)}
+                disabled={extraMissing}
+              />
+              <MinutesInput
+                label="After punch out"
+                value={x.rotationalPunchOutMinutes}
+                onChange={(v) => setExtra('rotationalPunchOutMinutes', v)}
+                disabled={extraMissing}
+              />
+            </div>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              The punch-in mail confirms the in time; the punch-out mail has the full day — in, out, worked, OT payable and LOM — and the month so far.
+              While this is on, rotational employees are left out of the fixed-time employee mail. Goes to the official email, like the daily mail.
+            </p>
+            {rotational && (
+              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{rotational.employees}</span> active employee{rotational.employees === 1 ? '' : 's'} on a rotational shift
+                {x.rotationalPunchEnabled ? <> · <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{rotational.mailsToday}</span> punch mail{rotational.mailsToday === 1 ? '' : 's'} sent today</> : null}.
+              </p>
+            )}
+          </div>
+        </SectionCard>
+      )}
+
+      {extraMissing && (
+        <Alert tone="info">
+          The second send times and rotational-shift mails need a small database update (migration 20261119120000_attendance_mail_extra). Until IT applies it they stay off; the rest of this page works as usual.
+        </Alert>
+      )}
 
       <SectionCard title={<span className="inline-flex items-center gap-2"><Mail size={16} /> Recent sends</span>} count={logs.length} flush>
         {logs.length === 0 ? (
@@ -520,6 +601,66 @@ export default function AttendanceMailPage() {
           </div>
         )}
       </OverlayModal>
+    </div>
+  );
+}
+
+/** Optional second send time for a daily mail: off until HR adds it. */
+function SecondTime({ value, onChange, disabled, label, fallback }: {
+  value: string | null; onChange: (v: string | null) => void; disabled: boolean; label: string; fallback: string;
+}) {
+  if (value == null) {
+    return (
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onChange(fallback)}
+        className="text-xs font-medium disabled:opacity-50"
+        style={{ color: 'var(--primary)' }}
+      >
+        + Send a second time each day
+      </button>
+    );
+  }
+  return (
+    <div className="flex items-end gap-2">
+      <div className="w-1/2">
+        <Label>Also send at</Label>
+        <TimeInput value={value} onChange={onChange} label={label} />
+      </div>
+      <button
+        type="button"
+        onClick={() => onChange(null)}
+        className="mb-6 text-xs font-medium"
+        style={{ color: 'var(--text-secondary)' }}
+      >
+        Remove
+      </button>
+    </div>
+  );
+}
+
+function MinutesInput({ label, value, onChange, disabled }: { label: string; value: number; onChange: (v: number) => void; disabled: boolean }) {
+  return (
+    <div>
+      <Label>{label}</Label>
+      <div className="flex items-center gap-2">
+        <input
+          type="number"
+          min={0}
+          max={240}
+          step={1}
+          disabled={disabled}
+          className="form-control h-9 w-24 text-sm tabular-nums"
+          value={value}
+          onChange={(e) => {
+            const n = Math.round(Number(e.target.value));
+            if (Number.isFinite(n)) onChange(Math.min(240, Math.max(0, n)));
+          }}
+          aria-label={`${label} (minutes)`}
+        />
+        <span className="text-xs" style={{ color: 'var(--text-muted)' }}>minutes</span>
+      </div>
     </div>
   );
 }

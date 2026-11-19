@@ -10355,6 +10355,27 @@ model AttendanceMailLog {
   @@map("AttendanceMailLog")
 }
 
+// Additions to the attendance-mail schedule (2026-11-19), kept in their own
+// table so a database that has not had the migration yet still sends the
+// existing mails (the scheduler and page treat a missing table as "off"):
+//   - a second time for the employee daily and the HR daily mail;
+//   - rotational-shift employees get their mail N minutes after punch in
+//     and after punch out instead of at the fixed daily time.
+model AttendanceMailExtra {
+  id                        Int      @id @default(autoincrement())
+  companyId                 Int      @unique
+  employeeDailyTime2        String?  @db.NVarChar(5) // null = once a day
+  hrDailyTime2              String?  @db.NVarChar(5)
+  rotationalPunchEnabled    Boolean  @default(false)
+  rotationalPunchInMinutes  Int      @default(15)
+  rotationalPunchOutMinutes Int      @default(15)
+  updatedByUserId           Int?
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+
+  @@map("AttendanceMailExtra")
+}
+
 // ── Learning: e-learning courses & learning paths (2026-11-16) ──────────────
 // docs/LEARNING_INDUSTRY_ENHANCEMENT_2026-11-16.md. Course → modules (VIDEO |
 // DOCUMENT | LINK | TEXT | QUIZ); LearningPath = ordered courses; an enrolment

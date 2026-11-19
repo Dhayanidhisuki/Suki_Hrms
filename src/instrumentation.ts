@@ -57,4 +57,9 @@ export async function register() {
   // Attendance → Attendance Mail (ATTENDANCE_MAIL_SCHEDULER=off to disable).
   const { startAttendanceMailScheduler } = await import('./lib/attendanceMail/scheduler');
   startAttendanceMailScheduler();
+
+  // Birthday wishes + "today's birthdays" mails from 9:00 am IST, per Masters →
+  // Mail Templates → Celebrations (BIRTHDAY_MAIL_SCHEDULER=off to disable).
+  const { startBirthdayMailScheduler } = await import('./lib/birthdayMail');
+  startBirthdayMailScheduler();
 }

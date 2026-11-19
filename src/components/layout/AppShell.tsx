@@ -8,6 +8,7 @@ import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 import AssistantWidget from "@/components/assistant/AssistantWidget";
 import { AnnouncementPopup } from "@/components/ess/AnnouncementPopup";
+import { BirthdayPopup } from "@/components/ess/BirthdayPopup";
 import ChatPanel, { CHAT_PANEL_WIDTH } from "@/components/chat/ChatPanel";
 import ChatMessageToaster from "@/components/chat/ChatMessageToaster";
 import FilterMemory from "./FilterMemory";
@@ -140,6 +141,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           when there's nothing unread (or the login has no employee row to
           read-receipt against). */}
       <AnnouncementPopup />
+      {/* Birthday confetti card for everyone on a day with a birthday, once a
+          day; sits one layer under the announcement card. */}
+      <BirthdayPopup />
       {/* "‹ SCROLL ›" on any table wider than its box. */}
       <SideScrollAssist />
       {/* On-duty location sharing for employees with Field Tracking on. */}

@@ -19,6 +19,8 @@ import { prisma } from '@/lib/prisma';
 import { istWallClock } from '@/lib/attendancePunch';
 import { istToday } from './report';
 import { isTableMissing, runScheduled, splitList, type MailKind } from './send';
+import { loadAllExtras } from './extra';
+import { runPunchMails } from './punchMail';
 
 const TICK_MS = 60_000;
 const CATCH_UP_MINUTES = 180;
@@ -41,26 +43,44 @@ async function tick(state: State) {
   if (state.running) return;
   state.running = true;
   try {
-    const rows = await prisma.attendanceMailSchedule.findMany({
-      where: { OR: [{ employeeDailyEnabled: true }, { hrDailyEnabled: true }, { weeklyEnabled: true }] },
-    });
-    if (!rows.length) return;
+    const [rows, extras] = await Promise.all([
+      prisma.attendanceMailSchedule.findMany({
+        where: { OR: [{ employeeDailyEnabled: true }, { hrDailyEnabled: true }, { weeklyEnabled: true }] },
+      }),
+      // Second times and rotational punch mails (2026-11-19); empty when the table isn't migrated yet.
+      loadAllExtras(),
+    ]);
     const now = istWallClock();
     const nowMin = now.getUTCHours() * 60 + now.getUTCMinutes();
     const dow = String(now.getUTCDay());
     const today = istToday();
 
     for (const s of rows) {
-      const due: MailKind[] = [];
-      if (s.hrDailyEnabled && splitList(s.hrDailyDays).includes(dow) && isDue(s.hrDailyTime, nowMin)) due.push('HR_DAILY');
-      if (s.employeeDailyEnabled && splitList(s.employeeDailyDays).includes(dow) && isDue(s.employeeDailyTime, nowMin)) due.push('EMP_DAILY');
-      if (s.weeklyEnabled && String(s.weeklySendDay) === dow && isDue(s.weeklyTime, nowMin)) due.push('WEEKLY');
-      for (const kind of due) {
+      const x = extras.get(s.companyId);
+      const due: { kind: MailKind; slot: 1 | 2 }[] = [];
+      const hrDay = s.hrDailyEnabled && splitList(s.hrDailyDays).includes(dow);
+      const empDay = s.employeeDailyEnabled && splitList(s.employeeDailyDays).includes(dow);
+      if (hrDay && isDue(s.hrDailyTime, nowMin)) due.push({ kind: 'HR_DAILY', slot: 1 });
+      if (hrDay && x?.hrDailyTime2 && isDue(x.hrDailyTime2, nowMin)) due.push({ kind: 'HR_DAILY', slot: 2 });
+      if (empDay && isDue(s.employeeDailyTime, nowMin)) due.push({ kind: 'EMP_DAILY', slot: 1 });
+      if (empDay && x?.employeeDailyTime2 && isDue(x.employeeDailyTime2, nowMin)) due.push({ kind: 'EMP_DAILY', slot: 2 });
+      if (s.weeklyEnabled && String(s.weeklySendDay) === dow && isDue(s.weeklyTime, nowMin)) due.push({ kind: 'WEEKLY', slot: 1 });
+      for (const { kind, slot } of due) {
         try {
-          await runScheduled(s.companyId, kind, today);
+          await runScheduled(s.companyId, kind, today, slot);
         } catch (err) {
-          console.error(`[attendance-mail] company ${s.companyId} ${kind} failed`, err);
+          console.error(`[attendance-mail] company ${s.companyId} ${kind} slot ${slot} failed`, err);
         }
+      }
+    }
+
+    // Rotational-shift employees: their mail N minutes after punch in / punch out.
+    for (const [companyId, x] of extras) {
+      if (!x.rotationalPunchEnabled) continue;
+      try {
+        await runPunchMails(companyId, x);
+      } catch (err) {
+        console.error(`[attendance-mail] company ${companyId} punch mails failed`, err);
       }
     }
   } catch (err) {

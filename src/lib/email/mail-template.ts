@@ -50,7 +50,34 @@ export type BlockContent = {
   qr?: { src: string; text: string };
   button?: { label: string; url: string };
   status?: { text: string; tone: 'success' | 'danger' | 'warning' | 'info' | 'neutral' };
+  /** Birthday people: photo (cid: or data: URL; null = initials) with name and a caption line. */
+  photos?: { src: string | null; name: string; caption?: string }[];
 };
+
+const initialsOf = (name: string) =>
+  name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
+
+/**
+ * The birthday card: a festive band, then each person's round photo (or
+ * initials) with their name. Plain tables and inline styles only, so it holds
+ * up in Outlook and Gmail; mail cannot animate, so the "blast" is the band.
+ */
+function photosHtml(photos: NonNullable<BlockContent['photos']>, brand: MailBrand): string {
+  const accent = brand.accentColor || '#7c3aed';
+  const size = photos.length > 2 ? 96 : 128;
+  const cells = photos.map((p) => {
+    const face = p.src
+      ? `<img src="${esc(p.src)}" alt="${esc(p.name)}" width="${size}" height="${size}" style="display:block;margin:0 auto;width:${size}px;height:${size}px;border-radius:50%;object-fit:cover;border:4px solid #fde68a">`
+      : `<div style="margin:0 auto;width:${size}px;height:${size}px;line-height:${size}px;border-radius:50%;background:${esc(accent)};color:#fff;font:bold ${Math.round(size / 2.6)}px ${FONT};text-align:center;border:4px solid #fde68a">${esc(initialsOf(p.name))}</div>`;
+    return `<td align="center" valign="top" style="padding:8px 10px;width:${size + 40}px">${face}<div style="margin-top:8px;font:bold 15px ${FONT};color:#111827">${esc(p.name)}</div>${p.caption ? `<div style="margin-top:2px;font:12px ${FONT};color:#6b7280">${esc(p.caption)}</div>` : ''}</td>`;
+  });
+  const rows: string[] = [];
+  for (let i = 0; i < cells.length; i += 3) rows.push(`<tr>${cells.slice(i, i + 3).join('')}</tr>`);
+  return `<div style="margin:6px 0 18px;padding:18px 12px;border-radius:14px;background:#fff7ed;border:1px solid #fed7aa;text-align:center">`
+    + `<div style="font-size:26px;line-height:1.2;letter-spacing:6px">🎉🎂🎈🎁🎊</div>`
+    + `<table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:10px auto 0">${rows.join('')}</table>`
+    + `</div>`;
+}
 
 const TONES = {
   success: { bg: '#dcfce7', fg: '#166534' },
@@ -76,6 +103,10 @@ function blockHtml(block: LockedBlock, c: BlockContent, brand: MailBrand): { htm
         : { html: '', text: '' };
     case 'BUTTON':
       return c.button ? { html: buttonHtml(c.button.label, c.button.url, brand), text: `${c.button.label}: ${c.button.url}` } : { html: '', text: '' };
+    case 'PHOTOS':
+      return c.photos?.length
+        ? { html: photosHtml(c.photos, brand), text: c.photos.map((p) => (p.caption ? `${p.name} — ${p.caption}` : p.name)).join('\n') }
+        : { html: '', text: '' };
     case 'STATUS': {
       if (!c.status) return { html: '', text: '' };
       const t = TONES[c.status.tone];

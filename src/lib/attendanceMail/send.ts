@@ -19,6 +19,7 @@ import { brandedMail, getMailBrand, previewBrand } from '@/lib/email/branding';
 import { brandShell } from '@/lib/email/layout';
 import { addDays, buildAttendanceRange, fmtMinutes, istToday, isoDate, totalsOf, type RangeReport } from './report';
 import { employeeDailyMail, employeeWeeklyMail, hrDailyMail, hrWeeklyMail, type MailBody } from './templates';
+import { loadExtra, runKeyFor } from './extra';
 
 export type MailKind = 'EMP_DAILY' | 'HR_DAILY' | 'WEEKLY';
 export const MAIL_KINDS: MailKind[] = ['EMP_DAILY', 'HR_DAILY', 'WEEKLY'];
@@ -175,7 +176,7 @@ async function companyName(companyId: number): Promise<string> {
  * one person (test / preview); `noEmail` counts employees left out for want
  * of an address.
  */
-export async function buildRun(companyId: number, kind: MailKind, s: Schedule, sendDate: Date, opts: { onlyEmployeeId?: number } = {}) {
+export async function buildRun(companyId: number, kind: MailKind, s: Schedule, sendDate: Date, opts: { onlyEmployeeId?: number; skipEmployeeIds?: Set<number> } = {}) {
   const { from, to } = reportWindow(kind, s, sendDate);
   const out: Outgoing[] = [];
   let noEmail = 0;
@@ -185,6 +186,8 @@ export async function buildRun(companyId: number, kind: MailKind, s: Schedule, s
     const monthStart = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), 1));
     const report = await buildAttendanceRange(companyId, monthStart, to, opts.onlyEmployeeId ? { employeeIds: [opts.onlyEmployeeId] } : {});
     for (const e of report.employees) {
+      // Rotational-shift employees get their mail after each punch instead (punchMail.ts).
+      if (opts.skipEmployeeIds?.has(e.id)) continue;
       const cells = report.cells.get(e.id) ?? [];
       const day = cells[cells.length - 1];
       if (!day) continue;
@@ -224,7 +227,7 @@ export async function buildRun(companyId: number, kind: MailKind, s: Schedule, s
   return { from, to, out, noEmail };
 }
 
-async function deliver(companyId: number, m: Outgoing, toOverride?: string) {
+export async function deliver(companyId: number, m: Outgoing, toOverride?: string) {
   const mail = await brandedMail(companyId, { heading: m.body.heading, html: m.body.html, text: m.body.text });
   return sendEmail({
     to: toOverride ?? m.to,
@@ -243,13 +246,15 @@ const isUniqueViolation = (err: unknown) => (err as { code?: string })?.code ===
  * first — if another instance or an earlier tick already claimed it, nothing
  * is sent. Returns false when the slot was already taken.
  */
-export async function runScheduled(companyId: number, kind: MailKind, sendDate: Date): Promise<boolean> {
+export async function runScheduled(companyId: number, kind: MailKind, sendDate: Date, slot: 1 | 2 = 1): Promise<boolean> {
   const s = await loadSchedule(companyId);
   const win = reportWindow(kind, s, sendDate);
+  // Slot 2 = the optional second daily time (AttendanceMailExtra), claimed under its own key.
+  const runKey = runKeyFor(isoDate(sendDate), slot);
   let logId: number;
   try {
     const log = await prisma.attendanceMailLog.create({
-      data: { companyId, kind, runKey: isoDate(sendDate), reportFrom: win.from, reportTo: win.to },
+      data: { companyId, kind, runKey, reportFrom: win.from, reportTo: win.to },
     });
     logId = log.id;
   } catch (err) {
@@ -260,7 +265,9 @@ export async function runScheduled(companyId: number, kind: MailKind, sendDate: 
   let sent = 0, failed = 0, noEmail = 0;
   let error: string | null = null;
   try {
-    const run = await buildRun(companyId, kind, s, sendDate);
+    const extra = kind === 'EMP_DAILY' ? await loadExtra(companyId) : null;
+    const skipEmployeeIds = extra?.rotationalPunchEnabled ? await rotationalEmployeeIds(companyId) : undefined;
+    const run = await buildRun(companyId, kind, s, sendDate, { skipEmployeeIds });
     noEmail = run.noEmail;
     for (const m of run.out) {
       const r = await deliver(companyId, m);
@@ -280,8 +287,17 @@ export async function runScheduled(companyId: number, kind: MailKind, sendDate: 
       finishedAt: new Date(),
     },
   });
-  console.log(`[attendance-mail] company ${companyId} ${kind} ${isoDate(sendDate)}: ${sent} sent, ${failed} failed, ${noEmail} without email`);
+  console.log(`[attendance-mail] company ${companyId} ${kind} ${runKey}: ${sent} sent, ${failed} failed, ${noEmail} without email`);
   return true;
+}
+
+/** Active employees on a rotational shift (current job profile), for the after-punch mails. */
+export async function rotationalEmployeeIds(companyId: number): Promise<Set<number>> {
+  const rows = await prisma.jobInfo.findMany({
+    where: { effectiveTo: null, shiftAssignmentType: 'ROTATIONAL', employee: { companyId, deletedAt: null, isActive: true } },
+    select: { employeeId: true },
+  });
+  return new Set(rows.map((r) => r.employeeId));
 }
 
 /** The employee a test / preview uses: the signed-in user's own record, else the first one with a punch. */

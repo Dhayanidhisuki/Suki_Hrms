@@ -17,13 +17,14 @@
 
 import { DEFAULT_TEMPLATES, EVT, PLACEHOLDERS } from '@/lib/recruitment/mail-defaults';
 
-export type LockedBlock = 'DETAILS' | 'QR_CODE' | 'BUTTON' | 'STATUS';
+export type LockedBlock = 'DETAILS' | 'QR_CODE' | 'BUTTON' | 'STATUS' | 'PHOTOS';
 
 export const BLOCK_LABELS: Record<LockedBlock, string> = {
   DETAILS: 'Details table',
   QR_CODE: 'QR code',
   BUTTON: 'Action button',
   STATUS: 'Status chip',
+  PHOTOS: 'Birthday photos',
 };
 
 export interface CatalogTrigger {
@@ -267,7 +268,40 @@ const ACCOUNT: CatalogTrigger[] = [
   },
 ];
 
-export const CATALOG: CatalogTrigger[] = [...RECRUITMENT, ...REQUISITIONS, ...VISITOR, ...ACCOUNT];
+/* ------------------------------------------------------------------ celebrations */
+
+// Sent every morning by src/lib/birthdayMail.ts (2026-11-19). [[PHOTOS]] is the
+// birthday person's photo (or initials when none is on file) with their name.
+const BDAY_SAMPLE = {
+  ...SAMPLE_COMMON,
+  EmployeeName: 'Priya Ramesh', FirstName: 'Priya', Designation: 'Software Engineer', Department: 'Product Engineering',
+  RecipientName: 'Arun', BirthdayNames: 'Priya Ramesh', BirthdayCount: '1',
+};
+
+const CELEBRATIONS: CatalogTrigger[] = [
+  {
+    code: 'BIRTHDAY_WISHES', group: 'Celebrations', name: 'Birthday Wishes', cycle: 'birthday',
+    firesWhen: "On the employee's birthday, at 9:00 am (automatic)", recipients: 'The birthday employee — official email',
+    defaults: {
+      subject: 'Happy Birthday, {{FirstName}}! 🎂',
+      heading: 'Happy Birthday!',
+      body: 'Dear {{FirstName}},\n\n[[PHOTOS]]\n\nWishing you a very happy birthday! May the year ahead bring you good health, happiness and success in everything you do.\n\nThank you for all you bring to the team — enjoy your special day!' + SIGN,
+    },
+    placeholders: ['EmployeeName', 'FirstName', 'Designation', 'Department'], locked: ['PHOTOS'], sample: BDAY_SAMPLE,
+  },
+  {
+    code: 'BIRTHDAY_TODAY_ALL', group: 'Celebrations', name: "Today's Birthdays — to all employees", cycle: 'birthday',
+    firesWhen: 'On any day with a birthday, at 9:00 am (automatic)', recipients: 'Every other active employee — official email',
+    defaults: {
+      subject: "Today's birthday: {{BirthdayNames}} 🎉",
+      heading: "Today's Birthdays",
+      body: 'Dear {{RecipientName}},\n\nToday we celebrate the birthday of {{BirthdayNames}}.\n\n[[PHOTOS]]\n\nDo take a moment to wish them a wonderful day!' + SIGN,
+    },
+    placeholders: ['RecipientName', 'BirthdayNames', 'BirthdayCount'], locked: ['PHOTOS'], sample: BDAY_SAMPLE,
+  },
+];
+
+export const CATALOG: CatalogTrigger[] = [...RECRUITMENT, ...REQUISITIONS, ...VISITOR, ...CELEBRATIONS, ...ACCOUNT];
 
 const BY_CODE = new Map(CATALOG.map((t) => [t.code, t]));
 export const catalogTrigger = (code: string) => BY_CODE.get(code) ?? null;
@@ -297,7 +331,7 @@ export function notificationGroup(code: string, moduleCode: string): string {
 
 export const GROUP_ORDER = [
   'Recruitment', 'Recruitment Approvals', 'Attendance', 'Leave', 'Approval Workflow', 'Employee Lifecycle', 'Documents',
-  'Visitor & Gate Pass', 'Performance', 'Learning', 'Full & Final', 'Payroll', 'Announcements', 'Account & Security', 'Other',
+  'Visitor & Gate Pass', 'Performance', 'Learning', 'Full & Final', 'Payroll', 'Celebrations', 'Announcements', 'Account & Security', 'Other',
 ];
 
 /* ------------------------------------------------------------------ validation */
