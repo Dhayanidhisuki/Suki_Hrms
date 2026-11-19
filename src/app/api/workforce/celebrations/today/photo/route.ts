@@ -10,7 +10,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getCompanyId } from '@/lib/companyScope';
-import { checkEmployeePermission } from '@/lib/rbac-employee';
+import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { birthdaysOn, istTodayIso, photoOf } from '@/lib/birthdays';
 
@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
   // A colleague (the login has an employee record) or someone who may view
   // employees anyway. Any other login gets initials in the popup instead.
   if (!(await resolveOwnEmployeeId(userId).catch(() => null))) {
-    const permErr = await checkEmployeePermission(request);
+    const permErr = await checkSpecificPermission(request, 'employee.view');
     if (permErr) return permErr;
   }
 
