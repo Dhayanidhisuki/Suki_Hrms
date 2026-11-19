@@ -94,7 +94,7 @@ export async function runBirthdayMails(companyId: number, iso: string = istToday
     if (!mail) return;
     const withCopy = !copied.has(code);
     const r = await sendEmail({
-      companyId, to, subject: mail.subject, text: mail.text, html: mail.html,
+      to, subject: mail.subject, text: mail.text, html: mail.html,
       attachments: [...mail.attachments, ...b.attachments],
       ...(mail.replyTo ? { replyTo: mail.replyTo } : {}),
       ...(withCopy && mail.cc ? { cc: mail.cc } : {}),
