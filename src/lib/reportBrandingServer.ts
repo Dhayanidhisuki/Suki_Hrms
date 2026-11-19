@@ -7,6 +7,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { getDocBrand, type ImageBytes } from '@/lib/doc-templates/branding';
+import { prisma } from '@/lib/prisma';
 import { imageSize, type BrandImage, type ReportBrand } from '@/lib/reportBranding';
 
 function toBrandImage(bytes: Uint8Array | null | undefined): BrandImage | null {
@@ -24,6 +25,25 @@ export function loadSukiLogo(): Promise<BrandImage | null> {
     .then((b) => toBrandImage(new Uint8Array(b)))
     .catch(() => null);
   return sukiLogo;
+}
+
+/**
+ * Name for "generated … by <name>": the signed-in user's employee name, else
+ * their email. Reads x-user-id, which src/proxy.ts sets from the verified
+ * session (and strips from the incoming request). '' when unknown.
+ */
+export async function generatedByFor(headers: Headers, companyId: number): Promise<string> {
+  const userId = Number(headers.get('x-user-id'));
+  if (!Number.isInteger(userId) || userId <= 0) return '';
+  try {
+    const [emp, user] = await Promise.all([
+      prisma.employee.findFirst({ where: { userId, companyId, deletedAt: null }, select: { firstName: true, lastName: true } }),
+      prisma.user.findUnique({ where: { id: userId }, select: { email: true } }),
+    ]);
+    return (emp ? `${emp.firstName} ${emp.lastName ?? ''}`.trim() : '') || user?.email || '';
+  } catch {
+    return '';
+  }
 }
 
 export async function loadReportBrand(companyId: number, generatedBy = ''): Promise<ReportBrand> {

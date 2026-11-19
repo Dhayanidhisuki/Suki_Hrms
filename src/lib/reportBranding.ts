@@ -150,6 +150,48 @@ export function drawBrandHeader(
   }
 }
 
+/**
+ * Letterhead + signature footer for a sheet that was already filled from row 1
+ * with plain addRow calls (header row first). Sizes unset columns from their
+ * content, pushes the rows down under the brand block, styles the first row
+ * as the table header and writes the footer under the last row.
+ * Call once per sheet, after all rows are added.
+ */
+export function brandPlainSheet(
+  wb: ExcelJS.Workbook,
+  ws: ExcelJS.Worksheet,
+  brand: ReportBrand,
+  o: { title: string; subtitle?: string; headerRow?: boolean },
+): void {
+  const width = Math.max(1, ws.actualColumnCount || ws.columnCount);
+  for (let i = 1; i <= width; i++) {
+    const col = ws.getColumn(i);
+    if (col.width) continue;
+    let w = 8;
+    col.eachCell({ includeEmpty: false }, (c) => {
+      const v = c.value;
+      const len = v instanceof Date ? 11 : typeof v === 'number' ? v.toLocaleString('en-US', { maximumFractionDigits: 2 }).length : String(v ?? '').length;
+      if (len > w) w = len;
+    });
+    col.width = Math.min(w + 2, 45);
+  }
+  const lastRow = ws.rowCount;
+  ws.spliceRows(1, 0, ...Array.from({ length: BRAND_HEADER_ROWS + 1 }, () => []));
+  widenForBrand(ws, width);
+  drawBrandHeader(wb, ws, brand, { width, title: o.title, subtitle: o.subtitle });
+
+  if (o.headerRow !== false && lastRow > 0) {
+    const hr = ws.getRow(BRAND_HEADER_ROWS + 2);
+    for (let i = 1; i <= width; i++) {
+      const cell = hr.getCell(i);
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+      cell.alignment = { vertical: 'middle', wrapText: true };
+    }
+  }
+  drawBrandFooter(ws, brand, { afterRow: lastRow + BRAND_HEADER_ROWS + 1, width });
+}
+
 export function generatedAt(d = new Date()): string {
   return d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }

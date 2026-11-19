@@ -7,7 +7,6 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import * as XLSX from 'xlsx';
 import {
   Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner,
   StatusBadge, statusTone, useToast, ExportExcelButton, xlsxPreviewSource, type BadgeTone, type Column,
@@ -16,8 +15,8 @@ import { ReportChartCard } from '@/components/ui/ReportCharts';
 import { ReportRankedList } from '@/components/ui/ReportRanked';
 import { ReportLollipopChart } from '@/components/ui/ReportVariety';
 import Icon from '@/components/layout/NavIcons';
-import { downloadUrl } from '@/lib/downloadUrl';
-import { exportMatch } from '@/lib/reportXlsx';
+import { downloadUrl, saveBlob } from '@/lib/downloadUrl';
+import { exportMatch, objectRowsToTable, reportXlsxBookBlob } from '@/lib/reportXlsx';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
@@ -234,10 +233,11 @@ export default function CompOffReportPage() {
         Reason: t.reason ?? '',
       }))
     );
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summary), 'Summary');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(txns), 'Transactions');
-    XLSX.writeFile(wb, `comp_off_${year}_${String(month).padStart(2, '0')}.xlsx`);
+    const period = `${MONTH_OPTIONS[month - 1]?.label ?? month} ${year}`;
+    const sheet = (title: string, list: Record<string, unknown>[]) => ({ ...objectRowsToTable(list), meta: { title, subtitle: period } });
+    void reportXlsxBookBlob([sheet('Comp-Off Summary', summary), sheet('Comp-Off Transactions', txns)])
+      .then((blob) => saveBlob(blob, `comp_off_${year}_${String(month).padStart(2, '0')}.xlsx`))
+      .catch((err) => console.error('Excel export failed', err));
   };
 
   const columns = useMemo<Column<CompOffRow>[]>(() => [

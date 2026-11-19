@@ -1,26 +1,30 @@
 /**
  * Client-side Excel (.xlsx) export for Learning list pages (BRD §46 — export
- * to Excel). Uses the project's existing `xlsx` dependency — mirrors
- * exportCsv's call signature so pages can offer both formats.
+ * to Excel). Mirrors exportCsv's call signature so pages can offer both
+ * formats. The file is the formatted report workbook (src/lib/reportXlsx.ts):
+ * company letterhead with the client logo left and the Suki logo right,
+ * styled header row, signature footer.
+ *
+ * exceljs writes every value as a text or number cell — never a formula — so
+ * a value such as "=HYPERLINK(...)" opens as plain text.
  */
 
-import * as XLSX from 'xlsx';
-import { neutralizeRows } from './formulaGuard';
+import { saveBlob } from './downloadUrl';
+import { objectRowsToTable, reportXlsxBlob } from './reportXlsx';
 
-function workbook(rows: Record<string, unknown>[], sheetName: string) {
-  const ws = XLSX.utils.json_to_sheet(neutralizeRows(rows));
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
-  return wb;
+/** "training-compliance.xlsx" → "Training Compliance", for a sheet with no better title. */
+function titleFrom(name: string): string {
+  return name.replace(/\.xlsx?$/i, '').replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()).trim();
 }
 
-export function exportXlsx(filename: string, rows: Record<string, unknown>[], sheetName = 'Export'): void {
+export async function exportXlsx(filename: string, rows: Record<string, unknown>[], sheetName = 'Export'): Promise<void> {
   if (rows.length === 0) return;
-  XLSX.writeFile(workbook(rows, sheetName), filename);
+  const blob = await xlsxBlob(rows, sheetName === 'Export' ? titleFrom(filename) : sheetName);
+  saveBlob(blob, /\.xlsx$/i.test(filename) ? filename : `${filename}.xlsx`);
 }
 
 /** The workbook exportXlsx saves, as a Blob — for the Preview button (src/components/ui/FilePreview.tsx). */
-export function xlsxBlob(rows: Record<string, unknown>[], sheetName = 'Export'): Blob {
-  const bytes = XLSX.write(workbook(rows, sheetName), { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
-  return new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+export async function xlsxBlob(rows: Record<string, unknown>[], sheetName = 'Export'): Promise<Blob> {
+  const { headers, rows: cells } = objectRowsToTable(rows);
+  return reportXlsxBlob(headers, cells, { title: sheetName });
 }

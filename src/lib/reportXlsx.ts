@@ -253,11 +253,43 @@ function generatedOn(): string {
 
 /** Build the formatted workbook from a header row and data rows. */
 export async function reportXlsxBlob(headers: string[], rows: Cell[][], meta: ReportXlsxMeta): Promise<Blob> {
+  return reportXlsxBookBlob([{ headers, rows, meta }]);
+}
+
+/** One sheet of a multi-sheet report workbook. `meta.title` is its tab name and the title line. */
+export interface ReportXlsxSheet {
+  headers: string[];
+  rows: Cell[][];
+  meta: ReportXlsxMeta;
+}
+
+/** Several report sheets in one workbook, each with the letterhead and the signature footer. */
+export async function reportXlsxBookBlob(sheets: ReportXlsxSheet[]): Promise<Blob> {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = 'SUKI HRMS';
   wb.created = new Date();
+  const brand = await getReportBrand();
+  const used = new Set<string>();
+  for (const s of sheets) {
+    // Tab names must be unique in a workbook (case-insensitively).
+    let tab = sheetName(s.meta.title);
+    for (let n = 2; used.has(tab.toLowerCase()); n++) tab = `${sheetName(s.meta.title).slice(0, 27)} (${n})`;
+    used.add(tab.toLowerCase());
+    addReportSheet(wb, tab, s.headers, s.rows, s.meta, brand);
+  }
+  const bytes = await wb.xlsx.writeBuffer();
+  return new Blob([bytes], { type: XLSX_MIME });
+}
 
+function addReportSheet(
+  wb: import('exceljs').Workbook,
+  tab: string,
+  headers: string[],
+  rows: Cell[][],
+  meta: ReportXlsxMeta,
+  brand: Awaited<ReturnType<typeof getReportBrand>>,
+): void {
   const width = Math.max(headers.length, ...rows.map((r) => r.length), 1);
   const head = Array.from({ length: width }, (_, i) => headers[i] ?? '');
 
@@ -268,11 +300,10 @@ export async function reportXlsxBlob(headers: string[], rows: Cell[][], meta: Re
 
   // The company's letterhead block (logo, name, address, Suki mark) sits above
   // the table when the brand can be read; otherwise the plain title block.
-  const brand = await getReportBrand();
   /** Row of the table's header: after the 4 brand rows + the generated-on line, or the 3 title rows + a gap. */
   const H = brand ? BRAND_HEADER_ROWS + 2 : 5;
 
-  const ws = wb.addWorksheet(sheetName(meta.title), {
+  const ws = wb.addWorksheet(tab, {
     views: [{ state: 'frozen', ySplit: H, xSplit: width > 8 ? Math.min(2, width - 1) : 0, showGridLines: false }],
     pageSetup: {
       orientation: width > 6 ? 'landscape' : 'portrait',
@@ -388,9 +419,26 @@ export async function reportXlsxBlob(headers: string[], rows: Cell[][], meta: Re
 
   // Signature lines and the system-generated note, under the last row.
   if (brand) drawBrandFooter(ws, brand, { afterRow: r - 1, width });
+}
 
-  const bytes = await wb.xlsx.writeBuffer();
-  return new Blob([bytes], { type: XLSX_MIME });
+/** Plain value → a cell the report builder understands (booleans as Yes/No, dates as ISO). */
+function toCell(v: unknown): Cell {
+  if (v == null) return null;
+  if (typeof v === 'string' || typeof v === 'number') return v;
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString();
+  return String(v);
+}
+
+/**
+ * Header + rows from a list of objects (the shape list pages export): the
+ * columns are the keys in first-seen order.
+ */
+export function objectRowsToTable(rows: readonly Record<string, unknown>[]): { headers: string[]; rows: Cell[][] } {
+  const headers: string[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) for (const k of Object.keys(r)) if (!seen.has(k)) { seen.add(k); headers.push(k); }
+  return { headers, rows: rows.map((r) => headers.map((h) => toCell(r[h]))) };
 }
 
 /** Fetch a report endpoint's CSV and build the workbook; returns the meta actually used. */

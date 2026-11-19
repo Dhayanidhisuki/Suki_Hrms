@@ -16,6 +16,8 @@ import ExcelJS from 'exceljs';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { brandPlainSheet } from '@/lib/reportBranding';
+import { generatedByFor, loadReportBrand } from '@/lib/reportBrandingServer';
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -450,8 +452,16 @@ export async function GET(request: NextRequest) {
     s7.addRow(['Year', 'Leave Name', 'Previous Balance', 'Allotted', 'Availed', 'Encashed', 'Lapsed', 'Adjusted', 'Cl. Balance']);
     for (const l of leaveSummary) s7.addRow([l.year, l.leave, l.opening, l.allotted, l.availed, l.encashed, l.lapsed, l.adjusted, l.closing]);
 
-    const buf = await wb.xlsx.writeBuffer();
     const code = employee.oldEmployeeCode ?? employee.employeeCode;
+    // Company letterhead (client logo left, Suki logo right) and signature
+    // footer on every sheet. A brand that can't be read never stops the file.
+    const brand = await loadReportBrand(scope.companyId, await generatedByFor(request.headers, scope.companyId)).catch(() => null);
+    if (brand) {
+      const who = `${code} · ${`${employee.firstName} ${employee.lastName ?? ''}`.trim()}`;
+      wb.eachSheet((ws) => brandPlainSheet(wb, ws, brand, { title: ws.name, subtitle: who, headerRow: ws !== s1 }));
+    }
+
+    const buf = await wb.xlsx.writeBuffer();
     return new NextResponse(Buffer.from(buf), {
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

@@ -7,7 +7,6 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import * as XLSX from 'xlsx';
 import {
   Button, DataTable, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner,
   StatusBadge, leaveStatusTone, useToast, ExportExcelButton, xlsxPreviewSource, type Column,
@@ -18,8 +17,8 @@ import {
   type BreakdownDimension, type BreakdownSegment,
 } from '@/components/ui/ReportBreakdown';
 import Icon from '@/components/layout/NavIcons';
-import { downloadUrl } from '@/lib/downloadUrl';
-import type { Cell } from '@/lib/reportXlsx';
+import { downloadUrl, saveBlob } from '@/lib/downloadUrl';
+import { objectRowsToTable, reportXlsxBookBlob, type Cell } from '@/lib/reportXlsx';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
@@ -310,11 +309,11 @@ export default function LeaveReportPage() {
       'Leave Type': t.leaveType, Applications: t.count, Days: t.days,
       Approved: t.approved, Pending: t.pending, Rejected: t.rejected,
     }));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(apps), 'Applications');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(balances), 'Balances');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(byType), 'By Leave Type');
-    XLSX.writeFile(wb, `leave_report_${year}_${String(month).padStart(2, '0')}.xlsx`);
+    const period = `${MONTH_OPTIONS[month - 1]?.label ?? month} ${year}`;
+    const sheet = (title: string, list: Record<string, unknown>[]) => ({ ...objectRowsToTable(list), meta: { title, subtitle: period } });
+    void reportXlsxBookBlob([sheet('Leave Applications', apps), sheet('Leave Balances', balances), sheet('Leave by Type', byType)])
+      .then((blob) => saveBlob(blob, `leave_report_${year}_${String(month).padStart(2, '0')}.xlsx`))
+      .catch((err) => console.error('Excel export failed', err));
   };
 
   const appColumns = useMemo<Column<AppRow>[]>(() => [

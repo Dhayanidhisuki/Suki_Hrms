@@ -13,9 +13,11 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
+import { brandPlainSheet } from '@/lib/reportBranding';
+import { generatedByFor, loadReportBrand } from '@/lib/reportBrandingServer';
 
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -125,22 +127,26 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   aoa.push(['', '', 'Completed', ...Array(14).fill('')]);
   aoa.push(['', '', 'Post Poned', ...Array(14).fill('')]);
 
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!merges'] = [
-    { s: { r: 0, c: 0 }, e: { r: 0, c: 16 } },
-    { s: { r: 1, c: 0 }, e: { r: 1, c: 16 } },
-  ];
-  ws['!cols'] = [
-    { wch: 7 },
-    { wch: 36 },
-    { wch: 27 },
-    { wch: 20 },
-    { wch: 20 },
-    ...monthHeaders.map(() => ({ wch: 14 })),
-  ];
-  XLSX.utils.book_append_sheet(wb, ws, 'Annual Plan');
-  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Annual Plan', {
+    pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+  });
+  [7, 36, 27, 20, 20, ...monthHeaders.map(() => 14)].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+
+  // The company letterhead (client logo left, Suki logo right) replaces the
+  // two plain title rows when the brand can be read.
+  const brand = await loadReportBrand(companyId, await generatedByFor(request.headers, companyId)).catch(() => null);
+  ws.addRows(brand ? aoa.slice(2) : aoa);
+  ws.eachRow((row) => row.eachCell((c) => {
+    if (typeof c.value === 'string' && c.value.includes('\n')) c.alignment = { wrapText: true, vertical: 'top' };
+  }));
+  if (brand) {
+    brandPlainSheet(wb, ws, brand, { title: `Annual Plan Training - (${startYear} - ${startYear + 1})` });
+  } else {
+    ws.mergeCells(1, 1, 1, 17);
+    ws.mergeCells(2, 1, 2, 17);
+  }
+  const buf = await wb.xlsx.writeBuffer();
 
   const filename = `Annual-Training-Calendar-${startYear}-${startYear + 1}.xlsx`;
   return new NextResponse(new Uint8Array(buf), {

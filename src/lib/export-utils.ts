@@ -1,5 +1,5 @@
-import * as XLSX from 'xlsx';
-import { neutralizeFormula, neutralizeRows } from './formulaGuard';
+import { neutralizeFormula } from './formulaGuard';
+import { objectRowsToTable, reportXlsxBlob } from './reportXlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
@@ -34,8 +34,8 @@ export function generateCSV(options: Omit<ExportOptions, 'format'>): string {
   return [header, ...rows].join('\n');
 }
 
-export function downloadFile(content: string | ArrayBuffer, filename: string, mimeType: string = 'text/plain') {
-  const blob = new Blob([content], { type: mimeType });
+export function downloadFile(content: string | ArrayBuffer | Blob, filename: string, mimeType: string = 'text/plain') {
+  const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
   const link = document.createElement('a');
   const url = URL.createObjectURL(blob);
 
@@ -48,16 +48,25 @@ export function downloadFile(content: string | ArrayBuffer, filename: string, mi
   setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
 }
 
-function excelWorkbook(options: Omit<ExportOptions, 'format'>) {
-  const { data, title } = options;
-  const ws = XLSX.utils.json_to_sheet(neutralizeRows(data as Record<string, unknown>[]));
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, title || 'Sheet1');
-  return wb;
+/**
+ * The formatted report workbook (src/lib/reportXlsx.ts): company letterhead
+ * with the client logo left and the Suki logo right, styled header row,
+ * signature footer. exceljs never writes a value as a formula.
+ */
+async function excelBlob(options: Omit<ExportOptions, 'format'>): Promise<Blob> {
+  const { data, columns, title, filename } = options;
+  const table = objectRowsToTable(data);
+  const keep = columns?.length ? columns.map((c) => table.headers.indexOf(c)) : null;
+  const headers = keep ? columns! : table.headers;
+  const rows = keep ? table.rows.map((r) => keep.map((i) => (i < 0 ? null : r[i]))) : table.rows;
+  const fallback = filename.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  return reportXlsxBlob(headers, rows, { title: title || fallback });
 }
 
-export function exportToExcel(options: Omit<ExportOptions, 'format'>) {
-  XLSX.writeFile(excelWorkbook(options), `${options.filename}.xlsx`);
+export function exportToExcel(options: Omit<ExportOptions, 'format'>): Promise<void> {
+  return excelBlob(options)
+    .then((blob) => downloadFile(blob, `${options.filename}.xlsx`))
+    .catch((err) => console.error('Excel export failed', err));
 }
 
 function pdfDocument(options: Omit<ExportOptions, 'format'>) {
@@ -121,13 +130,8 @@ export async function exportBlob(options: ExportOptions): Promise<{ blob: Blob; 
   switch (options.format) {
     case 'csv':
       return { blob: new Blob([generateCSV(options)], { type: 'text/csv;charset=utf-8' }), filename: `${options.filename}.csv` };
-    case 'excel': {
-      const bytes = XLSX.write(excelWorkbook(options), { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
-      return {
-        blob: new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
-        filename: `${options.filename}.xlsx`,
-      };
-    }
+    case 'excel':
+      return { blob: await excelBlob(options), filename: `${options.filename}.xlsx` };
     case 'pdf':
       return { blob: pdfDocument(options).output('blob'), filename: `${options.filename}.pdf` };
   }
