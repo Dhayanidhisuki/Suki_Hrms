@@ -198,57 +198,82 @@ function drawSafe(page: PDFPage, text: string, opts: Parameters<PDFPage['drawTex
   page.drawText(pdfSafe(text), opts);
 }
 
+type LetterheadOpts = {
+  companyName: string;
+  companyAddress?: string | null;
+  companyPhone?: string | null;
+  companyEmail?: string | null;
+  title: string;
+  referenceNo?: string | null;
+  date?: string | null;
+};
+
+/** The company block's lines: name, wrapped address, contact line. */
+function companyLines(chrome: LetterChrome, opts: LetterheadOpts) {
+  const { font, brand } = chrome;
+  const name = brand?.name || opts.companyName;
+  const address = brand ? brand.address || opts.companyAddress || '' : opts.companyAddress ?? '';
+  const contactParts = brand
+    ? [brand.phone || opts.companyPhone, brand.email || opts.companyEmail, brand.website]
+    : [opts.companyPhone, opts.companyEmail];
+  // A company with no address prints no address line rather than borrowing another's.
+  const addressLines = wrapToWidth(font, address, 8, 300);
+  const contact = contactParts.filter(Boolean).join('  ·  ');
+  return { name, addressLines, contact, height: 15 + 12 * (addressLines.length + (contact ? 1 : 0)) };
+}
+
 /**
- * Company block (or the letterhead artwork), the document title and the
- * Ref/Date row. Returns the y the body should start at. The company's
- * branding wins over the passed name/address, which are the Company record's.
+ * Logo top-right, company name, address and contact line on the left, from
+ * `top` down. Returns the y under the last line.
  */
-export function drawLetterhead(
-  page: PDFPage,
-  chrome: LetterChrome,
-  opts: {
-    companyName: string;
-    companyAddress?: string | null;
-    companyPhone?: string | null;
-    companyEmail?: string | null;
-    title: string;
-    referenceNo?: string | null;
-    date?: string | null;
-  },
-): number {
-  const { font, bold, logo, brand } = chrome;
+function drawCompanyBlock(page: PDFPage, chrome: LetterChrome, opts: LetterheadOpts, top: number): number {
+  const { font, bold, logo } = chrome;
+  const { name, addressLines, contact } = companyLines(chrome, opts);
+  let y = top;
+  // Logo sits top-right, balanced against the company name on the left.
+  if (logo) {
+    const h = 34;
+    const w = Math.min((logo.width / logo.height) * h, 180);
+    page.drawImage(logo, { x: M.right - w, y: y - h + 6, width: w, height: (w / logo.width) * logo.height });
+  }
+  drawSafe(page, name, { x: M.left, y: y - 12, size: 15, font: bold, color: INK });
+  for (const line of addressLines) {
+    y -= 12;
+    page.drawText(line, { x: M.left, y: y - 12, size: 8, font, color: MUTED });
+  }
+  if (contact) {
+    y -= 12;
+    drawSafe(page, contact, { x: M.left, y: y - 12, size: 8, font, color: MUTED });
+  }
+  return y;
+}
+
+/**
+ * Company block (over the letterhead artwork, when one is uploaded), the
+ * document title and the Ref/Date row. Returns the y the body should start
+ * at. The company's branding wins over the passed name/address, which are the
+ * Company record's.
+ *
+ * With artwork, "Print the logo" (brand.showLogo) decides whether the logo
+ * and company block print over the design's header band: on for a blank
+ * design, off for one that already carries the company's name and logo.
+ */
+export function drawLetterhead(page: PDFPage, chrome: LetterChrome, opts: LetterheadOpts): number {
+  const { font, bold, brand } = chrome;
   paintBackground(page, chrome);
   let y: number;
 
   if (chrome.background) {
-    // The artwork carries the company block; start under its top band.
+    if (brand?.showLogo) {
+      // Centred in the header band, above the body's clear line.
+      const band = PAGE.height - bodyTop(chrome);
+      const offset = Math.max(30, (band - 30 - companyLines(chrome, opts).height) / 2);
+      drawCompanyBlock(page, chrome, opts, PAGE.height - offset);
+    }
+    // The body starts under the artwork's top band.
     y = bodyTop(chrome) + 26;
   } else {
-    y = M.top;
-    const name = brand?.name || opts.companyName;
-    const address = brand ? brand.address || opts.companyAddress || '' : opts.companyAddress ?? '';
-    const contactParts = brand
-      ? [brand.phone || opts.companyPhone, brand.email || opts.companyEmail, brand.website]
-      : [opts.companyPhone, opts.companyEmail];
-
-    // Logo sits top-right, balanced against the company name on the left.
-    if (logo) {
-      const h = 34;
-      const w = Math.min((logo.width / logo.height) * h, 180);
-      page.drawImage(logo, { x: M.right - w, y: y - h + 6, width: w, height: (w / logo.width) * logo.height });
-    }
-
-    drawSafe(page, name, { x: M.left, y: y - 12, size: 15, font: bold, color: INK });
-    // A company with no address prints no address line rather than borrowing another's.
-    for (const line of wrapToWidth(font, address, 8, 300)) {
-      y -= 12;
-      page.drawText(line, { x: M.left, y: y - 12, size: 8, font, color: MUTED });
-    }
-    const contact = contactParts.filter(Boolean).join('  ·  ');
-    if (contact) {
-      y -= 12;
-      drawSafe(page, contact, { x: M.left, y: y - 12, size: 8, font, color: MUTED });
-    }
+    y = drawCompanyBlock(page, chrome, opts, M.top);
     y -= 26;
     page.drawLine({ start: { x: M.left, y }, end: { x: M.right, y }, thickness: 1, color: chrome.accent });
   }

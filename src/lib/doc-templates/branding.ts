@@ -32,6 +32,8 @@ export interface DocBrand {
   /** "#1D4ED8"-style hex; the letterhead rule and title colour. */
   accentColor: string;
   logo: ImageBytes | null;
+  /** "Print the logo" — with letterhead artwork it also prints the company block over the design. */
+  showLogo: boolean;
   signatoryName: string;
   signatoryTitle: string;
   signature: ImageBytes | null;
@@ -164,6 +166,7 @@ export async function composeDocBrand(
     cin: clean(b?.cin) || fb.cin,
     accentColor: HEX.test(accent) ? accent : fb.accentColor,
     logo,
+    showLogo,
     signatoryName: clean(b?.signatoryName),
     signatoryTitle: clean(b?.signatoryTitle) || DEFAULT_SIGNATORY_TITLE,
     signature: await readImage(b?.signatureFilePath),

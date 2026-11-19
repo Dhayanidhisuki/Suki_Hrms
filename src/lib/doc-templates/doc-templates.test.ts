@@ -18,7 +18,7 @@ import { salaryRowsFrom } from './templates';
 
 const BRAND: DocBrand = {
   companyId: 1, configured: true, name: 'Sample Industries Pvt Ltd', address: '12 Main Road, Chennai - 600001', phone: '044 2222 3333',
-  email: 'hr@sample.test', website: 'www.sample.test', cin: 'U00000TN2020PTC000000', accentColor: '#1F3673', logo: null,
+  email: 'hr@sample.test', website: 'www.sample.test', cin: 'U00000TN2020PTC000000', accentColor: '#1F3673', logo: null, showLogo: true,
   signatoryName: 'R. Priya', signatoryTitle: 'HR Manager', signature: null, seal: null,
   footerNote: 'This is a computer-generated document.', showFooter: true, refPrefix: 'SAMPLE/HR', letterhead: null,
 };

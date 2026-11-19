@@ -193,11 +193,11 @@ export default function DocumentBrandingPanel() {
         <SectionCard title="Logo and letterhead">
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-sm" style={{ color: 'var(--text-primary)' }}>Print the logo</span>
+              <span className="text-sm" style={{ color: 'var(--text-primary)' }}>{assets?.letterhead ? 'Print the logo and company block on the design' : 'Print the logo'}</span>
               <Toggle on={form.showLogo} onChange={(v) => set('showLogo', v)} />
             </div>
             <AssetRow asset="logo" label="Logo" help="PNG or JPG, up to 2 MB. Printed top-right of every document." has={assets?.logo ?? false} accept="image/png,image/jpeg" onChanged={assetsChanged} />
-            <AssetRow asset="letterhead" label="Letterhead design (optional)" help="Your printed letterhead as a PDF, PNG or JPG — drawn behind every page instead of the logo and company block." has={assets?.letterhead ?? false} accept="application/pdf,image/png,image/jpeg" onChanged={assetsChanged} />
+            <AssetRow asset="letterhead" label="Letterhead design (optional)" help="Your printed letterhead as a PDF, PNG or JPG — drawn behind every page. If the design already shows your name and logo, turn off the switch above." has={assets?.letterhead ?? false} accept="application/pdf,image/png,image/jpeg" onChanged={assetsChanged} />
             {assets?.letterhead && (
               <div className="grid grid-cols-2 gap-3">
                 <Text label="Keep clear at the top (points)" value={form.letterheadTopPt} onChange={(v) => set('letterheadTopPt', v.replace(/\D/g, ''))} placeholder="140" hint="Height of the design's header band" />
