@@ -12,6 +12,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import Link from 'next/link';
 import {
   Button,
@@ -118,6 +119,7 @@ export default function ConfirmationPendingPage() {
   const [rangeFrom, setRangeFrom] = usePersistedState('rangeFrom', '');
   const [rangeTo, setRangeTo] = usePersistedState('rangeTo', '');
   const [page, setPage] = useState(1);
+  const pager = usePageSize(PAGE_SIZE);
 
   const [approveTarget, setApproveTarget] = useState<PendingConfirmation | null>(null);
   const [extendTarget, setExtendTarget] = useState<PendingConfirmation | null>(null);
@@ -170,9 +172,11 @@ export default function ConfirmationPendingPage() {
     });
   }, [items, search, department, designation, employeeType, rangeFrom, rangeTo]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  // Rows per page is the user's pick (0 = All); paging stays client-side.
+  const size = pager.pageSize === 0 ? Math.max(1, filtered.length) : pager.pageSize;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / size));
   const safePage = Math.min(page, totalPages);
-  const pageRows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pageRows = filtered.slice((safePage - 1) * size, safePage * size);
 
   const withReset =
     (set: (v: string) => void) =>
@@ -361,8 +365,13 @@ export default function ConfirmationPendingPage() {
               )}
             </>
           }
-          pagination={{ page: safePage, limit: PAGE_SIZE, total: filtered.length, totalPages }}
+          pagination={{ page: safePage, limit: size, total: filtered.length, totalPages }}
           onPageChange={setPage}
+          pageSize={pager.pageSize}
+          onPageSizeChange={(n) => {
+            pager.setPageSize(n);
+            setPage(1);
+          }}
           emptyMessage={
             items.length === 0
               ? 'No pending confirmations — everyone with a completed probation has been reviewed.'

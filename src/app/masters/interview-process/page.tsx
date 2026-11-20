@@ -8,6 +8,7 @@
 import { useEmployeeTypes } from '@/components/recruitment/useEmployeeTypes';
 import { useCallback, useEffect, useState } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { Button, ConfirmDialog, DataTable, FormModal, PageHeader, StatusPillTabs, useToast, type Column, type FieldDef, type FieldValue, type RepeaterRow } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
@@ -65,7 +66,8 @@ export default function InterviewProcessPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = usePersistedState('search', '');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [departments, setDepartments] = useState<OrgOption[]>([]);
   const [designations, setDesignations] = useState<OrgOption[]>([]);
   const [interviewTypes, setInterviewTypes] = useState<InterviewTypeOpt[]>([]);
@@ -97,17 +99,17 @@ export default function InterviewProcessPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(status ? { status } : {}) });
+      const params = new URLSearchParams({ page: String(page), limit: String(pager.limit), ...(search ? { search } : {}), ...(status ? { status } : {}) });
       const res = await fetch(`/api/masters/interview-processes?${params}`);
       const json: ApiResponse = await res.json();
       setRecords(json.data ?? []);
-      setPagination(json.pagination ?? { page: 1, limit: 20, total: 0, totalPages: 0 });
+      setPagination(json.pagination ?? { page: 1, limit: pager.limit, total: 0, totalPages: 0 });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to fetch');
     } finally {
       setLoading(false);
     }
-  }, [page, search, status, toast]);
+  }, [page, pager.limit, search, status, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -294,6 +296,8 @@ export default function InterviewProcessPage() {
         searchValue={search}
         onSearchChange={(v) => { setSearch(v); setPage(1); }}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
         onEdit={openEdit}
         onDelete={(row) => setDeleteId(row.id)}
       />

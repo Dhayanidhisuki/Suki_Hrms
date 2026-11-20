@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { DataTable, SearchableSelect, StatusPillTabs, useToast, type Column, type Pagination } from '@/components/ui';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 
 interface AuditRow {
   id: number; entity: string; entityId: number; action: string;
@@ -68,13 +69,17 @@ export default function GateAuditPage() {
   const [lifecycle, setLifecycle] = useState<LifecycleRow[]>([]);
   const [dupDc, setDupDc] = useState<DupDcRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 50, total: 0, totalPages: 0 });
+  // Separate rows-per-page choices for the Actions table and the (shared) QR / Denied scans table.
+  const auditPager = usePageSize(50, 'audit');
+  const scanPager = usePageSize(50, 'scans');
+  const listLimit = tab === 'audit' ? auditPager.limit : scanPager.limit;
+  const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: listLimit, total: 0, totalPages: 0 });
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
       if (tab === 'audit' || tab === 'scans' || tab === 'denied') {
-        const params = new URLSearchParams({ page: String(pagination.page), limit: '50' });
+        const params = new URLSearchParams({ page: String(pagination.page), limit: String(listLimit) });
         if (tab !== 'audit') {
           params.set('scans', '1');
           if (tab === 'denied') params.set('result', 'DENIED');
@@ -107,7 +112,7 @@ export default function GateAuditPage() {
     } finally {
       setLoading(false);
     }
-  }, [tab, entity, action, pagination.page, toast]);
+  }, [tab, entity, action, pagination.page, listLimit, toast]);
 
   // Same fetch-in-effect shape every list screen in this app uses.
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -179,6 +184,8 @@ export default function GateAuditPage() {
       loading={loading}
       pagination={pagination}
       onPageChange={(p) => setPagination((pg) => ({ ...pg, page: p }))}
+      pageSize={scanPager.pageSize}
+      onPageSizeChange={(n) => { scanPager.setPageSize(n); setPagination((pg) => ({ ...pg, page: 1 })); }}
       emptyMessage="No QR scans recorded yet."
     />
   );
@@ -240,6 +247,8 @@ export default function GateAuditPage() {
           loading={loading}
           pagination={pagination}
           onPageChange={(p) => setPagination((pg) => ({ ...pg, page: p }))}
+          pageSize={auditPager.pageSize}
+          onPageSizeChange={(n) => { auditPager.setPageSize(n); setPagination((pg) => ({ ...pg, page: 1 })); }}
           emptyMessage="No gate actions recorded yet."
         />
       )}

@@ -1,6 +1,6 @@
 /**
  * Login page — /login
- * Email + password form. On success, redirects to home.
+ * Email-or-Emp-ID + password form (Emp ID sign-in added 2026-11-20). On success, redirects to home.
  *
  * Animated GradientWaves backdrop (React Bits) on deep navy with a wide
  * two-column card: brand panel (headline, animated HR scene from
@@ -123,7 +123,7 @@ export default function LoginPage() {
           Log in to your account
         </h1>
         <p className="mt-2 text-sm" style={{ color: MUTED }}>
-          Enter your work email and password to continue.
+          Enter your work email or Emp ID and your password to continue.
         </p>
         {expired && (
           <p role="status" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-800">
@@ -134,7 +134,7 @@ export default function LoginPage() {
         <form onSubmit={handleSubmit} className="mt-7 space-y-5">
           <div>
             <label htmlFor="login-email" className="mb-1.5 block text-[13px] font-semibold" style={{ color: INK }}>
-              Email
+              Email or Emp ID
             </label>
             <div className={field}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 transition-colors">
@@ -147,10 +147,12 @@ export default function LoginPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Enter your email"
+                placeholder="name@company.com or E002"
                 className="w-full bg-transparent text-sm outline-none placeholder:text-gray-400"
                 style={{ color: INK }}
-                autoComplete="email"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
               />
             </div>
           </div>

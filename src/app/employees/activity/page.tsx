@@ -6,6 +6,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import Link from 'next/link';
 import { DataTable, PageHeader, SearchableSelect, SectionCard, useToast, type Column } from '@/components/ui';
 import { displayName } from '@/lib/displayName';
@@ -36,7 +37,8 @@ export default function EmployeeActivityPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = usePersistedState('search', '');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [moduleFilter, setModuleFilter] = usePersistedState('moduleFilter', '');
   const [activityTypeFilter, setActivityTypeFilter] = usePersistedState('activityTypeFilter', '');
   const [filterOptions, setFilterOptions] = useState<{ modules: string[]; activityTypes: string[] }>({ modules: [], activityTypes: [] });
@@ -46,7 +48,7 @@ export default function EmployeeActivityPage() {
     try {
       const params = new URLSearchParams({
         page: String(page),
-        limit: '20',
+        limit: String(pager.limit),
         ...(search ? { search } : {}),
         ...(moduleFilter ? { module: moduleFilter } : {}),
         ...(activityTypeFilter ? { activityType: activityTypeFilter } : {}),
@@ -62,7 +64,7 @@ export default function EmployeeActivityPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, moduleFilter, activityTypeFilter, toast]);
+  }, [page, pager.limit, search, moduleFilter, activityTypeFilter, toast]);
 
   useEffect(() => {
     fetchData();
@@ -141,6 +143,11 @@ export default function EmployeeActivityPage() {
             </>
           }
           onPageChange={setPage}
+          pageSize={pager.pageSize}
+          onPageSizeChange={(n) => {
+            pager.setPageSize(n);
+            setPage(1);
+          }}
           emptyMessage="No activity recorded yet."
         />
       </SectionCard>

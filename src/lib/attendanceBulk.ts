@@ -15,6 +15,11 @@
  *   - everything else goes through the same save as the daily editor
  *     (saveAttendanceDay), as source 'manual' — a later device / app sync
  *     never overwrites it.
+ *
+ * 2026-11-20: an item may name a `shift` (Shift master code or name) — the
+ * changed day takes that shift and its timing. Muster-sheet cells send
+ * `keepIfSame`: a day whose saved status already matches is left exactly as it
+ * is (real punches and an entered leave are never re-written).
  */
 
 import { prisma } from '@/lib/prisma';
@@ -38,9 +43,9 @@ const STATUS_ALIASES: Record<string, BulkStatus> = {
   absent: 'Absent', a: 'Absent',
   halfday: 'HalfDay', 'half day': 'HalfDay', half: 'HalfDay', h: 'HalfDay', hd: 'HalfDay',
   weeklyoff: 'WeeklyOff', 'weekly off': 'WeeklyOff', wo: 'WeeklyOff', w: 'WeeklyOff', off: 'WeeklyOff',
-  holiday: 'Holiday', hol: 'Holiday',
+  holiday: 'Holiday', hol: 'Holiday', ho: 'Holiday',
   leave: 'Leave', l: 'Leave',
-  permission: 'Permission',
+  permission: 'Permission', pr: 'Permission',
   onduty: 'OnDuty', 'on duty': 'OnDuty', od: 'OnDuty',
   missingpunch: 'MissingPunch', 'missing punch': 'MissingPunch', mp: 'MissingPunch',
   lop: 'LOP', 'loss of pay': 'LOP', lossofpay: 'LOP',
@@ -102,6 +107,10 @@ export interface BulkItemIn {
   halfDay?: boolean;
   /** Fill missing In / Out from the shift for Present / Half day / On duty. Default true. */
   useShiftTimes?: boolean;
+  /** Shift master code or name for this day (blank = the employee's own shift). */
+  shift?: string | null;
+  /** Muster cell: leave the day untouched when its saved status already matches. */
+  keepIfSame?: boolean;
 }
 
 export interface BulkItemResult {
@@ -137,6 +146,7 @@ interface Prepared {
   remarks: string | null;
   leaveMasterId: number | null;
   halfDay: boolean;
+  shiftMasterId: number | null;
   existingStatus: string | null;
   existingHasPunch: boolean;
 }
@@ -173,6 +183,17 @@ export async function processAttendanceBulk(
     leaveByKey.set(l.name.trim().toUpperCase(), l);
   }
   const shiftConfigs = new Map<number, Awaited<ReturnType<typeof resolveEmployeeShiftConfig>>>();
+  const shiftMasters = items.some((it) => it.shift && String(it.shift).trim())
+    ? await prisma.shiftMaster.findMany({
+        where: { deletedAt: null },
+        select: { id: true, code: true, name: true, startTime: true, endTime: true },
+      })
+    : [];
+  const shiftByKey = new Map<string, (typeof shiftMasters)[number]>();
+  for (const s of shiftMasters) {
+    shiftByKey.set(s.name.trim().toUpperCase(), s);
+    shiftByKey.set(s.code.trim().toUpperCase(), s);
+  }
 
   const prepared: (Prepared | BulkItemResult)[] = [];
   const seen = new Set<string>();
@@ -215,6 +236,25 @@ export async function processAttendanceBulk(
     if (!status) { fail(`Status "${res.status}" not understood`); continue; }
     res.status = status;
 
+    if (it.keepIfSame) {
+      const saved = await prisma.dailyAttendance.findUnique({
+        where: { employeeId_date: { employeeId: emp.id, date } },
+        select: { status: true, inTime: true, outTime: true },
+      });
+      if (saved && saved.status === status) {
+        res.fromStatus = saved.status;
+        res.inTime = wallClock(saved.inTime);
+        res.outTime = wallClock(saved.outTime);
+        res.result = 'unchanged';
+        prepared.push(res);
+        continue;
+      }
+    }
+
+    const shiftKey = String(it.shift ?? '').trim().toUpperCase();
+    const pickedShift = shiftKey ? shiftByKey.get(shiftKey) : undefined;
+    if (shiftKey && !pickedShift) { fail(`Shift "${String(it.shift).trim()}" not found in the Shift master`); continue; }
+
     let inMins = parseTime(it.inTime);
     let outMins = parseTime(it.outTime);
     if (Number.isNaN(inMins) || Number.isNaN(outMins)) { fail('In / Out must look like 09:30'); continue; }
@@ -231,6 +271,14 @@ export async function processAttendanceBulk(
     } else if (!TIMED_STATUSES.has(status)) {
       // Absent, Weekly off, Holiday, LOP... carry no punches.
       if (status !== 'MissingPunch' && status !== 'Permission') { inMins = null; outMins = null; }
+    } else if ((inMins === null || outMins === null) && it.useShiftTimes !== false && pickedShift) {
+      const start = parseTime(pickedShift.startTime);
+      const end = parseTime(pickedShift.endTime);
+      if (typeof start === 'number' && typeof end === 'number' && !Number.isNaN(start) && !Number.isNaN(end)) {
+        const length = (end - start + 24 * 60) % (24 * 60) || 24 * 60;
+        inMins ??= start;
+        outMins ??= status === 'HalfDay' ? (start + Math.round(length / 2)) % (24 * 60) : end;
+      }
     } else if ((inMins === null || outMins === null) && it.useShiftTimes !== false) {
       let cfg = shiftConfigs.get(emp.id);
       if (!cfg) { cfg = await resolveEmployeeShiftConfig(emp.id); shiftConfigs.set(emp.id, cfg); }
@@ -250,7 +298,7 @@ export async function processAttendanceBulk(
 
     const existing = await prisma.dailyAttendance.findUnique({
       where: { employeeId_date: { employeeId: emp.id, date } },
-      select: { status: true, inTime: true, outTime: true, remarks: true, leaveApplicationId: true },
+      select: { status: true, inTime: true, outTime: true, remarks: true, leaveApplicationId: true, shiftMasterId: true },
     });
     res.fromStatus = existing?.status ?? null;
 
@@ -267,6 +315,7 @@ export async function processAttendanceBulk(
       wallClock(existing.inTime) === res.inTime &&
       wallClock(existing.outTime) === res.outTime &&
       (existing.remarks ?? null) === remarks &&
+      (!pickedShift || pickedShift.id === existing.shiftMasterId) &&
       status !== 'Leave';
     if (same) {
       res.result = 'unchanged';
@@ -291,6 +340,7 @@ export async function processAttendanceBulk(
       remarks,
       leaveMasterId,
       halfDay: !!it.halfDay,
+      shiftMasterId: pickedShift?.id ?? null,
       existingStatus: existing?.status ?? null,
       existingHasPunch: !!(existing?.inTime || existing?.outTime),
     });
@@ -331,6 +381,7 @@ export async function processAttendanceBulk(
             earlyOutMinutes: 0,
             otMinutesCalculated: 0,
             remarks: p.remarks,
+            ...(p.shiftMasterId ? { shiftMasterId: p.shiftMasterId } : {}),
           }, { refreshSummary: false });
         }
         p.res.result = 'saved';

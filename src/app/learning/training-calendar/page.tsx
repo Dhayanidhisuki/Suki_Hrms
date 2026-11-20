@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { saveError, Alert, Button, Checkbox, DataTable, EmptyState, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, Spinner, StatusBadge, StatusPillTabs, Tabs, toneColors, useConfirm } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { usePageSize } from '@/hooks/usePageSize';
 import DateInput from '@/components/ui/DateInput';
 
 interface TrainingSchedule {
@@ -86,7 +87,8 @@ export default function TrainingCalendarPage() {
   const [venueFilter, setVenueFilter] = useState('');
   const [methodFilter, setMethodFilter] = useState('');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<TrainingSchedule | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -350,7 +352,7 @@ export default function TrainingCalendarPage() {
       setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams({ page: String(page), limit: '20' });
+        const params = new URLSearchParams({ page: String(page), limit: String(pager.limit) });
         if (month) params.set('month', month);
         if (status) params.set('status', status);
         if (programFilter) params.set('programId', programFilter);
@@ -373,7 +375,7 @@ export default function TrainingCalendarPage() {
     };
     void load();
     return () => { mounted = false; };
-  }, [page, month, status, programFilter, trainerFilter, venueFilter, methodFilter, refresh]);
+  }, [page, pager.limit, month, status, programFilter, trainerFilter, venueFilter, methodFilter, refresh]);
 
   // Non-list views need a wider unpaginated fetch for their range.
   useEffect(() => {
@@ -608,6 +610,8 @@ export default function TrainingCalendarPage() {
             pagination={pagination}
             loading={loading}
             onPageChange={setPage}
+            pageSize={pager.pageSize}
+            onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
             onEdit={(row) => { setEditing(row); setModalOpen(true); }}
             onDelete={handleDelete}
             emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} sessions.` : 'No sessions found.'}

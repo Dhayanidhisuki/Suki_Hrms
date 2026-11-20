@@ -2,6 +2,7 @@
 
 import { Pencil, Trash2 } from 'lucide-react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useToast, PreviewButton, RowAction, StatusFilterTabs, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
 import type { Cell } from '@/lib/reportXlsx';
@@ -91,7 +92,8 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
   const toast = useToast();
   const [gnrs, setGnrs] = useState<GNR[]>([]);
   const [loading, setLoading] = useState(true);
-  const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 });
+  const pager = usePageSize(PAGE_SIZE);
+  const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [search, setSearch] = usePersistedState('search', '');
   const [movementType, setMovementType] = useState(defaultMovementType);
 
@@ -110,14 +112,14 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
   const filterParams = useCallback(() => {
     const p = new URLSearchParams();
     p.set('page', String(pagination.page));
-    p.set('limit', String(PAGE_SIZE));
+    p.set('limit', String(pager.limit));
     if (search) p.set('search', search);
     if (movementType) p.set('movementType', movementType);
     if (statusFilter) p.set('status', statusFilter);
     if (dateFrom) p.set('dateFrom', dateFrom);
     if (dateTo) p.set('dateTo', dateTo);
     return p;
-  }, [pagination.page, search, movementType, statusFilter, dateFrom, dateTo]);
+  }, [pagination.page, pager.limit, search, movementType, statusFilter, dateFrom, dateTo]);
 
   const fetchGnrs = useCallback(async () => {
     setLoading(true);
@@ -349,6 +351,8 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
           </>
         }
         onPageChange={(p) => setPagination((pg) => ({ ...pg, page: p }))}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPagination((pg) => ({ ...pg, page: 1 })); }}
         renderRowActions={readOnly ? undefined : (row) => (
           <span className="inline-flex items-center gap-1">
             {row.status === 'GNR_CREATED' && primaryAction === 'inward' && ['MATERIAL_INWARD', 'RETURNABLE', 'NON_RETURNABLE', 'SERVICE_REPAIR'].includes(row.movementType) && (

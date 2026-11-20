@@ -10,6 +10,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { Button, DataTable, FormModal, ConfirmDialog, PageHeader, StatusBadge, useToast, type Column, type FieldDef, type FieldOption } from '@/components/ui';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 
@@ -64,7 +65,8 @@ export default function UsersPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = usePersistedState('search', '');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -181,7 +183,7 @@ export default function UsersPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
+      const params = new URLSearchParams({ page: String(page), limit: String(pager.limit), ...(search ? { search } : {}) });
       const res = await fetch(`/api/admin/users?${params}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json: ApiResponse = await res.json();
@@ -192,7 +194,7 @@ export default function UsersPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, toast]);
+  }, [page, pager.limit, search, toast]);
 
   useEffect(() => {
     fetchData();
@@ -319,6 +321,8 @@ export default function UsersPage() {
           setPage(1);
         }}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
         onEdit={handleEdit}
         onDelete={(row) => setDeleteId(row.id)}
       />

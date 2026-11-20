@@ -13,6 +13,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useToast, type Column } from '@/components/ui';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Project { id: number; code: string; name: string }
@@ -167,6 +168,7 @@ export default function ProjectAllocationsPage() {
   const [year, setYear] = usePersistedState('year', now.getFullYear());
   const [month, setMonth] = usePersistedState('month', now.getMonth() + 1);
   const [page, setPage] = useState(1);
+  const pager = usePageSize(50);
   const [search, setSearch] = usePersistedState('search', '');
   const [departmentId, setDepartmentId] = usePersistedState('departmentId', '');
   const [departments, setDepartments] = useState<Option[]>([]);
@@ -189,7 +191,7 @@ export default function ProjectAllocationsPage() {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ year: String(year), month: String(month), page: String(page), limit: '50', search });
+      const params = new URLSearchParams({ year: String(year), month: String(month), page: String(page), limit: String(pager.limit), search });
       if (departmentId) params.set('departmentId', departmentId);
       const res = await fetch(`/api/payroll/project-allocations?${params}`);
       const json = (await res.json()) as { error?: string } & { data: EmployeeRow[]; projects: Project[]; pagination: { page: number; total: number; totalPages: number } };
@@ -202,7 +204,7 @@ export default function ProjectAllocationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [year, month, page, search, departmentId]);
+  }, [year, month, page, pager.limit, search, departmentId]);
 
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
 
@@ -314,8 +316,10 @@ export default function ProjectAllocationsPage() {
         rowKey={(r) => r.employeeId}
         loading={loading}
         emptyMessage={`No employees found for ${MONTH_NAMES[month]} ${year}`}
-        pagination={{ page: pagination.page, limit: 50, total: pagination.total, totalPages: pagination.totalPages }}
+        pagination={{ page: pagination.page, limit: pager.limit, total: pagination.total, totalPages: pagination.totalPages }}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
       />
 
       {editing && (

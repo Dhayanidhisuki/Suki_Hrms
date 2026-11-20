@@ -14,6 +14,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { KPIGrid, KPICard, PageHeader, Checkbox, ConfirmDialog, DataTable, FilePreviewModal, useToast, type Column } from '@/components/ui';
 import { Briefcase, CircleCheck, Clock, Eye, Users } from 'lucide-react';
 import Icon from '@/components/layout/NavIcons';
@@ -103,6 +104,7 @@ export default function ReportingStructurePage() {
   const [statusFilter, setStatusFilter] = usePersistedState<'ALL' | 'MANAGERS' | 'ASSIGNED' | 'UNASSIGNED'>('statusFilter', 'ALL');
   const [viewMode, setViewMode] = usePersistedState<'chart' | 'tree' | 'table'>('viewMode', 'chart');
   const [tablePage, setTablePage] = useState(1);
+  const tablePager = usePageSize(20);
   const [expandedNodes, setExpandedNodes] = useState<Set<number>>(new Set());
   // Manager ids whose direct-report list has been expanded past the
   // LARGE_TEAM_THRESHOLD cap via "Show all N reports".
@@ -616,7 +618,8 @@ export default function ReportingStructurePage() {
   // (flatList is fetched in full up front, same as the tree). Bounded to
   // filteredFlatList.length so switching filters can't strand tablePage past
   // the last real page.
-  const TABLE_PAGE_SIZE = 20;
+  // Rows per page from the table's picker; 0 (All) shows the whole filtered list.
+  const TABLE_PAGE_SIZE = tablePager.pageSize === 0 ? Math.max(1, filteredFlatList.length) : tablePager.pageSize;
   const tableTotalPages = Math.max(1, Math.ceil(filteredFlatList.length / TABLE_PAGE_SIZE));
   const effectiveTablePage = Math.min(tablePage, tableTotalPages);
   const pagedFlatList = filteredFlatList.slice((effectiveTablePage - 1) * TABLE_PAGE_SIZE, effectiveTablePage * TABLE_PAGE_SIZE);
@@ -1166,6 +1169,8 @@ export default function ReportingStructurePage() {
               data={pagedFlatList}
               pagination={tablePagination}
               onPageChange={setTablePage}
+              pageSize={tablePager.pageSize}
+              onPageSizeChange={(n) => { tablePager.setPageSize(n); setTablePage(1); }}
               rowKey={(emp) => emp.id}
               selectedKeys={selectedIds}
               onToggleRow={(emp) => toggleSelect(emp.id)}

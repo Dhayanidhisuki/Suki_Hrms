@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { useToast, PreviewButton, StatusFilterTabs, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
 import type { Cell } from '@/lib/reportXlsx';
 import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
@@ -131,7 +132,8 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
   const toast = useToast();
   const [passes, setPasses] = useState<Pass[]>([]);
   const [loading, setLoading] = useState(true);
-  const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 });
+  const pager = usePageSize(PAGE_SIZE);
+  const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [search, setSearch] = usePersistedState('search', '');
   const [passType, setPassType] = usePersistedState('passType', '');
   const [personToMeetId, setPersonToMeetId] = usePersistedState('personToMeetId', '');
@@ -179,7 +181,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
   const filterParams = useCallback(() => {
     const p = new URLSearchParams();
     p.set('page', String(pagination.page));
-    p.set('limit', String(PAGE_SIZE));
+    p.set('limit', String(pager.limit));
     if (search) p.set('search', search);
     if (statusFilter) p.set('status', statusFilter);
     if (passType) p.set('passType', passType);
@@ -188,7 +190,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
     if (dateFrom) p.set('dateFrom', dateFrom);
     if (dateTo) p.set('dateTo', dateTo);
     return p;
-  }, [pagination.page, search, statusFilter, passType, personToMeetId, gateFilter, dateFrom, dateTo]);
+  }, [pagination.page, pager.limit, search, statusFilter, passType, personToMeetId, gateFilter, dateFrom, dateTo]);
 
   const fetchPasses = useCallback(async () => {
     setLoading(true);
@@ -518,6 +520,8 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
           </>
         }
         onPageChange={(p) => setPagination((pg) => ({ ...pg, page: p }))}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPagination((pg) => ({ ...pg, page: 1 })); }}
         renderRowActions={readOnly ? undefined : (row) => (
           <span className="inline-flex items-center gap-1">
             {['APPROVED', 'CHECKED_IN', 'CHECKED_OUT', 'COMPLETED'].includes(row.status) && (

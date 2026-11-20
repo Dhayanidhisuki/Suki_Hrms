@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { useToast } from '@/components/ui';
 import DataTable, { type Column, type Pagination } from '@/components/ui/DataTable';
 
@@ -33,7 +34,8 @@ export default function VisitorNotifications() {
   const toast = useToast();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
-  const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 });
+  const pager = usePageSize(PAGE_SIZE);
+  const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [statusFilter, setStatusFilter] = usePersistedState('statusFilter', '');
 
   const fetchNotifications = async () => {
@@ -41,7 +43,7 @@ export default function VisitorNotifications() {
     try {
       const params = new URLSearchParams();
       params.set('page', String(pagination.page));
-      params.set('limit', String(PAGE_SIZE));
+      params.set('limit', String(pager.limit));
       if (statusFilter) params.set('status', statusFilter);
       const res = await fetch(`/api/visitor/notifications?${params}`);
       if (!res.ok) throw new Error('Failed to fetch');
@@ -55,7 +57,7 @@ export default function VisitorNotifications() {
     }
   };
 
-  useEffect(() => { fetchNotifications(); }, [pagination.page, statusFilter]);
+  useEffect(() => { fetchNotifications(); }, [pagination.page, pager.limit, statusFilter]);
 
   const markRead = async (ids: number[]) => {
     const res = await fetch('/api/visitor/notifications', {
@@ -97,6 +99,8 @@ export default function VisitorNotifications() {
         pagination={pagination}
         loading={loading}
         onPageChange={(p) => setPagination((pg) => ({ ...pg, page: p }))}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPagination((pg) => ({ ...pg, page: 1 })); }}
         filters={
           <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPagination((p) => ({ ...p, page: 1 })); }} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}>
             <option value="">All</option>

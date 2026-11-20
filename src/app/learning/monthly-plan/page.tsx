@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { saveError, Alert, Button, DataTable, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusPillTabs } from '@/components/ui';
 import type { BadgeTone, ButtonVariant, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -108,7 +109,8 @@ export default function MonthlyPlanPage() {
   const tabs = useStatusTabs<MonthlyPlan>([], getPlanStatus, { statuses: PLAN_STATUSES, tones: PLAN_TONES, initial: 'DRAFT', hideCounts: true });
   const status = tabs.value.toUpperCase();
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [modalOpen, setModalOpen] = useState(false);
   const [detail, setDetail] = useState<MonthlyPlan | null>(null);
   const [lineForm, setLineForm] = useState({ trainingProgramId: '', plannedDate: '', trainerId: '', venueId: '', participantCount: '', estimatedCost: '' });
@@ -138,7 +140,7 @@ export default function MonthlyPlanPage() {
   const fetchPlans = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20' });
+      const params = new URLSearchParams({ page: String(page), limit: String(pager.limit) });
       if (year) params.set('year', year);
       if (status) params.set('status', status);
       if (monthFilter) params.set('month', monthFilter);
@@ -153,7 +155,7 @@ export default function MonthlyPlanPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, year, status, monthFilter, deptFilter]);
+  }, [page, pager.limit, year, status, monthFilter, deptFilter]);
 
   useEffect(() => {
     const t = setTimeout(() => void fetchPlans(), 0);
@@ -309,6 +311,8 @@ export default function MonthlyPlanPage() {
         pagination={pagination}
         loading={loading}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
         emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} monthly plans.` : 'No monthly plans yet.'}
         filters={
           <>

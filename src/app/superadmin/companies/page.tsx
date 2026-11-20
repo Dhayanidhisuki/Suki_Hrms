@@ -16,6 +16,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { DataTable, FormModal, ConfirmDialog, PageHeader, Button, SearchableSelect, StatusBadge, Alert, useToast, type Column, type FieldDef } from '@/components/ui';
 import { CompanyModulePanel } from '@/components/superadmin/CompanyModulePanel';
+import { usePageSize } from '@/hooks/usePageSize';
 
 interface Company {
   id: number;
@@ -114,7 +115,8 @@ export default function SuperadminCompaniesPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<Company | null>(null);
@@ -131,7 +133,7 @@ export default function SuperadminCompaniesPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(statusFilter ? { isActive: statusFilter } : {}) });
+      const params = new URLSearchParams({ page: String(page), limit: String(pager.limit), ...(search ? { search } : {}), ...(statusFilter ? { isActive: statusFilter } : {}) });
       const res = await fetch(`/api/superadmin/companies?${params}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json: ApiResponse = await res.json();
@@ -142,7 +144,7 @@ export default function SuperadminCompaniesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, statusFilter, toast]);
+  }, [page, pager.limit, search, statusFilter, toast]);
 
   useEffect(() => {
     fetchData();
@@ -490,6 +492,11 @@ export default function SuperadminCompaniesPage() {
           </div>
         }
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => {
+          pager.setPageSize(n);
+          setPage(1);
+        }}
         onEdit={handleEdit}
         onDelete={(row) => setDeleteId(row.id)}
         renderExpandedRow={(row) =>

@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CalendarPlus, Eye, PauseCircle, Pencil, Plus, RotateCcw, Trash2, Upload, XCircle } from 'lucide-react';
 import { Button, DataTable, RowAction, SearchableSelect, StatusBadge, StatusPillTabs, useConfirm, useToast, type Column, type StatusPillItem } from '@/components/ui';
@@ -54,7 +55,8 @@ export default function PipelineTab() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = usePersistedState('search', '');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20, 'pipeline');
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [stageCounts, setStageCounts] = useState<Record<string, number>>({});
   const [totalCount, setTotalCount] = useState(0);
 
@@ -99,7 +101,7 @@ export default function PipelineTab() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ flow: '1', page: String(page), limit: '20' });
+      const params = new URLSearchParams({ flow: '1', page: String(page), limit: String(pager.limit) });
       if (search) params.set('search', search);
       if (filterDept) params.set('departmentId', filterDept);
       if (filterDesig) params.set('designationId', filterDesig);
@@ -111,7 +113,7 @@ export default function PipelineTab() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Could not load applicants');
       setRecords(json.data ?? []);
-      setPagination(json.pagination ?? { page: 1, limit: 20, total: 0, totalPages: 0 });
+      setPagination(json.pagination ?? { page: 1, limit: pager.limit, total: 0, totalPages: 0 });
       setStageCounts(json.stageCounts ?? {});
       setTotalCount(json.total ?? 0);
     } catch (e) {
@@ -119,7 +121,7 @@ export default function PipelineTab() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, filterDept, filterDesig, filterPosting, filterSource, filterExperience, stage, toast]);
+  }, [page, pager.limit, search, filterDept, filterDesig, filterPosting, filterSource, filterExperience, stage, toast]);
 
   useEffect(() => { void fetchData(); }, [fetchData]);
 
@@ -297,6 +299,8 @@ export default function PipelineTab() {
         searchPlaceholder="Search application no, name, mobile, email..."
         onSearchChange={(v) => { setSearch(v); setPage(1); }}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
         onRowClick={(row) => open360(row.id)}
         renderRowActions={renderActions}
         emptyMessage={activeGroup ? `No candidates in the ${activeGroup.label} stage.` : 'No applicants yet. Use Add Applicant to register the first one.'}

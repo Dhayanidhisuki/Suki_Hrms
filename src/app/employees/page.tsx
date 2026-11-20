@@ -33,6 +33,7 @@ import { EMP_ID_LABEL, REFERENCE_ID_LABEL, empId } from '@/lib/employeeId';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import { displayName } from '@/lib/displayName';
+import { usePageSize } from '@/hooks/usePageSize';
 
 interface ExpirySummary {
   total: number;
@@ -120,6 +121,7 @@ function EmployeeListPageInner() {
   // Overview) — no separate state/URL-sync effect, so every value below is
   // derived straight from the current query string on each render.
   const page = Number(params.get('page')) || 1;
+  const pager = usePageSize(PAGE_SIZE);
   const departmentId = params.get('departmentId') ?? '';
   const designationId = params.get('designationId') ?? '';
   const employeeTypeId = params.get('employeeTypeId') ?? '';
@@ -218,7 +220,7 @@ function EmployeeListPageInner() {
         p.set('sortDir', sortDir);
       }
       p.set('page', String(page));
-      p.set('limit', String(PAGE_SIZE));
+      p.set('limit', String(pager.limit));
       const res = await fetch(`/api/employees?${p}`);
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch employees');
@@ -232,7 +234,7 @@ function EmployeeListPageInner() {
     } finally {
       if (seq === fetchSeqRef.current) setLoading(false);
     }
-  }, [search, departmentId, designationId, employeeTypeId, unitId, siteId, shiftId, status, sortBy, sortDir, page, toast, fetchSeqRef]);
+  }, [search, departmentId, designationId, employeeTypeId, unitId, siteId, shiftId, status, sortBy, sortDir, page, pager.limit, toast, fetchSeqRef]);
 
   useEffect(() => {
     fetchEmployees();
@@ -449,6 +451,11 @@ function EmployeeListPageInner() {
             </>
           }
           onPageChange={(p) => updateParams({ page: p })}
+          pageSize={pager.pageSize}
+          onPageSizeChange={(n) => {
+            pager.setPageSize(n);
+            updateParams({ page: 1 });
+          }}
           renderRowActions={(row) => (
             <span className="inline-flex items-center gap-1">
               <Link

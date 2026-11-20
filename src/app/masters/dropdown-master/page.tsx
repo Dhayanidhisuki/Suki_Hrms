@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, StatusPillTabs } from '@/components/ui';
 
 interface DropdownItem {
@@ -28,7 +29,8 @@ export default function DropdownMasterPage() {
   // hide rows on the current page and misreport the total.
   const [status, setStatus] = usePersistedState<'' | 'active' | 'inactive'>('status', '');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
@@ -39,7 +41,7 @@ export default function DropdownMasterPage() {
     try {
       const params = new URLSearchParams({
         page: String(page),
-        limit: '20',
+        limit: String(pager.limit),
         ...(search ? { search } : {}),
         ...(status ? { status } : {}),
       });
@@ -49,7 +51,7 @@ export default function DropdownMasterPage() {
       setRecords(json.data); setPagination(json.pagination);
     } catch (err) { toast.error(err instanceof Error ? err.message : 'Unknown error'); }
     finally { setLoading(false); }
-  }, [page, search, status, toast]);
+  }, [page, pager.limit, search, status, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -114,6 +116,7 @@ export default function DropdownMasterPage() {
 
       <DataTable columns={columns} data={records} pagination={pagination} loading={loading}
         searchValue={search} onSearchChange={(v) => { setSearch(v); setPage(1); }} onPageChange={setPage}
+        pageSize={pager.pageSize} onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
         onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)} />
       <FormModal title={editingId ? 'Edit Dropdown Item' : 'Add Dropdown Item'} fields={fields}
         initialValues={initialValues} isOpen={modalOpen} onClose={() => setModalOpen(false)}

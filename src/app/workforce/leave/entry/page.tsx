@@ -15,9 +15,9 @@
 
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import * as XLSX from 'xlsx';
 import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, leaveStatusTone, Alert, Button, ConfirmDialog, SearchableSelect, Tabs, Checkbox, OverlayModal, Drawer, KPICard, KPIGrid, PreviewButton, Spinner, useToast, type Column, type FieldDef } from '@/components/ui';
-import { buildLeaveTemplateWorkbook } from '@/lib/leave-bulk-import';
+import { buildLeaveTemplateWorkbook, LEAVE_SHEET } from '@/lib/leave-bulk-import';
+import { downloadTemplateWithDropdowns, templateBlobWithDropdowns, type DropdownRule } from '@/lib/templateDownload';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory, type EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -707,15 +707,20 @@ export default function LeaveEntryPage() {
       employees.map((e) => ({ id: e.id, employeeCode: e.employeeCode, oldEmployeeCode: e.oldEmployeeCode, firstName: e.firstName, lastName: e.lastName }))
     );
 
-  const downloadTemplate = () => {
-    XLSX.writeFile(leaveTemplateWorkbook(), 'leave-bulk-upload-template.xlsx');
-  };
+  // Drop-downs (2026-11-20): Employee Code and Leave Type Code pick from the
+  // masters loaded on this page; Half Day is Yes / No.
+  const leaveTemplateDropdowns = (): DropdownRule[] => [
+    { sheet: LEAVE_SHEET, header: 'Employee Code', values: employees.map((e) => e.oldEmployeeCode || e.employeeCode) },
+    { sheet: LEAVE_SHEET, header: 'Leave Type Code', values: leaveMasters.map((l) => l.code) },
+    { sheet: LEAVE_SHEET, header: 'Half Day (Yes/No)', values: ['Yes', 'No'] },
+  ];
+
+  const downloadTemplate = () =>
+    void downloadTemplateWithDropdowns(leaveTemplateWorkbook(), 'leave-bulk-upload-template.xlsx', leaveTemplateDropdowns());
 
   /** The same workbook as a Blob, for the in-app Preview. */
   const leaveTemplateBlob = async () =>
-    new Blob([XLSX.write(leaveTemplateWorkbook(), { type: 'array', bookType: 'xlsx' })], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
+    templateBlobWithDropdowns(leaveTemplateWorkbook(), leaveTemplateDropdowns(), { fileName: 'leave-bulk-upload-template' });
 
   const resetBulk = () => {
     setBulkFile(null);

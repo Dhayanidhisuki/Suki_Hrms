@@ -1,6 +1,7 @@
 /**
  * POST /api/auth/login
- * Body: { email: string, password: string }
+ * Body: { email: string, password: string } — `email` may also be an Emp ID
+ * (2026-11-20): the account's Login ID or its linked employee's Emp ID.
  * Returns: { user: { id, email, roleCode } } + sets httpOnly cookie
  *
  * Validates credentials against the User table (bcrypt compare).
@@ -31,7 +32,7 @@ function tooMany(retryAfterSeconds: number) {
 
 export async function POST(request: NextRequest) {
   try {
-    let body: { email?: unknown; password?: unknown };
+    let body: { email?: unknown; login?: unknown; password?: unknown };
     try {
       body = await request.json();
     } catch {
@@ -39,66 +40,102 @@ export async function POST(request: NextRequest) {
     }
 
     // Strings only — an object here would reach Prisma as a filter operator.
-    const email = typeof body?.email === 'string' ? body.email.trim() : '';
+    // `email` carries "Email or Emp ID" (2026-11-20); `login` is accepted too.
+    const rawId = typeof body?.email === 'string' ? body.email : typeof body?.login === 'string' ? body.login : '';
+    const identifier = rawId.trim();
     const password = typeof body?.password === 'string' ? body.password : '';
+    const byEmail = identifier.includes('@');
 
-    if (!email || !password) {
+    if (!identifier || !password || identifier.length > 100) {
       return NextResponse.json(
-        { error: 'Email and password are required' },
+        { error: 'Email or Emp ID and password are required' },
         { status: 400 }
       );
     }
 
     const ipKey = `login-ip:${clientIp(request)}`;
-    const accountKey = `login-acct:${email.toLowerCase()}`;
+    const idKey = `login-acct:${identifier.toLowerCase()}`;
     const ipHit = hit(ipKey, LOGIN_IP_LIMIT, LOGIN_WINDOW_MS);
     if (!ipHit.allowed) return tooMany(ipHit.retryAfterSeconds);
-    const locked = isBlocked(accountKey, LOGIN_ACCOUNT_LIMIT);
-    if (locked.blocked) return tooMany(locked.retryAfterSeconds);
+    const idLocked = isBlocked(idKey, LOGIN_ACCOUNT_LIMIT);
+    if (idLocked.blocked) return tooMany(idLocked.retryAfterSeconds);
 
-    // Find user by email — only active, non-deleted
-    const user = await prisma.user.findFirst({
-      where: {
-        email,
-        isActive: true,
-        deletedAt: null,
-      },
-      include: {
-        role: { select: { id: true, code: true } },
-        company: { select: { isActive: true, deletedAt: true } },
-      },
-    });
+    // Find the account — only active, non-deleted. By email as before; or by
+    // Emp ID: the user's own Login ID, or the linked employee's Emp ID / code.
+    // An Emp ID is unique only within a company, so it can match more than one
+    // account; the password then decides, and a tie is refused (sign in by email).
+    const include = {
+      role: { select: { id: true, code: true } },
+      company: { select: { isActive: true, deletedAt: true } },
+    } as const;
+    const candidates = byEmail
+      ? await prisma.user.findMany({ where: { email: identifier, isActive: true, deletedAt: null }, include, take: 1 })
+      : await prisma.user.findMany({
+          where: {
+            isActive: true,
+            deletedAt: null,
+            OR: [
+              { loginId: identifier },
+              { employee: { is: { deletedAt: null, OR: [{ oldEmployeeCode: identifier }, { employeeCode: identifier }] } } },
+            ],
+          },
+          include,
+          take: 5,
+        });
 
-    if (!user) {
+    if (!candidates.length) {
       // Response stays generic on purpose. Still compare against a dummy hash
       // so "no such user" takes as long as "wrong password" (no timing oracle).
       await bcrypt.compare(password, DUMMY_HASH);
-      hit(accountKey, LOGIN_ACCOUNT_LIMIT, LOGIN_WINDOW_MS);
+      hit(idKey, LOGIN_ACCOUNT_LIMIT, LOGIN_WINDOW_MS);
       console.warn(`[login] failed sign-in (no active user) from ${clientIp(request)}`);
-      await auditAuth(request, { action: 'LOGIN_FAILED', userId: null, companyId: null, ref: email, remark: 'No active user with this email' });
+      await auditAuth(request, { action: 'LOGIN_FAILED', userId: null, companyId: null, ref: identifier, remark: byEmail ? 'No active user with this email' : 'No active user with this Emp ID' });
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
 
+    // The lock is per account, shared by email and Emp ID sign-in.
+    const accountKeyOf = (u: { email: string }) => `login-acct:${u.email.toLowerCase()}`;
+    for (const c of candidates) {
+      const locked = isBlocked(accountKeyOf(c), LOGIN_ACCOUNT_LIMIT);
+      if (locked.blocked) return tooMany(locked.retryAfterSeconds);
+    }
+
     // Compare password
-    const passwordMatch = await bcrypt.compare(password, user.passwordHash);
-    if (!passwordMatch) {
-      hit(accountKey, LOGIN_ACCOUNT_LIMIT, LOGIN_WINDOW_MS);
-      console.warn(`[login] failed sign-in (wrong password) for user ${user.id} from ${clientIp(request)}`);
-      const nowLocked = isBlocked(accountKey, LOGIN_ACCOUNT_LIMIT).blocked;
-      await auditAuth(request, {
-        action: nowLocked ? 'LOGIN_LOCKED' : 'LOGIN_FAILED', userId: user.id, companyId: user.companyId ?? null, ref: user.email,
-        remark: nowLocked ? 'Wrong password — account locked for 15 minutes' : 'Wrong password',
-      });
-      if (nowLocked) {
-        void securityAlert('Account locked after repeated wrong passwords', [
-          `Login: ${user.email} (user #${user.id})`,
-          `From IP: ${clientIp(request)}`,
-          `Locked for 15 minutes. An administrator can unlock it in Admin › Users.`,
-        ]);
+    const matched: typeof candidates = [];
+    for (const c of candidates) if (await bcrypt.compare(password, c.passwordHash)) matched.push(c);
+    if (!matched.length) {
+      // Counted on the account (so Admin › Users "unlock" clears it), not the typed Emp ID.
+      for (const user of candidates) {
+        const accountKey = accountKeyOf(user);
+        hit(accountKey, LOGIN_ACCOUNT_LIMIT, LOGIN_WINDOW_MS);
+        console.warn(`[login] failed sign-in (wrong password) for user ${user.id} from ${clientIp(request)}`);
+        const nowLocked = isBlocked(accountKey, LOGIN_ACCOUNT_LIMIT).blocked;
+        await auditAuth(request, {
+          action: nowLocked ? 'LOGIN_LOCKED' : 'LOGIN_FAILED', userId: user.id, companyId: user.companyId ?? null, ref: user.email,
+          remark: nowLocked ? 'Wrong password — account locked for 15 minutes' : 'Wrong password',
+        });
+        if (nowLocked) {
+          void securityAlert('Account locked after repeated wrong passwords', [
+            `Login: ${user.email} (user #${user.id})`,
+            `From IP: ${clientIp(request)}`,
+            `Locked for 15 minutes. An administrator can unlock it in Admin › Users.`,
+          ]);
+        }
       }
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
-    reset(accountKey);
+    if (matched.length > 1) {
+      for (const u of matched) {
+        await auditAuth(request, { action: 'LOGIN_FAILED', userId: u.id, companyId: u.companyId ?? null, ref: identifier, remark: 'Emp ID matches more than one account' });
+      }
+      return NextResponse.json(
+        { error: 'This Emp ID is used by more than one account. Sign in with your email instead.' },
+        { status: 409 }
+      );
+    }
+    const user = matched[0];
+    reset(accountKeyOf(user));
+    if (!byEmail) reset(idKey);
 
     // Company-active gate: checked only after the password has already
     // matched, so an attacker probing emails can't use this message to learn

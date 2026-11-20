@@ -12,6 +12,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import * as XLSX from 'xlsx';
 import { PreviewButton } from '@/components/ui';
+import { downloadTemplateWithDropdowns, templateBlobWithDropdowns, type DropdownRule } from '@/lib/templateDownload';
 
 interface DesignationOption {
   id: number;
@@ -68,15 +69,17 @@ export default function DesignationJdUploadPage() {
     return wb;
   };
 
-  const templateBlob = async () =>
-    new Blob([XLSX.write(await buildTemplate(), { type: 'array', bookType: 'xlsx' })], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
+  // Designation Code drop-down (2026-11-20) from the reference sheet — the Designation master.
+  const DROPDOWNS: DropdownRule[] = [
+    { sheet: 'JD Upload', header: 'Designation Code', source: { sheet: 'Reference — Designations', header: 'Designation Code' } },
+  ];
+
+  const templateBlob = async () => templateBlobWithDropdowns(await buildTemplate(), DROPDOWNS, { fileName: TEMPLATE_FILENAME });
 
   const downloadTemplate = async () => {
     setDownloading(true);
     try {
-      XLSX.writeFile(await buildTemplate(), TEMPLATE_FILENAME);
+      await downloadTemplateWithDropdowns(await buildTemplate(), TEMPLATE_FILENAME, DROPDOWNS);
     } catch {
       setFileError('Could not build the template — try again.');
     } finally {

@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -59,7 +60,8 @@ export default function JobPostingsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = usePersistedState('search', '');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   // Server-side JD filter (the list API accepts `jdId`; Department / Designation it does not).
   const [jdFilter, setJdFilter] = usePersistedState('jdFilter', '');
   const [jdOptions, setJdOptions] = useState<JdOption[]>([]);
@@ -70,7 +72,7 @@ export default function JobPostingsPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(status ? { status } : {}), ...(jdFilter ? { jdId: jdFilter } : {}) });
+      const params = new URLSearchParams({ page: String(page), limit: String(pager.limit), ...(search ? { search } : {}), ...(status ? { status } : {}), ...(jdFilter ? { jdId: jdFilter } : {}) });
       const res = await fetch(`/api/recruitment/job-postings?${params}`);
       if (!res.ok) throw new Error('Failed to fetch job postings');
       const json = await res.json();
@@ -81,7 +83,7 @@ export default function JobPostingsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, status, jdFilter, toast]);
+  }, [page, pager.limit, search, status, jdFilter, toast]);
 
   useEffect(() => {
     fetchData();
@@ -165,6 +167,11 @@ export default function JobPostingsPage() {
           setPage(1);
         }}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => {
+          pager.setPageSize(n);
+          setPage(1);
+        }}
         filters={
           <div className="min-w-[220px]">
             <SearchableSelect

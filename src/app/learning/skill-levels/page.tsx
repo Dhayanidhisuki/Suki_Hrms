@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import type { Column, FieldDef } from '@/components/ui';
@@ -36,7 +37,8 @@ export default function SkillLevelsPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = usePersistedState('search', '');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
 
   const { stats, refetch: refetchStats } = useModuleStats('skill-levels');
 
@@ -56,7 +58,7 @@ export default function SkillLevelsPage() {
       setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
+        const params = new URLSearchParams({ page: String(page), limit: String(pager.limit), ...(search ? { search } : {}) });
         const res = await fetch(`/api/skill-levels?${params}`);
         if (!res.ok) throw new Error('Failed to fetch');
         const json: ApiResponse = await res.json();
@@ -71,7 +73,7 @@ export default function SkillLevelsPage() {
     };
     void load();
     return () => { active = false; };
-  }, [page, search, refresh]);
+  }, [page, pager.limit, search, refresh]);
 
   const handleAdd = () => {
     setEditingId(null);
@@ -190,6 +192,11 @@ export default function SkillLevelsPage() {
           setPage(1);
         }}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => {
+          pager.setPageSize(n);
+          setPage(1);
+        }}
         onEdit={handleEdit}
         onDelete={(row) => setDeleteId(row.id)}
         searchPlaceholder="Search by name..."

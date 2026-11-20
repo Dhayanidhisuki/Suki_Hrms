@@ -314,5 +314,61 @@ export async function buildStyledEmployeeTemplate(referenceColumns: string[][]):
     addStyledDataSheet(wb, s.name, s.columns, [s.example.map((v) => String(v))], { entryRows: ENTRY_ROWS });
   }
   addReferenceSheet(wb, referenceColumns);
+  addMasterDropdowns(wb, referenceColumns);
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+}
+
+/**
+ * Template column → Reference Lists column whose values the importer reads
+ * as-is (names). Benefit Rate and Reporting Manager lists show "code — name",
+ * which the importer would not accept, so they stay reference-only.
+ */
+const DROPDOWN_SOURCE: Record<string, string> = {
+  'Company': 'Company',
+  'Unit / Branch': 'Unit / Branch',
+  'Department': 'Department',
+  'Sub Department': 'Sub Department',
+  'Designation': 'Designation',
+  'Employee Type': 'Employee Type',
+  'Category': 'Category',
+  'Grade': 'Grade',
+  'Level': 'Level',
+  'Asset Type (see Reference Lists)': 'Asset Type',
+};
+const DROPDOWN_ROWS = 1000;
+
+const colLetter = (n: number) => {
+  let s = '';
+  for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s;
+  return s;
+};
+
+/**
+ * In-cell drop-downs (2026-11-20): master columns pick from the Reference Lists
+ * sheet (filled from the masters at download, so a new master entry is in the
+ * next download), Yes/No and GENERAL/ROTATIONAL columns from a fixed list.
+ * Warning style: a value typed by hand is still allowed — the importer checks it.
+ */
+function addMasterDropdowns(wb: ExcelJS.Workbook, referenceColumns: string[][]) {
+  const refCol = new Map(referenceColumns.map((c, i) => [c[0], { letter: colLetter(i + 1), count: c.length - 1 }]));
+  for (const s of TEMPLATE_SHEETS) {
+    const ws = wb.getWorksheet(s.name);
+    if (!ws) continue;
+    const dv = (ws as unknown as { dataValidations: { model: Record<string, ExcelJS.DataValidation> } }).dataValidations.model;
+    s.columns.forEach((header, i) => {
+      const range = `${colLetter(i + 1)}2:${colLetter(i + 1)}${DROPDOWN_ROWS}`;
+      const source = DROPDOWN_SOURCE[header] ? refCol.get(DROPDOWN_SOURCE[header]) : undefined;
+      if (source && source.count > 0) {
+        dv[range] = {
+          type: 'list', allowBlank: true,
+          formulae: [`'${REFERENCE_SHEET}'!$${source.letter}$2:$${source.letter}$${source.count + 1}`],
+          showErrorMessage: true, errorStyle: 'warning', errorTitle: header, error: `Pick a value from the list (Reference Lists → ${DROPDOWN_SOURCE[header]}).`,
+        };
+      } else if (/\(Yes\/No\)/i.test(header)) {
+        dv[range] = { type: 'list', allowBlank: true, formulae: ['"Yes,No"'], showErrorMessage: true, errorStyle: 'warning', errorTitle: header, error: 'Pick Yes or No.' };
+      } else if (/\(GENERAL\/ROTATIONAL\)/.test(header)) {
+        dv[range] = { type: 'list', allowBlank: true, formulae: ['"GENERAL,ROTATIONAL"'], showErrorMessage: true, errorStyle: 'warning', errorTitle: header, error: 'Pick GENERAL or ROTATIONAL.' };
+      }
+    });
+  }
 }

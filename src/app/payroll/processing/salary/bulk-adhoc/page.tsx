@@ -23,6 +23,7 @@ import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 import FilePicker from '@/components/ui/FilePicker';
 import Icon from '@/components/layout/NavIcons';
+import { downloadTemplateWithDropdowns, templateBlobWithDropdowns, type DropdownRule } from '@/lib/templateDownload';
 
 interface RunLine {
   id: number;
@@ -121,11 +122,14 @@ function BulkAdhocContent() {
 
     return wb;
   };
-  const downloadTemplate = () => XLSX.writeFile(templateWorkbook(), TEMPLATE_FILENAME);
-  const templateBlob = async () =>
-    new Blob([XLSX.write(templateWorkbook(), { bookType: 'xlsx', type: 'array' }) as ArrayBuffer], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
+  // Drop-downs (2026-11-20): Component Code from the Valid Component Codes sheet
+  // (the salary component master), Emp ID from this run's employees.
+  const templateDropdowns = (): DropdownRule[] => [
+    { sheet: 'Ad-hoc Lines', header: 'Component Code', source: { sheet: 'Valid Component Codes', header: 'Component Code' } },
+    { sheet: 'Ad-hoc Lines', header: 'Emp ID', values: (run?.lines ?? []).map((l) => l.employee.oldEmployeeCode ?? '').filter(Boolean) },
+  ];
+  const downloadTemplate = () => void downloadTemplateWithDropdowns(templateWorkbook(), TEMPLATE_FILENAME, templateDropdowns());
+  const templateBlob = async () => templateBlobWithDropdowns(templateWorkbook(), templateDropdowns(), { fileName: TEMPLATE_FILENAME });
 
   const handleFile = async (file: File) => {
     setFileError(null);

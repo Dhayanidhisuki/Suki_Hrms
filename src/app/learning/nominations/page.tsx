@@ -8,6 +8,7 @@ import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { usePageSize } from '@/hooks/usePageSize';
 
 interface Nomination {
   id: number;
@@ -72,7 +73,8 @@ export default function NominationsPage() {
   const [programFilter, setProgramFilter] = useState('');
   const [programs, setPrograms] = useState<{ value: string; label: string }[]>([]);
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [refresh, setRefresh] = useState(0);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -92,7 +94,7 @@ export default function NominationsPage() {
       setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams({ page: String(page), limit: '20', ...(statusFilter ? { status: statusFilter } : {}), ...(myTeam ? { myTeam: '1' } : {}), ...(reasonFilter ? { reason: reasonFilter } : {}), ...(programFilter ? { programId: programFilter } : {}) });
+        const params = new URLSearchParams({ page: String(page), limit: String(pager.limit), ...(statusFilter ? { status: statusFilter } : {}), ...(myTeam ? { myTeam: '1' } : {}), ...(reasonFilter ? { reason: reasonFilter } : {}), ...(programFilter ? { programId: programFilter } : {}) });
         const res = await fetch(`/api/training-nominations?${params}`);
         if (!res.ok) throw new Error('Failed to fetch');
         const json: ApiResponse = await res.json();
@@ -109,7 +111,7 @@ export default function NominationsPage() {
     };
     void load();
     return () => { mounted = false; };
-  }, [page, statusFilter, myTeam, reasonFilter, programFilter, refresh]);
+  }, [page, pager.limit, statusFilter, myTeam, reasonFilter, programFilter, refresh]);
 
   const handleAdd = () => {
     setInitialValues({ priority: 'MEDIUM', status: 'PENDING' });
@@ -248,6 +250,8 @@ export default function NominationsPage() {
         pagination={pagination}
         loading={loading}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
         onDelete={(row) => setDeleteId(row.id)}
         emptyMessage={tabs.value ? `No ${tabs.items.find((i) => i.value === tabs.value)?.label.toLowerCase() ?? ''} nominations` : 'No nominations found'}
         filters={

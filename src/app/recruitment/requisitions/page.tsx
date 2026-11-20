@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { useEmployeeTypes } from '@/components/recruitment/useEmployeeTypes';
 import { useRecruitmentAccess } from '@/components/recruitment/useRecruitmentAccess';
 import {
@@ -92,7 +93,8 @@ export default function RequisitionsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = usePersistedState('search', '');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
 
   const [departments, setDepartments] = useState<FieldOption[]>([]);
   // Designations follow the chosen department (see /api/recruitment/designation-options).
@@ -114,7 +116,7 @@ export default function RequisitionsPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(status ? { status } : {}) });
+      const params = new URLSearchParams({ page: String(page), limit: String(pager.limit), ...(search ? { search } : {}), ...(status ? { status } : {}) });
       const res = await fetch(`/api/recruitment/requisitions?${params}`);
       if (!res.ok) throw new Error('Failed to fetch requisitions');
       const json = await res.json();
@@ -125,7 +127,7 @@ export default function RequisitionsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, status, toast]);
+  }, [page, pager.limit, search, status, toast]);
 
   useEffect(() => { void fetchData(); }, [fetchData]);
 
@@ -315,6 +317,8 @@ export default function RequisitionsPage() {
         searchValue={search}
         onSearchChange={(v) => { setSearch(v); setPage(1); }}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
         onEdit={(r) => (editable(r) ? openEdit(r) : void showTrail(r))}
         renderRowActions={(r) => (
           <div className="flex items-center gap-2">

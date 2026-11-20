@@ -13,6 +13,7 @@ import { useMastersPermissions } from '@/hooks/useMastersPermissions';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useColumnFilters, type FilterColumn } from '@/components/MasterFilterColumns';
 import type { MasterGroup } from '@/lib/rbac-masters';
+import { usePageSize } from '@/hooks/usePageSize';
 
 /** One KPI card, computed client-side from the loaded rows — see `kpis`. */
 export interface MasterKpi {
@@ -119,7 +120,9 @@ export default function SlabPage<T extends SlabRecord>({
   const toast = useToast();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  // Rows per page for the server-paged fallback only (whole-list mode uses DataTable's own picker).
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   // null = not yet determined. Same fetch-all-first approach as SimpleMasterPage —
   // client-side sort/search/status-filter only give correct results against
   // the whole dataset.
@@ -162,14 +165,14 @@ export default function SlabPage<T extends SlabRecord>({
       // Fallback: more records exist than one fetch covers — use the
       // original server-paged fetch instead of showing wrong results.
       setFitsOnOnePage(false);
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
+      const params = new URLSearchParams({ page: String(page), limit: String(pager.limit), ...(search ? { search } : {}) });
       const res2 = await fetch(`${apiPath}?${params}`);
       if (!res2.ok) throw new Error('Failed to fetch');
       const json2: ApiResponse<T> = await res2.json();
       setRecords(json2.data); setPagination(json2.pagination);
     } catch (err) { toast.error(err instanceof Error ? err.message : 'Unknown error'); }
     finally { setLoading(false); }
-  }, [apiPath, page, search, toast]);
+  }, [apiPath, page, pager.limit, search, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -291,6 +294,8 @@ export default function SlabPage<T extends SlabRecord>({
           </div>
         ) : undefined}
         searchValue={search} onSearchChange={(v) => { setSearch(v); setPage(1); }} onPageChange={setPage}
+        pageSize={fitsOnOnePage === false ? pager.pageSize : undefined}
+        onPageSizeChange={fitsOnOnePage === false ? (n) => { pager.setPageSize(n); setPage(1); } : undefined}
         onEdit={canEdit ? handleEdit : undefined} onDelete={canEdit ? (row) => setDeleteId(row.id) : undefined}
         renderRowActions={canEdit && renderRowActions ? (row) => renderRowActions(row, fetchData) : undefined}
         clientPaging={fitsOnOnePage === true} clientPageSize={20} />

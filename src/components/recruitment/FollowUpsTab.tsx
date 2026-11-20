@@ -12,6 +12,7 @@ import { CalendarClock, CheckCircle2, Plus, XCircle } from 'lucide-react';
 import { Button, DataTable, ModuleKpiRow, RowAction, StatusBadge, StatusPillTabs, useConfirm, useToast, type Column, type StatusPillItem } from '@/components/ui';
 import { AddFollowUpDialog } from './FollowUpDialog';
 import { useRecruitmentAccess } from './useRecruitmentAccess';
+import { usePageSize } from '@/hooks/usePageSize';
 
 interface FollowUpRow {
   id: number;
@@ -40,14 +41,15 @@ export default function FollowUpsTab() {
   const [counts, setCounts] = useState<Counts>({ overdue: 0, today: 0, upcoming: 0, done: 0 });
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20, 'follow-ups');
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ bucket, page: String(page), limit: '20' });
+      const params = new URLSearchParams({ bucket, page: String(page), limit: String(pager.limit) });
       if (search) params.set('search', search);
       const res = await fetch(`/api/recruitment/follow-ups?${params}`);
       const json = await res.json();
@@ -60,7 +62,7 @@ export default function FollowUpsTab() {
     } finally {
       setLoading(false);
     }
-  }, [bucket, page, search, toast]);
+  }, [bucket, page, pager.limit, search, toast]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -170,6 +172,8 @@ export default function FollowUpsTab() {
         searchPlaceholder="Search name, application no, mobile..."
         onSearchChange={(v) => { setSearch(v); setPage(1); }}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
         onRowClick={(r) => router.push(`/recruitment/applicants?tab=candidate-360&candidateId=${r.candidate.id}`)}
         emptyMessage={bucket === 'overdue' ? 'Nothing overdue.' : bucket === 'today' ? 'Nothing due today.' : bucket === 'upcoming' ? 'No upcoming follow-ups.' : 'No closed follow-ups yet.'}
         renderRowActions={can.work && bucket !== 'done' ? (r) => (

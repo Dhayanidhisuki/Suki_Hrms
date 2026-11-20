@@ -9,6 +9,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldOption, StatusPillTabs } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { codeField } from '@/components/ui/codeField';
@@ -55,7 +56,8 @@ export default function SitesPage() {
   // hide rows on the current page and misreport the total.
   const [status, setStatus] = usePersistedState<'' | 'active' | 'inactive'>('status', '');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
@@ -111,7 +113,7 @@ export default function SitesPage() {
     try {
       const params = new URLSearchParams({
         page: String(page),
-        limit: '20',
+        limit: String(pager.limit),
         ...(search ? { search } : {}),
         ...(status ? { status } : {}),
       });
@@ -125,7 +127,7 @@ export default function SitesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, status, toast]);
+  }, [page, pager.limit, search, status, toast]);
 
   useEffect(() => {
     fetchData();
@@ -270,6 +272,11 @@ export default function SitesPage() {
           setPage(1);
         }}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => {
+          pager.setPageSize(n);
+          setPage(1);
+        }}
         onEdit={handleEdit}
         onDelete={(row) => setDeleteId(row.id)}
       />

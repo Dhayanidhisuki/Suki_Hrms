@@ -15,6 +15,7 @@ import { Ban, CalendarClock, CheckCircle2, ClipboardCheck, Circle, Lock, Plus } 
 import { Button, DataTable, OverlayModal, RowAction, SearchableSelect, StatusBadge, StatusFilterTabs, useConfirm, useToast, statusTone, type Column } from '@/components/ui';
 import DateInput from '@/components/ui/DateInput';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { usePageSize } from '@/hooks/usePageSize';
 import { empId } from '@/lib/employeeId';
 import { hintStyle, inputClass, inputStyle, labelClass, labelStyle, localDate } from './formStyles';
 import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
@@ -90,7 +91,8 @@ export default function SchedulingTab() {
   const [loading, setLoading] = useState(true);
   const [interviewerFilter, setInterviewerFilter] = useState('');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20, 'scheduling');
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
 
   // Hand-off from the pipeline grid: ?candidateId= narrows the list to that
   // candidate and opens the schedule form with them preselected.
@@ -137,20 +139,20 @@ export default function SchedulingTab() {
   const fetchSchedules = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20' });
+      const params = new URLSearchParams({ page: String(page), limit: String(pager.limit) });
       if (statusFilter) params.set('status', statusFilter);
       if (interviewerFilter) params.set('interviewerId', interviewerFilter);
       if (candidateFilter) params.set('candidateId', candidateFilter);
       const res = await fetch(`/api/recruitment/interview-schedules?${params}`);
       const json = await res.json();
       setSchedules(json.data ?? []);
-      setPagination(json.pagination ?? { page: 1, limit: 20, total: 0, totalPages: 0 });
+      setPagination(json.pagination ?? { page: 1, limit: pager.limit, total: 0, totalPages: 0 });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not load interviews');
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, interviewerFilter, candidateFilter, toast]);
+  }, [page, pager.limit, statusFilter, interviewerFilter, candidateFilter, toast]);
 
   useEffect(() => { void fetchSchedules(); }, [fetchSchedules]);
 
@@ -371,6 +373,8 @@ export default function SchedulingTab() {
         pagination={pagination}
         loading={loading}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
         emptyMessage={candidateFilter ? 'No interviews for this candidate yet. Use Schedule Interview.' : statusFilter ? `No ${statusFilter.toLowerCase()} interviews.` : 'No interviews yet.'}
         filters={
           <div className="min-w-[240px]">

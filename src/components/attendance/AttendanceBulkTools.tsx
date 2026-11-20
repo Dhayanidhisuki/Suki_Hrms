@@ -6,8 +6,9 @@
  *     day / On duty take each person's shift timing; Leave asks for the leave
  *     type (and half day) and deducts the balance.
  *   - <BulkUploadModal>: download the rows in view as Excel, edit, upload,
- *     check the preview, save. One sheet format for both pages: one row per
- *     employee per date.
+ *     check the preview, save. Day-by-day format on both pages (one row per
+ *     employee per date); Monthly also offers the muster format (2026-11-20):
+ *     one row per employee, a drop-down day code per day.
  * Both post to /api/workforce/attendance/bulk (src/lib/attendanceBulk.ts).
  */
 
@@ -15,6 +16,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
 import { Button, OverlayModal, SearchableSelect, useToast } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
+import { musterLeaveEntries, parseMusterCell } from '@/lib/attendanceMusterCodes';
 
 export const BULK_STATUS_OPTIONS = [
   { value: 'Present', label: 'Present' },
@@ -192,6 +194,17 @@ export function BulkStatusBar({
 
 /* ------------------------------------------------------------ Excel upload */
 
+/** One employee's month for the muster sheet. */
+export interface MusterTemplateRow {
+  empId: string;
+  name: string;
+  shift?: string | null;
+  /** One code per day ('' = nothing saved). */
+  cells: string[];
+  /** Weekly off / holiday days (1-based), shaded grey. */
+  offDays?: number[];
+}
+
 export interface TemplateRow {
   empId: string;
   name: string;
@@ -224,6 +237,61 @@ function cellText(v: unknown, kind: 'date' | 'time' | 'text'): string {
   return String(v).trim();
 }
 
+/** Excel serial day → YYYY-MM-DD (the muster sheet's row 1 holds real dates). */
+const serialIso = (v: unknown): string | null => {
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  return new Date(Math.round((v - 25569) * 86400 * 1000)).toISOString().slice(0, 10);
+};
+
+/** Muster sheet rows → bulk items, one per filled day cell (matching days are skipped server-side). */
+function readMuster(
+  rows: unknown[][],
+  leaves: ReturnType<typeof musterLeaveEntries>,
+  expect?: { year: number; month: number },
+): BulkItem[] {
+  const head = rows[0] ?? [];
+  const text = head.map((h) => String(h ?? '').trim().toLowerCase());
+  const empCol = text.indexOf('emp id');
+  const shiftCol = text.indexOf('shift');
+  const remarksCol = text.indexOf('remarks');
+  if (empCol < 0) throw new Error('This file has no Emp ID column — download the muster sheet from here and fill that one.');
+  const dayCols = head.map((h, i) => ({ i, iso: serialIso(h) })).filter((d): d is { i: number; iso: string } => !!d.iso);
+  if (!dayCols.length) throw new Error('No dates found in row 1 — download the muster sheet from here and fill that one.');
+  if (expect) {
+    const want = `${expect.year}-${String(expect.month).padStart(2, '0')}`;
+    const got = dayCols[0].iso.slice(0, 7);
+    if (got !== want) {
+      const [y, m] = got.split('-').map(Number);
+      const label = new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+      throw new Error(`This sheet is for ${label}. Switch the page to that month, or download the sheet again.`);
+    }
+  }
+  const out: BulkItem[] = [];
+  rows.slice(1).forEach((r, i) => {
+    const empId = cellText(r[empCol], 'text');
+    if (!empId) return;
+    const shift = shiftCol >= 0 ? cellText(r[shiftCol], 'text') || null : null;
+    const remarks = remarksCol >= 0 ? cellText(r[remarksCol], 'text') || null : null;
+    for (const { i: c, iso } of dayCols) {
+      const cell = parseMusterCell(r[c], leaves);
+      if (!cell) continue;
+      out.push({
+        row: i + 2,
+        employeeCode: empId,
+        date: ddmmyyyy(iso),
+        status: cell.status,
+        ...(cell.leaveType ? { leaveType: cell.leaveType, halfDay: !!cell.halfDay } : {}),
+        ...(shift ? { shift } : {}),
+        ...(remarks ? { remarks } : {}),
+        keepIfSame: true,
+      });
+    }
+  });
+  if (!out.length) throw new Error('No day codes are filled in this file.');
+  return out;
+}
+
 export function BulkUploadModal({
   open,
   onClose,
@@ -232,6 +300,7 @@ export function BulkUploadModal({
   getTemplateRows,
   fileName,
   onDone,
+  muster,
 }: {
   open: boolean;
   onClose: () => void;
@@ -241,8 +310,12 @@ export function BulkUploadModal({
   getTemplateRows: () => TemplateRow[];
   fileName: string;
   onDone: () => void;
+  /** Offer the muster format (Monthly): the month shown and its rows. */
+  muster?: { year: number; month: number; getRows: () => MusterTemplateRow[] };
 }) {
   const toast = useToast();
+  const [format, setFormat] = useState<'muster' | 'daily'>(muster ? 'muster' : 'daily');
+  const asMuster = !!muster && format === 'muster';
   const [items, setItems] = useState<BulkItem[] | null>(null);
   const [preview, setPreview] = useState<BulkResponse | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -267,21 +340,33 @@ export function BulkUploadModal({
   const download = async () => {
     setBusy('Preparing the sheet…');
     try {
-      const res = await fetch('/api/workforce/attendance/bulk/template', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          heading: subtitle.split(' · ')[0] ?? '',
-          fileName,
-          leaveTypes: leaveTypes.map((t) => t.name),
-          rows: getTemplateRows().map((r) => ({ ...r, status: statusLabel(r.status) || null })),
-        }),
-      });
+      const res = asMuster
+        ? await fetch('/api/workforce/attendance/bulk/muster-template', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              heading: subtitle.split(' · ')[0] ?? '',
+              fileName: `${fileName}-muster`,
+              year: muster.year,
+              month: muster.month,
+              rows: muster.getRows(),
+            }),
+          })
+        : await fetch('/api/workforce/attendance/bulk/template', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              heading: subtitle.split(' · ')[0] ?? '',
+              fileName,
+              leaveTypes: leaveTypes.map((t) => t.name),
+              rows: getTemplateRows().map((r) => ({ ...r, status: statusLabel(r.status) || null })),
+            }),
+          });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Could not prepare the sheet (${res.status})`);
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${fileName}.xlsx`;
+      a.download = `${fileName}${asMuster ? '-muster' : ''}.xlsx`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -300,22 +385,31 @@ export function BulkUploadModal({
     setBusy('Checking…');
     try {
       const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-      const ws = wb.Sheets['Attendance'] ?? wb.Sheets[wb.SheetNames[0]];
+      const ws = wb.Sheets['Muster'] ?? wb.Sheets['Attendance'] ?? wb.Sheets[wb.SheetNames[0]];
       const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true, blankrows: false });
       const header = (rows[0] ?? []).map((h) => String(h ?? '').trim().toLowerCase());
       const col = (name: string) => header.indexOf(name.toLowerCase());
-      const ix = { emp: col('Emp ID'), date: col('Date'), status: col('Status'), in: col('In'), out: col('Out'), leave: col('Leave type'), half: col('Half day'), remarks: col('Remarks') };
+      // Muster sheet: no Date column, real dates across row 1.
+      if (col('Date') < 0 && (rows[0] ?? []).some((h) => serialIso(h))) {
+        const musterItems = readMuster(rows, musterLeaveEntries(leaveTypes), muster);
+        setItems(musterItems);
+        setPreview(await postBulk(musterItems, true, 'upload', (n) => setBusy(`Checking ${n} / ${musterItems.length}…`)));
+        return;
+      }
+      const ix = { emp: col('Emp ID'), date: col('Date'), shift: col('Shift'), status: col('Status'), in: col('In'), out: col('Out'), leave: col('Leave type'), half: col('Half day'), remarks: col('Remarks') };
       if (ix.emp < 0 || ix.date < 0 || ix.status < 0) throw new Error('This file has no Emp ID / Date / Status columns — download the sheet from here and fill that one.');
       const parsed: BulkItem[] = [];
       rows.slice(1).forEach((r, i) => {
         const empId = cellText(r[ix.emp], 'text');
-        if (!empId) return;
+        // A row without a status has nothing to change.
+        if (!empId || !cellText(r[ix.status], 'text')) return;
         const half = ix.half >= 0 ? cellText(r[ix.half], 'text').toLowerCase() : '';
         parsed.push({
           row: i + 2,
           employeeCode: empId,
           date: cellText(r[ix.date], 'date'),
           status: cellText(r[ix.status], 'text'),
+          shift: ix.shift >= 0 ? cellText(r[ix.shift], 'text') || null : null,
           inTime: ix.in >= 0 ? cellText(r[ix.in], 'time') || null : null,
           outTime: ix.out >= 0 ? cellText(r[ix.out], 'time') || null : null,
           leaveType: ix.leave >= 0 ? cellText(r[ix.leave], 'text') || null : null,
@@ -323,7 +417,7 @@ export function BulkUploadModal({
           remarks: ix.remarks >= 0 ? cellText(r[ix.remarks], 'text') || null : null,
         });
       });
-      if (!parsed.length) throw new Error('No rows with an Emp ID in this file.');
+      if (!parsed.length) throw new Error('No rows with an Emp ID and a Status in this file.');
       setItems(parsed);
       setPreview(await postBulk(parsed, true, 'upload', (n) => setBusy(`Checking ${n} / ${parsed.length}…`)));
     } catch (e) {
@@ -397,15 +491,36 @@ export function BulkUploadModal({
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
           <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>1. Download the sheet</p>
-          <p className="mb-3 mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
-            An Excel file of the rows in view, one per employee per day, with today&apos;s values filled in and drop-downs for Status and Leave type.
+          {muster && (
+            <div role="radiogroup" aria-label="Sheet format" className="mt-2 inline-flex rounded-lg border p-0.5" style={{ borderColor: 'var(--border-main)' }}>
+              {([['muster', 'Muster'], ['daily', 'Day by day']] as const).map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="radio"
+                  aria-checked={format === v}
+                  onClick={() => setFormat(v)}
+                  className="rounded-md px-3 py-1 text-xs font-medium transition-colors"
+                  style={format === v ? { backgroundColor: 'var(--primary)', color: 'var(--bg-card)' } : { color: 'var(--text-secondary)' }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="mb-3 mt-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
+            {asMuster
+              ? 'One row per employee and a column per day. Each day cell has a drop-down of codes (P, A, HD, LOP, WO, leave codes…) and Shift has a drop-down from the Shift master.'
+              : 'An Excel file of the rows in view, one per employee per day, with the saved values filled in and drop-downs for Shift, Status and Leave type.'}
           </p>
           <Button size="sm" onClick={() => void download()} disabled={!!busy}>Download sheet</Button>
         </div>
         <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
           <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>2. Edit in Excel</p>
           <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
-            Change Status, In, Out, Leave type, Half day or Remarks in the blue columns. Present / Half day / On duty with blank In and Out take the shift timing.
+            {asMuster
+              ? 'Pick a code in the days you want to change, or drag one across a row. A code that already matches the saved day is skipped, so real punches stay. The Read me sheet lists every code.'
+              : 'Change Shift, Status, In, Out, Leave type, Half day or Remarks in the blue columns. Present / Half day / On duty with blank In and Out take the shift timing.'}
           </p>
         </div>
       </div>

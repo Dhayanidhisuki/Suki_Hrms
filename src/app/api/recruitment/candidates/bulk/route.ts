@@ -13,13 +13,13 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import * as XLSX from 'xlsx';
 import { prisma } from '@/lib/prisma';
 import { allocateApplicationNo } from '@/lib/recruitment/candidate-sequence';
 import { APPLICANT_COLUMNS, SAMPLE_ROW_NOTE, normaliseHeaderRow, parseDateText, type RawApplicantRow } from '@/lib/recruitment/applicant-bulk';
 import { EVT, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
 import { candidateCreateSchema, firstIssue } from '@/lib/validations/recruitment';
 import { getCompanyId } from '@/lib/companyScope';
+import { buildWorkbookWithDropdowns } from '@/lib/xlsxDropdowns';
 
 const MAX_ROWS = 1000;
 
@@ -34,20 +34,10 @@ export async function GET(request: NextRequest) {
     prisma.jobPosting.findMany({ where: { deletedAt: null, OR: [{ companyId: company.companyId }, { companyId: null }] }, orderBy: { title: 'asc' }, select: { title: true } }),
   ]);
 
-  const sheet = XLSX.utils.aoa_to_sheet([
+  const applicants = [
     APPLICANT_COLUMNS.map((c) => c.header),
     ['Asha', 'Rao', '9876543210', 'asha.rao@example.com', 'Experienced', 'Ms', '1998-05-21', '1234 5678 9012', departments[0]?.name ?? '', designations[0]?.name ?? '', postings[0]?.title ?? '', sources[0]?.channelName ?? '', '3', 'Previous Company Ltd', SAMPLE_ROW_NOTE],
-  ]);
-  sheet['!cols'] = APPLICANT_COLUMNS.map((c) => ({ wch: Math.max(c.header.length + 2, 16) }));
-  // Keep long numbers as text, or Excel shows Mobile and Aadhaar in scientific notation.
-  for (let r = 1; r <= 1000; r += 1) {
-    for (const col of [2, 7]) {
-      const ref = XLSX.utils.encode_cell({ r, c: col });
-      if (sheet[ref]) sheet[ref].z = '@';
-      else sheet[ref] = { t: 's', v: '', z: '@' };
-    }
-  }
-  sheet['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: 1000, c: APPLICANT_COLUMNS.length - 1 } });
+  ];
 
   const longest = Math.max(departments.length, designations.length, sources.length, postings.length, 3);
   const lists = [
@@ -69,17 +59,31 @@ export async function GET(request: NextRequest) {
     ['Mobile must be exactly 10 digits. Aadhaar is optional; when given it must be exactly 12 digits.'],
     ['Fresher / Experienced must be one of those two words.'],
     ['Dates can be yyyy-mm-dd or dd-mm-yyyy.'],
-    ['Department, Designation, Job Opening and Source must match the names on the Allowed Values sheet.'],
+    ['Department, Designation, Job Opening and Source must match the names on the Allowed Values sheet — pick them from the drop-down in each cell.'],
     ['The sample row is ignored on upload, so you can leave it or delete it.'],
   ];
 
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, sheet, 'Applicants');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(lists), 'Allowed Values');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(notes), 'Instructions');
-  const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+  // 2026-11-20: exceljs instead of SheetJS so the master columns get in-cell
+  // drop-downs from the Allowed Values sheet (read fresh from the masters above).
+  // Mobile and Aadhaar stay text, or Excel shows them in scientific notation.
+  const fromAllowed = (header: string) => ({ sheet: 'Applicants', header, source: { sheet: 'Allowed Values', header } });
+  const buffer = await buildWorkbookWithDropdowns(
+    [
+      { name: 'Applicants', rows: applicants, cols: APPLICANT_COLUMNS.map((c) => Math.max(c.header.length + 2, 16)), textCols: [2, 7] },
+      { name: 'Allowed Values', rows: lists, cols: [22, 10, 28, 28, 32, 24] },
+      { name: 'Instructions', rows: notes, cols: [110] },
+    ],
+    [
+      { sheet: 'Applicants', header: 'Fresher / Experienced *', source: { sheet: 'Allowed Values', header: 'Fresher / Experienced' } },
+      fromAllowed('Title'),
+      fromAllowed('Department'),
+      fromAllowed('Designation'),
+      fromAllowed('Job Opening'),
+      fromAllowed('Source'),
+    ].map((d) => ({ ...d, toRow: MAX_ROWS + 1 })),
+  );
 
-  return new NextResponse(new Uint8Array(buffer), {
+  return new NextResponse(new Uint8Array(buffer as ArrayBuffer), {
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': 'attachment; filename="applicant-bulk-upload-template.xlsx"',

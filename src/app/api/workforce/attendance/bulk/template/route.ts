@@ -2,8 +2,9 @@
  * POST /api/workforce/attendance/bulk/template
  *
  * Returns the styled attendance bulk-upload sheet (.xlsx) for the rows the page
- * is showing. The page sends its own rows and leave-type names; nothing is read
- * from the database. Generation runs here because exceljs cannot be bundled
+ * is showing. The page sends its own rows; the Leave type and Shift drop-downs
+ * are read from the masters here (2026-11-20), so a type added a minute ago is
+ * in the next download. Generation runs here because exceljs cannot be bundled
  * into a client chunk. Same permission as the bulk upload itself.
  */
 
@@ -11,6 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { buildStyledAttendanceSheet } from '@/lib/attendanceBulkTemplate';
+import { prisma } from '@/lib/prisma';
 
 const MAX_ROWS = 20000;
 
@@ -41,9 +43,15 @@ export async function POST(request: NextRequest) {
 
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Invalid rows' }, { status: 400 });
-  const { rows, leaveTypes, heading, fileName } = parsed.data;
+  const { rows, heading, fileName } = parsed.data;
 
-  const buffer = await buildStyledAttendanceSheet(rows, leaveTypes, heading);
+  const [leaves, shifts] = await Promise.all([
+    prisma.leaveMaster.findMany({ where: { isActive: true, deletedAt: null }, select: { name: true }, orderBy: { name: 'asc' } }),
+    prisma.shiftMaster.findMany({ where: { isActive: true, deletedAt: null }, select: { name: true }, orderBy: { name: 'asc' } }),
+  ]);
+  const leaveTypes = leaves.length ? leaves.map((l) => l.name) : parsed.data.leaveTypes;
+
+  const buffer = await buildStyledAttendanceSheet(rows, leaveTypes, heading, [...new Set(shifts.map((s) => s.name))]);
   const safe = fileName.replace(/[^A-Za-z0-9._-]+/g, '_') || 'attendance';
   return new NextResponse(buffer, {
     headers: {

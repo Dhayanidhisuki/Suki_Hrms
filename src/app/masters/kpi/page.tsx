@@ -12,6 +12,7 @@
 
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -61,7 +62,8 @@ function KpiMasterInner() {
   const [kraId, setKraId] = useState(kraIdFromUrl);
   const [status, setStatus] = usePersistedState('status', '');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 1 });
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -74,7 +76,7 @@ function KpiMasterInner() {
     try {
       const params = new URLSearchParams({
         page: String(page),
-        limit: '20',
+        limit: String(pager.limit),
         ...(search ? { search } : {}),
         ...(kraId ? { kraId } : {}),
         ...(status ? { status } : {}),
@@ -83,13 +85,13 @@ function KpiMasterInner() {
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Failed to load KPIs');
       const body = await res.json();
       setRows(body.data ?? []);
-      setPagination(body.pagination ?? { page: 1, limit: 20, total: 0, totalPages: 1 });
+      setPagination(body.pagination ?? { page: 1, limit: pager.limit, total: 0, totalPages: 1 });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setLoading(false);
     }
-  }, [search, kraId, status, page]);
+  }, [search, kraId, status, page, pager.limit]);
 
   // This page loads its data in an effect, the pattern every list screen in
   // this app uses. react-hooks/set-state-in-effect flags any setState
@@ -263,6 +265,8 @@ function KpiMasterInner() {
           loading={loading}
           pagination={pagination}
           onPageChange={setPage}
+          pageSize={pager.pageSize}
+          onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
           searchValue={search}
           searchPlaceholder="Search KPI code or name…"
           onSearchChange={(v) => { setSearch(v); setPage(1); }}

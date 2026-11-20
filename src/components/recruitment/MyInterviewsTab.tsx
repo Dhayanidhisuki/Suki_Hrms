@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { DataTable, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { usePageSize } from '@/hooks/usePageSize';
 
 interface ScheduleRow {
   id: number;
@@ -42,24 +43,25 @@ export default function MyInterviewsTab({ evaluateHref = defaultEvaluateHref }: 
   const statusFilter = STATUS_FILTERS.find((s) => s.toLowerCase() === tabs.value) ?? '';
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20, 'my-interviews');
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ mine: '1', page: String(page), limit: '20' });
+      const params = new URLSearchParams({ mine: '1', page: String(page), limit: String(pager.limit) });
       if (statusFilter) params.set('status', statusFilter);
       const res = await fetch(`/api/recruitment/interview-schedules?${params}`);
       const json = await res.json();
       setNotLinked(Boolean(json.notLinked));
       setRecords(json.data ?? []);
-      setPagination(json.pagination ?? { page: 1, limit: 20, total: 0, totalPages: 0 });
+      setPagination(json.pagination ?? { page: 1, limit: pager.limit, total: 0, totalPages: 0 });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to fetch');
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, page, toast]);
+  }, [statusFilter, page, pager.limit, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -101,6 +103,8 @@ export default function MyInterviewsTab({ evaluateHref = defaultEvaluateHref }: 
         pagination={pagination}
         loading={loading}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
         emptyMessage={statusFilter ? `No ${statusFilter} interviews.` : 'No interviews are assigned to you.'}
         renderRowActions={(row) => (
           row.status === 'Scheduled' ? (

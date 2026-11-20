@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, DataTable, DateInput, Drawer, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
 import type { BadgeTone, Column, Pagination } from '@/components/ui';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { entityLabel, moduleLabel } from '@/lib/audit/modules';
 
 interface AuditRow {
@@ -68,6 +69,7 @@ export default function AuditLogPage() {
   const [to, setToRaw] = usePersistedState('to', '');
   const [search, setSearchRaw] = usePersistedState('q', '');
   const [page, setPage] = useState(1);
+  const pager = usePageSize(50);
   // Any filter change starts again at page 1.
   const setModule = (v: string) => { setModuleRaw(v); setPage(1); };
   const setAction = (v: string) => { setActionRaw(v); setPage(1); };
@@ -85,7 +87,7 @@ export default function AuditLogPage() {
     setLoading(true);
     setError(null);
     try {
-      const p = new URLSearchParams({ page: String(page), pageSize: '50' });
+      const p = new URLSearchParams({ page: String(page), pageSize: String(pager.limit) });
       if (moduleKey) p.set('module', moduleKey);
       if (action) p.set('action', action);
       if (from) p.set('from', from);
@@ -103,7 +105,7 @@ export default function AuditLogPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, moduleKey, action, from, to, search]);
+  }, [page, pager.limit, moduleKey, action, from, to, search]);
 
   // Debounce typing in the search box; everything else reloads at once.
   useEffect(() => {
@@ -163,6 +165,8 @@ export default function AuditLogPage() {
         loading={loading}
         pagination={pagination}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
         searchValue={search}
         onSearchChange={setSearch}
         searchPlaceholder="Search record, remark, field or IP"

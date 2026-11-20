@@ -9,6 +9,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, Alert, Button, StatusPillTabs, useToast, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
@@ -238,7 +239,9 @@ export default function LeaveMastersPage() {
   const [search, setSearch] = usePersistedState('search', '');
   const [status, setStatus] = usePersistedState<'' | 'active' | 'inactive'>('status', '');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  // Rows per page for the server-paged fallback only (whole-list mode uses DataTable's own picker).
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [fitsOnOnePage, setFitsOnOnePage] = useState<boolean | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -292,7 +295,7 @@ export default function LeaveMastersPage() {
         return;
       }
       setFitsOnOnePage(false);
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(status ? { status } : {}) });
+      const params = new URLSearchParams({ page: String(page), limit: String(pager.limit), ...(search ? { search } : {}), ...(status ? { status } : {}) });
       const res2 = await fetch(`/api/masters/leave-masters?${params}`);
       if (!res2.ok) throw new Error('Failed to load leave masters');
       const json2: ApiResponse = await res2.json();
@@ -303,7 +306,7 @@ export default function LeaveMastersPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, status]);
+  }, [page, pager.limit, search, status]);
 
   useEffect(() => {
     fetchData();
@@ -535,6 +538,8 @@ export default function LeaveMastersPage() {
           searchValue={search}
           onSearchChange={(v) => { setSearch(v); setPage(1); }}
           onPageChange={setPage}
+          pageSize={fitsOnOnePage === false ? pager.pageSize : undefined}
+          onPageSizeChange={fitsOnOnePage === false ? (n) => { pager.setPageSize(n); setPage(1); } : undefined}
           onEdit={handleEdit}
           onDelete={(row) => setDeleteId(row.id)}
           clientPaging={fitsOnOnePage === true}

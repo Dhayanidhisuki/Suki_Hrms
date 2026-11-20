@@ -51,6 +51,7 @@ import EmployeeDocumentsModal, {
   type QueueDocument,
 } from '@/components/approvals/EmployeeDocumentsModal';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { formatDate } from '@/lib/format-date';
 import { empId } from '@/lib/employeeId';
 
@@ -78,7 +79,7 @@ const TABS: Array<{ key: QueueTab; label: string; description: string }> = [
   { key: 'reupload', label: 'Re-upload Required', description: 'Employees asked to upload a better copy.' },
 ];
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 20;  // default rows per page — the user can change it (usePageSize)
 const NO_COUNTS: Record<QueueTab, number> = { pending: 0, verified: 0, rejected: 0, reupload: 0 };
 
 const rejectFields: FieldDef[] = [
@@ -113,6 +114,7 @@ export default function DocumentVerificationPage() {
   const [query, setQuery] = useState('');
   const [typeId, setTypeId] = useState<number | ''>('');
   const [page, setPage] = useState(1);
+  const pager = usePageSize(PAGE_SIZE);
   const [result, setResult] = useState<QueueResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
@@ -162,7 +164,8 @@ export default function DocumentVerificationPage() {
 
   useEffect(() => {
     let cancelled = false;
-    const qs = new URLSearchParams({ tab, page: String(page), limit: String(PAGE_SIZE), view: 'employees' });
+    // The documents API accepts at most 200 per request, so "All" shows 200 per page.
+    const qs = new URLSearchParams({ tab, page: String(page), limit: String(Math.min(pager.limit, 200)), view: 'employees' });
     if (query) qs.set('q', query);
     if (typeId) qs.set('documentTypeId', String(typeId));
     fetch(`/api/approvals/documents?${qs.toString()}`)
@@ -188,7 +191,7 @@ export default function DocumentVerificationPage() {
     return () => {
       cancelled = true;
     };
-  }, [tab, page, query, typeId, reloadTick, toast]);
+  }, [tab, page, pager.limit, query, typeId, reloadTick, toast]);
 
   const rows = useMemo(() => result?.data ?? [], [result]);
   const counts = result?.counts ?? NO_COUNTS;
@@ -369,6 +372,8 @@ export default function DocumentVerificationPage() {
             onRowClick={(r) => setOpenRow(r)}
             pagination={result?.pagination}
             onPageChange={changePage}
+            pageSize={pager.pageSize}
+            onPageSizeChange={(n) => { pager.setPageSize(n); refilter(); }}
             emptyMessage={query || typeId ? 'No employees match the filters.' : `No employees with ${tabMeta.label.toLowerCase()} documents.`}
             renderRowActions={(r) => (
               <Button variant={tab === 'pending' ? 'primary' : 'secondary'} size="sm" onClick={() => setOpenRow(r)} leftIcon={<FolderOpen size={14} />}>

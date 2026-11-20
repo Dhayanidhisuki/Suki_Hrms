@@ -18,6 +18,7 @@ import { useModuleStats } from '@/hooks/useModuleStats';
 import type { MasterGroup } from '@/lib/rbac-masters';
 import { handleExport, exportBlob, type ExportOptions } from '@/lib/export-utils';
 import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
+import { usePageSize } from '@/hooks/usePageSize';
 
 /** One KPI card, computed client-side from the loaded rows — see `kpis`. */
 export interface MasterKpi {
@@ -191,7 +192,10 @@ export default function SimpleMasterPage({
   const toast = useToast();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  // Rows per page for the server-paged fallback only; the whole-list mode
+  // uses DataTable's own client-side picker.
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   // null = not yet determined. Every current master comfortably fits in one
   // 500-row fetch (the largest today is 45 rows) — client-side sort/search/
   // status-filter only give correct results against the whole dataset, so
@@ -255,7 +259,7 @@ export default function SimpleMasterPage({
       setFitsOnOnePage(false);
       const params = new URLSearchParams(scopeQuery);
       params.set('page', String(page));
-      params.set('limit', '20');
+      params.set('limit', String(pager.limit));
       if (search) params.set('search', search);
       if (serverStatus) params.set('status', serverStatus);
       const res2 = await fetch(`${apiPath}?${params}`);
@@ -268,7 +272,7 @@ export default function SimpleMasterPage({
     } finally {
       setLoading(false);
     }
-  }, [apiPath, page, search, serverStatus, scopeQuery, toast]);
+  }, [apiPath, page, pager.limit, search, serverStatus, scopeQuery, toast]);
 
   useEffect(() => {
     fetchData();
@@ -509,6 +513,15 @@ export default function SimpleMasterPage({
           setPage(1);
         }}
         onPageChange={setPage}
+        pageSize={fitsOnOnePage === false ? pager.pageSize : undefined}
+        onPageSizeChange={
+          fitsOnOnePage === false
+            ? (n) => {
+                pager.setPageSize(n);
+                setPage(1);
+              }
+            : undefined
+        }
         renderRowActions={
           canEdit && quickToggleActive
             ? (row) => (

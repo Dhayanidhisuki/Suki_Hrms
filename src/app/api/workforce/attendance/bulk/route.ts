@@ -35,6 +35,8 @@ const itemSchema = z.object({
   leaveType: z.string().max(100).nullable().optional(),
   halfDay: z.boolean().optional(),
   useShiftTimes: z.boolean().optional(),
+  shift: z.string().max(100).nullable().optional(),
+  keepIfSame: z.boolean().optional(),
 });
 const bodySchema = z.object({
   items: z.array(itemSchema).min(1).max(MAX_ITEMS),

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { DataTable, StatusBadge, useToast, type Column } from '@/components/ui';
 import { flowStage, type CandidateFlow } from '@/lib/recruitment/flow';
+import { usePageSize } from '@/hooks/usePageSize';
 
 interface CandidateRow {
   id: number;
@@ -27,24 +28,25 @@ export default function CandidatePicker({ onOpen, actionLabel = 'View 360°' }: 
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20, 'candidate-picker');
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ flow: '1', page: String(page), limit: '20' });
+      const params = new URLSearchParams({ flow: '1', page: String(page), limit: String(pager.limit) });
       if (search) params.set('search', search);
       const res = await fetch(`/api/recruitment/candidates?${params}`);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Could not load candidates');
       setRows(json.data ?? []);
-      setPagination(json.pagination ?? { page: 1, limit: 20, total: 0, totalPages: 0 });
+      setPagination(json.pagination ?? { page: 1, limit: pager.limit, total: 0, totalPages: 0 });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not load candidates');
     } finally {
       setLoading(false);
     }
-  }, [page, search, toast]);
+  }, [page, pager.limit, search, toast]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -107,6 +109,8 @@ export default function CandidatePicker({ onOpen, actionLabel = 'View 360°' }: 
       searchPlaceholder="Search application no, name, mobile, email..."
       onSearchChange={(v) => { setSearch(v); setPage(1); }}
       onPageChange={setPage}
+      pageSize={pager.pageSize}
+      onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
       onRowClick={(row) => onOpen(row.id)}
       emptyMessage={search ? 'No candidates match your search.' : 'No candidates yet.'}
     />

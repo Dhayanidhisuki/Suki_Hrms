@@ -17,6 +17,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { DataTable, SearchableSelect, ConfirmDialog, FormModal, PageHeader, Button, StatusPillTabs, useToast, type Column, type FieldDef } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
@@ -63,7 +64,8 @@ export default function ShiftRotationPlansPage() {
   // hide rows on the current page and misreport the total.
   const [status, setStatus] = usePersistedState<'' | 'active' | 'inactive'>('status', '');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -76,7 +78,7 @@ export default function ShiftRotationPlansPage() {
     try {
       const params = new URLSearchParams({
         page: String(page),
-        limit: '20',
+        limit: String(pager.limit),
         ...(search ? { search } : {}),
         ...(status ? { status } : {}),
       });
@@ -97,7 +99,7 @@ export default function ShiftRotationPlansPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, status, toast]);
+  }, [page, pager.limit, search, status, toast]);
 
   useEffect(() => {
     fetchData();
@@ -238,6 +240,8 @@ export default function ShiftRotationPlansPage() {
         searchValue={search}
         onSearchChange={(v) => { setSearch(v); setPage(1); }}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
         onEdit={handleEdit}
         onDelete={(row) => setDeleteId(row.id)}
       />

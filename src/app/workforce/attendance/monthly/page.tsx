@@ -21,7 +21,8 @@ import { attendanceGridFileName, attendanceGridXlsxBlob, type AttendanceGridShee
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { empId } from '@/lib/employeeId';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
-import { BulkStatusBar, BulkUploadModal, type TemplateRow } from '@/components/attendance/AttendanceBulkTools';
+import { BulkStatusBar, BulkUploadModal, type MusterTemplateRow, type TemplateRow } from '@/components/attendance/AttendanceBulkTools';
+import { musterCodeForStatus } from '@/lib/attendanceMusterCodes';
 
 interface DayRecord {
   id: number;
@@ -543,6 +544,7 @@ export default function MonthlyAttendancePage() {
           empId: empId(emp),
           name: emp.name,
           date: isoDate(year, month, i + 1),
+          shift: rec?.shiftMasterId ? shiftNames.get(rec.shiftMasterId) ?? null : null,
           status: rec?.status ?? '',
           inTime: rec?.inTime ? rec.inTime.slice(11, 16) : null,
           outTime: rec?.outTime ? rec.outTime.slice(11, 16) : null,
@@ -550,6 +552,23 @@ export default function MonthlyAttendancePage() {
         };
       }),
     );
+  // Muster format (2026-11-20): one row per employee, a day code per day.
+  const musterTemplateRows = (): MusterTemplateRow[] =>
+    filteredRows.map(({ emp, byDay }) => {
+      const shiftCount = new Map<number, number>();
+      for (const rec of byDay.values()) if (rec.shiftMasterId) shiftCount.set(rec.shiftMasterId, (shiftCount.get(rec.shiftMasterId) ?? 0) + 1);
+      const usual = [...shiftCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+      return {
+        empId: empId(emp),
+        name: emp.name,
+        shift: usual ? shiftNames.get(usual) ?? null : null,
+        cells: dayList.map((d) => musterCodeForStatus(byDay.get(d)?.status)),
+        offDays: dayList.filter((d) => {
+          const iso = isoDate(year, month, d);
+          return holidays.has(iso) || (emp.weeklyOffDates ? emp.weeklyOffDates.includes(iso) : isSunday(d));
+        }),
+      };
+    });
   const reopenInfo = data.find((e) => e.summary?.reopenedAt)?.summary ?? null;
 
   // ── Push to Salary Processing (after the month is frozen) ──────────────
@@ -657,19 +676,60 @@ export default function MonthlyAttendancePage() {
       toast.success(`${done} employee${done === 1 ? '' : 's'} ${on ? 'verified' : 'marked unverified'}.${skippedNote}`);
     }
     setSelected(new Set());
+    setDaySel(new Set());
     fetchData();
   };
 
   const allVisibleSelected = filteredRows.length > 0 && filteredRows.every((r) => selected.has(r.emp.employeeId));
   const someVisibleSelected = !allVisibleSelected && filteredRows.some((r) => selected.has(r.emp.employeeId));
-  const toggleAll = (checked: boolean) => setSelected(checked ? new Set(filteredRows.map((r) => r.emp.employeeId)) : new Set());
-  const toggleOne = (id: number) =>
-    setSelected((prev) => {
+  /**
+   * Ticking an employee (2026-11-20) selects every working day of theirs that has
+   * already happened — weekly offs, holidays and future days stay unticked — so
+   * HR can untick the odd day and mark the rest in one go.
+   */
+  const workingDayKeys = (row: (typeof filteredRows)[number]) =>
+    dayList
+      .filter((d) => {
+        if (d > elapsedDays) return false;
+        const iso = isoDate(year, month, d);
+        const holiday = holidays.has(iso);
+        const rec = row.byDay.get(d);
+        if (rec) {
+          const b = dayBucket(rec, holiday);
+          return b !== 'weekly-off' && b !== 'holiday';
+        }
+        const weeklyOff = row.emp.weeklyOffDates ? row.emp.weeklyOffDates.includes(iso) : isSunday(d);
+        return !weeklyOff && !holiday;
+      })
+      .map((d) => `${row.emp.employeeId}|${d}`);
+  const setEmployeeDays = (rows: typeof filteredRows, on: boolean) =>
+    setDaySel((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      const ids = new Set(rows.map((r) => r.emp.employeeId));
+      if (on) for (const r of rows) for (const k of workingDayKeys(r)) next.add(k);
+      else for (const k of prev) if (ids.has(Number(k.split('|')[0]))) next.delete(k);
       return next;
     });
+  const toggleAll = (checked: boolean) => {
+    setSelected(checked ? new Set(filteredRows.map((r) => r.emp.employeeId)) : new Set());
+    if (checked) setEmployeeDays(filteredRows, true);
+    else setDaySel(new Set());
+    setPop(null);
+  };
+  const toggleOne = (id: number) => {
+    const row = filteredRows.find((r) => r.emp.employeeId === id);
+    const on = !selected.has(id);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    if (row) setEmployeeDays([row], on);
+    setPop(null);
+  };
+  /** With anyone ticked, a click on a day adds / removes it instead of opening the popup. */
+  const pickingDays = selectDays || selected.size > 0;
 
   // ── Day popover ────────────────────────────────────────────────────────
   const [pop, setPop] = useState<{ empId: number; day: number; left: number; top: number; above: boolean } | null>(null);
@@ -792,9 +852,10 @@ export default function MonthlyAttendancePage() {
               onClick={() => {
                 setSelectDays((v) => !v);
                 setDaySel(new Set());
+                setSelected(new Set());
                 setPop(null);
               }}
-              title="Click days to select them, then change their status (Ctrl / Cmd + click also selects)"
+              title="Click days to select them, then change their status (Ctrl / Cmd + click also selects). Ticking an employee selects all their working days."
             >
               {selectDays ? 'Done selecting' : 'Select days'}
             </Button>
@@ -1143,7 +1204,7 @@ export default function MonthlyAttendancePage() {
                                 type="button"
                                 data-daycell
                                 onClick={(e) =>
-                                  selectDays || e.ctrlKey || e.metaKey ? toggleDay(emp.employeeId, d) : openPop(emp.employeeId, d, e.currentTarget)
+                                  pickingDays || e.ctrlKey || e.metaKey ? toggleDay(emp.employeeId, d) : openPop(emp.employeeId, d, e.currentTarget)
                                 }
                                 aria-pressed={daySel.has(`${emp.employeeId}|${d}`) || undefined}
                                 aria-label={`${d} ${monthAbbr}: ${live ? 'At work' : CELL[bucket].label}${ot ? `, overtime ${hm(ot)}` : ''}`}
@@ -1263,20 +1324,36 @@ export default function MonthlyAttendancePage() {
           })}
           onApplied={() => {
             setDaySel(new Set());
+            setSelected(new Set());
             fetchData();
           }}
-          onClear={() => setDaySel(new Set())}
-        />
+          onClear={() => {
+            setDaySel(new Set());
+            setSelected(new Set());
+          }}
+        >
+          {selectedRows.length > 0 && (
+            <>
+              <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                · {selectedRows.length} employee{selectedRows.length === 1 ? '' : 's'} (click a day to untick it)
+              </span>
+              <Button size="sm" disabled={busy || !verifiable.length} onClick={() => bulkVerify(true)}>
+                Verify
+              </Button>
+            </>
+          )}
+        </BulkStatusBar>
       )}
 
       <BulkUploadModal
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}
         title="Bulk upload attendance"
-        subtitle={`${monthLabel} · ${filteredRows.length} employee${filteredRows.length === 1 ? '' : 's'} · one row per employee per day`}
+        subtitle={`${monthLabel} · ${filteredRows.length} employee${filteredRows.length === 1 ? '' : 's'}`}
         getTemplateRows={uploadTemplateRows}
         fileName={`attendance-${year}-${String(month).padStart(2, '0')}`}
         onDone={fetchData}
+        muster={{ year, month, getRows: musterTemplateRows }}
       />
 
       {selected.size > 0 && daySel.size === 0 && !locked && (

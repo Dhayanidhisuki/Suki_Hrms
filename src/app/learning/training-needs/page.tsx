@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusPillTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
@@ -128,7 +129,8 @@ export default function TrainingNeedsPage() {
   const [yearFilter, setYearFilter] = usePersistedState('yearFilter', '');
   const [programs, setPrograms] = useState<{ value: string; label: string }[]>([]);
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [refresh, setRefresh] = useState(0);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -167,7 +169,7 @@ export default function TrainingNeedsPage() {
       setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(statusFilter ? { status: statusFilter } : {}), ...(priorityFilter ? { priority: priorityFilter } : {}), ...(sourceFilter ? { source: sourceFilter } : {}), ...(programFilter ? { programId: programFilter } : {}), ...(yearFilter ? { tnaYear: yearFilter } : {}) });
+        const params = new URLSearchParams({ page: String(page), limit: String(pager.limit), ...(search ? { search } : {}), ...(statusFilter ? { status: statusFilter } : {}), ...(priorityFilter ? { priority: priorityFilter } : {}), ...(sourceFilter ? { source: sourceFilter } : {}), ...(programFilter ? { programId: programFilter } : {}), ...(yearFilter ? { tnaYear: yearFilter } : {}) });
         const res = await fetch(`/api/training-needs?${params}`);
         if (!res.ok) throw new Error('Failed to fetch');
         const json: ApiResponse = await res.json();
@@ -184,7 +186,7 @@ export default function TrainingNeedsPage() {
     };
     void load();
     return () => { mounted = false; };
-  }, [page, search, statusFilter, priorityFilter, sourceFilter, programFilter, yearFilter, refresh]);
+  }, [page, pager.limit, search, statusFilter, priorityFilter, sourceFilter, programFilter, yearFilter, refresh]);
 
   const handleAdd = () => {
     setEditingId(null);
@@ -316,6 +318,8 @@ export default function TrainingNeedsPage() {
         pagination={pagination}
         loading={loading}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
         onEdit={handleEdit}
         onDelete={(row) => setDeleteId(row.id)}
         searchValue={search}

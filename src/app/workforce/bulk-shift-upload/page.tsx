@@ -16,6 +16,8 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import Icon from '@/components/layout/NavIcons';
+import * as XLSX from 'xlsx';
+import { templateBlobWithDropdowns } from '@/lib/templateDownload';
 
 interface UploadResult {
   row: number;
@@ -35,9 +37,26 @@ const getResultStatus = (r: UploadResult) => r.status;
 const UploadIcon = () => <Icon name="upload" size={28} strokeWidth={1.75} />;
 const FileIcon = () => <Icon name="document" size={18} strokeWidth={2} />;
 
-/** The sample CSV — shared by Download and the in-app Preview. */
-const templateBlob = () =>
-  new Blob(['employeeCode,date,shiftCode\nRC027,2026-07-20,GENERAL\nRC028,2026-07-20,MORNING\n'], { type: 'text/csv' });
+/**
+ * The template — shared by Download and the in-app Preview. Excel since
+ * 2026-11-20 so shiftCode can be a drop-down of the Shift master codes, read
+ * fresh at each download (a CSV can't carry a drop-down; CSV uploads still work).
+ */
+const templateBlob = async () => {
+  const shifts = await fetch('/api/masters/shift-masters?limit=500&status=active')
+    .then((r) => (r.ok ? r.json() : { data: [] }))
+    .then((j: { data?: { code: string }[] }) => (j.data ?? []).map((s) => s.code))
+    .catch(() => [] as string[]);
+  const wb = XLSX.utils.book_new();
+  const sheet = XLSX.utils.aoa_to_sheet([
+    ['employeeCode', 'date', 'shiftCode'],
+    ['RC027', '2026-07-20', shifts[0] ?? 'GENERAL'],
+    ['RC028', '2026-07-20', shifts[1] ?? shifts[0] ?? 'MORNING'],
+  ]);
+  sheet['!cols'] = [{ wch: 16 }, { wch: 14 }, { wch: 18 }];
+  XLSX.utils.book_append_sheet(wb, sheet, 'Shifts');
+  return templateBlobWithDropdowns(wb, [{ sheet: 'Shifts', header: 'shiftCode', values: shifts }], { fileName: 'bulk-shift-template' });
+};
 
 const formatBytes = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
@@ -86,11 +105,11 @@ export default function BulkShiftUploadPage() {
     }
   };
 
-  const downloadTemplate = () => {
-    const url = URL.createObjectURL(templateBlob());
+  const downloadTemplate = async () => {
+    const url = URL.createObjectURL(await templateBlob());
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'bulk-shift-template.csv';
+    a.download = 'bulk-shift-template.xlsx';
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
   };
@@ -167,7 +186,7 @@ export default function BulkShiftUploadPage() {
                 {[
                   ['employeeCode', 'RC027', "Active employee's Reference ID (system code, not the Emp ID)"],
                   ['date', '2026-07-20', 'YYYY-MM-DD (Excel dates also accepted)'],
-                  ['shiftCode', 'GENERAL', 'Code from Shift Master'],
+                  ['shiftCode', 'GENERAL', 'Code from Shift Master (drop-down in the template)'],
                 ].map(([col, ex, hint]) => (
                   <tr key={col} style={{ borderTop: '1px solid var(--border-main)' }}>
                     <td className="px-3 py-2 align-top">
@@ -181,8 +200,8 @@ export default function BulkShiftUploadPage() {
             </table>
           </div>
           <div className="mt-3 flex gap-2">
-            <PreviewButton source={async () => templateBlob()} title="Bulk shift upload template" fileName="bulk-shift-template.csv" />
-            <Button size="sm" className="flex-1" onClick={downloadTemplate} leftIcon={<FileIcon />}>Download CSV template</Button>
+            <PreviewButton source={templateBlob} title="Bulk shift upload template" fileName="bulk-shift-template.xlsx" />
+            <Button size="sm" className="flex-1" onClick={() => void downloadTemplate()} leftIcon={<FileIcon />}>Download Excel template</Button>
           </div>
         </SectionCard>
 

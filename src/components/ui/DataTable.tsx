@@ -9,6 +9,7 @@ import { isCompactColumn, personPlainCell, richCell, useRichTables } from './Ric
 import { useReportColumnOrder } from './ReportColumnPicker';
 import { useReportEmployeeLink } from './ReportEmployeeLinks';
 import { useRouter } from 'next/navigation';
+import { PAGE_SIZE_OPTIONS, usePageSize } from '@/hooks/usePageSize';
 
 export interface Column<T> {
   key: string;
@@ -136,6 +137,13 @@ interface DataTableProps<T> {
   clientPaging?: boolean;
   /** Page size for `clientPaging`. Defaults to 20, matching the server-paged default elsewhere. */
   clientPageSize?: number;
+  /**
+   * Rows-per-page picker (2026-11-20). Client-paged tables always show it and
+   * remember the choice; a server-paged table shows it when it passes
+   * `onPageSizeChange` (and its current `pageSize`, 0 = All) — see usePageSize.
+   */
+  pageSize?: number;
+  onPageSizeChange?: (size: number) => void;
   /**
    * Field on T holding an `isActive`-style boolean — renders an "All /
    * Active / Inactive" select next to search. Only meaningful (and only
@@ -360,6 +368,8 @@ export default function DataTable<T extends object>({
   onToggleAll,
   clientPaging = false,
   clientPageSize = 20,
+  pageSize: serverPageSize,
+  onPageSizeChange,
   statusFilterKey,
   sortState,
   onSortChange,
@@ -399,6 +409,7 @@ export default function DataTable<T extends object>({
   // ── Client-side search/sort/status-filter/pagination (opt-in) ──────────
   const [clientSearch, setClientSearch] = useState('');
   const [clientPage, setClientPage] = useState(1);
+  const clientPager = usePageSize(clientPageSize, 'client');
   const [internalSort, setInternalSort] = useState<{ key: string; dir: SortDir } | null>(null);
   // Server sort is controlled by the caller (`sortState`/`onSortChange`);
   // client sort stays internal state, same as before this prop existed.
@@ -447,13 +458,20 @@ export default function DataTable<T extends object>({
     });
   }, [localSort, sort, bySearch, columns, sortKinds]);
 
-  const clientTotalPages = Math.max(1, Math.ceil(sorted.length / clientPageSize));
+  // 0 = All rows on one page.
+  const clientSize = clientPager.pageSize === 0 ? Math.max(1, sorted.length) : clientPager.pageSize;
+  const clientTotalPages = Math.max(1, Math.ceil(sorted.length / clientSize));
   const effectiveClientPage = Math.min(clientPage, clientTotalPages);
 
-  const displayedData = clientPaging ? sorted.slice((effectiveClientPage - 1) * clientPageSize, effectiveClientPage * clientPageSize) : localSort ? sorted : data;
+  const displayedData = clientPaging ? sorted.slice((effectiveClientPage - 1) * clientSize, effectiveClientPage * clientSize) : localSort ? sorted : data;
   const effectivePagination: Pagination | undefined = clientPaging
-    ? { page: effectiveClientPage, limit: clientPageSize, total: sorted.length, totalPages: clientTotalPages }
+    ? { page: effectiveClientPage, limit: clientSize, total: sorted.length, totalPages: clientTotalPages }
     : pagination;
+  const sizePicker = clientPaging
+    ? { value: clientPager.pageSize, set: (n: number) => { clientPager.setPageSize(n); setClientPage(1); } }
+    : onPageSizeChange
+      ? { value: serverPageSize ?? pagination?.limit ?? 20, set: onPageSizeChange }
+      : null;
   const effectiveSearchValue = clientPaging ? clientSearch : searchValue;
   const handleSearchChange = (v: string) => {
     if (clientPaging) {
@@ -856,11 +874,12 @@ export default function DataTable<T extends object>({
           {table}
         </div>
 
-        {effectivePagination && effectivePagination.totalPages > 1 && (
-          <div className="flex flex-col items-center gap-2">
+        {effectivePagination && (effectivePagination.totalPages > 1 || (sizePicker && effectivePagination.total > 0)) && (
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              {effectivePagination.total} record{effectivePagination.total !== 1 ? 's' : ''}
+              {showingText(effectivePagination)}
             </span>
+            {effectivePagination.totalPages > 1 && (
             <div className="flex items-center gap-2">
               <button
                 onClick={() => handlePageChange(effectivePagination.page - 1)}
@@ -882,6 +901,8 @@ export default function DataTable<T extends object>({
                 Next
               </button>
             </div>
+            )}
+            {sizePicker && <PageSizeSelect value={sizePicker.value} onChange={sizePicker.set} total={effectivePagination.total} />}
           </div>
         )}
       </div>
@@ -918,7 +939,11 @@ export default function DataTable<T extends object>({
       <div className="overflow-x-auto">{table}</div>
 
       {effectivePagination && effectivePagination.total > 0 && (
-        <div className="flex items-center justify-center gap-1 border-t px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            {showingText(effectivePagination)}
+          </span>
+          <div className="flex items-center gap-1">
           <PageButton disabled={effectivePagination.page <= 1} onClick={() => handlePageChange(1)} label="First page">
             <Chevron dir="left" double />
           </PageButton>
@@ -942,9 +967,45 @@ export default function DataTable<T extends object>({
           <PageButton disabled={effectivePagination.page >= effectivePagination.totalPages} onClick={() => handlePageChange(effectivePagination.totalPages)} label="Last page">
             <Chevron dir="right" double />
           </PageButton>
+          </div>
+          {sizePicker && <PageSizeSelect value={sizePicker.value} onChange={sizePicker.set} total={effectivePagination.total} />}
         </div>
       )}
     </div>
+  );
+}
+
+/** "Showing 26–50 of 312" */
+function showingText(p: Pagination): string {
+  if (!p.total) return 'No records';
+  const from = (p.page - 1) * p.limit + 1;
+  const to = Math.min(p.total, p.page * p.limit);
+  return from > p.total ? `${p.total} record${p.total === 1 ? '' : 's'}` : `Showing ${from}–${to} of ${p.total}`;
+}
+
+/** 10 / 25 / 50 / 100 / All per page (0 = All). */
+function PageSizeSelect({ value, onChange, total }: { value: number; onChange: (n: number) => void; total: number }) {
+  const options: number[] = [...PAGE_SIZE_OPTIONS];
+  if (value > 0 && !options.includes(value)) options.push(value);
+  options.sort((a, b) => a - b);
+  return (
+    <label className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+      <span className="sr-only">Rows per page</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="h-8 cursor-pointer rounded-lg border px-2 text-xs font-medium focus:outline-none focus:ring-1"
+        style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+        title="Rows per page"
+      >
+        {options.map((n) => (
+          <option key={n} value={n}>
+            {n} / page
+          </option>
+        ))}
+        <option value={0}>All ({total})</option>
+      </select>
+    </label>
   );
 }
 

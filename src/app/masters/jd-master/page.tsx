@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import Link from 'next/link';
 import {
   Button,
@@ -32,6 +33,8 @@ import { useModuleStats } from '@/hooks/useModuleStats';
 import { formatDate } from '@/lib/format-date';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import { codeField } from '@/components/ui/codeField';
+import * as XLSX from 'xlsx';
+import { downloadTemplateWithDropdowns, type DropdownRule } from '@/lib/templateDownload';
 
 interface OrgOption {
   id: number;
@@ -140,7 +143,8 @@ export default function JdMasterPage() {
   const [search, setSearch] = usePersistedState('search', '');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [draftDepartmentId, setDraftDepartmentId] = useState<string | number | ''>('');
   const [draftDesignationId, setDraftDesignationId] = useState<string | number | ''>('');
   const [departmentId, setDepartmentId] = usePersistedState<string | number | ''>('departmentId', '');
@@ -174,12 +178,12 @@ export default function JdMasterPage() {
   }, []);
 
   const queryParams = useCallback(() => {
-    const params = new URLSearchParams({ page: String(page), limit: '20' });
+    const params = new URLSearchParams({ page: String(page), limit: String(pager.limit) });
     if (debouncedSearch) params.set('search', debouncedSearch);
     if (departmentId) params.set('departmentId', String(departmentId));
     if (designationId) params.set('designationId', String(designationId));
     return params;
-  }, [page, debouncedSearch, departmentId, designationId]);
+  }, [page, pager.limit, debouncedSearch, departmentId, designationId]);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -188,13 +192,13 @@ export default function JdMasterPage() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? 'Failed to fetch JD list');
       setRecords(Array.isArray(json.data) ? json.data : []);
-      setPagination(json.pagination ?? { page: 1, limit: 20, total: 0, totalPages: 0 });
+      setPagination(json.pagination ?? { page: 1, limit: pager.limit, total: 0, totalPages: 0 });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setLoading(false);
     }
-  }, [queryParams, toast]);
+  }, [queryParams, pager.limit, toast]);
 
   useEffect(() => {
     fetchData();
@@ -365,6 +369,11 @@ export default function JdMasterPage() {
             setPage(1);
           }}
           onPageChange={setPage}
+          pageSize={pager.pageSize}
+          onPageSizeChange={(n) => {
+            pager.setPageSize(n);
+            setPage(1);
+          }}
           onEdit={openEdit}
           emptyMessage="No job descriptions yet. Add one, or bulk upload a CSV."
           renderRowActions={(row) => (
@@ -977,7 +986,7 @@ function BulkUploadModal({
   const toast = useToast();
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [downloading, setDownloading] = useState<'csv' | 'pdf' | 'zip' | null>(null);
+  const [downloading, setDownloading] = useState<'csv' | 'pdf' | 'zip' | 'xlsx' | null>(null);
   const [summary, setSummary] = useState<{
     successCount: number;
     attachedFileCount?: number;
@@ -994,6 +1003,33 @@ function BulkUploadModal({
     a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(href), 60_000); // Safari cancels the download if revoked at once
+  };
+
+  // Excel template (2026-11-20): Department and Designation are drop-downs of
+  // the masters loaded on this page. The importer reads the first sheet.
+  const excelTemplate = () => {
+    const wb = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['Department', 'Sub Department', 'Designation', 'Title', 'Description', 'Min Experience', 'Max Experience', 'Salary Package', 'Tags', 'JD File'],
+      [departments[0]?.name ?? '', '', designations[0]?.name ?? '', 'Job title', 'What the role does', 1, 3, '', '', ''],
+    ]);
+    sheet['!cols'] = [{ wch: 24 }, { wch: 20 }, { wch: 26 }, { wch: 24 }, { wch: 60 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 24 }, { wch: 22 }];
+    XLSX.utils.book_append_sheet(wb, sheet, 'JDs');
+    return wb;
+  };
+  const excelDropdowns = (): DropdownRule[] => [
+    { sheet: 'JDs', header: 'Department', values: departments.map((d) => d.name), toRow: 501 },
+    { sheet: 'JDs', header: 'Designation', values: designations.map((d) => d.name), toRow: 501 },
+  ];
+  const downloadExcelTemplate = async () => {
+    setDownloading('xlsx');
+    try {
+      await downloadTemplateWithDropdowns(excelTemplate(), 'jd-master-template.xlsx', excelDropdowns());
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Download failed');
+    } finally {
+      setDownloading(null);
+    }
   };
 
   const downloadSampleCsv = async () => {
@@ -1080,8 +1116,11 @@ function BulkUploadModal({
               uploading the sample CSV (or the ZIP pack) attaches the document to each JD.
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
+              <Button variant="primary" size="sm" onClick={downloadExcelTemplate} disabled={downloading !== null} loading={downloading === 'xlsx'}>
+                Excel template (drop-downs)
+              </Button>
               <PreviewButton source="/templates/jd-master-sample.csv" title="JD Master — sample CSV" fileName="jd-master-sample.csv" />
-              <Button variant="primary" size="sm" onClick={downloadSampleCsv} disabled={downloading !== null} loading={downloading === 'csv'}>
+              <Button variant="secondary" size="sm" onClick={downloadSampleCsv} disabled={downloading !== null} loading={downloading === 'csv'}>
                 Download sample CSV
               </Button>
               <Button variant="secondary" size="sm" onClick={downloadSampleZip} disabled={downloading !== null} loading={downloading === 'zip'}>

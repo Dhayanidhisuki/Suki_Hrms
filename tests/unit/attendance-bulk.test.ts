@@ -4,7 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const existingRows = new Map<string, { status: string; inTime: Date | null; outTime: Date | null; remarks: string | null; leaveApplicationId: number | null }>();
+const existingRows = new Map<string, { status: string; inTime: Date | null; outTime: Date | null; remarks: string | null; leaveApplicationId: number | null; shiftMasterId?: number | null }>();
 let lockedEmployee: number | null = null;
 let linkedEmployee: number | null = null;
 let leaveOk = true;
@@ -24,6 +24,12 @@ vi.mock('@/lib/prisma', () => ({
     dailyAttendance: {
       findUnique: vi.fn(async ({ where }: { where: { employeeId_date: { employeeId: number; date: Date } } }) =>
         existingRows.get(`${where.employeeId_date.employeeId}|${where.employeeId_date.date.toISOString().slice(0, 10)}`) ?? null),
+    },
+    shiftMaster: {
+      findMany: vi.fn(async () => [
+        { id: 3, code: 'GEN', name: 'General', startTime: '09:30', endTime: '18:30' },
+        { id: 4, code: 'NIGHT', name: 'Night Shift', startTime: '22:00', endTime: '06:00' },
+      ]),
     },
   },
 }));
@@ -153,5 +159,50 @@ describe('apply', () => {
     expect(summary.saved).toBe(1);
     expect((saveAttendanceDay.mock.calls[0] as unknown as [number, number, { status: string }])[2].status).toBe('Absent');
     expect(createApprovedLeave).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('shift column and muster cells (2026-11-20)', () => {
+  it('a named shift sets the timing and is saved on the day; an unknown one is an error', async () => {
+    const { results } = await processAttendanceBulk(1, 5, [
+      { employeeId: 1, date: '2026-11-17', status: 'Present', shift: 'Night Shift' },
+      { employeeId: 1, date: '2026-11-18', status: 'HD', shift: 'night' },
+      { employeeId: 2, date: '2026-11-17', status: 'Present', shift: 'Evening' },
+    ], { dryRun: false, canLeave: true });
+    expect(results[0]).toMatchObject({ result: 'saved', inTime: '22:00', outTime: '06:00' });
+    expect(results[1]).toMatchObject({ result: 'saved', inTime: '22:00', outTime: '02:00' });
+    expect(results[2]).toMatchObject({ result: 'error' });
+    expect(results[2].message).toMatch(/Shift "Evening" not found/);
+    const saved = saveAttendanceDay.mock.calls[0] as unknown as [number, number, { shiftMasterId?: number; outTime: Date }];
+    expect(saved[2].shiftMasterId).toBe(4);
+    expect(saved[2].outTime.toISOString()).toBe('2026-11-18T06:00:00.000Z');
+  });
+
+  it('only a different shift makes an otherwise identical day change', async () => {
+    existingRows.set('1|2026-11-17', { status: 'Absent', inTime: null, outTime: null, remarks: null, leaveApplicationId: null, shiftMasterId: 3 });
+    const same = await processAttendanceBulk(1, 1, [{ employeeId: 1, date: '2026-11-17', status: 'Absent', shift: 'GEN' }], { dryRun: true, canLeave: true });
+    expect(same.results[0].result).toBe('unchanged');
+    const other = await processAttendanceBulk(1, 1, [{ employeeId: 1, date: '2026-11-17', status: 'Absent', shift: 'NIGHT' }], { dryRun: true, canLeave: true });
+    expect(other.results[0].result).toBe('change');
+  });
+
+  it('keepIfSame leaves a matching day exactly as it is — punches and entered leave included', async () => {
+    existingRows.set('1|2026-11-17', { status: 'Present', inTime: new Date('2026-11-17T09:41:00Z'), outTime: new Date('2026-11-17T19:02:00Z'), remarks: null, leaveApplicationId: null });
+    existingRows.set('1|2026-11-18', { status: 'Leave', inTime: null, outTime: null, remarks: null, leaveApplicationId: 9 });
+    linkedEmployee = 1;
+    const { results, summary } = await processAttendanceBulk(1, 1, [
+      { employeeId: 1, date: '2026-11-17', status: 'P', keepIfSame: true, shift: 'Night Shift' },
+      { employeeId: 1, date: '2026-11-18', status: 'L', keepIfSame: true },
+    ], { dryRun: false, canLeave: true });
+    expect(results.map((r) => r.result)).toEqual(['unchanged', 'unchanged']);
+    expect(results[0]).toMatchObject({ inTime: '09:41', outTime: '19:02' });
+    expect(summary.saved).toBe(0);
+    expect(saveAttendanceDay).not.toHaveBeenCalled();
+  });
+
+  it('keepIfSame still changes a day whose status differs', async () => {
+    existingRows.set('2|2026-11-17', { status: 'Absent', inTime: null, outTime: null, remarks: null, leaveApplicationId: null });
+    const { results } = await processAttendanceBulk(1, 1, [{ employeeId: 2, date: '2026-11-17', status: 'HO', keepIfSame: true }], { dryRun: true, canLeave: true });
+    expect(results[0]).toMatchObject({ result: 'change', status: 'Holiday' });
   });
 });

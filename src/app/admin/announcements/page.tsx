@@ -11,6 +11,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import {
   Button,
   DataTable,
@@ -115,7 +116,8 @@ export default function AdminAnnouncementsPage() {
   const { confirm } = useConfirm();
   const toast = useToast();
   const [items, setItems] = useState<Announcement[]>([]);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -153,7 +155,7 @@ export default function AdminAnnouncementsPage() {
     try {
       const params = new URLSearchParams({
         page: String(page),
-        limit: '20',
+        limit: String(pager.limit),
         ...(search ? { search } : {}),
         ...(status ? { status } : {}),
         ...(category ? { category } : {}),
@@ -171,7 +173,7 @@ export default function AdminAnnouncementsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, status, category, toast]);
+  }, [page, pager.limit, search, status, category, toast]);
 
   useEffect(() => {
     void fetchData();
@@ -691,6 +693,8 @@ export default function AdminAnnouncementsPage() {
         searchPlaceholder="Search by title…"
         onSearchChange={(v) => { setSearch(v); setPage(1); }}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
         emptyMessage="No announcements yet."
         renderRowActions={(a) => (
           <>

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge } from '@/components/ui';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useModuleStats } from '@/hooks/useModuleStats';
@@ -59,7 +60,8 @@ export default function CompetencyPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = usePersistedState('search', '');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [refresh, setRefresh] = useState(0);
 
   const { stats, refetch: refetchStats } = useModuleStats('competencies');
@@ -90,7 +92,7 @@ export default function CompetencyPage() {
       setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(categoryFilter ? { category: categoryFilter } : {}) });
+        const params = new URLSearchParams({ page: String(page), limit: String(pager.limit), ...(search ? { search } : {}), ...(categoryFilter ? { category: categoryFilter } : {}) });
         const [res, rRes, lRes, dRes, gRes, grRes, allCRes] = await Promise.all([
           fetch(`/api/competencies?${params}`),
           fetch('/api/competency-requirements?limit=200'),
@@ -122,7 +124,7 @@ export default function CompetencyPage() {
     };
     void load();
     return () => { mounted = false; };
-  }, [page, search, categoryFilter, refresh]);
+  }, [page, pager.limit, search, categoryFilter, refresh]);
 
   const handleAdd = () => {
     setEditingId(null);
@@ -283,6 +285,11 @@ export default function CompetencyPage() {
             setPage(1);
           }}
           onPageChange={setPage}
+          pageSize={pager.pageSize}
+          onPageSizeChange={(n) => {
+            pager.setPageSize(n);
+            setPage(1);
+          }}
           onEdit={handleEdit}
           onDelete={(row) => setDeleteId(row.id)}
           searchPlaceholder="Search by name, code or category..."

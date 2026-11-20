@@ -10,6 +10,7 @@
 
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -52,7 +53,8 @@ export default function KraMasterPage() {
   const [designationId, setDesignationId] = usePersistedState('designationId', '');
   const [status, setStatus] = usePersistedState('status', '');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 1 });
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -65,7 +67,7 @@ export default function KraMasterPage() {
     try {
       const params = new URLSearchParams({
         page: String(page),
-        limit: '20',
+        limit: String(pager.limit),
         ...(search ? { search } : {}),
         ...(departmentId ? { departmentId } : {}),
         ...(designationId ? { designationId } : {}),
@@ -75,13 +77,13 @@ export default function KraMasterPage() {
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Failed to load KRAs');
       const body = await res.json();
       setRows(body.data ?? []);
-      setPagination(body.pagination ?? { page: 1, limit: 20, total: 0, totalPages: 1 });
+      setPagination(body.pagination ?? { page: 1, limit: pager.limit, total: 0, totalPages: 1 });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setLoading(false);
     }
-  }, [search, departmentId, designationId, status, page]);
+  }, [search, departmentId, designationId, status, page, pager.limit]);
 
   // This page loads its data in an effect, the pattern every list screen in
   // this app uses. react-hooks/set-state-in-effect flags any setState
@@ -249,6 +251,8 @@ export default function KraMasterPage() {
           loading={loading}
           pagination={pagination}
           onPageChange={setPage}
+          pageSize={pager.pageSize}
+          onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
           searchValue={search}
           searchPlaceholder="Search code, name or category…"
           onSearchChange={(v) => { setSearch(v); setPage(1); }}

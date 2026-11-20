@@ -14,6 +14,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { usePageSize } from '@/hooks/usePageSize';
 import {
   Button,
   ConfirmDialog,
@@ -133,7 +134,8 @@ export default function RecruitmentMasterPage({
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = usePersistedState('search', '');
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const pager = usePageSize(20);
+  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
   const [lk, setLk] = useState<LookupMap>(EMPTY_LOOKUPS);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -163,19 +165,19 @@ export default function RecruitmentMasterPage({
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20' });
+      const params = new URLSearchParams({ page: String(page), limit: String(pager.limit) });
       if (search) params.set('search', search);
       const res = await fetch(`${apiPath}?${params}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json = await res.json();
       setRecords(json.data ?? []);
-      setPagination(json.pagination ?? { page: 1, limit: 20, total: 0, totalPages: 0 });
+      setPagination(json.pagination ?? { page: 1, limit: pager.limit, total: 0, totalPages: 0 });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to fetch');
     } finally {
       setLoading(false);
     }
-  }, [apiPath, page, search, toast]);
+  }, [apiPath, page, pager.limit, search, toast]);
 
   useEffect(() => { void fetchData(); }, [fetchData]);
 
@@ -314,6 +316,8 @@ export default function RecruitmentMasterPage({
         searchValue={search}
         onSearchChange={(v) => { setSearch(v); setPage(1); }}
         onPageChange={setPage}
+        pageSize={pager.pageSize}
+        onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
         onEdit={canEdit ? openEdit : undefined}
         onDelete={canEdit ? (row) => setDeleteId(row.id) : undefined}
       />
