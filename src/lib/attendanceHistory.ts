@@ -14,6 +14,7 @@
 
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { chainStart } from './approvalChainEngine';
+import { computeLomMinutes } from './attendanceCalc';
 import { compOffCandidateFor } from './compOffCandidate';
 import { settlePermissionUsage } from './permissionUsage';
 
@@ -243,6 +244,32 @@ async function resolveOtEligibility(db: Db, employeeId: number): Promise<boolean
   return jobInfo?.overtimeAllowed ?? false;
 }
 
+/**
+ * LOM minutes that decide whether a day goes to the LOM approval queue: the
+ * shared computeLomMinutes rule (shift grace, late covered by staying back
+ * after the shift end, daily cap). Approved permission is left out on purpose
+ * — permission can still be cancelled, and an approver's default already nets
+ * it — so a permission-covered day still queues and approves at 0.
+ */
+async function lomToQueue(
+  db: Db,
+  companyId: number | null,
+  shiftMasterId: number | null,
+  lateMinutes: number,
+  earlyOutMinutes: number,
+  workedMinutes: number
+): Promise<number> {
+  const [shift, lomConfig] = await Promise.all([
+    shiftMasterId != null
+      ? db.shiftMaster.findUnique({ where: { id: shiftMasterId }, select: { startTime: true, endTime: true, graceMinutes: true } })
+      : Promise.resolve(null),
+    companyId != null
+      ? db.lomConfig.findUnique({ where: { companyId }, select: { graceMinutesExempt: true, dailyLomCap: true } })
+      : Promise.resolve(null),
+  ]);
+  return computeLomMinutes(lateMinutes, earlyOutMinutes, shift, lomConfig, 0, workedMinutes);
+}
+
 export async function upsertDailyAttendanceWithHistory(
   db: Db,
   employeeId: number,
@@ -348,20 +375,41 @@ export async function upsertDailyAttendanceWithHistory(
   // must leave the key absent so HR's existing approved/rejected decision
   // in the DB persists — previously they got 0 + 0 = 0 → status reset to
   // null, and payroll's fallback then deducted rejected minutes.
+  //
+  // A day is queued only when it has LOM to deduct by the shared rule
+  // (lomToQueue: grace, late covered by staying back after the shift end,
+  // daily cap) — not on raw late + early-out, which queued days the mail and
+  // payroll already count as 0. Because staying back changes that answer, a
+  // change to worked minutes or shift (the out-punch arriving) re-checks an
+  // undecided day too; it never touches an approved/rejected one.
   const carriesLomMinutes = 'lateMinutes' in values || 'earlyOutMinutes' in values;
-  if (resolvedValues.lomApprovalStatus === undefined && carriesLomMinutes && !lomDecided) {
+  const carriesWorkedTime = 'workingMinutes' in values || 'shiftMasterId' in values;
+  const existingLomDecided = ['approved', 'rejected'].includes(existing?.lomApprovalStatus ?? '');
+  if (
+    resolvedValues.lomApprovalStatus === undefined &&
+    !lomDecided &&
+    (carriesLomMinutes || (carriesWorkedTime && existing && !existingLomDecided))
+  ) {
     const nextLate = resolvedValues.lateMinutes ?? existing?.lateMinutes ?? 0;
     const nextEarly = resolvedValues.earlyOutMinutes ?? existing?.earlyOutMinutes ?? 0;
+    const nextWorked = resolvedValues.workingMinutes ?? existing?.workingMinutes ?? 0;
+    const nextShiftId = 'shiftMasterId' in resolvedValues ? resolvedValues.shiftMasterId ?? null : existing?.shiftMasterId ?? null;
     const lomChanged = !existing || existing.lateMinutes !== nextLate || existing.earlyOutMinutes !== nextEarly;
-    if (lomChanged) {
-      const lomPending = nextLate + nextEarly > 0;
-      // Masters > Approval Chain: with LOM approvers set, the day starts at Approver 1.
-      let lomChain: { stage: number } | null = null;
-      if (lomPending) {
-        const companyId = (await db.employee.findUnique({ where: { id: employeeId }, select: { companyId: true } }))?.companyId;
-        if (companyId) lomChain = await chainStart(companyId, 'LOM', employeeId, db);
+    const workedChanged = !!existing && !existingLomDecided && (existing.workingMinutes !== nextWorked || existing.shiftMasterId !== nextShiftId);
+    if (lomChanged || workedChanged) {
+      const companyId =
+        nextLate + nextEarly > 0
+          ? (await db.employee.findUnique({ where: { id: employeeId }, select: { companyId: true } }))?.companyId ?? null
+          : null;
+      const lomPending = nextLate + nextEarly > 0 && (await lomToQueue(db, companyId, nextShiftId, nextLate, nextEarly, nextWorked)) > 0;
+      if (lomPending && !lomChanged && existing?.lomApprovalStatus === 'pending') {
+        // Still owed and already queued — keep its stage so a re-sync never restarts an approver's turn.
+      } else {
+        // Masters > Approval Chain: with LOM approvers set, the day starts at Approver 1.
+        let lomChain: { stage: number } | null = null;
+        if (lomPending && companyId) lomChain = await chainStart(companyId, 'LOM', employeeId, db);
+        resolvedValues = { ...resolvedValues, lomApprovalStatus: lomPending ? 'pending' : null, lomApprovalStage: lomPending ? lomChain?.stage ?? null : null };
       }
-      resolvedValues = { ...resolvedValues, lomApprovalStatus: lomPending ? 'pending' : null, lomApprovalStage: lomPending ? lomChain?.stage ?? null : null };
     }
   }
 

@@ -8,6 +8,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { loadLateAfterGrace } from '@/lib/lateGrace';
+import { computeLomMinutes } from '@/lib/attendanceCalc';
+import { excusedMinutesFor, getApprovedPermissionMinutes } from '@/lib/permissionExcuse';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 
@@ -51,8 +53,9 @@ export async function GET(request: NextRequest) {
         otApprovalStatus: true,
         lomApprovalStatus: true,
         lomApprovedMinutes: true,
+        permissionOverrideMinutes: true,
         shiftMasterId: true,
-        shiftMaster: { select: { code: true, name: true } },
+        shiftMaster: { select: { code: true, name: true, startTime: true, endTime: true, graceMinutes: true } },
       },
       orderBy: { date: 'asc' },
     }),
@@ -87,9 +90,26 @@ export async function GET(request: NextRequest) {
 
   // Late-in is shown after the shift grace and approved permission (same order as LOM).
   const lateShown = await loadLateAfterGrace(scope.companyId, days.map((d) => ({ ...d, employeeId: ownEmployeeId })));
+
+  // The day's LOM as the attendance mail and payroll count it: grace, time
+  // stayed after the shift end covering a late arrival, approved permission
+  // and the daily cap (computeLomMinutes). HR's decision wins once made.
+  const [lomConfig, permissionExcused] = await Promise.all([
+    scope.companyId
+      ? prisma.lomConfig.findUnique({ where: { companyId: scope.companyId }, select: { graceMinutesExempt: true, dailyLomCap: true } })
+      : Promise.resolve(null),
+    getApprovedPermissionMinutes([ownEmployeeId], monthStart, monthEnd),
+  ]);
+  const lomOf = (d: (typeof days)[number]): number => {
+    if (d.lomApprovalStatus === 'approved') return d.lomApprovedMinutes ?? 0;
+    if (d.lomApprovalStatus === 'rejected') return 0;
+    const excused = d.permissionOverrideMinutes ?? excusedMinutesFor(permissionExcused, ownEmployeeId, d.date);
+    return computeLomMinutes(d.lateMinutes, d.earlyOutMinutes, d.shiftMaster, lomConfig, excused, d.workingMinutes);
+  };
+
   const daysWithLeaveFlag = days.map((d) => {
     const applied = leaveByDate.get(d.date.toISOString().slice(0, 10));
-    const day = { ...d, lateMinutes: lateShown({ ...d, employeeId: ownEmployeeId }) };
+    const day = { ...d, lateMinutes: lateShown({ ...d, employeeId: ownEmployeeId }), lomMinutes: lomOf(d) };
     return d.status === 'Present' && applied
       ? { ...day, appliedLeave: applied }
       : { ...day, appliedLeave: null };

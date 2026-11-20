@@ -17,10 +17,14 @@ import { monthsBetween } from '@/lib/attendanceFreeze';
 type Row = Record<string, unknown>;
 
 /** Minimal stand-in for the Prisma client surface the upsert touches. */
-function fakeDb(existing: Row | null, otEligible = true) {
+function fakeDb(existing: Row | null, otEligible = true, shift: Row | null = null) {
   const writes: { update?: Row; create?: Row; history?: Row } = {};
   const db = {
     jobInfo: { findFirst: async () => ({ overtimeAllowed: otEligible }) },
+    // No shift by default → no grace and no stay-back credit, so any late
+    // minutes are LOM. Pass a shift to exercise the make-up rule.
+    shiftMaster: { findUnique: async () => shift },
+    lomConfig: { findUnique: async () => null },
     // No company → no Masters > Approval Chain, so a queued day starts at
     // the plain pending_manager stage these tests assert.
     employee: { findUnique: async () => null },
@@ -93,6 +97,57 @@ describe('A2 — re-sync does not undo OT / LOM decisions', () => {
     const { db, writes } = fakeDb(null);
     await upsertDailyAttendanceWithHistory(db, 1, DATE, { status: 'Present', otMinutesCalculated: 45, lateMinutes: 0 }, { userId: null, changedBySource: 'biometric' });
     expect(writes.create?.otApprovalStatus).toBe('pending_manager');
+  });
+});
+
+describe('LOM queue follows the make-up rule (late covered by staying back is not LOM)', () => {
+  // 09:30–18:30 (540 min), 10 min grace.
+  const SHIFT = { startTime: '09:30', endTime: '18:30', graceMinutes: 10 };
+  const lateRow = (over: Row = {}): Row => ({
+    status: 'Present', inTime: at(9, 45), outTime: null, workingMinutes: 0,
+    lateMinutes: 15, earlyOutMinutes: 0, otMinutesCalculated: 0,
+    lomApprovalStatus: 'pending', lomApprovalStage: 2, otApprovalStatus: null,
+    isWeeklyOffWorked: false, isHolidayWorked: false, source: 'biometric', remarks: null, shiftMasterId: 1,
+    ...over,
+  });
+
+  it('late beyond grace but fully made up → not queued', async () => {
+    const { db, writes } = fakeDb(null, true, SHIFT);
+    // in 09:45, out 18:55 → 550 worked, 15 late (5 after grace), stayed 25 after shift end.
+    await upsertDailyAttendanceWithHistory(db, 1, DATE, { status: 'Present', lateMinutes: 15, earlyOutMinutes: 0, workingMinutes: 550, shiftMasterId: 1 }, { userId: null, changedBySource: 'biometric' });
+    expect(writes.create?.lomApprovalStatus).toBeNull();
+  });
+
+  it('late only partly made up → still queued', async () => {
+    const { db, writes } = fakeDb(null, true, SHIFT);
+    // in 11:10, out 19:30 → 500 worked, 100 late (90 after grace), stayed 60 → 30 LOM.
+    await upsertDailyAttendanceWithHistory(db, 1, DATE, { status: 'Present', lateMinutes: 100, earlyOutMinutes: 0, workingMinutes: 500, shiftMasterId: 1 }, { userId: null, changedBySource: 'biometric' });
+    expect(writes.create?.lomApprovalStatus).toBe('pending');
+  });
+
+  it('late within grace → not queued', async () => {
+    const { db, writes } = fakeDb(null, true, SHIFT);
+    await upsertDailyAttendanceWithHistory(db, 1, DATE, { status: 'Present', lateMinutes: 8, earlyOutMinutes: 0, workingMinutes: 532, shiftMasterId: 1 }, { userId: null, changedBySource: 'biometric' });
+    expect(writes.create?.lomApprovalStatus).toBeNull();
+  });
+
+  it('out-punch arrives and covers the late → pending day leaves the queue', async () => {
+    const { db, writes } = fakeDb(lateRow(), true, SHIFT);
+    await upsertDailyAttendanceWithHistory(db, 1, DATE, { outTime: at(18, 55), workingMinutes: 550, lateMinutes: 15, earlyOutMinutes: 0 }, { userId: null, changedBySource: 'biometric' });
+    expect(writes.update?.lomApprovalStatus).toBeNull();
+  });
+
+  it('out-punch arrives but late still owed → stays pending at its stage', async () => {
+    const { db, writes } = fakeDb(lateRow({ lateMinutes: 100 }), true, SHIFT);
+    await upsertDailyAttendanceWithHistory(db, 1, DATE, { outTime: at(19, 30), workingMinutes: 500 }, { userId: null, changedBySource: 'biometric' });
+    expect(writes.update).not.toHaveProperty('lomApprovalStatus');
+    expect(writes.update).not.toHaveProperty('lomApprovalStage');
+  });
+
+  it('worked minutes change never reopens an approved/rejected LOM', async () => {
+    const { db, writes } = fakeDb(lateRow({ lomApprovalStatus: 'rejected' }), true, SHIFT);
+    await upsertDailyAttendanceWithHistory(db, 1, DATE, { outTime: at(18, 55), workingMinutes: 550 }, { userId: null, changedBySource: 'biometric' });
+    expect(writes.update).not.toHaveProperty('lomApprovalStatus');
   });
 });
 

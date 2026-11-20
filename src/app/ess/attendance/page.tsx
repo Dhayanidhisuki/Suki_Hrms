@@ -55,6 +55,8 @@ interface DayRow {
   otApprovalStatus: string | null;
   lomApprovalStatus: string | null;
   lomApprovedMinutes: number | null;
+  /** The day's LOM per the shared rule (computeLomMinutes), from the API. */
+  lomMinutes?: number;
   shiftMaster: { code: string; name: string } | null;
   /** Present + covered by a leave application on this date — see
    * src/lib/leave/finalizeApproval.ts's skip-if-present guard, which keeps
@@ -140,7 +142,7 @@ const getDayStatus = (d: { status: string }) => d.status;
 // Dropdown filters for the day tables. Both views are scoped to one month by their
 // own picker, so no Month filter; the rows are the user's own, so no org filters.
 // Exceptions overlap (a day can be Late and LOM), hence predicates. LOM mirrors
-// lomDisplay() (late + early-out) and OT mirrors otOf() (approved figure once decided).
+// lomOf() (the API's rule-based figure) and OT mirrors otOf() (approved figure once decided).
 const DAY_FILTER_DEFS: FilterDef<DayRow>[] = [
   { key: 'shift', label: 'Shifts', get: (d) => d.shiftMaster?.name },
   {
@@ -149,7 +151,7 @@ const DAY_FILTER_DEFS: FilterDef<DayRow>[] = [
     options: [
       { value: 'late', label: 'Late', test: (d) => d.lateMinutes > 0 },
       { value: 'earlyOut', label: 'Early Out', test: (d) => d.earlyOutMinutes > 0 },
-      { value: 'lom', label: 'LOM', test: (d) => d.lateMinutes + d.earlyOutMinutes > 0 },
+      { value: 'lom', label: 'LOM', test: (d) => lomOf(d) > 0 },
       { value: 'ot', label: 'OT', test: (d) => (d.otApprovalStatus === 'approved' ? (d.otMinutesApproved ?? 0) : d.otMinutesCalculated) > 0 },
       { value: 'missingPunch', label: 'Missing Punch', test: (d) => d.status === 'MissingPunch' || !!d.inTime !== !!d.outTime },
     ],
@@ -661,16 +663,21 @@ const LOM_STATUS_LABEL: Record<string, string> = {
   rejected: 'Rejected',
 };
 
+/** The day's LOM minutes: the API's figure (grace, stay-back, permission, cap; HR's decision once made). */
+function lomOf(d: DayRow): number {
+  return d.lomMinutes ?? d.lateMinutes + d.earlyOutMinutes;
+}
+
 /**
- * LOM (Loss of Minutes) has no stored "raw" figure of its own — it is
- * derived from late + early-out minutes (same formula attendanceHistory.ts
- * uses to auto-queue it), with `lomApprovedMinutes` overriding once HR has
- * actually decided the deduction. Null when there is nothing to show.
+ * LOM (Loss of Minutes) as the attendance mail and payroll count it — late
+ * covered by staying back after the shift is not LOM. A decided day keeps its
+ * label so the employee sees HR acted; an undecided day with nothing to
+ * deduct shows nothing. Null when there is nothing to show.
  */
 function lomDisplay(d: DayRow): string | null {
-  const raw = d.lateMinutes + d.earlyOutMinutes;
-  if (raw === 0) return null;
-  const minutes = d.lomApprovalStatus === 'approved' ? d.lomApprovedMinutes ?? raw : raw;
+  const minutes = lomOf(d);
+  const decided = d.lomApprovalStatus === 'approved' || d.lomApprovalStatus === 'rejected';
+  if (minutes === 0 && !(decided && d.lateMinutes + d.earlyOutMinutes > 0)) return null;
   const statusLabel = d.lomApprovalStatus ? LOM_STATUS_LABEL[d.lomApprovalStatus] ?? d.lomApprovalStatus : null;
   return statusLabel ? `${minutes}m (${statusLabel})` : `${minutes}m`;
 }
