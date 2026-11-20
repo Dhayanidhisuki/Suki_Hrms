@@ -12,6 +12,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getCompanyId } from '@/lib/companyScope';
+import { verifyTokenNode } from '@/lib/jwt';
+import { SESSION_COOKIE } from '@/lib/session';
 import { buildWorkbookWithDropdowns } from '@/lib/xlsxDropdowns';
 
 const cell = z.union([z.string().max(5000), z.number(), z.boolean(), z.null()]);
@@ -45,6 +47,9 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  // Signed-in users only: a valid session token, and a company in scope.
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  if (!token || !verifyTokenNode(token)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const company = getCompanyId(request);
   if ('error' in company) return company.error;
 
