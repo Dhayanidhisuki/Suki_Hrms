@@ -28,6 +28,7 @@
     "jspdf-autotable": "^5.0.8",
     "jsqr": "^1.4.0",
     "leaflet": "^1.9.4",
+    "lottie-web": "^5.13.0",
     "lucide-react": "^1.47.0",
     "mssql": "^12.7.2",
     "next": "16.4.5",

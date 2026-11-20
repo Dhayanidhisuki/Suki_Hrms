@@ -1241,34 +1241,42 @@ textarea.form-control {
   }
 }
 
-/* Robot mascot launcher (AssistantRobot.tsx) — no dark disc, the robot
-   itself is the button. It idles: bob, wave, blink, glance, antenna pulse. */
-/* Peeking: the robot hides behind the right screen edge and leans in so
-   only its head, eyes and waving hand show, leaving the corner's buttons
-   clickable. Every few seconds it leans out a little further for a look;
-   on hover/focus it steps out fully. */
+/* Robot mascot launcher (AssistantRobot.tsx) — no dark disc, the Lottie
+   robot itself is the button. */
 .assistant-launcher--robot {
-  height: 6.4rem;
-  width: 5.8rem;
+  height: 7.9rem;
+  width: 7.5rem;
   border-radius: 1.25rem;
   background: transparent;
   transform-origin: 100% 100%;
-  transform: translateX(52%) rotate(-16deg);
-  animation: robot-peek 9s ease-in-out infinite;
-  transition: transform 0.45s cubic-bezier(0.34, 1.4, 0.64, 1);
-  /* Own compositor layer: the peek/bob/blink animations then never repaint
-     the page underneath. */
+  animation: none;
+  transition: transform 0.7s cubic-bezier(0.45, 0, 0.3, 1);
   will-change: transform;
+}
+/* Hiding: the ball rolls into the bottom-right corner until only a sliver
+   shows, then rolls back out before its next reaction (AssistantRobot.tsx
+   toggles --hidden) or as soon as it is hovered. The button slides; the
+   ball inside turns by the angle that distance rolls it through. */
+.assistant-launcher--robot:has(.assistant-launcher__robot--hidden) {
+  transform: translate(62%, 14%);
+}
+.assistant-launcher__ball {
+  /* the ball's centre inside its (taller) drawing box */
+  transform-origin: 50% 62.3%;
+  transition: transform 0.7s cubic-bezier(0.45, 0, 0.3, 1);
+}
+.assistant-launcher__robot--hidden .assistant-launcher__ball {
+  transform: rotate(95deg);
 }
 .assistant-launcher--robot:hover,
 .assistant-launcher--robot:focus-visible {
   animation: none;
-  transform: translateX(0) rotate(0) scale(1.05);
+  transform: scale(1.05);
   box-shadow: none;
 }
-@keyframes robot-peek {
-  0%, 55%, 100% { transform: translateX(52%) rotate(-16deg); }
-  65%, 80% { transform: translateX(30%) rotate(-7deg); }
+.assistant-launcher--robot:hover .assistant-launcher__ball,
+.assistant-launcher--robot:focus-visible .assistant-launcher__ball {
+  transform: none;
 }
 .assistant-launcher__robot {
   height: 100%;
@@ -1276,6 +1284,16 @@ textarea.form-control {
   overflow: visible;
   /* No drop-shadow filter here: on an SVG that is always animating, the
      filter re-rasterises the whole robot every frame. */
+}
+.assistant-launcher__robot svg { overflow: visible; }
+/* Reaction emojis floating up beside the launcher robot. */
+.assistant-emo {
+  position: absolute;
+  z-index: 1; /* always in front of the robot drawing */
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+  animation: robot-float 2.2s ease-out infinite;
 }
 /* Pivots are view-box px, matching AssistantRobot.tsx geometry. The root
    carries robot--<mood>; each mood swaps mouth/eyes/props and motion. */
