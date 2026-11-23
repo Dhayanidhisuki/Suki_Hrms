@@ -278,6 +278,10 @@ model Company {
   // addressLine* fields used on letterheads.
   address      String? @db.NVarChar(500)
   factoryRegNo String? @db.NVarChar(50)
+  // Login limits set by superadmin (2026-11-23): how many active web / app
+  // logins the company may hold. NULL = no limit. See src/lib/loginSeats.ts.
+  webLoginLimit       Int?
+  appLoginLimit       Int?
 
   isActive  Boolean   @default(true)
   // Per-company control over which of the three attendance capture methods

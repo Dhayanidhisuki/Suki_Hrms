@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireSuperAdmin } from '@/lib/rbac-superadmin';
 import { companySchema } from '@/lib/validations/company';
+import { seatSummary } from '@/lib/loginSeats';
 
 export async function GET(request: NextRequest) {
   const permErr = await requireSuperAdmin(request);
@@ -51,9 +52,12 @@ export async function GET(request: NextRequest) {
     prisma.company.count({ where }),
   ]);
 
-  const data = companies.map(({ users, ...company }) => ({
+  // Web / app logins in use against each company's limit (Superadmin › Companies).
+  const seats = await Promise.all(companies.map((c) => seatSummary(c.id)));
+  const data = companies.map(({ users, ...company }, i) => ({
     ...company,
     admin: users[0] ? { email: users[0].email, isActive: users[0].isActive } : null,
+    loginSeats: { web: seats[i].WEB, app: seats[i].APP },
   }));
 
   return NextResponse.json({

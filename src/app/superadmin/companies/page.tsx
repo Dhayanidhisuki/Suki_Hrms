@@ -34,6 +34,9 @@ interface Company {
   biometricSyncEnabled: boolean;
   appSyncEnabled: boolean;
   hrmsAttendancePunchEnabled: boolean;
+  webLoginLimit: number | null;
+  appLoginLimit: number | null;
+  loginSeats?: { web: { used: number; limit: number | null }; app: { used: number; limit: number | null } };
   deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -61,6 +64,9 @@ const editFields: FieldDef[] = [
   { name: 'pincode', label: 'Pincode', type: 'text', maxLength: 10, placeholder: 'e.g. 600058' },
   { name: 'phone', label: 'Phone', type: 'text', placeholder: 'Optional — shown on letterhead' },
   { name: 'email', label: 'Email', type: 'text', placeholder: 'Optional — shown on letterhead' },
+  // How many logins the company may create on Admin › Users (the company's own admin login is not counted).
+  { name: 'webLoginLimit', label: 'Web login limit', type: 'number', min: 0, placeholder: 'No limit', helpText: 'Leave blank for no limit.' },
+  { name: 'appLoginLimit', label: 'App login limit', type: 'number', min: 0, placeholder: 'No limit', helpText: 'Leave blank for no limit.' },
 ];
 
 // Only "Admin" (company-admin) exists today — add more of this company's
@@ -187,6 +193,8 @@ export default function SuperadminCompaniesPage() {
       pincode: row.pincode ?? '',
       phone: row.phone ?? '',
       email: row.email ?? '',
+      webLoginLimit: row.webLoginLimit ?? '',
+      appLoginLimit: row.appLoginLimit ?? '',
     });
     setModalOpen(true);
   };
@@ -212,6 +220,9 @@ export default function SuperadminCompaniesPage() {
       biometricSyncEnabled: editingRow?.biometricSyncEnabled ?? true,
       appSyncEnabled: editingRow?.appSyncEnabled ?? true,
       hrmsAttendancePunchEnabled: editingRow?.hrmsAttendancePunchEnabled ?? false,
+      // Blank = no limit.
+      webLoginLimit: values.webLoginLimit === '' || values.webLoginLimit == null ? null : Number(values.webLoginLimit),
+      appLoginLimit: values.appLoginLimit === '' || values.appLoginLimit == null ? null : Number(values.appLoginLimit),
     };
 
     if (editingRow) {
@@ -413,6 +424,22 @@ export default function SuperadminCompaniesPage() {
           ))}
         </div>
       ),
+    },
+    {
+      key: 'loginSeats',
+      label: 'Logins (used / limit)',
+      render: (row) => {
+        const s = row.loginSeats;
+        if (!s) return '—';
+        const fmt = (c: { used: number; limit: number | null }) => `${c.used} / ${c.limit ?? '∞'}`;
+        const full = (c: { used: number; limit: number | null }) => c.limit != null && c.used >= c.limit;
+        return (
+          <div className="flex flex-col gap-0.5 text-xs tabular-nums" style={{ color: 'var(--text-primary)' }}>
+            <span style={full(s.web) ? { color: 'var(--color-danger-text)' } : undefined}>Web {fmt(s.web)}</span>
+            <span style={full(s.app) ? { color: 'var(--color-danger-text)' } : undefined}>App {fmt(s.app)}</span>
+          </div>
+        );
+      },
     },
     {
       key: 'adminLogin',

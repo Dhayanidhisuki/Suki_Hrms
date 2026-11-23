@@ -13,6 +13,7 @@ import { checkAdminPermission } from '@/lib/rbac-admin';
 import { getCompanyId } from '@/lib/companyScope';
 import { userUpdateSchema } from '@/lib/validations/user';
 import { resolveLoginGate } from '@/lib/visitor-gate-login';
+import { seatLimitMessage, seatOverflow, seatsNeeded, seatSummary } from '@/lib/loginSeats';
 
 /**
  * True if `userId` is currently the only active company-admin IN THIS
@@ -132,6 +133,22 @@ export async function PUT(
 
   const gate = await resolveLoginGate(scope.companyId, role.code, parsed.data.gateId);
   if ('error' in gate) return NextResponse.json({ error: gate.error }, { status: 400 });
+
+  // Login limits: only seats this edit newly takes (turning web/app access on,
+  // reactivating) are checked — a plain edit never trips a lowered limit.
+  const beforeRole = targetUser.roleId
+    ? await prisma.role.findUnique({ where: { id: targetUser.roleId }, select: { code: true } })
+    : null;
+  const needed = seatsNeeded(
+    { isActive: targetUser.isActive, channel: targetUser.loginChannel, isCompanyAdmin: beforeRole?.code === 'company-admin' },
+    { isActive: parsed.data.isActive, channel: parsed.data.loginChannel ?? targetUser.loginChannel, isCompanyAdmin: role.code === 'company-admin' },
+  );
+  if (needed.length) {
+    const over = seatOverflow(await seatSummary(scope.companyId, targetId), needed);
+    if (over) {
+      return NextResponse.json({ error: seatLimitMessage(over), code: 'LOGIN_LIMIT', seat: over }, { status: 409 });
+    }
+  }
 
   const data: {
     email: string;

@@ -14,6 +14,7 @@ import { resolveLoginGate } from '@/lib/visitor-gate-login';
 import { gateNameMap } from '@/lib/visitor-gate';
 import { loginLocked } from '@/lib/rateLimit';
 import { safeErrorMessage } from '@/lib/safeError';
+import { seatLimitMessage, seatOverflow, seatsNeeded, seatSummary } from '@/lib/loginSeats';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkAdminPermission(request);
@@ -53,9 +54,11 @@ export async function GET(request: NextRequest) {
     }),
     prisma.user.count({ where }),
   ]);
-  const gateNames = await gateNameMap(scope.companyId);
+  const [gateNames, seats] = await Promise.all([gateNameMap(scope.companyId), seatSummary(scope.companyId)]);
 
   return NextResponse.json({
+    // Web / app logins used against the limits superadmin set (2026-11-23).
+    seats: { web: seats.WEB, app: seats.APP },
     // loginLocked: 5 wrong passwords → 15-minute lock; Admin can unlock (security audit 2026-11-07).
     data: data.map((u) => ({ ...u, gateName: u.gateId ? gateNames.get(u.gateId) ?? null : null, loginLocked: loginLocked(u.email) })),
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
@@ -142,6 +145,19 @@ export async function POST(request: NextRequest) {
     // Security gate logins must be tied to exactly one gate.
     const gate = await resolveLoginGate(scope.companyId, role.code, parsed.data.gateId);
     if ('error' in gate) return NextResponse.json({ error: gate.error }, { status: 400 });
+
+    // Login limits set by superadmin: refuse a login that would go over.
+    const needed = seatsNeeded(null, {
+      isActive: parsed.data.isActive,
+      channel: parsed.data.loginChannel ?? 'BOTH',
+      isCompanyAdmin: role.code === 'company-admin',
+    });
+    if (needed.length) {
+      const over = seatOverflow(await seatSummary(scope.companyId, reviveUserId ?? undefined), needed);
+      if (over) {
+        return NextResponse.json({ error: seatLimitMessage(over), code: 'LOGIN_LIMIT', seat: over }, { status: 409 });
+      }
+    }
 
     const passwordHash = await bcrypt.hash(parsed.data.password, 12);
 

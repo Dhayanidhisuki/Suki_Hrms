@@ -5,6 +5,11 @@
 
 import { z } from 'zod';
 
+const loginLimitField = z.preprocess(
+  (v) => (v === '' || v === null ? null : v),
+  z.coerce.number().int().min(0).max(100000).nullable()
+).optional();
+
 export const companySchema = z.object({
   code: z.string().min(1).max(20),
   name: z.string().min(1).max(100),
@@ -25,4 +30,8 @@ export const companySchema = z.object({
   biometricSyncEnabled: z.boolean().default(true),
   appSyncEnabled: z.boolean().default(true),
   hrmsAttendancePunchEnabled: z.boolean().default(false),
+  // Login limits (2026-11-23): blank / null = no limit; left out = unchanged
+  // (the status and attendance-source toggles don't send them).
+  webLoginLimit: loginLimitField,
+  appLoginLimit: loginLimitField,
 });

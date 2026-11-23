@@ -12,6 +12,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { usePageSize } from '@/hooks/usePageSize';
 import { Button, DataTable, FormModal, ConfirmDialog, PageHeader, StatusBadge, useToast, type Column, type FieldDef, type FieldOption } from '@/components/ui';
+import { ModuleKpiRow, type ModuleKpiItem } from '@/components/ui/ModuleKpiRow';
+import { Globe, Smartphone } from 'lucide-react';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { LOGIN_CHANNELS, LOGIN_CHANNEL_LABEL, normalizeLoginChannel } from '@/lib/loginChannel';
 
@@ -33,9 +35,32 @@ interface User {
   loginChannel?: string | null;
 }
 
+interface SeatCount {
+  used: number;
+  limit: number | null;
+}
+
 interface ApiResponse {
   data: User[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
+  /** Web / app logins used against the limits superadmin set (null limit = none). */
+  seats?: { web: SeatCount; app: SeatCount };
+}
+
+const seatFull = (s: SeatCount | undefined) => !!s && s.limit != null && s.used >= s.limit;
+
+function seatCard(id: string, label: string, s: SeatCount | undefined, icon: ModuleKpiItem['icon']): ModuleKpiItem {
+  if (!s) return { id, label, value: '—', icon };
+  if (s.limit == null) return { id, label, value: s.used, subtext: 'No limit set', icon };
+  const left = Math.max(0, s.limit - s.used);
+  return {
+    id,
+    label,
+    value: `${s.used} / ${s.limit}`,
+    subtext: left > 0 ? `${left} left to create` : 'Limit reached — contact the Suki team',
+    icon,
+    badge: left > 0 ? { label: `${left} left`, type: left <= 2 ? 'warning' : 'success' } : { label: 'Full', type: 'danger' },
+  };
 }
 
 /** Just enough of an Employee to power the Add User picker's auto-fill —
@@ -77,6 +102,9 @@ export default function UsersPage() {
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
 
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [seats, setSeats] = useState<ApiResponse['seats']>();
+  // "Limit reached — contact the Suki team" popup.
+  const [limitMessage, setLimitMessage] = useState<string | null>(null);
   const [roleOptions, setRoleOptions] = useState<FieldOption[]>([]);
   // A Security login is created for exactly one gate — typed in here, from
   // the list the admin keeps at Visitor → Directory.
@@ -202,6 +230,7 @@ export default function UsersPage() {
       const json: ApiResponse = await res.json();
       setRecords(json.data);
       setPagination(json.pagination);
+      setSeats(json.seats);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -214,6 +243,13 @@ export default function UsersPage() {
   }, [fetchData]);
 
   const handleAdd = () => {
+    // Both web and app logins used up: nothing can be created.
+    if (seatFull(seats?.web) && seatFull(seats?.app)) {
+      setLimitMessage(
+        `All web (${seats!.web.used} of ${seats!.web.limit}) and app (${seats!.app.used} of ${seats!.app.limit}) logins are used. Contact the Suki team to add more logins.`,
+      );
+      return;
+    }
     setEditingId(null);
     setInitialValues({ isActive: true, loginChannel: 'BOTH' });
     setModalOpen(true);
@@ -257,6 +293,7 @@ export default function UsersPage() {
 
     if (!res.ok) {
       const err = await res.json();
+      if (err.code === 'LOGIN_LIMIT') setLimitMessage(err.error);
       throw new Error(err.error ?? 'Save failed');
     }
 
@@ -324,6 +361,15 @@ export default function UsersPage() {
         }
       />
 
+      <ModuleKpiRow
+        columns={2}
+        className="!mb-0"
+        items={[
+          seatCard('web', 'Web logins', seats?.web, Globe),
+          seatCard('app', 'App logins', seats?.app, Smartphone),
+        ]}
+      />
+
       <DataTable
         variant="card"
         columns={columns}
@@ -369,6 +415,18 @@ export default function UsersPage() {
         isOpen={deleteId !== null}
         onConfirm={() => deleteId && handleDelete(deleteId)}
         onClose={() => setDeleteId(null)}
+      />
+
+      <ConfirmDialog
+        title="Login limit reached"
+        message={limitMessage ?? ''}
+        confirmLabel="OK"
+        cancelLabel="Close"
+        tone="primary"
+        layer="nested"
+        isOpen={limitMessage !== null}
+        onConfirm={() => setLimitMessage(null)}
+        onClose={() => setLimitMessage(null)}
       />
     </div>
   );
