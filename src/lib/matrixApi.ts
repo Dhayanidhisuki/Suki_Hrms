@@ -19,6 +19,9 @@
  *     single-punch days, which surfaces as a MissingPunch downstream.
  *   - ProcessDate/PunchN are dd/MM/yyyy[ HH:mm:ss] — the same format the Suki
  *     controller uses, so parseDeviceDateTime is reused verbatim.
+ *   - Other COSEC versions (KUN, 61.12.35.92:89) put WorkingShift before the
+ *     punches and send time-only Punch1_Time/OutPunch_Time — columns are read
+ *     from the header row; see columnsFromHeader / parsePunchCell.
  *   - Failure responses are plain text "failed: <code> : <message>" — never
  *     pipe rows — and are thrown as errors.
  *   - userid is the COSEC enrolment ID ("009", "164A", "HK2"); it resolves to
@@ -30,7 +33,7 @@
  * "Invalid command" for every verb tried.
  */
 
-import { parseDeviceDateTime, type DeviceConnectionTest, type ParsedDeviceDay } from './biometricApi';
+import { parseDeviceDateTime, type DeviceConnectionTest, type DevicePunch, type ParsedDeviceDay } from './biometricApi';
 
 export function matrixApiConfigured(): boolean {
   return Boolean(process.env.MATRIX_API_URL && process.env.MATRIX_API_USER && process.env.MATRIX_API_PASSWORD);
@@ -72,16 +75,76 @@ async function cosecGet(url: URL): Promise<Response> {
   throw new Error(`Cannot reach COSEC API at ${url.host}: ${base}${retries ? ` — after ${retries + 1} attempts` : ''}`);
 }
 
+/**
+ * Column positions, read from the header row. COSEC versions differ:
+ *   Neo Heights: UserID|UserName|ProcessDate|Punch1|Punch2|WorkingShift|…
+ *                (punches are full "dd/MM/yyyy HH:mm:ss")
+ *   KUN:         UserID|UserName|ProcessDate|WorkingShift|Punch1_Time|OutPunch_Time|…
+ *                (punches are time-only "HH:mm:ss")
+ * Without a header the Neo Heights positions are assumed.
+ */
+interface CosecColumns { userid: number; username: number; processDate: number; punchIn: number; punchOut: number }
+
+const DEFAULT_COLUMNS: CosecColumns = { userid: 0, username: 1, processDate: 2, punchIn: 3, punchOut: 4 };
+
+function columnsFromHeader(header: string): CosecColumns {
+  const names = header.split('|').map((h) => h.trim().toLowerCase());
+  const find = (...candidates: string[]) => {
+    for (const c of candidates) {
+      const i = names.indexOf(c);
+      if (i >= 0) return i;
+    }
+    return -1;
+  };
+  const cols: CosecColumns = {
+    userid: find('userid'),
+    username: find('username'),
+    processDate: find('processdate'),
+    punchIn: find('punch1', 'punch1_time'),
+    punchOut: find('punch2', 'punch2_time', 'outpunch_time'),
+  };
+  // Header present but unrecognised — fall back rather than drop every row.
+  return Object.values(cols).some((i) => i < 0) ? DEFAULT_COLUMNS : cols;
+}
+
+/**
+ * A punch cell: either a full "dd/MM/yyyy HH:mm[:ss]" or a bare "HH:mm[:ss]"
+ * on the row's ProcessDate. `notBefore` rolls a bare time to the next day when
+ * it is earlier than the in-punch (a night shift whose out-punch is past
+ * midnight).
+ */
+function parsePunchCell(cell: string | undefined, processDay: Date, notBefore?: DevicePunch | null): DevicePunch | null {
+  const full = parseDeviceDateTime(cell);
+  if (full) return full;
+  const m = String(cell ?? '').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mi = Number(m[2]);
+  if (hh > 23 || mi > 59) return null;
+  let at = new Date(processDay.getTime() + (hh * 60 + mi) * 60_000);
+  if (notBefore && at.getTime() < notBefore.at.getTime()) at = new Date(at.getTime() + 86_400_000);
+  const date = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()));
+  return { date, at };
+}
+
 /** Parses the pipe-delimited attendance-daily body into device days. */
 export function parseCosecDaily(body: string): ParsedDeviceDay[] {
   const days: ParsedDeviceDay[] = [];
+  let cols = DEFAULT_COLUMNS;
   for (const line of body.split(/\r?\n/)) {
     const row = line.trim();
-    if (!row || row.startsWith('UserID|') || row === '<EOT>') continue;
-    const [userid, username, processDate, punch1, punch2] = row.split('|');
-    const day = parseDeviceDateTime(processDate);
-    const firstIn = parseDeviceDateTime(punch1);
-    let lastOut = parseDeviceDateTime(punch2);
+    if (!row || row === '<EOT>') continue;
+    if (/^userid\|/i.test(row)) {
+      cols = columnsFromHeader(row);
+      continue;
+    }
+    const cells = row.split('|');
+    const userid = cells[cols.userid];
+    const username = cells[cols.username];
+    const day = parseDeviceDateTime(cells[cols.processDate]);
+    if (!day) continue;
+    const firstIn = parsePunchCell(cells[cols.punchIn], day.date);
+    let lastOut = parsePunchCell(cells[cols.punchOut], day.date, firstIn);
     if (!userid || !day || (!firstIn && !lastOut)) continue;
     if (lastOut && firstIn && lastOut.at.getTime() === firstIn.at.getTime()) lastOut = null;
     days.push({
