@@ -1177,6 +1177,9 @@ model Employee {
   id                       Int     @id @default(autoincrement())
   companyId                Int
   userId                   Int?    @unique // optional linked login account (Job Profile tab)
+  // Web punch from any location even with attendance sites assigned — the sites
+  // still say which device the employee belongs to (2026-11-23).
+  webPunchAnywhere         Boolean @default(false)
   employeeCode             String  @db.NVarChar(20)
   oldEmployeeCode          String? @db.NVarChar(20)
   officeEmail              String? @db.NVarChar(100) // office email for salary/payslip notifications

@@ -90,12 +90,15 @@ export async function loadEffectiveIn(employeeId: number, date: Date): Promise<{
 const DEFAULT_SITE_RADIUS_M = 200;
 
 /**
- * Web punch geofence. An employee with no attendance sites (Employees > Job Profile)
- * may punch from anywhere; with one or more, the punch must be within a site's
+ * Web punch geofence. An employee with no attendance sites (Employees > Job Profile),
+ * or with "punch from anywhere" ticked, may punch from anywhere; with one or more, the punch must be within a site's
  * radiusMeters (default 200 m). Sites without coordinates are skipped. Returns the
  * reason when the punch is outside every site, otherwise null.
  */
 export async function checkPunchGeofence(employeeId: number, latitude: number, longitude: number): Promise<string | null> {
+  // "Punch from anywhere" (Job Profile > Web Attendance Location): no location check.
+  const employee = await prisma.employee.findUnique({ where: { id: employeeId }, select: { webPunchAnywhere: true } });
+  if (employee?.webPunchAnywhere) return null;
   const links = await prisma.employeeAttendanceSite.findMany({
     where: { employeeId, site: { isActive: true, deletedAt: null } },
     select: { site: { select: { name: true, latitude: true, longitude: true, radiusMeters: true } } },

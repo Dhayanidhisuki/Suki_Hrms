@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MapPin } from 'lucide-react';
-import { Button, MultiSelect, StatusBadge, useToast } from '@/components/ui';
+import { Button, Checkbox, MultiSelect, StatusBadge, useToast } from '@/components/ui';
 import { SectionCard } from './SectionCard';
 
 interface AssignedSite {
@@ -35,6 +35,9 @@ export default function EmployeeAttendanceSites({ employeeId }: { employeeId: st
   const [assigned, setAssigned] = useState<AssignedSite[]>([]);
   const [options, setOptions] = useState<SiteOption[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
+  // Web punch from anywhere even with sites assigned (sites still decide the device group).
+  const [anywhere, setAnywhere] = useState(false);
+  const [savedAnywhere, setSavedAnywhere] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -48,6 +51,8 @@ export default function EmployeeAttendanceSites({ employeeId }: { employeeId: st
       const rows: AssignedSite[] = mine.data ?? [];
       setAssigned(rows);
       setPicked(rows.map((r) => String(r.siteId)));
+      setAnywhere(Boolean(mine.punchAnywhere));
+      setSavedAnywhere(Boolean(mine.punchAnywhere));
       setOptions(all.data ?? []);
     } finally {
       setLoading(false);
@@ -59,7 +64,7 @@ export default function EmployeeAttendanceSites({ employeeId }: { employeeId: st
   }, [load]);
 
   const savedKey = assigned.map((a) => a.siteId).sort().join(',');
-  const dirty = [...picked].map(Number).sort().join(',') !== savedKey;
+  const dirty = [...picked].map(Number).sort().join(',') !== savedKey || anywhere !== savedAnywhere;
 
   const selectOptions = useMemo(
     () =>
@@ -76,11 +81,15 @@ export default function EmployeeAttendanceSites({ employeeId }: { employeeId: st
       const res = await fetch(`/api/employees/${employeeId}/attendance-sites`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ siteIds: picked.map(Number) }),
+        body: JSON.stringify({ siteIds: picked.map(Number), punchAnywhere: anywhere }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? 'Save failed');
-      toast.success(picked.length ? `Web punch allowed only at ${picked.length} site${picked.length > 1 ? 's' : ''}.` : 'Web punch allowed from any location.');
+      toast.success(
+        anywhere || !picked.length
+          ? 'Web punch allowed from any location.'
+          : `Web punch allowed only at ${picked.length} site${picked.length > 1 ? 's' : ''}.`,
+      );
       await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Save failed');
@@ -107,6 +116,15 @@ export default function EmployeeAttendanceSites({ employeeId }: { employeeId: st
         <div className="max-w-xl">
           <MultiSelect values={picked} options={selectOptions} onChange={setPicked} placeholder="Any location (no check)" loading={loading} />
         </div>
+        <div>
+          <Checkbox checked={anywhere} onChange={setAnywhere} disabled={loading} label="Allow web punch from any location" />
+          <p className="ml-6 mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+            Skips the distance check. The sites above still decide which device this employee belongs to.
+          </p>
+        </div>
+        {savedAnywhere && assigned.length > 0 && (
+          <StatusBadge tone="info">Web punch allowed from any location — sites are not checked</StatusBadge>
+        )}
         {assigned.length > 0 ? (
           <ul className="space-y-1.5">
             {assigned.map((s) => {

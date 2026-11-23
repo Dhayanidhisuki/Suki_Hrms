@@ -5,10 +5,16 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const h = vi.hoisted(() => ({ links: [] as Array<{ site: { name: string; latitude: number | null; longitude: number | null; radiusMeters: number | null } }> }));
+const h = vi.hoisted(() => ({
+  links: [] as Array<{ site: { name: string; latitude: number | null; longitude: number | null; radiusMeters: number | null } }>,
+  anywhere: false,
+}));
 
 vi.mock('@/lib/prisma', () => ({
-  prisma: { employeeAttendanceSite: { findMany: vi.fn(async () => h.links) } },
+  prisma: {
+    employeeAttendanceSite: { findMany: vi.fn(async () => h.links) },
+    employee: { findUnique: vi.fn(async () => ({ webPunchAnywhere: h.anywhere })) },
+  },
 }));
 
 import { checkPunchGeofence } from '@/lib/attendancePunch';
@@ -23,6 +29,7 @@ const site = (name: string, radiusMeters: number | null, lat: number | null = OF
 
 beforeEach(() => {
   h.links = [];
+  h.anywhere = false;
 });
 
 describe('checkPunchGeofence', () => {
@@ -54,5 +61,16 @@ describe('checkPunchGeofence', () => {
   it('a larger site radius is respected', async () => {
     h.links = [site('Campus', 1500)];
     expect(await checkPunchGeofence(1, FAR.lat, FAR.lon)).toBeNull();
+  });
+
+  it('"punch from anywhere" ticked: allowed far from the assigned site', async () => {
+    h.links = [site('Hosur Office', 100)];
+    h.anywhere = true;
+    expect(await checkPunchGeofence(1, FAR.lat, FAR.lon)).toBeNull();
+  });
+
+  it('"punch from anywhere" not ticked: the site check still applies', async () => {
+    h.links = [site('Hosur Office', 100)];
+    expect(await checkPunchGeofence(1, FAR.lat, FAR.lon)).toMatch(/^You are 1\.2 km from Hosur Office/);
   });
 });
