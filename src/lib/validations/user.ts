@@ -4,6 +4,10 @@
 
 import { z } from 'zod';
 import { passwordPolicyError } from '@/lib/passwordPolicy';
+import { LOGIN_CHANNELS } from '@/lib/loginChannel';
+
+// Login access (2026-11-23): Web and App / Web only / App only.
+const loginChannelField = z.enum(LOGIN_CHANNELS).optional();
 
 // One password rule everywhere (security audit 2026-11-07, L1).
 const strongPassword = z.string().superRefine((v, ctx) => {
@@ -29,6 +33,7 @@ export const userCreateSchema = z.object({
   // employee's own employeeCode; it never trusts a client-supplied loginId.
   employeeId: z.coerce.number().int().positive().optional(),
   gateId: gateIdField,
+  loginChannel: loginChannelField,
 });
 
 export const userUpdateSchema = z.object({
@@ -38,4 +43,5 @@ export const userUpdateSchema = z.object({
   // Non-empty only when the caller wants to change the password.
   password: strongPassword.optional().or(z.literal('')),
   gateId: gateIdField,
+  loginChannel: loginChannelField,
 });

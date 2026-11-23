@@ -13,6 +13,9 @@ import { usePersistedState } from '@/hooks/usePersistedState';
 import { usePageSize } from '@/hooks/usePageSize';
 import { Button, DataTable, FormModal, ConfirmDialog, PageHeader, StatusBadge, useToast, type Column, type FieldDef, type FieldOption } from '@/components/ui';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { LOGIN_CHANNELS, LOGIN_CHANNEL_LABEL, normalizeLoginChannel } from '@/lib/loginChannel';
+
+const LOGIN_CHANNEL_OPTIONS: FieldOption[] = LOGIN_CHANNELS.map((c) => ({ label: LOGIN_CHANNEL_LABEL[c], value: c }));
 
 interface User {
   id: number;
@@ -27,6 +30,7 @@ interface User {
   role: { id: number; code: string; name: string } | null;
   gateId?: number | null;
   gateName?: string | null;
+  loginChannel?: string | null;
 }
 
 interface ApiResponse {
@@ -167,6 +171,15 @@ export default function UsersPage() {
     },
     { name: 'roleId', label: 'Role', type: 'select', required: true, options: roleOptions },
     {
+      name: 'loginChannel',
+      label: 'Login access',
+      type: 'select',
+      required: true,
+      options: LOGIN_CHANNEL_OPTIONS,
+      defaultValue: 'BOTH',
+      helpText: 'Where this login can sign in: the website, the HRMS mobile app, or both.',
+    },
+    {
       name: 'gateId',
       label: 'Gate',
       type: 'select',
@@ -202,7 +215,7 @@ export default function UsersPage() {
 
   const handleAdd = () => {
     setEditingId(null);
-    setInitialValues({ isActive: true });
+    setInitialValues({ isActive: true, loginChannel: 'BOTH' });
     setModalOpen(true);
   };
 
@@ -212,6 +225,7 @@ export default function UsersPage() {
       email: row.email,
       roleId: row.roleId,
       gateId: row.gateId ?? undefined,
+      loginChannel: normalizeLoginChannel(row.loginChannel),
       isActive: row.isActive,
     });
     setModalOpen(true);
@@ -223,6 +237,7 @@ export default function UsersPage() {
       roleId: Number(values.roleId),
       isActive: Boolean(values.isActive),
       gateId: securityRoleIds.includes(Number(values.roleId)) && values.gateId ? Number(values.gateId) : null,
+      loginChannel: normalizeLoginChannel(String(values.loginChannel ?? '')),
     };
     if (values.password) {
       payload.password = values.password;
@@ -274,6 +289,7 @@ export default function UsersPage() {
     { key: 'email', label: 'Email', sortable: true, className: 'font-medium' },
     { key: 'loginId', label: 'Login ID', render: (row) => row.loginId ?? '—' },
     { key: 'role', label: 'Role', render: (row) => row.role?.name ?? '—' },
+    { key: 'loginChannel', label: 'Login access', render: (row) => LOGIN_CHANNEL_LABEL[normalizeLoginChannel(row.loginChannel)] },
     { key: 'gateName', label: 'Gate', render: (row) => row.gateName ?? '—' },
     {
       key: 'isActive',

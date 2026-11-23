@@ -47,6 +47,7 @@ export async function GET(request: NextRequest) {
         createdAt: true,
         updatedAt: true,
         gateId: true,
+        loginChannel: true,
         role: { select: { id: true, code: true, name: true } },
       },
     }),
@@ -153,6 +154,7 @@ export async function POST(request: NextRequest) {
         roleId: parsed.data.roleId,
         isActive: parsed.data.isActive,
         gateId: gate.gateId,
+        loginChannel: parsed.data.loginChannel ?? 'BOTH',
       };
       const userSelect = {
           id: true,

@@ -1072,6 +1072,8 @@ model User {
   // email. Null for accounts not linked to an employee.
   loginId      String?   @db.NVarChar(30)
   passwordHash String    @db.NVarChar(255)
+  // Where this login may sign in: BOTH | WEB | APP (HRMS mobile app) — 2026-11-23.
+  loginChannel String    @default("BOTH") @db.NVarChar(10)
   companyId    Int?
   roleId       Int?
   isSuperAdmin Boolean   @default(false)

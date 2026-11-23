@@ -22,6 +22,7 @@ import { clientIp, hit, isBlocked, reset, LOGIN_ACCOUNT_LIMIT, LOGIN_IP_LIMIT, L
 import { securityAlert } from '@/lib/securityAlerts';
 import { auditAuth } from '@/lib/audit/authAudit';
 import bcrypt from 'bcryptjs';
+import { loginChannelError, requestChannel } from '@/lib/loginChannel';
 
 function tooMany(retryAfterSeconds: number) {
   return NextResponse.json(
@@ -154,6 +155,14 @@ export async function POST(request: NextRequest) {
       // Data-integrity guard: every non-superadmin user must have a role.
       console.error(`[login] user ${user.id} has no role and is not superadmin`);
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
+    }
+
+    // Login access (Admin › Users): Web only / App only / both. After the
+    // password check, like the company gate, so it reveals nothing to a guesser.
+    const channelErr = loginChannelError(user.loginChannel, requestChannel(request.headers));
+    if (channelErr) {
+      await auditAuth(request, { action: 'LOGIN_FAILED', userId: user.id, companyId: user.companyId ?? null, ref: user.email, remark: channelErr });
+      return NextResponse.json({ error: channelErr }, { status: 403 });
     }
 
     // Issue JWT (jsonwebtoken — Node runtime). Idle-timeout lifetime; the

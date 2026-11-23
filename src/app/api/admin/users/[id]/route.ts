@@ -40,6 +40,7 @@ const userSelect = {
   email: true,
   roleId: true,
   gateId: true,
+  loginChannel: true,
   isActive: true,
   deletedAt: true,
   createdAt: true,
@@ -138,11 +139,14 @@ export async function PUT(
     isActive: boolean;
     gateId: number | null;
     passwordHash?: string;
+    loginChannel?: string;
   } = {
     email: parsed.data.email,
     roleId: parsed.data.roleId,
     isActive: parsed.data.isActive,
     gateId: gate.gateId,
+    // Left out by an older client = unchanged.
+    ...(parsed.data.loginChannel ? { loginChannel: parsed.data.loginChannel } : {}),
   };
 
   if (parsed.data.password) {
