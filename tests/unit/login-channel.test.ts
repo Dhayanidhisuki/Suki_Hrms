@@ -3,7 +3,23 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { loginChannelError, normalizeLoginChannel, requestChannel } from '@/lib/loginChannel';
+import { channelFromParts, channelParts, loginChannelError, normalizeLoginChannel, requestChannel } from '@/lib/loginChannel';
+
+describe('Web / App buttons ↔ stored login access', () => {
+  it('both buttons on = Web and App; one on = that one; none = not allowed', () => {
+    expect(channelFromParts(['WEB', 'APP'])).toBe('BOTH');
+    expect(channelFromParts(['APP', 'WEB'])).toBe('BOTH');
+    expect(channelFromParts(['WEB'])).toBe('WEB');
+    expect(channelFromParts(['APP'])).toBe('APP');
+    expect(channelFromParts([])).toBeNull();
+    expect(channelFromParts(undefined)).toBeNull();
+  });
+  it('stored value back to buttons', () => {
+    expect(channelParts('BOTH')).toEqual(['WEB', 'APP']);
+    expect(channelParts('WEB')).toEqual(['WEB']);
+    expect(channelParts('APP')).toEqual(['APP']);
+  });
+});
 
 const h = (v?: string) => new Headers(v === undefined ? {} : { 'X-HRMS-Client': v });
 

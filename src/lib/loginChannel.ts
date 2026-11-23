@@ -29,6 +29,20 @@ export function normalizeLoginChannel(v: string | null | undefined): LoginChanne
   return (LOGIN_CHANNELS as readonly string[]).includes(up) ? (up as LoginChannel) : 'BOTH';
 }
 
+/** 'BOTH' → ['WEB', 'APP'] — for the Web / App toggle buttons on Admin › Users. */
+export function channelParts(v: string | null | undefined): RequestChannel[] {
+  const ch = normalizeLoginChannel(v);
+  return ch === 'BOTH' ? ['WEB', 'APP'] : [ch];
+}
+
+/** ['WEB', 'APP'] → 'BOTH'; one picked → that one; none → null (not allowed). */
+export function channelFromParts(parts: unknown): LoginChannel | null {
+  const list = (Array.isArray(parts) ? parts : []).map((p) => String(p).toUpperCase());
+  const web = list.includes('WEB');
+  const app = list.includes('APP');
+  return web && app ? 'BOTH' : web ? 'WEB' : app ? 'APP' : null;
+}
+
 /** null = allowed; otherwise the message to show. */
 export function loginChannelError(allowed: string | null | undefined, from: RequestChannel): string | null {
   const ch = normalizeLoginChannel(allowed);

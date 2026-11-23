@@ -5,7 +5,7 @@ import SearchableSelect from './SearchableSelect';
 import DateInput from './DateInput';
 import MultiSelect from './MultiSelect';
 
-export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'time' | 'select' | 'multiselect' | 'checkbox' | 'textarea' | 'file' | 'repeater' | 'color' | 'stepper';
+export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'time' | 'select' | 'multiselect' | 'checkbox' | 'textarea' | 'file' | 'repeater' | 'color' | 'stepper' | 'toggles';
 
 export interface FieldOption {
   label: string;
@@ -201,6 +201,36 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
           disabled={def.disabled}
           placeholder={def.placeholder}
         />
+      ) : def.type === 'toggles' ? (
+        // Few options as on/off buttons, any number on at once (value: string[]).
+        <div className="flex flex-wrap gap-2" role="group" aria-label={def.label}>
+          {(def.options ?? []).map((o) => {
+            const picked = ((value as string[] | undefined) ?? []).map(String);
+            const on = picked.includes(String(o.value));
+            return (
+              <button
+                key={String(o.value)}
+                type="button"
+                aria-pressed={on}
+                disabled={def.disabled}
+                onClick={() =>
+                  (onChange as unknown as (v: string[]) => void)(
+                    on ? picked.filter((p) => p !== String(o.value)) : [...picked, String(o.value)],
+                  )
+                }
+                className="inline-flex min-w-[92px] items-center justify-center gap-1.5 rounded-lg border px-4 py-2 text-sm font-semibold transition disabled:opacity-50"
+                style={
+                  on
+                    ? { borderColor: 'var(--primary)', backgroundColor: 'var(--primary)', color: '#fff' }
+                    : { borderColor: error ? 'var(--color-danger)' : 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }
+                }
+              >
+                {on && <span aria-hidden>✓</span>}
+                {o.label}
+              </button>
+            );
+          })}
+        </div>
       ) : def.type === 'repeater' ? (
         <RepeaterField
           columns={def.repeaterConfig?.columns ?? []}

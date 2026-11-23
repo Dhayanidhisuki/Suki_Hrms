@@ -12,12 +12,16 @@ import { useState, useEffect, useCallback } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { usePageSize } from '@/hooks/usePageSize';
 import { Button, DataTable, FormModal, ConfirmDialog, PageHeader, StatusBadge, useToast, type Column, type FieldDef, type FieldOption } from '@/components/ui';
-import { ModuleKpiRow, type ModuleKpiItem } from '@/components/ui/ModuleKpiRow';
 import { Globe, Smartphone } from 'lucide-react';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
-import { LOGIN_CHANNELS, LOGIN_CHANNEL_LABEL, normalizeLoginChannel } from '@/lib/loginChannel';
+import { LOGIN_CHANNEL_LABEL, channelFromParts, channelParts, normalizeLoginChannel } from '@/lib/loginChannel';
+import LoginSeatCard, { type SeatCount } from '@/components/admin/LoginSeatCard';
 
-const LOGIN_CHANNEL_OPTIONS: FieldOption[] = LOGIN_CHANNELS.map((c) => ({ label: LOGIN_CHANNEL_LABEL[c], value: c }));
+// Login access as two on/off buttons: Web, App — both on = Web and App.
+const LOGIN_ACCESS_OPTIONS: FieldOption[] = [
+  { label: 'Web', value: 'WEB' },
+  { label: 'App', value: 'APP' },
+];
 
 interface User {
   id: number;
@@ -35,11 +39,6 @@ interface User {
   loginChannel?: string | null;
 }
 
-interface SeatCount {
-  used: number;
-  limit: number | null;
-}
-
 interface ApiResponse {
   data: User[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
@@ -48,20 +47,6 @@ interface ApiResponse {
 }
 
 const seatFull = (s: SeatCount | undefined) => !!s && s.limit != null && s.used >= s.limit;
-
-function seatCard(id: string, label: string, s: SeatCount | undefined, icon: ModuleKpiItem['icon']): ModuleKpiItem {
-  if (!s) return { id, label, value: '—', icon };
-  if (s.limit == null) return { id, label, value: s.used, subtext: 'No limit set', icon };
-  const left = Math.max(0, s.limit - s.used);
-  return {
-    id,
-    label,
-    value: `${s.used} / ${s.limit}`,
-    subtext: left > 0 ? `${left} left to create` : 'Limit reached — contact the Suki team',
-    icon,
-    badge: left > 0 ? { label: `${left} left`, type: left <= 2 ? 'warning' : 'success' } : { label: 'Full', type: 'danger' },
-  };
-}
 
 /** Just enough of an Employee to power the Add User picker's auto-fill —
  * name, code (becomes Login ID), and the office/personal email fallback.
@@ -199,13 +184,12 @@ export default function UsersPage() {
     },
     { name: 'roleId', label: 'Role', type: 'select', required: true, options: roleOptions },
     {
-      name: 'loginChannel',
+      name: 'loginAccess',
       label: 'Login access',
-      type: 'select',
+      type: 'toggles',
       required: true,
-      options: LOGIN_CHANNEL_OPTIONS,
-      defaultValue: 'BOTH',
-      helpText: 'Where this login can sign in: the website, the HRMS mobile app, or both.',
+      options: LOGIN_ACCESS_OPTIONS,
+      helpText: 'Click Web, App, or both. Each one uses a login from your limit.',
     },
     {
       name: 'gateId',
@@ -251,7 +235,8 @@ export default function UsersPage() {
       return;
     }
     setEditingId(null);
-    setInitialValues({ isActive: true, loginChannel: 'BOTH' });
+    // New logins start with Web on only (switch App on when needed).
+    setInitialValues({ isActive: true, loginAccess: ['WEB'] as unknown as string });
     setModalOpen(true);
   };
 
@@ -261,7 +246,7 @@ export default function UsersPage() {
       email: row.email,
       roleId: row.roleId,
       gateId: row.gateId ?? undefined,
-      loginChannel: normalizeLoginChannel(row.loginChannel),
+      loginAccess: channelParts(row.loginChannel) as unknown as string,
       isActive: row.isActive,
     });
     setModalOpen(true);
@@ -273,7 +258,7 @@ export default function UsersPage() {
       roleId: Number(values.roleId),
       isActive: Boolean(values.isActive),
       gateId: securityRoleIds.includes(Number(values.roleId)) && values.gateId ? Number(values.gateId) : null,
-      loginChannel: normalizeLoginChannel(String(values.loginChannel ?? '')),
+      loginChannel: channelFromParts(values.loginAccess) ?? 'WEB',
     };
     if (values.password) {
       payload.password = values.password;
@@ -361,14 +346,11 @@ export default function UsersPage() {
         }
       />
 
-      <ModuleKpiRow
-        columns={2}
-        className="!mb-0"
-        items={[
-          seatCard('web', 'Web logins', seats?.web, Globe),
-          seatCard('app', 'App logins', seats?.app, Smartphone),
-        ]}
-      />
+      {/* Used / given per kind — the "given" number is the limit Suki sets in Superadmin › Companies. */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <LoginSeatCard label="Web logins" icon={Globe} seat={seats?.web} />
+        <LoginSeatCard label="App logins" icon={Smartphone} seat={seats?.app} />
+      </div>
 
       <DataTable
         variant="card"
