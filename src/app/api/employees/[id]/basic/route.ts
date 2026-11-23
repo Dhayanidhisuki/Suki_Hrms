@@ -27,6 +27,8 @@ export async function GET(
     where: { id: employeeId, deletedAt: null },
     include: {
       jobInfos: { where: { effectiveTo: null }, take: 1 },
+      // Official (company-issued) mobile is stored on PersonalDetails but edited on the Basic tab.
+      personalDetails: { select: { issuedMobileNumber: true } },
     },
   });
 
@@ -46,6 +48,7 @@ export async function GET(
     employeeCode: employee.employeeCode,
     oldEmployeeCode: employee.oldEmployeeCode,
     officeEmail: employee.officeEmail,
+    issuedMobileNumber: employee.personalDetails?.issuedMobileNumber ?? null,
     status: employee.status,
     reportingManagerId: employee.reportingManagerId,
     secondReportingManagerId: employee.secondReportingManagerId,
@@ -169,6 +172,16 @@ export async function PUT(
           signaturePath: data.signaturePath,
         },
       });
+
+      // Official mobile lives on PersonalDetails. Absent from the body → left alone.
+      if (data.issuedMobileNumber !== undefined) {
+        const issuedMobileNumber = data.issuedMobileNumber?.trim() || null;
+        await tx.personalDetails.upsert({
+          where: { employeeId },
+          update: { issuedMobileNumber },
+          create: { employeeId, issuedMobileNumber },
+        });
+      }
 
       const jobInfoData = {
         departmentId: data.departmentId,

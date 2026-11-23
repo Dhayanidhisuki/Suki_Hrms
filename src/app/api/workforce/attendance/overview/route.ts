@@ -42,6 +42,14 @@ function wallClock(d: Date): string {
   return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
 }
 
+/** "Name (Emp ID)" for a reporting manager, or null when none is set. */
+function managerLabel(m: { firstName: string; lastName: string; employeeCode: string; oldEmployeeCode: string | null } | null): string | null {
+  if (!m) return null;
+  const name = `${m.firstName} ${m.lastName}`.trim();
+  const code = m.oldEmployeeCode?.trim() || m.employeeCode;
+  return code ? `${name} (${code})` : name;
+}
+
 function daysInMonth(year: number, month: number) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
@@ -77,10 +85,21 @@ export async function GET(request: NextRequest) {
         select: {
           shiftAssignmentType: true,
           department: { select: { name: true } },
+          subDepartment: { select: { name: true } },
+          unit: { select: { name: true } },
           designation: { select: { name: true } },
           shiftMaster: { select: { name: true, startTime: true, endTime: true } },
           shiftRotationPlan: { select: { name: true } },
         },
+      },
+      // Details card only — read-only extras, nothing below depends on them.
+      personalDetails: { select: { issuedMobileNumber: true } },
+      contactDetails: { select: { presentMobile: true, permanentMobile: true } },
+      reportingManager: { select: { firstName: true, lastName: true, employeeCode: true, oldEmployeeCode: true } },
+      secondReportingManager: { select: { firstName: true, lastName: true, employeeCode: true, oldEmployeeCode: true } },
+      attendanceSites: {
+        where: { site: { deletedAt: null } },
+        select: { site: { select: { name: true } } },
       },
       dailyAttendances: {
         where: { date: { gte: monthStart, lt: monthEnd } },
@@ -357,7 +376,14 @@ export async function GET(request: NextRequest) {
       employeeCode: employee.oldEmployeeCode?.trim() || employee.employeeCode,
       name: `${employee.firstName} ${employee.lastName}`.trim(),
       department: job?.department?.name ?? null,
+      subDepartment: job?.subDepartment?.name ?? null,
+      unit: job?.unit?.name ?? null,
       designation: job?.designation?.name ?? null,
+      officialMobile: employee.personalDetails?.issuedMobileNumber?.trim() || null,
+      personalMobile: employee.contactDetails?.presentMobile?.trim() || employee.contactDetails?.permanentMobile?.trim() || null,
+      reportingManager: managerLabel(employee.reportingManager),
+      secondReportingManager: managerLabel(employee.secondReportingManager),
+      attendanceSites: employee.attendanceSites.map((s) => s.site.name),
       shiftAssignmentType: job?.shiftAssignmentType ?? 'GENERAL',
       shiftLabel:
         job?.shiftAssignmentType === 'ROTATIONAL'

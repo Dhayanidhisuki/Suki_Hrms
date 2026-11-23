@@ -12,6 +12,7 @@ export type OptionList = {
   id: number;
   name: string;
   gradeId?: number | null;
+  departmentId?: number | null;
   /** Shift masters carry their timing; shown in the Shift dropdown label. */
   startTime?: string | null;
   endTime?: string | null;
@@ -48,6 +49,17 @@ export function levelsForGrade(levels: OptionList, gradeId: string | number | bo
   const id = gradeId === undefined || gradeId === '' ? undefined : Number(gradeId);
   if (!id) return levels;
   return levels.filter((l) => l.gradeId == null || l.gradeId === id);
+}
+
+/**
+ * Sub-departments belong to a Department (SubDepartment.departmentId). Given
+ * the department chosen on the form, keep only that department's
+ * sub-departments. No department chosen → every sub-department.
+ */
+export function subDepartmentsForDepartment(subDepartments: OptionList, departmentId: string | number | boolean | undefined): OptionList {
+  const id = departmentId === undefined || departmentId === '' ? undefined : Number(departmentId);
+  if (!id) return subDepartments;
+  return subDepartments.filter((s) => s.departmentId == null || s.departmentId === id);
 }
 
 /**
@@ -164,6 +176,7 @@ export function buildBasicFields(
     { name: 'lastName', label: 'Last Name', type: 'text' },
     { name: 'fatherName', label: "Father's Name", type: 'text' },
     { name: 'officeEmail', label: 'Office Email ID', type: 'email', helpText: 'Used for salary processed / payslip notifications. Falls back to personal email if empty.' },
+    { name: 'issuedMobileNumber', label: 'Official Mobile No', type: 'text', maxLength: 20, helpText: 'Company-issued mobile number, if any.' },
     {
       name: 'employeeCode',
       label: 'Reference ID',
@@ -180,7 +193,13 @@ export function buildBasicFields(
     { name: 'companyId', label: 'Company', type: 'select', required: true, options: toOptions(opts.companies) },
     { name: 'unitId', label: 'Unit / Branch / Site', type: 'select', options: toOptions(opts.units) },
     { name: 'departmentId', label: 'Department', type: 'select', required: true, options: toOptions(opts.departments) },
-    { name: 'subDepartmentId', label: 'Sub Department', type: 'select', options: toOptions(opts.subDepartments) },
+    {
+      name: 'subDepartmentId',
+      label: 'Sub Department',
+      type: 'select',
+      options: toOptions(subDepartmentsForDepartment(opts.subDepartments, values?.departmentId)),
+      helpText: values?.departmentId ? undefined : 'Choose a Department to see only its sub-departments.',
+    },
     { name: 'designationId', label: 'Designation', type: 'select', required: true, options: toOptions(opts.designations) },
     { name: 'employeeTypeId', label: 'Employee Type', type: 'select', required: true, options: toOptions(opts.employeeTypes) },
     { name: 'categoryId', label: 'Category', type: 'select', options: toOptions(opts.categories) },
@@ -318,7 +337,6 @@ export function buildPersonalFields(): FieldDef[] {
     { name: 'shirtSize', label: 'Shirt Size', type: 'text' },
     { name: 'pantSize', label: 'Pant Size', type: 'text' },
     { name: 'shoeSize', label: 'Shoe Size', type: 'text' },
-    { name: 'issuedMobileNumber', label: 'Issued Mobile Number', type: 'text' },
     { name: 'mobileDeductionApplicable', label: 'Mobile Deduction Applicable', type: 'checkbox' },
     { name: 'canteenAllowanceApplicable', label: 'Canteen Allowance Applicable', type: 'checkbox' },
     { name: 'loanInstalmentMonth', label: 'Loan Instalment Month', type: 'text' },
@@ -418,6 +436,11 @@ export function applyEmployeeFieldChange(
   value: string | number | boolean
 ): Record<string, string | number | boolean | undefined> {
   const next = applyContactFieldChange(values, name, value);
+
+  // Sub-department belongs to Department — changing the department invalidates it.
+  if (name === 'departmentId' && String(value) !== String(values.departmentId ?? '')) {
+    next.subDepartmentId = undefined;
+  }
 
   // Level belongs to Grade — changing the grade invalidates the chosen level.
   if (name === 'gradeId' && String(value) !== String(values.gradeId ?? '')) {

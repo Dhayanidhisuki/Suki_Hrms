@@ -11,7 +11,7 @@ import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Search, ShieldCheck, TriangleAlert, Users } from 'lucide-react';
+import { CalendarCheck, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Search, ShieldCheck, TriangleAlert, UserX, Users } from 'lucide-react';
 import { ConfirmDialog, DateInput, FormModal, PersonPhoto, KPICard, OverlayModal, useToast, type FieldDef, PageHeader, Button, PreviewButton, SearchableSelect, Checkbox, EmptyState, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
@@ -177,6 +177,10 @@ function formatTime(iso: string | null): string {
   return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
 }
 
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
 function hm(minutes: number): string {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
 }
@@ -221,10 +225,14 @@ interface Totals {
   present: number;
   absent: number;
   lop: number;
+  /** LOP rows on days that haven't happened yet (month finalised early) — part of `lop`. */
+  lopFuture: number;
   leave: number;
   mp: number;
   ot: number;
   noRecord: number;
+  /** Days up to today that are working days for this employee — not their own weekly off, not a holiday. */
+  workingDays: number;
 }
 
 /** Month-level exception flags: the employee has at least one such day in the month. */
@@ -368,13 +376,16 @@ export default function MonthlyAttendancePage() {
     return data.map((emp) => {
       const byDay = new Map<number, DayRecord>();
       for (const d of emp.days) byDay.set(Number(d.date.slice(8, 10)), d);
-      const t: Totals = { present: 0, absent: 0, lop: 0, leave: 0, mp: 0, ot: 0, noRecord: 0 };
+      const t: Totals = { present: 0, absent: 0, lop: 0, lopFuture: 0, leave: 0, mp: 0, ot: 0, noRecord: 0, workingDays: 0 };
       let lastRecordDay = 0;
       for (let d = 1; d <= numDays; d++) {
         const rec = byDay.get(d);
+        // This employee's own weekly off (department setting); Sunday only when the API didn't send one.
+        const wo = emp.weeklyOffDates ? emp.weeklyOffDates.includes(isoDate(year, month, d)) : isSunday(d);
+        const working = d <= elapsedDays && !wo && !holidays.has(isoDate(year, month, d));
+        if (working) t.workingDays++;
         if (!rec) {
-          const wo = emp.weeklyOffDates ? emp.weeklyOffDates.includes(isoDate(year, month, d)) : isSunday(d);
-          if (d <= elapsedDays && !wo && !holidays.has(isoDate(year, month, d))) t.noRecord++;
+          if (working) t.noRecord++;
           continue;
         }
         const b = dayBucket(rec, holidays.has(isoDate(year, month, d)));
@@ -383,7 +394,10 @@ export default function MonthlyAttendancePage() {
         if (live || b === 'present' || b === 'overtime' || b === 'early-out' || b === 'permission') t.present += 1;
         else if (b === 'half-day') t.present += 0.5;
         else if (b === 'absent') t.absent++;
-        else if (b === 'lop') t.lop++;
+        else if (b === 'lop') {
+          t.lop++;
+          if (d > elapsedDays) t.lopFuture++;
+        }
         else if (b === 'leave') t.leave++;
         else if (b === 'missing-punch') t.mp++;
         t.ot += otMinutes(rec);
@@ -507,16 +521,25 @@ export default function MonthlyAttendancePage() {
   // ── Month summary (whole month, not the filtered view) ─────────────────
   const stats = useMemo(() => {
     const sum = (k: keyof Totals) => rows.reduce((a, r) => a + r.t[k], 0);
-    const workingDays = Array.from({ length: elapsedDays }, (_, i) => i + 1).filter((d) => !isOffDay(d)).length;
-    const expected = rows.length * workingDays;
+    // Each employee's own working days (their weekly off, not a blanket Sunday), added up.
+    const expected = sum('workingDays');
     const presentDays = sum('present');
+    const count = (test: (t: Totals) => boolean) => rows.filter((r) => test(r.t)).length;
     return {
       employees: rows.length,
       presentDays,
+      expectedDays: expected,
       rate: expected ? Math.round((presentDays / expected) * 100) : null,
-      lop: sum('lop'),
+      // Days up to today only — LOP already stamped on days still to come is reported apart.
+      lop: sum('lop') - sum('lopFuture'),
+      lopEmployees: count((t) => t.lop - t.lopFuture > 0),
+      lopFuture: sum('lopFuture'),
       absent: sum('absent'),
+      absentEmployees: count((t) => t.absent > 0),
+      leave: sum('leave'),
+      leaveEmployees: count((t) => t.leave > 0),
       ot: sum('ot'),
+      otEmployees: count((t) => t.ot > 0),
       mp: sum('mp'),
       mpEmployees: rows.filter((r) => r.t.mp).length,
       noRecordDays: sum('noRecord'),
@@ -524,7 +547,7 @@ export default function MonthlyAttendancePage() {
       verified: rows.filter((r) => r.emp.summary?.verifiedAt).length,
       withSummary: rows.filter((r) => r.emp.summary).length,
     };
-  }, [rows, elapsedDays, isOffDay]);
+  }, [rows]);
 
   // A month can be mixed: after payroll is approved for some employees, the
   // rest can be reopened and sent again. The month shows the earliest step
@@ -932,30 +955,81 @@ export default function MonthlyAttendancePage() {
       />
 
       {!loading && data.length > 0 && (
-        <section aria-label="Month summary" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 min-[1800px]:grid-cols-6">
+        <section aria-label="Month summary" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <KPICard
             label="Employees"
             value={stats.employees}
             tone="info"
             icon={<Users />}
             subtitle={`Active in ${monthAbbr} ${year}`}
+            title="Active employees counted in this month's attendance."
           />
           <KPICard
-            label="Attendance rate"
+            label="Attendance"
+            badge="P"
             value={stats.rate === null ? '—' : stats.rate}
             count={stats.rate ?? undefined}
             format={(n) => `${Math.round(n)}%`}
             tone="success"
             icon={<CircleCheck />}
-            subtitle={`${stats.presentDays} present days`}
+            subtitle={
+              stats.expectedDays
+                ? `${stats.presentDays} of ${stats.expectedDays} working days present${isCurrentMonth ? ' so far' : ''}`
+                : 'No working days yet'
+            }
+            wrapFooter
+            title="Days present (P, EO, permission; half day = ½) out of all working days so far — weekly offs and holidays are not counted."
           />
           <KPICard
-            label="LOP + absent"
-            value={stats.lop + stats.absent}
+            label="Paid leave"
+            badge="L"
+            value={stats.leave}
             suffix="days"
-            tone="danger"
+            tone="info"
+            icon={<CalendarCheck />}
+            subtitle={stats.leave ? `${plural(stats.leaveEmployees, 'employee')} · no salary cut` : 'No paid leave this month'}
+            wrapFooter
+            title="Approved paid leave (CL, EL, SL, comp-off…). Paid as normal — not deducted."
+          />
+          <KPICard
+            label="Loss of pay"
+            badge="LOP"
+            value={stats.lop}
+            suffix="days"
+            tone={stats.lop ? 'danger' : 'success'}
             icon={<CircleX />}
-            subtitle={`${stats.lop} loss of pay · ${stats.absent} absent`}
+            subtitle={
+              stats.lop || stats.lopFuture
+                ? `${stats.lop ? `${plural(stats.lopEmployees, 'employee')} · deducted from salary` : 'None so far'}${stats.lopFuture ? ` · +${stats.lopFuture} future days already marked` : ''}`
+                : 'No loss of pay'
+            }
+            wrapFooter
+            title="Days deducted from salary: approved unpaid leave, or working days with no punch and no leave when the month was finalised. Counts days up to today only."
+            action={stats.lop ? { label: issueFilter === 'lop' ? 'Show all' : 'Show them', onClick: () => setIssueFilter(issueFilter === 'lop' ? '' : 'lop') } : undefined}
+          />
+          <KPICard
+            label="Absent"
+            badge="A"
+            value={stats.absent}
+            suffix="days"
+            tone={stats.absent ? 'danger' : 'success'}
+            icon={<UserX />}
+            subtitle={stats.absent ? `${plural(stats.absentEmployees, 'employee')} · become LOP at finalise` : 'No absences'}
+            wrapFooter
+            title="Absent with no leave applied. Approve a leave to change it; otherwise finalising turns it into Loss of pay."
+            action={stats.absent ? { label: issueFilter === 'absent' ? 'Show all' : 'Show them', onClick: () => setIssueFilter(issueFilter === 'absent' ? '' : 'absent') } : undefined}
+          />
+          <KPICard
+            label="Missing punches"
+            badge="MP"
+            value={stats.mp}
+            tone={stats.mp ? 'warning' : 'success'}
+            icon={<TriangleAlert />}
+            highlight={stats.mp > 0}
+            subtitle={stats.mp ? `${plural(stats.mpEmployees, 'employee')} · fix before finalising` : 'None this month'}
+            wrapFooter
+            title="Only an in or only an out punch was recorded. Correct them — a day with no punches at all becomes Loss of pay at finalise."
+            action={stats.mp ? { label: issueFilter === 'missing-punch' ? 'Show all' : 'Show them', onClick: () => setIssueFilter(issueFilter === 'missing-punch' ? '' : 'missing-punch') } : undefined}
           />
           <KPICard
             label="Overtime"
@@ -964,23 +1038,17 @@ export default function MonthlyAttendancePage() {
             format={(n) => `${Math.floor(Math.round(n) / 60)}h ${Math.round(n) % 60}m`}
             tone="accent"
             icon={<Clock />}
-            subtitle={stats.employees ? `≈ ${hm(Math.round(stats.ot / stats.employees))} hrs per employee` : undefined}
-          />
-          <KPICard
-            label="Missing punches"
-            value={stats.mp}
-            tone={stats.mp ? 'warning' : 'success'}
-            icon={<TriangleAlert />}
-            highlight={stats.mp > 0}
-            subtitle={stats.mp ? `${stats.mpEmployees} employee${stats.mpEmployees === 1 ? '' : 's'}` : 'None this month'}
-            action={stats.mp ? { label: issueFilter === 'missing-punch' ? 'Show all' : 'Show them', onClick: () => setIssueFilter(issueFilter === 'missing-punch' ? '' : 'missing-punch') } : undefined}
+            subtitle={stats.ot ? `Approved OT pay · ${plural(stats.otEmployees, 'employee')}` : 'No approved overtime'}
+            wrapFooter
+            title="Overtime approved for payment. OT still waiting for approval is not counted."
           />
           <KPICard
             label="Verified"
             value={stats.verified}
             tone="success"
             icon={<ShieldCheck />}
-            progress={{ max: stats.employees, label: 'employees' }}
+            progress={{ max: stats.employees, label: 'employees checked by HR' }}
+            title="Employees whose month HR has checked and marked Verified."
           />
         </section>
       )}

@@ -72,6 +72,8 @@ export const basicDetailsSchema = z.object({
   employeeCode: z.string().min(1).max(20),
   oldEmployeeCode: z.string().max(20).optional().nullable(),
   officeEmail: z.string().email().max(100).optional().nullable(),
+  // Official (company-issued) mobile — saved to PersonalDetails.issuedMobileNumber. '' = cleared.
+  issuedMobileNumber: z.preprocess((v) => (v === '' ? null : v), z.string().regex(phoneRegex).max(20).nullish()),
   status: z.string().max(20).default('active'),
   // '' (a cleared Select) = intentionally unassigned → null, not a 400.
   reportingManagerId: z.preprocess((v) => (v === '' ? null : v), z.number().int().positive().nullish()),

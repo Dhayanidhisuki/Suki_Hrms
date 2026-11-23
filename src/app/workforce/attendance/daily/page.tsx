@@ -1094,9 +1094,15 @@ export default function DailyAttendancePage() {
             </span>
           </PersonPhoto>
           <span className="min-w-0">
-            <span className="block truncate font-medium capitalize" style={{ color: 'var(--text-primary)' }}>
+            <Link
+              href={`/employees/${r.employeeId}`}
+              title={`${fullName(r.employee)} — open employee profile`}
+              onClick={(e) => e.stopPropagation()}
+              className="block truncate font-medium capitalize hover:underline"
+              style={{ color: 'var(--text-primary)' }}
+            >
               {fullName(r.employee).toLowerCase()}
-            </span>
+            </Link>
             <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{empId(r.employee)}</span>
           </span>
         </div>

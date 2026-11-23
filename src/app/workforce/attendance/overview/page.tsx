@@ -113,6 +113,13 @@ interface OverviewResponse {
     designation: string | null;
     shiftAssignmentType: string;
     shiftLabel: string;
+    subDepartment?: string | null;
+    unit?: string | null;
+    officialMobile?: string | null;
+    personalMobile?: string | null;
+    reportingManager?: string | null;
+    secondReportingManager?: string | null;
+    attendanceSites?: string[];
   };
   year: number;
   month: number;
@@ -839,23 +846,52 @@ function OverviewInner() {
             <StatusBadge tone="success" dot>No exceptions this month</StatusBadge>
           )}
 
-          <div className="card flex flex-wrap items-center gap-x-6 gap-y-1 px-5 py-3 text-sm">
-            <div>
-              <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+          <div className="card px-5 py-4 text-sm">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <Link
+                href={`/employees/${data.employee.id}`}
+                className="font-semibold hover:underline"
+                style={{ color: 'var(--text-primary)' }}
+                title="Open employee profile"
+              >
                 {data.employee.name}
-              </span>{' '}
-              <span style={{ color: 'var(--text-secondary)' }}>({data.employee.employeeCode})</span>
+              </Link>
+              <span style={{ color: 'var(--text-secondary)' }}>{data.employee.employeeCode}</span>
+              <span className="ml-auto font-medium" style={{ color: 'var(--text-primary)' }}>
+                {monthLabel}
+              </span>
             </div>
-            <div style={{ color: 'var(--text-secondary)' }}>
-              {[data.employee.department, data.employee.designation].filter(Boolean).join(' · ') || '—'}
-            </div>
-            <div style={{ color: 'var(--text-secondary)' }}>
-              Shift: <span style={{ color: 'var(--text-primary)' }}>{data.employee.shiftLabel}</span>
-              {data.employee.shiftAssignmentType === 'ROTATIONAL' ? ' (rotational)' : ''}
-            </div>
-            <div className="ml-auto font-medium" style={{ color: 'var(--text-primary)' }}>
-              {monthLabel}
-            </div>
+            {/* Empty fields are left out rather than shown as "—". */}
+            <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
+              {(
+                [
+                  ['Department', data.employee.department],
+                  ['Sub Department', data.employee.subDepartment],
+                  ['Designation', data.employee.designation],
+                  ['Unit', data.employee.unit],
+                  ['Official Mobile', data.employee.officialMobile],
+                  ['Personal Mobile', data.employee.personalMobile],
+                  ['Reporting Manager 1', data.employee.reportingManager],
+                  ['Reporting Manager 2', data.employee.secondReportingManager],
+                  ['Attendance Sites', data.employee.attendanceSites?.length ? data.employee.attendanceSites.join(', ') : null],
+                  [
+                    'Shift',
+                    data.employee.shiftLabel + (data.employee.shiftAssignmentType === 'ROTATIONAL' ? ' (rotational)' : ''),
+                  ],
+                ] as [string, string | null | undefined][]
+              )
+                .filter(([, v]) => !!v && String(v).trim())
+                .map(([label, value]) => (
+                  <div key={label} className="min-w-0">
+                    <dt className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
+                      {label}
+                    </dt>
+                    <dd className="truncate" style={{ color: 'var(--text-primary)' }} title={String(value)}>
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+            </dl>
           </div>
 
           {/* Trend — this employee's last 6 months, so the current month reads as normal or as an outlier. */}

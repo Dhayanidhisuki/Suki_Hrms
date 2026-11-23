@@ -47,6 +47,7 @@ import {
   fetchAllMaster,
   fetchEmployeeRefs,
   applyEmployeeFieldChange,
+  subDepartmentsForDepartment,
   toOptions,
   toReportingManagerOptions,
   type OptionList,
@@ -2114,6 +2115,8 @@ function JobHistorySection({
   const [costCentres, setCostCentres] = useState<CodedRef[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  // Department picked in the job-change form — narrows its Sub-Department list.
+  const [changeDeptId, setChangeDeptId] = useState<string>('');
 
   const load = useCallback(() => {
     Promise.all([
@@ -2148,7 +2151,18 @@ function JobHistorySection({
     { name: 'changeReason', label: 'Change Reason', type: 'select', required: true, options: JOB_CHANGE_REASON_OPTIONS },
     { name: 'changeReference', label: 'Reference', type: 'text', placeholder: 'Letter / order no. (optional)', maxLength: 60 },
     { name: 'departmentId', label: 'Department', type: 'select', options: toOptions(masters.departments) },
-    { name: 'subDepartmentId', label: 'Sub-Department', type: 'select', options: toOptions(masters.subDepartments) },
+    {
+      name: 'subDepartmentId',
+      label: 'Sub-Department',
+      type: 'select',
+      // No new department picked → the current department's sub-departments.
+      options: toOptions(
+        subDepartmentsForDepartment(
+          masters.subDepartments,
+          changeDeptId || masters.departments.find((d) => d.name === current?.department?.name)?.id
+        )
+      ),
+    },
     { name: 'designationId', label: 'Designation', type: 'select', options: toOptions(masters.designations) },
     { name: 'gradeId', label: 'Grade', type: 'select', options: toOptions(masters.grades) },
     { name: 'levelId', label: 'Level', type: 'select', options: toOptions(masters.levels) },
@@ -2180,6 +2194,7 @@ function JobHistorySection({
       throw new Error(first ? `${first[0]}: ${first[1][0]}` : (err.error ?? 'Job change failed'));
     }
     toast.success('Job change recorded.');
+    setChangeDeptId('');
     load();
   };
 
@@ -2274,7 +2289,15 @@ function JobHistorySection({
         fields={changeFields}
         initialValues={{ effectiveFrom: today }}
         isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          setModalOpen(false);
+          setChangeDeptId('');
+        }}
+        onFieldChange={(name, value) => {
+          if (name !== 'departmentId') return;
+          setChangeDeptId(String(value ?? ''));
+          return { subDepartmentId: '' };
+        }}
         onSubmit={handleChange}
         submitLabel="Record"
       />
