@@ -17,7 +17,7 @@
 
 import { prisma } from '@/lib/prisma';
 import type { LeaveApplication } from '@prisma/client';
-import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { refreshSummariesForCalendarMonth } from '@/lib/biometricConversion';
 import { creditCompOff } from '@/lib/compOffTransactions';
 import { getAttendanceLockInRange } from '@/lib/attendanceFreeze';
 import { buildRestoreContext, restoreLeaveDay, LEAVE_TX_OPTS } from '@/lib/leave/leaveDays';
@@ -95,7 +95,7 @@ export async function cancelLeaveApplication(
 
   for (const key of touchedMonths) {
     const [y, m] = key.split('-').map(Number);
-    await refreshMonthlySummary(application.employeeId, y, m);
+    await refreshSummariesForCalendarMonth(application.employeeId, y, m);
   }
 
   if (wasApproved && application.leaveMaster.code === 'COMPOFF' && refund > 0) {

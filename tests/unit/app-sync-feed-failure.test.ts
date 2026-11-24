@@ -47,7 +47,7 @@ vi.mock('@/lib/attendanceMerge', () => ({
   reconcileAttendanceDay: vi.fn(async () => 'created'),
 }));
 vi.mock('@/lib/biometricConversion', () => ({
-  refreshMonthlySummary: vi.fn(),
+  refreshSummariesForCalendarMonth: vi.fn(),
   resolveEmployeeShiftConfig: vi.fn(async () => ({})),
 }));
 vi.mock('@/lib/attendanceSourceToggles', () => ({

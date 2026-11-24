@@ -9,6 +9,8 @@
  * Document Module, following the pattern in fnf-statement.ts.
  */
 
+import { salaryCycle, type CycleRule } from '@/lib/salaryCycle';
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { prisma } from '@/lib/prisma';
 import type { PlatformActor } from '@/lib/platform/contracts';
@@ -238,8 +240,9 @@ const dmy = (iso: string | null) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso
  */
 async function lomMinutesFor(d: PayslipData): Promise<number> {
   try {
-    const start = new Date(Date.UTC(d.year, d.month - 1, 1));
-    const end = new Date(Date.UTC(d.year, d.month, 1));
+    const cycle = salaryCycle(d.year, d.month, await cycleRuleForCompany(d.companyId));
+    const start = cycle.start;
+    const end = cycle.endExclusive;
     const approved = await prisma.dailyAttendance.findMany({
       where: { employeeId: d.employeeId, date: { gte: start, lt: end }, lomApprovalStatus: 'approved', lomApprovedMinutes: { gt: 0 } },
       select: { lomApprovedMinutes: true },
@@ -264,9 +267,9 @@ async function lomMinutesFor(d: PayslipData): Promise<number> {
 }
 
 /** Payslip data keyed by document-template field source (document-placeholder-sources.ts). */
-function payslipSourceValues(d: PayslipData, lomMinutes = 0): Record<string, string> {
+function payslipSourceValues(d: PayslipData, lomMinutes = 0, cycleRule: CycleRule | null = null): Record<string, string> {
   const monthName = new Date(Date.UTC(d.year, d.month - 1, 1)).toLocaleString('en-IN', { month: 'long', timeZone: 'UTC' }).toUpperCase();
-  const periodEnd = new Date(Date.UTC(d.year, d.month, 0));
+  const periodEnd = salaryCycle(d.year, d.month, cycleRule).end;
   const lom = d.deductions.find((x) => /loss of min|\blom\b/i.test(x.name));
   // Leave in Credit has two cells: every leave type with its balance, split between them
   // ("CL 6" | "EL 12"; with more types each cell carries several: "CL 6, SL 4" | "EL 12, CO 1").
@@ -342,7 +345,7 @@ export async function generatePayslipPdf(data: PayslipData, opts: { settings?: F
 async function renderPayslipPdf(data: PayslipData, opts: { settings?: FormSettings | null } = {}): Promise<Uint8Array> {
   // The company's own payslip design with fields (Admin → Document Templates),
   // filled; null = none uploaded → the layouts below.
-  const filled = await fillDocumentTemplate(data.companyId, 'PAYSLIP', payslipSourceValues(data, await lomMinutesFor(data)), {
+  const filled = await fillDocumentTemplate(data.companyId, 'PAYSLIP', payslipSourceValues(data, await lomMinutesFor(data), await cycleRuleForCompany(data.companyId)), {
     tables: {
       'payslip.earnings': data.earnings.map((e) => [e.name, e.actual === null ? '' : money(e.actual), money(e.amount)]),
       'payslip.deductions': data.deductions.map((x) => [x.name, money(x.amount)]),

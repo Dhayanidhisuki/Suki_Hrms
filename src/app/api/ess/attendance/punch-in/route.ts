@@ -22,7 +22,7 @@ import { SOURCE_LABEL, fromIstWallClock, isHrmsPunchEnabledForCompany, istWallCl
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
 import { checkStoredPunchPhoto } from '@/lib/faceMatch';
 import { FINGERPRINT_CHECK, validatePunchInput, verifyPunchProof, type PunchBody } from '@/lib/punchProof';
-import { refreshMonthlySummary, resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
+import { refreshSummaryForDate, resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
 
 export async function POST(request: NextRequest) {
   await ensureDbConnected();
@@ -119,7 +119,7 @@ export async function POST(request: NextRequest) {
     userId,
     shiftConfig,
   });
-  await refreshMonthlySummary(employeeId, today.getUTCFullYear(), today.getUTCMonth() + 1);
+  await refreshSummaryForDate(employeeId, today);
 
   // Record the check result on the day (and learn from a strong match) after the
   // response is sent; HR sees it on Daily Attendance.

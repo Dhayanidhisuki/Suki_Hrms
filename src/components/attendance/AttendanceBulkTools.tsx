@@ -248,7 +248,7 @@ const serialIso = (v: unknown): string | null => {
 function readMuster(
   rows: unknown[][],
   leaves: ReturnType<typeof musterLeaveEntries>,
-  expect?: { year: number; month: number },
+  expect?: { year: number; month: number; dates?: string[] },
 ): BulkItem[] {
   const head = rows[0] ?? [];
   const text = head.map((h) => String(h ?? '').trim().toLowerCase());
@@ -261,7 +261,8 @@ function readMuster(
   if (expect) {
     const want = `${expect.year}-${String(expect.month).padStart(2, '0')}`;
     const got = dayCols[0].iso.slice(0, 7);
-    if (got !== want) {
+    if (expect.dates ? dayCols.some((d) => !expect.dates!.includes(d.iso)) : got !== want) {
+      if (expect.dates) throw new Error(`This sheet’s dates are not in the month shown. Switch the page to that month, or download the sheet again.`);
       const [y, m] = got.split('-').map(Number);
       const label = new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
       throw new Error(`This sheet is for ${label}. Switch the page to that month, or download the sheet again.`);
@@ -311,7 +312,7 @@ export function BulkUploadModal({
   fileName: string;
   onDone: () => void;
   /** Offer the muster format (Monthly): the month shown and its rows. */
-  muster?: { year: number; month: number; getRows: () => MusterTemplateRow[] };
+  muster?: { year: number; month: number; dates?: string[]; getRows: () => MusterTemplateRow[] };
 }) {
   const toast = useToast();
   const [format, setFormat] = useState<'muster' | 'daily'>(muster ? 'muster' : 'daily');
@@ -349,6 +350,7 @@ export function BulkUploadModal({
               fileName: `${fileName}-muster`,
               year: muster.year,
               month: muster.month,
+              dates: muster.dates,
               rows: muster.getRows(),
             }),
           })

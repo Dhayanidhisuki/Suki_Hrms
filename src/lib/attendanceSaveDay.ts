@@ -18,7 +18,7 @@
 
 import { prisma } from '@/lib/prisma';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
-import { refreshMonthlySummary, resolveEmployeeShiftConfig, resolveDailyShiftWithOverride } from '@/lib/biometricConversion';
+import { refreshSummaryForDate, resolveEmployeeShiftConfig, resolveDailyShiftWithOverride } from '@/lib/biometricConversion';
 import { computeAttendanceMetrics } from '@/lib/attendanceCalc';
 import { workedDayFlags } from '@/lib/weeklyOff';
 import type { dailyAttendanceSchema } from '@/lib/validations/workforce';
@@ -122,7 +122,7 @@ export async function saveAttendanceDay(
   if (opts.refreshSummary !== false) {
     // Keep MonthlyAttendanceSummary in sync with the upserted daily row
     const attDate = new Date(date);
-    await refreshMonthlySummary(employeeId, attDate.getUTCFullYear(), attDate.getUTCMonth() + 1);
+    await refreshSummaryForDate(employeeId, attDate);
   }
   return { outcome };
 }

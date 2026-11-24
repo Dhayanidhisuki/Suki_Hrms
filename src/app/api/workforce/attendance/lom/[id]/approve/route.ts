@@ -15,7 +15,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
-import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { computeLomMinutes, earlyInCreditMinutes } from '@/lib/attendanceCalc';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
 import { getCompanyId } from '@/lib/companyScope';
@@ -105,6 +105,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     },
   });
 
-  await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+  await refreshSummaryForDate(record.employeeId, record.date);
   return NextResponse.json(updated);
 }

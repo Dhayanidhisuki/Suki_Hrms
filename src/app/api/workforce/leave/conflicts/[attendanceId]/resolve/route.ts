@@ -26,7 +26,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
-import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { refreshSummariesForCalendarMonth } from '@/lib/biometricConversion';
 import { creditCompOff } from '@/lib/compOffTransactions';
 import { buildRestoreContext, restoreLeaveDay, unsandwich, LEAVE_TX_OPTS } from '@/lib/leave/leaveDays';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
@@ -136,7 +136,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   for (const key of touched) {
     const [y, m] = key.split('-').map(Number);
-    await refreshMonthlySummary(row.employeeId, y, m);
+    await refreshSummariesForCalendarMonth(row.employeeId, y, m);
   }
 
   if (app.leaveMaster.code === 'COMPOFF') {

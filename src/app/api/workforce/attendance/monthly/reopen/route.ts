@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { checkDesk } from '@/lib/monthClose/server';
 import { reopenMonthSchema } from '@/lib/validations/workforce';
 import { getPayrollMonthLock, LOCKED_SUMMARY_STATUSES } from '@/lib/attendanceFreeze';
 
@@ -20,6 +21,8 @@ export async function POST(request: NextRequest) {
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  const deskErr = await checkDesk(request, scope.companyId, 'reopen-attendance');
+  if (deskErr) return deskErr;
 
   const body = await request.json().catch(() => null);
   const year = Number(body?.year);

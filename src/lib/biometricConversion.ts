@@ -46,6 +46,8 @@
  */
 
 import { prisma } from './prisma';
+import { cycleMonthOf, cyclesBetween, salaryCycle } from './salaryCycle';
+import { cycleRuleForEmployee } from './salaryCycleDb';
 import { checkMonthNotFrozen, getAttendanceLock } from './attendanceFreeze';
 import { upsertDailyAttendanceWithHistory, isProtectedFromDeviceOverwrite, recordLeaveConflict } from './attendanceHistory';
 import { notifyLeaveConflict, type LeaveConflictNotice } from './ess/notifyRequest';
@@ -235,10 +237,6 @@ export interface ConversionResult {
   conflicts: LeaveConflictNotice[];
   /** App-merge mode only — protected days the merge held for human review. */
   needsReview?: number;
-}
-
-function daysInMonth(year: number, month: number) {
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
 /**
@@ -574,7 +572,7 @@ export async function convertImportToDailyAttendance(
       const [yearStr, monthStr] = key.split('-');
       const year = Number(yearStr);
       const month = Number(monthStr);
-      await refreshMonthlySummary(employeeId, year, month);
+      await refreshSummariesForCalendarMonth(employeeId, year, month);
     })
   );
 
@@ -588,8 +586,35 @@ export async function convertImportToDailyAttendance(
   return result;
 }
 
+/** Refreshes the summary of the salary month a changed day belongs to (salaryCycle.ts). */
+export async function refreshSummaryForDate(employeeId: number, date: Date): Promise<boolean> {
+  const { year, month } = cycleMonthOf(date, await cycleRuleForEmployee(employeeId));
+  return refreshMonthlySummary(employeeId, year, month);
+}
+
 /**
- * Recomputes MonthlyAttendanceSummary's count fields for one employee/month
+ * For writers that track the CALENDAR months they touched: refreshes every
+ * salary month those days can belong to. Where the cycle is not the calendar
+ * month, the next one is refreshed only when it has days in this calendar
+ * month, so an edit early in the month never creates a future summary.
+ */
+export async function refreshSummariesForCalendarMonth(employeeId: number, year: number, month: number): Promise<void> {
+  const cutoff = await cycleRuleForEmployee(employeeId);
+  const first = new Date(Date.UTC(year, month - 1, 1));
+  const last = new Date(Date.UTC(year, month, 0));
+  for (const cycle of cyclesBetween(first, last, cutoff)) {
+    const from = cycle.start > first ? cycle.start : first;
+    const to = cycle.end < last ? cycle.end : last;
+    if (cycle.year !== year || cycle.month !== month) {
+      const any = await prisma.dailyAttendance.findFirst({ where: { employeeId, date: { gte: from, lte: to } }, select: { id: true } });
+      if (!any) continue;
+    }
+    await refreshMonthlySummary(employeeId, cycle.year, cycle.month);
+  }
+}
+
+/**
+ * Recomputes MonthlyAttendanceSummary's count fields for one employee/salary month
  * from its current DailyAttendance rows — same aggregation the manual
  * Finalize action uses, but never touches `status` (only Finalize/Freeze do).
  *
@@ -599,8 +624,9 @@ export async function convertImportToDailyAttendance(
  * false when it skipped, true when it wrote.
  */
 export async function refreshMonthlySummary(employeeId: number, year: number, month: number): Promise<boolean> {
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1));
+  const cycle = salaryCycle(year, month, await cycleRuleForEmployee(employeeId));
+  const monthStart = cycle.start;
+  const monthEnd = cycle.endExclusive;
 
   const lock = await getAttendanceLock(employeeId, monthStart);
   if (lock) {
@@ -728,7 +754,7 @@ export async function refreshMonthlySummary(employeeId: number, year: number, mo
     },
     include: { leaveMaster: { select: { code: true } } },
   });
-  const lastDayOfMonth = new Date(Date.UTC(year, month, 0));
+  const lastDayOfMonth = cycle.end;
   for (const app of leaveApps) {
     const from = app.fromDate < monthStart ? monthStart : app.fromDate;
     const to = app.toDate > lastDayOfMonth ? lastDayOfMonth : app.toDate;
@@ -736,14 +762,13 @@ export async function refreshMonthlySummary(employeeId: number, year: number, mo
     countLeaveType(app.leaveMaster?.code ?? '', app.isHalfDay ? 0.5 : daysInThisMonth);
   }
 
-  const totalCalendarDays = daysInMonth(year, month);
   const totalAbsentDays = absentDays + halfDays * 0.5;
   // Add permission excess LOP days to the total LOP count.
   const totalLopDays = lopDays + permissionLopDays;
-  const payableDays = Math.max(0, totalCalendarDays - totalAbsentDays - totalLopDays);
+  const payableDays = Math.max(0, cycle.days - totalAbsentDays - totalLopDays);
 
   const counts = {
-    totalWorkingDays: totalCalendarDays,
+    totalWorkingDays: cycle.divisor,
     payableDays,
     presentDays,
     absentDays: totalAbsentDays,

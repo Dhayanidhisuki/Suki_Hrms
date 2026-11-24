@@ -17,6 +17,7 @@ import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { dayStatus, type DayStatusBucket } from '@/lib/attendanceDayStatus';
 import { saveBlob } from '@/lib/downloadUrl';
+import { cycleDates, cycleLabel, salaryCycle, type CycleRule } from '@/lib/salaryCycle';
 import { attendanceGridFileName, attendanceGridXlsxBlob, type AttendanceGridSheet } from '@/lib/attendanceGrid';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { empId } from '@/lib/employeeId';
@@ -77,6 +78,8 @@ interface GridResponse {
   month: number;
   /** Declared holiday dates in the month, YYYY-MM-DD. */
   holidays?: string[];
+  /** The company's salary cycle cut-off; null = calendar month. */
+  cycleRule?: CycleRule | null;
 }
 
 interface MonthRow {
@@ -148,14 +151,6 @@ const TOT_W = 60;
 const VER_W = 128;
 const totalRight = (i: number) => VER_W + (TOTAL_COLS.length - 1 - i) * TOT_W;
 
-function daysInMonth(year: number, month: number) {
-  return new Date(year, month, 0).getDate();
-}
-
-function isoDate(year: number, month: number, day: number) {
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-}
-
 /**
  * A day declared in the Holiday Master reads as Holiday (HO) unless the
  * employee actually worked it (a punch) or has approved leave / on-duty on it.
@@ -215,6 +210,11 @@ function sourceLabel(s: string | null): string | null {
   }
   return SOURCE_TOKEN_LABELS[s] ?? s;
 }
+
+/** 0 = Sunday, from YYYY-MM-DD. */
+const weekdayOf = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay();
+/** "2026-10-26" → "26 Oct". */
+const dayMonth = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]?.slice(0, 3) ?? ''}`;
 
 const noSubscribe = () => () => {};
 const localTodayIso = () => new Date().toLocaleDateString('en-CA');
@@ -294,32 +294,43 @@ export default function MonthlyAttendancePage() {
   const [pushOpen, setPushOpen] = useState(false);
   const router = useRouter();
 
-  const numDays = daysInMonth(year, month);
+  /** "Salary cycle ends on day" from Masters > Payroll Workflow Config; null = calendar month. */
+  const [cycleRule, setCycleRule] = useState<CycleRule | null>(null);
+  const cycle = useMemo(() => salaryCycle(year, month, cycleRule), [year, month, cycleRule]);
+  /** The month's dates in column order. A "day" below is a 1-based position in this list. */
+  const dates = useMemo(() => cycleDates(cycle), [cycle]);
+  const numDays = cycle.days;
   const dayList = useMemo(() => Array.from({ length: numDays }, (_, i) => i + 1), [numDays]);
+  const isoAt = useCallback((d: number) => dates[d - 1] ?? '', [dates]);
   const monthLabel = `${MONTHS[month - 1]} ${year}`;
   const monthAbbr = MONTHS[month - 1].slice(0, 3);
+  const isCalendarMonth = dates[0].endsWith('-01') && dates[numDays - 1].slice(0, 7) === dates[0].slice(0, 7);
+  const rangeLabel = cycleLabel(cycle);
 
   const today = todayIso ? { y: Number(todayIso.slice(0, 4)), m: Number(todayIso.slice(5, 7)), d: Number(todayIso.slice(8, 10)) } : null;
-  const isCurrentMonth = !!today && today.y === year && today.m === month;
-  const isFutureMonth = !!today && (year > today.y || (year === today.y && month > today.m));
+  /** Position of today in the month's columns, 0 when it is not in it. */
+  const todayPos = todayIso ? dates.indexOf(todayIso) + 1 : 0;
+  const isCurrentMonth = todayPos > 0;
+  const isFutureMonth = !!todayIso && todayIso < dates[0];
   /** Last day that has already happened in this month (0 for a future month). */
-  const elapsedDays = !today ? numDays : isFutureMonth ? 0 : isCurrentMonth ? today.d : numDays;
+  const elapsedDays = !today ? numDays : isFutureMonth ? 0 : isCurrentMonth ? todayPos : numDays;
   // Future months can be browsed (to see declared holidays and weekly offs ahead of time), up to a year out.
   const atLatestMonth = !!today && (year - today.y) * 12 + (month - today.m) >= 12;
 
   /** Display-only guess; finalise resolves each employee's real weekly off server-side. */
-  const isSunday = useCallback((d: number) => new Date(year, month - 1, d).getDay() === 0, [year, month]);
-  const isOffDay = useCallback((d: number) => isSunday(d) || holidays.has(isoDate(year, month, d)), [isSunday, holidays, year, month]);
+  const isSunday = useCallback((d: number) => weekdayOf(isoAt(d)) === 0, [isoAt]);
+  const isOffDay = useCallback((d: number) => isSunday(d) || holidays.has(isoAt(d)), [isSunday, holidays, isoAt]);
 
   const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
     const seq = ++fetchSeqRef.current;
     setLoading(true);
     try {
-      const res = await fetch(`/api/workforce/attendance/monthly?year=${year}&month=${month}`);
+      const res = await fetch(`/api/workforce/attendance/monthly?year=${year}&month=${month}&cycle=1`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json: GridResponse = await res.json();
       if (seq !== fetchSeqRef.current) return;
+      setCycleRule(json.cycleRule ?? null);
       setData(json.data);
       // Declared holidays for this month (Holiday Master + Yearly Leave Calendar).
       if (json.holidays) setHolidays((prev) => new Set([...prev, ...json.holidays!]));
@@ -375,21 +386,21 @@ export default function MonthlyAttendancePage() {
   const rows = useMemo<MonthRow[]>(() => {
     return data.map((emp) => {
       const byDay = new Map<number, DayRecord>();
-      for (const d of emp.days) byDay.set(Number(d.date.slice(8, 10)), d);
+      for (const d of emp.days) byDay.set(dates.indexOf(d.date.slice(0, 10)) + 1, d);
       const t: Totals = { present: 0, absent: 0, lop: 0, lopFuture: 0, leave: 0, mp: 0, ot: 0, noRecord: 0, workingDays: 0 };
       let lastRecordDay = 0;
       for (let d = 1; d <= numDays; d++) {
         const rec = byDay.get(d);
         // This employee's own weekly off (department setting); Sunday only when the API didn't send one.
-        const wo = emp.weeklyOffDates ? emp.weeklyOffDates.includes(isoDate(year, month, d)) : isSunday(d);
-        const working = d <= elapsedDays && !wo && !holidays.has(isoDate(year, month, d));
+        const wo = emp.weeklyOffDates ? emp.weeklyOffDates.includes(isoAt(d)) : isSunday(d);
+        const working = d <= elapsedDays && !wo && !holidays.has(isoAt(d));
         if (working) t.workingDays++;
         if (!rec) {
           if (working) t.noRecord++;
           continue;
         }
-        const b = dayBucket(rec, holidays.has(isoDate(year, month, d)));
-        const live = isCurrentMonth && d === today?.d && !!rec.inTime && !rec.outTime;
+        const b = dayBucket(rec, holidays.has(isoAt(d)));
+        const live = isCurrentMonth && d === todayPos && !!rec.inTime && !rec.outTime;
         if (b !== 'weekly-off' && b !== 'holiday') lastRecordDay = d;
         if (live || b === 'present' || b === 'overtime' || b === 'early-out' || b === 'permission') t.present += 1;
         else if (b === 'half-day') t.present += 0.5;
@@ -404,10 +415,10 @@ export default function MonthlyAttendancePage() {
       }
       let flag: string | null = null;
       if (elapsedDays > 0 && lastRecordDay === 0) flag = 'No records this month';
-      else if (lastRecordDay > 0 && lastRecordDay < elapsedDays - 7) flag = `No records since ${lastRecordDay + 1} ${monthAbbr}`;
+      else if (lastRecordDay > 0 && lastRecordDay < elapsedDays - 7) flag = `No records since ${dayMonth(isoAt(lastRecordDay + 1))}`;
       return { emp, byDay, t, flag };
     });
-  }, [data, numDays, elapsedDays, isSunday, isCurrentMonth, today?.d, monthAbbr, holidays, year, month]);
+  }, [data, numDays, elapsedDays, isSunday, isCurrentMonth, todayPos, holidays, dates, isoAt]);
 
   const baseFilteredRows = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -467,17 +478,18 @@ export default function MonthlyAttendancePage() {
     ];
     return {
       title: `Monthly Attendance — ${monthLabel}`,
-      subtitle: `Status: ${PERIOD_LABEL[monthStatus] ?? monthStatus}`,
+      subtitle: `${isCalendarMonth ? '' : `${rangeLabel} · `}Status: ${PERIOD_LABEL[monthStatus] ?? monthStatus}`,
       filters,
       year,
       month,
+      dates,
       lead: [{ header: 'Emp ID', width: 11 }, { header: 'Name', width: 24 }, { header: 'Department', width: 16 }, { header: 'Designation', width: 16 }],
       tail: [...TOTAL_COLS.map((c) => ({ header: c.label, width: c.key === 'ot' ? 8 : 7.5 })), { header: 'Verified', width: 10 }],
       rows: filteredRows.map(({ emp, byDay, t }) => ({
         lead: [empId(emp), emp.name, emp.department ?? '', emp.designation ?? ''],
         days: dayList.map((d) => {
           const rec = byDay.get(d);
-          const iso = isoDate(year, month, d);
+          const iso = isoAt(d);
           const weeklyOff = emp.weeklyOffDates ? emp.weeklyOffDates.includes(iso) : isSunday(d);
           let bucket: DayStatusBucket;
           if (rec) bucket = dayBucket(rec, holidays.has(iso));
@@ -566,7 +578,7 @@ export default function MonthlyAttendancePage() {
         return {
           empId: empId(emp),
           name: emp.name,
-          date: isoDate(year, month, i + 1),
+          date: isoAt(i + 1),
           shift: rec?.shiftMasterId ? shiftNames.get(rec.shiftMasterId) ?? null : null,
           status: rec?.status ?? '',
           inTime: rec?.inTime ? rec.inTime.slice(11, 16) : null,
@@ -587,7 +599,7 @@ export default function MonthlyAttendancePage() {
         shift: usual ? shiftNames.get(usual) ?? null : null,
         cells: dayList.map((d) => musterCodeForStatus(byDay.get(d)?.status)),
         offDays: dayList.filter((d) => {
-          const iso = isoDate(year, month, d);
+          const iso = isoAt(d);
           return holidays.has(iso) || (emp.weeklyOffDates ? emp.weeklyOffDates.includes(iso) : isSunday(d));
         }),
       };
@@ -714,7 +726,7 @@ export default function MonthlyAttendancePage() {
     dayList
       .filter((d) => {
         if (d > elapsedDays) return false;
-        const iso = isoDate(year, month, d);
+        const iso = isoAt(d);
         const holiday = holidays.has(iso);
         const rec = row.byDay.get(d);
         if (rec) {
@@ -789,7 +801,7 @@ export default function MonthlyAttendancePage() {
   const popRec = pop && popRow ? popRow.byDay.get(pop.day) : undefined;
 
   // ── Finalise pre-flight ────────────────────────────────────────────────
-  const remainingDays = isCurrentMonth && today ? Array.from({ length: numDays - today.d }, (_, i) => today.d + 1 + i).filter((d) => !isOffDay(d)).length : 0;
+  const remainingDays = isCurrentMonth ? Array.from({ length: numDays - todayPos }, (_, i) => todayPos + 1 + i).filter((d) => !isOffDay(d)).length : 0;
   const checks = [
     {
       ok: stats.mp === 0,
@@ -896,6 +908,11 @@ export default function MonthlyAttendancePage() {
               </button>
               <span className="min-w-[150px] border-x px-3 py-1.5 text-center text-sm font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                 {monthLabel}
+                {!isCalendarMonth && (
+                  <span className="block text-xs font-normal" style={{ color: 'var(--text-secondary)' }}>
+                    {rangeLabel} · {numDays} days
+                  </span>
+                )}
               </span>
               <button
                 type="button"
@@ -917,7 +934,7 @@ export default function MonthlyAttendancePage() {
             />
             <Button loading={exporting} disabled={loading || !filteredRows.length} onClick={() => void exportExcel()}>Export Excel</Button>
             {monthStatus === 'OPEN' && (
-              <Button variant="primary" disabled={busy || loading || !data.length || isFutureMonth} title={isFutureMonth ? 'A month can only be finalised once it has started' : undefined} onClick={() => { setFinaliseUpTo(isoDate(year, month, Math.max(1, elapsedDays))); setFinaliseOpen(true); }}>
+              <Button variant="primary" disabled={busy || loading || !data.length || isFutureMonth} title={isFutureMonth ? 'A month can only be finalised once it has started' : undefined} onClick={() => { setFinaliseUpTo(isoAt(Math.max(1, elapsedDays))); setFinaliseOpen(true); }}>
                 Finalise month
               </Button>
             )}
@@ -1149,7 +1166,7 @@ export default function MonthlyAttendancePage() {
                   </span>
                 </th>
                 {dayList.map((d) => {
-                  const isToday = isCurrentMonth && d === today?.d;
+                  const isToday = isCurrentMonth && d === todayPos;
                   return (
                     <th
                       key={d}
@@ -1166,9 +1183,9 @@ export default function MonthlyAttendancePage() {
                       }}
                     >
                       <b className="block text-[13px] font-medium" style={{ color: isToday ? 'var(--primary)' : isSunday(d) ? 'var(--text-muted)' : 'var(--text-primary)' }}>
-                        {d}
+                        {Number(isoAt(d).slice(8, 10))}
                       </b>
-                      {WEEKDAY_LETTER[new Date(year, month - 1, d).getDay()]}
+                      {!isCalendarMonth && (d === 1 || isoAt(d).endsWith('-01')) ? MONTHS[Number(isoAt(d).slice(5, 7)) - 1].slice(0, 3) : WEEKDAY_LETTER[weekdayOf(isoAt(d))]}
                     </th>
                   );
                 })}
@@ -1250,14 +1267,14 @@ export default function MonthlyAttendancePage() {
                       {dayList.map((d) => {
                         const rec = byDay.get(d);
                         const future = d > elapsedDays;
-                        const sunday = emp.weeklyOffDates ? emp.weeklyOffDates.includes(isoDate(year, month, d)) : isSunday(d);
+                        const sunday = emp.weeklyOffDates ? emp.weeklyOffDates.includes(isoAt(d)) : isSunday(d);
                         let bucket: DayStatusBucket;
                         let muted = false;
-                        if (rec) { bucket = dayBucket(rec, holidays.has(isoDate(year, month, d))); muted = bucket === 'holiday'; }
+                        if (rec) { bucket = dayBucket(rec, holidays.has(isoAt(d))); muted = bucket === 'holiday'; }
                         else if (sunday) { bucket = 'weekly-off'; muted = true; }
-                        else if (holidays.has(isoDate(year, month, d))) { bucket = 'holiday'; muted = true; }
+                        else if (holidays.has(isoAt(d))) { bucket = 'holiday'; muted = true; }
                         else bucket = 'none';
-                        const live = !!rec && isCurrentMonth && d === today?.d && !!rec.inTime && !rec.outTime;
+                        const live = !!rec && isCurrentMonth && d === todayPos && !!rec.inTime && !rec.outTime;
                         const v = cellVisual(bucket, muted);
                         const ot = rec ? otMinutes(rec) : 0;
                         const perm = bucket === 'permission';
@@ -1275,7 +1292,7 @@ export default function MonthlyAttendancePage() {
                                   pickingDays || e.ctrlKey || e.metaKey ? toggleDay(emp.employeeId, d) : openPop(emp.employeeId, d, e.currentTarget)
                                 }
                                 aria-pressed={daySel.has(`${emp.employeeId}|${d}`) || undefined}
-                                aria-label={`${d} ${monthAbbr}: ${live ? 'At work' : CELL[bucket].label}${ot ? `, overtime ${hm(ot)}` : ''}`}
+                                aria-label={`${dayMonth(isoAt(d))}: ${live ? 'At work' : CELL[bucket].label}${ot ? `, overtime ${hm(ot)}` : ''}`}
                                 className="relative grid h-10 w-full place-items-center text-[11px] font-semibold tracking-wide transition-[filter,box-shadow] hover:saturate-150"
                                 style={{
                                   // Own layer at 0 so a cell never paints over the pinned columns (z 2+).
@@ -1369,11 +1386,11 @@ export default function MonthlyAttendancePage() {
         >
           <h3 className="text-sm font-semibold capitalize">{popRow.emp.name.toLowerCase()}</h3>
           <p className="mb-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-            {new Date(year, month - 1, pop.day).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
+            {new Date(`${isoAt(pop.day)}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}
           </p>
-          <PopBody rec={popRec} isSunday={isSunday(pop.day)} isHoliday={holidays.has(isoDate(year, month, pop.day))} future={pop.day > elapsedDays} live={!!popRec && isCurrentMonth && pop.day === today?.d && !!popRec.inTime && !popRec.outTime} />
+          <PopBody rec={popRec} isSunday={isSunday(pop.day)} isHoliday={holidays.has(isoAt(pop.day))} future={pop.day > elapsedDays} live={!!popRec && isCurrentMonth && pop.day === todayPos && !!popRec.inTime && !popRec.outTime} />
           <Link
-            href={`/workforce/attendance/daily?date=${isoDate(year, month, pop.day)}&employeeId=${popRow.emp.employeeId}`}
+            href={`/workforce/attendance/daily?date=${isoAt(pop.day)}&employeeId=${popRow.emp.employeeId}`}
             className="inline-flex rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--bg-hover)]"
             style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
           >
@@ -1388,7 +1405,7 @@ export default function MonthlyAttendancePage() {
         <BulkStatusBar
           targets={[...daySel].map((k) => {
             const [employeeId, day] = k.split('|').map(Number);
-            return { employeeId, date: isoDate(year, month, day) };
+            return { employeeId, date: isoAt(day) };
           })}
           onApplied={() => {
             setDaySel(new Set());
@@ -1421,7 +1438,7 @@ export default function MonthlyAttendancePage() {
         getTemplateRows={uploadTemplateRows}
         fileName={`attendance-${year}-${String(month).padStart(2, '0')}`}
         onDone={fetchData}
-        muster={{ year, month, getRows: musterTemplateRows }}
+        muster={{ year, month, dates, getRows: musterTemplateRows }}
       />
 
       {selected.size > 0 && daySel.size === 0 && !locked && (
@@ -1479,8 +1496,8 @@ export default function MonthlyAttendancePage() {
               <DateInput
                 id="finalise-up-to"
                 value={finaliseUpTo}
-                min={isoDate(year, month, 1)}
-                max={isoDate(year, month, Math.max(1, elapsedDays))}
+                min={isoAt(1)}
+                max={isoAt(Math.max(1, elapsedDays))}
                 onChange={(e) => setFinaliseUpTo(e.target.value)}
               />
             </div>

@@ -15,6 +15,8 @@
  * the month bounds in the report routes are stored and compared.
  */
 
+import { cycleLabel, salaryCycle, type CycleRule } from './salaryCycle';
+
 export type PeriodMode = 'month' | 'week' | 'day';
 
 /** What the control holds. `date` is the anchor day for week/day ("YYYY-MM-DD"). */
@@ -161,11 +163,13 @@ export interface ParsedReportPeriod {
 }
 
 /**
- * Reads `period` / `from` / `to`, falling back to `year` / `month`.
+ * Reads `period` / `from` / `to`, falling back to `year` / `month`. A month
+ * covers the company's salary cycle when its cut-off day is passed
+ * (salaryCycle.ts), else the calendar month.
  * Returns `{ error }` for bad input, or `null` when neither form was sent
  * (the route keeps its existing "year and month are required" reply).
  */
-export function parseReportPeriod(sp: URLSearchParams): ParsedReportPeriod | { error: string } | null {
+export function parseReportPeriod(sp: URLSearchParams, cycleRule: CycleRule | null = null): ParsedReportPeriod | { error: string } | null {
   const from = sp.get('from');
   const to = sp.get('to');
   if (from || to) {
@@ -199,9 +203,10 @@ export function parseReportPeriod(sp: URLSearchParams): ParsedReportPeriod | { e
   const month = parseInt(sp.get('month') ?? '', 10);
   if (!Number.isInteger(year) || !Number.isInteger(month) || year < 1900 || month < 1 || month > 12) return null;
   const p = monthPeriod(year, month);
-  const r = periodRange(p);
-  const start = utcDay(r.from);
-  const end = utcDay(r.to);
+  const cycle = salaryCycle(year, month, cycleRule);
+  const r = { from: isoOf(cycle.start), to: isoOf(cycle.end) };
+  const { start, end } = cycle;
+  const calendar = periodRange(p);
   return {
     mode: 'month',
     isRange: false,
@@ -212,8 +217,8 @@ export function parseReportPeriod(sp: URLSearchParams): ParsedReportPeriod | { e
     endExclusive: new Date(end.getTime() + DAY_MS),
     from: r.from,
     to: r.to,
-    days: end.getUTCDate(),
-    label: periodLabel(p),
+    days: cycle.days,
+    label: r.from === calendar.from && r.to === calendar.to ? periodLabel(p) : `${periodLabel(p)} (${cycleLabel(cycle)})`,
   };
 }
 

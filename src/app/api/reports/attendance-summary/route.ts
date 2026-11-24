@@ -5,6 +5,8 @@
  * OT, late, early-out. Supports CSV export via ?format=csv.
  */
 
+import { salaryCycle } from '@/lib/salaryCycle';
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
@@ -173,23 +175,19 @@ export async function GET(request: NextRequest) {
     },
   });
 
-  // Period window. MonthlyAttendanceSummary.totalWorkingDays is the calendar
-  // length of the month and payableDays = calendar − absent − LOP, so for the
+  // Period window. payableDays is the cycle
+  // length − absent − LOP, so for the
   // current month every future day reads as payable. `daysElapsed` lets the
   // dashboard show payable-to-date instead: days up to and including today
   // (UTC) for the current month, the whole month for a past one, 0 for future.
-  const calendarDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const cycle = salaryCycle(year, month, await cycleRuleForCompany(scope.companyId));
+  const calendarDays = cycle.days;
   const today = new Date();
-  const curY = today.getUTCFullYear();
-  const curM = today.getUTCMonth() + 1;
-  const daysElapsed =
-    year < curY || (year === curY && month < curM) ? calendarDays
-      : year === curY && month === curM ? Math.min(calendarDays, today.getUTCDate())
-        : 0;
+  const daysElapsed = Math.min(calendarDays, Math.max(0, Math.floor((today.getTime() - cycle.start.getTime()) / 86_400_000) + 1));
 
   const payableToDateOf = (s: (typeof summaries)[number]) => {
-    const notPayable = s.totalWorkingDays - Number(s.payableDays);
-    return Math.max(0, Math.min(daysElapsed, s.totalWorkingDays) - notPayable);
+    const notPayable = Number(s.absentDays) + Number(s.lopDays);
+    return Math.max(0, daysElapsed - notPayable);
   };
 
   // ?late=afterGrace: late-in after the shift grace, summed from the days (the
@@ -199,7 +197,7 @@ export async function GET(request: NextRequest) {
   const lateDays = !afterGrace ? [] : await prisma.dailyAttendance.findMany({
     where: {
       employeeId: { in: summaries.map((s) => s.employeeId) },
-      date: { gte: new Date(Date.UTC(year, month - 1, 1)), lt: new Date(Date.UTC(year, month, 1)) },
+      date: { gte: cycle.start, lt: cycle.endExclusive },
       lateMinutes: { gt: 0 },
     },
     select: { employeeId: true, date: true, lateMinutes: true, shiftMasterId: true },
@@ -216,7 +214,7 @@ export async function GET(request: NextRequest) {
     (acc, s) => {
       acc.absentDays += Number(s.absentDays);
       acc.payableToDate += payableToDateOf(s);
-      acc.personDaysToDate += Math.min(daysElapsed, s.totalWorkingDays);
+      acc.personDaysToDate += daysElapsed;
       acc.totalWorkingDays += s.totalWorkingDays;
       acc.payableDays += Number(s.payableDays);
       acc.lopDays += Number(s.lopDays);

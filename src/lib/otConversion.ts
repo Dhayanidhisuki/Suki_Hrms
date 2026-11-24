@@ -20,6 +20,8 @@ import { upsertDailyAttendanceWithHistory } from './attendanceHistory';
 import { creditCompOff, debitCompOff } from './compOffTransactions';
 import { grantCompOff } from './leaveAccrual';
 import { employeePayrollLock } from './attendanceFreeze';
+import { cycleMonthOf } from './salaryCycle';
+import { cycleRuleForCompany } from './salaryCycleDb';
 
 export type ConversionDirection = 'COMPOFF_TO_OT' | 'OT_TO_COMPOFF';
 
@@ -59,10 +61,11 @@ async function loadConvertibleRow(employeeId: number, workedDate: Date, directio
   }
 
   // Per employee: an approved run still lets a held / not-yet-pushed employee convert.
-  const locked = await employeePayrollLock(employeeId, employee.companyId, workedDate.getUTCFullYear(), workedDate.getUTCMonth() + 1);
+  const salaryMonth = cycleMonthOf(workedDate, await cycleRuleForCompany(employee.companyId));
+  const locked = await employeePayrollLock(employeeId, employee.companyId, salaryMonth.year, salaryMonth.month);
   if (locked) {
     const state = locked === 'PROCESSED' ? 'processed' : locked === 'OK' ? 'approved' : locked.toLowerCase();
-    return { error: `Payroll for ${iso(workedDate).slice(0, 7)} is already ${state} for this employee — conversion is no longer possible` } as Fail;
+    return { error: `Payroll for ${salaryMonth.year}-${String(salaryMonth.month).padStart(2, '0')} is already ${state} for this employee — conversion is no longer possible` } as Fail;
   }
 
   const row = await prisma.dailyAttendance.findUnique({ where: { employeeId_date: { employeeId, date: workedDate } } });

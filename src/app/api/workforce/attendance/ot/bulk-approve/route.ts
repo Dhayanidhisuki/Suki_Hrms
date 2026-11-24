@@ -22,7 +22,7 @@ import { grantCompOff } from '@/lib/leaveAccrual';
 import { creditCompOff } from '@/lib/compOffTransactions';
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from '@/lib/weeklyOff';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
-import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { loadOtPlanLite, otPayLimits, isValidOtPayEdit } from '@/lib/otPayable';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { getCompanyId } from '@/lib/companyScope';
@@ -107,7 +107,7 @@ export async function POST(request: NextRequest) {
           { otApprovalStatus: step.status, otApprovalStage: step.stage, otManagerActionByUserId: userId, otManagerActionAt: new Date() },
           { userId, changedBySource: 'manual' }
         );
-        await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+        await refreshSummaryForDate(record.employeeId, record.date);
         results.push({ id: record.id, status: 'ok', message: `Forwarded to ${step.label}` });
         approved++;
         continue;
@@ -137,7 +137,7 @@ export async function POST(request: NextRequest) {
           },
           { userId, changedBySource: 'manual' }
         );
-        await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+        await refreshSummaryForDate(record.employeeId, record.date);
         results.push({ id: record.id, status: 'ok' });
         approved++;
       } else if (chainFinal || record.otApprovalStatus === 'pending_hr') {
@@ -203,7 +203,7 @@ export async function POST(request: NextRequest) {
             { userId, changedBySource: 'manual' }
           );
         }
-        await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+        await refreshSummaryForDate(record.employeeId, record.date);
         results.push({ id: record.id, status: 'ok' });
         approved++;
       } else {

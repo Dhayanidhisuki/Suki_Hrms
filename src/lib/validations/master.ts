@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod';
+import { startDateAllowed } from '../salaryCycle';
 
 // ─── Pattern A: Simple master (code + name + description) ────────────────────
 
@@ -587,8 +588,17 @@ export const payrollWorkflowConfigSchema = z.object({
   enablePostedStage: z.boolean().default(false),
   approvalStages: z.enum(['HR', 'MANAGER_HR', 'HR_FINANCE', 'MANAGER_HR_FINANCE']).default('HR'),
   cutoffDayOfMonth: optionalNumber(z.coerce.number().int().min(1).max(31)),
+  cycleFrom: z.preprocess((v) => (v === '' || v == null ? null : v), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date').nullable()),
   allowReopenAfterLock: z.boolean().default(true),
   reopenRequiresReason: z.boolean().default(true),
+}).superRefine((d, ctx) => {
+  const day = d.cutoffDayOfMonth ?? null;
+  const fail = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
+  if (day !== null && !d.cycleFrom) fail('cycleFrom', 'Choose the from date of the salary cycle');
+  else if (day === null && d.cycleFrom) fail('cutoffDayOfMonth', 'Choose the to date of the salary cycle');
+  else if (day !== null && d.cycleFrom && !startDateAllowed(day, d.cycleFrom)) {
+    fail('cycleFrom', 'The cycle can start on the 1st of a month or on the day after it ends');
+  }
 });
 
 export const payrollDisplayConfigSchema = z.object({

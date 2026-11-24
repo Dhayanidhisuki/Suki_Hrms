@@ -55,6 +55,8 @@
  * keyed-in figure.
  */
 
+import { salaryCycle } from '@/lib/salaryCycle';
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 import { prisma } from '@/lib/prisma';
 import { revisionForMonth } from '@/lib/payroll/revisionForMonth';
 import { computeEmployeeOtForMonth, type OtPlanLike, type OtIncentiveSlabLike } from '@/lib/payroll/otCalculation';
@@ -345,7 +347,7 @@ export async function computeOtIncentiveRegister(
   const lineByEmp = new Map(lines.map((l) => [l.employeeId, l]));
   const manualByEmp = new Map(manualEntries.map((m) => [m.employeeId, m]));
   const summaryByEmp = new Map(summaries.map((s) => [s.employeeId, s]));
-  const totalWorkingDaysInMonth = daysInMonth(year, month);
+  const totalWorkingDaysInMonth = salaryCycle(year, month, await cycleRuleForCompany(companyId)).divisor;
   const monthYearLabel = `${MONTH_ABBR[month]}-${String(year).slice(-2)}`;
 
   const otResults = await mapLimit(employees, 12, async (emp) => {

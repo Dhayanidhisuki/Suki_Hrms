@@ -20,6 +20,7 @@ const bodySchema = z.object({
   fileName: z.string().max(80).default('attendance-muster'),
   year: z.number().int().min(2000).max(2100),
   month: z.number().int().min(1).max(12),
+  dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).min(1).max(31).optional(),
   rows: z
     .array(
       z.object({
@@ -39,7 +40,7 @@ export async function POST(request: NextRequest) {
 
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Invalid rows' }, { status: 400 });
-  const { rows, heading, fileName, year, month } = parsed.data;
+  const { rows, heading, fileName, year, month, dates } = parsed.data;
 
   const [leaves, shifts] = await Promise.all([
     prisma.leaveMaster.findMany({ where: { isActive: true, deletedAt: null }, select: { code: true, name: true }, orderBy: { code: 'asc' } }),
@@ -49,6 +50,7 @@ export async function POST(request: NextRequest) {
   const buffer = await buildMusterSheet({
     year,
     month,
+    dates,
     heading,
     rows,
     statusCodes: MUSTER_STATUS_CODES.map((c) => ({ code: c.code, label: c.label })),

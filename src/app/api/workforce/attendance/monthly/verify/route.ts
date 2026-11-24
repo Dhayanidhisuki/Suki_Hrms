@@ -17,12 +17,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { checkDesk } from '@/lib/monthClose/server';
 
 export async function POST(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.edit');
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  const deskErr = await checkDesk(request, scope.companyId, 'verify');
+  if (deskErr) return deskErr;
 
   const body = await request.json().catch(() => null);
   const year = Number(body?.year);

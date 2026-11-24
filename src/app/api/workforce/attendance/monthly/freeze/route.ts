@@ -18,6 +18,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { checkDesk } from '@/lib/monthClose/server';
 import { calculatePayrollRun } from '@/lib/payrollCalculation';
 
 export async function POST(request: NextRequest) {
@@ -25,6 +26,8 @@ export async function POST(request: NextRequest) {
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  const deskErr = await checkDesk(request, scope.companyId, 'freeze');
+  if (deskErr) return deskErr;
 
   const body = await request.json().catch(() => null);
   const year = Number(body?.year);

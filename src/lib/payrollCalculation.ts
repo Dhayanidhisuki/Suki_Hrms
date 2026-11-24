@@ -48,16 +48,14 @@
  */
 
 import { prisma } from './prisma';
+import { salaryCycle } from './salaryCycle';
+import { cycleRuleForCompany } from './salaryCycleDb';
 import { calculateAnnualTds } from './tdsCalculation';
 import { computeLomMinutes } from './attendanceCalc';
 import { computeEmployeeOtForMonth } from './payroll/otCalculation';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from './permissionExcuse';
 import { priceLapsedLeavePay } from './lapsedLeavePay';
 import { isSalaryAdvance } from './loanLimit';
-
-function daysInMonth(year: number, month: number) {
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
-}
 
 function round(n: number) {
   return Math.round(n);
@@ -88,7 +86,9 @@ function applyRounding(amount: number, mode: string): number {
 export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmployeeIds?: number[] } = {}) {
   const run = await prisma.payrollRun.findUniqueOrThrow({ where: { id: payrollRunId } });
   const { companyId, year, month } = run;
-  const totalWorkingDays = daysInMonth(year, month);
+  // The days this run pays — Masters > Payroll Workflow Config (salaryCycle.ts).
+  const cycle = salaryCycle(year, month, await cycleRuleForCompany(companyId));
+  const totalWorkingDays = cycle.divisor;
   const now = new Date();
 
   const [employees, pfRate, esiRate, ptSlabs, tdsSlabs, otPlans, benefitRates, deductionRates, lomConfig, roundingConfig, validationConfig, otIncentiveSlabs, attendanceBonusConfig, lwfRates, healthInsuranceConfig, incentivePolicies, allowanceConfigs, statePtConfigs, licDeductionConfig, tdsRegimeConfig] = await Promise.all([
@@ -718,8 +718,8 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
     // Falls back to the old auto-deduct behavior (all late+early minutes)
     // when no LOM approval records exist for this month — preserves backward
     // compatibility for companies that haven't adopted the approval workflow.
-    const lomMonthStart = new Date(Date.UTC(year, month - 1, 1));
-    const lomMonthEnd = new Date(Date.UTC(year, month, 1));
+    const lomMonthStart = cycle.start;
+    const lomMonthEnd = cycle.endExclusive;
     const approvedLomRows = await prisma.dailyAttendance.findMany({
       where: {
         employeeId: emp.id,
@@ -946,8 +946,8 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
 
     // ── Phase 9: Incentives & Allowances ───────────────────────────────
     // Canteen deduction — sum employee contributions for this month.
-    const monthStart = new Date(Date.UTC(year, month - 1, 1));
-    const monthEnd = new Date(Date.UTC(year, month, 1));
+    const monthStart = cycle.start;
+    const monthEnd = cycle.endExclusive;
     const canteenTokens = await prisma.canteenToken.findMany({
       where: { employeeId: emp.id, date: { gte: monthStart, lt: monthEnd } },
     });
@@ -1005,8 +1005,8 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       if (policy.type === 'SHIFT_BONUS' && policy.calculationType === 'FLAT') {
         const shiftCodes = (policy.eligibleShiftCodes ?? '').split(',').map((s) => s.trim()).filter(Boolean);
         if (shiftCodes.length > 0) {
-          const dmMonthStart = new Date(Date.UTC(year, month - 1, 1));
-          const dmMonthEnd = new Date(Date.UTC(year, month, 1));
+          const dmMonthStart = cycle.start;
+          const dmMonthEnd = cycle.endExclusive;
           const matchingDays = await prisma.dailyAttendance.count({
             where: {
               employeeId: emp.id,
@@ -1035,8 +1035,8 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       } else if (cfg.eligibilityType === 'SHIFT') {
         const eligibleIds = (cfg.eligibilityValue ?? '').split(',').map((s) => parseInt(s.trim())).filter((n) => !isNaN(n));
         if (eligibleIds.length > 0) {
-          const acMonthStart = new Date(Date.UTC(year, month - 1, 1));
-          const acMonthEnd = new Date(Date.UTC(year, month, 1));
+          const acMonthStart = cycle.start;
+          const acMonthEnd = cycle.endExclusive;
           const matchingDays = await prisma.dailyAttendance.count({
             where: {
               employeeId: emp.id,
@@ -1065,8 +1065,8 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
     // nightAllowanceAmount per night-shift day worked. This reads directly
     // from the ShiftMaster config (not AllowanceConfig) so admins only need
     // to configure it once on the shift.
-    const naMonthStart = new Date(Date.UTC(year, month - 1, 1));
-    const naMonthEnd = new Date(Date.UTC(year, month, 1));
+    const naMonthStart = cycle.start;
+    const naMonthEnd = cycle.endExclusive;
     const nightShiftDays = await prisma.dailyAttendance.findMany({
       where: {
         employeeId: emp.id,

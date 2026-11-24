@@ -14,6 +14,7 @@ import { SalaryCostSection } from '@/components/dashboard/sections/payroll/Salar
 import { SalaryBiSection } from '@/components/dashboard/sections/payroll/SalaryBiSection';
 import { StatutorySection } from '@/components/dashboard/sections/payroll/StatutorySection';
 import { PendingSalarySection } from '@/components/dashboard/sections/payroll/PendingSalarySection';
+import { PerDaySalarySection } from '@/components/dashboard/sections/payroll/PerDaySalarySection';
 
 const DETAILS: DashboardDetail[] = [
   { key: 'processing', label: 'Processing Status', description: 'Every payroll run and where it is in the workflow.', Component: ProcessingStatusSection },
@@ -31,7 +32,12 @@ export default function PayrollOverviewPage() {
       exportName="payroll-overview"
       details={DETAILS}
     >
-      {(filters) => <PayrollOnePage filters={filters} />}
+      {(filters) => (
+        <div className="space-y-6">
+          <PayrollOnePage filters={filters} />
+          <PerDaySalarySection filters={filters} />
+        </div>
+      )}
     </DashboardPageShell>
   );
 }

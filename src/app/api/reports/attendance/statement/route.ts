@@ -15,6 +15,7 @@
  * for each employee — payable days, LOP, OT total, late total, etc.
  */
 
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { loadLateAfterGrace } from '@/lib/lateGrace';
@@ -34,7 +35,7 @@ export async function GET(request: NextRequest) {
   const format = searchParams.get('format');
   const employeeIdParam = searchParams.get('employeeId');
 
-  const per = parseReportPeriod(searchParams);
+  const per = parseReportPeriod(searchParams, await cycleRuleForCompany(scope.companyId));
   if (isPeriodError(per)) return NextResponse.json({ error: per.error }, { status: 400 });
   if (!per) {
     return NextResponse.json({ error: 'year and month are required' }, { status: 400 });

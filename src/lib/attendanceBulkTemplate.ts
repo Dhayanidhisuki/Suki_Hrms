@@ -308,6 +308,8 @@ const colLetter = (n: number) => {
 export async function buildMusterSheet(opts: {
   year: number;
   month: number;
+  /** The day columns as YYYY-MM-DD when they are not the calendar month's (salary cycle). */
+  dates?: string[];
   heading: string;
   rows: MusterRowIn[];
   statusCodes: { code: string; label: string }[];
@@ -315,7 +317,7 @@ export async function buildMusterSheet(opts: {
   shifts: string[];
 }): Promise<ExcelJS.Buffer> {
   const { year, month, heading, rows, statusCodes, leaves, shifts } = opts;
-  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const days = opts.dates?.length ?? new Date(Date.UTC(year, month, 0)).getUTCDate();
   const FIRST_DAY_COL = 4;
   const lastDayCol = FIRST_DAY_COL + days - 1;
   const remarksCol = lastDayCol + 1;
@@ -352,7 +354,7 @@ export async function buildMusterSheet(opts: {
   headCell(2, 3, null, true);
   const weekday = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
   for (let d = 1; d <= days; d++) {
-    const date = new Date(Date.UTC(year, month - 1, d));
+    const date = opts.dates ? new Date(`${opts.dates[d - 1]}T00:00:00.000Z`) : new Date(Date.UTC(year, month - 1, d));
     headCell(1, FIRST_DAY_COL + d - 1, date, true);
     ws.getCell(1, FIRST_DAY_COL + d - 1).numFmt = 'dd';
     headCell(2, FIRST_DAY_COL + d - 1, weekday[date.getUTCDay()], true);

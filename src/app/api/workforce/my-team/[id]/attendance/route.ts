@@ -7,6 +7,8 @@
  *   the approval workflows' first-stage gate.
  */
 
+import { salaryCycle } from '@/lib/salaryCycle';
+import { cycleRuleForEmployee } from '@/lib/salaryCycleDb';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { loadLateAfterGrace } from '@/lib/lateGrace';
@@ -40,8 +42,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (month < 1 || month > 12) {
     return NextResponse.json({ error: 'month must be 1-12' }, { status: 400 });
   }
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1));
+  // The salary month's dates — Masters > Payroll Workflow Config (salaryCycle.ts).
+  const cycle = salaryCycle(year, month, await cycleRuleForEmployee(employeeId));
+  const monthStart = cycle.start;
+  const monthEnd = cycle.endExclusive;
 
   const employee = await prisma.employee.findFirst({
     where: { id: employeeId, deletedAt: null },

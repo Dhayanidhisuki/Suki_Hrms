@@ -1,9 +1,33 @@
 'use client';
 
+import { useEffect, useMemo, useState } from 'react';
 import SingleConfigPage from '@/components/SingleConfigPage';
 import type { FieldDef } from '@/components/ui';
+import { cycleLabel, cycleOf, makeCycleRule, type CycleRule } from '@/lib/salaryCycle';
 
-const fields: FieldDef[] = [
+/**
+ * The denominator is the days of the salary cycle, which Payroll Settings >
+ * Workflow > "Salary cycle ends on day" decides — so its wording follows it.
+ */
+function daysDenominator(cycleRule: CycleRule | null): Pick<FieldDef, 'options' | 'helpText'> {
+  const today = new Date(`${new Date().toLocaleDateString('en-CA')}T00:00:00Z`);
+  const cycle = cycleOf(today, cycleRule);
+  const calendar = cycle.start.getUTCDate() === 1 && cycle.end.getUTCMonth() === cycle.start.getUTCMonth();
+  return {
+    options: [
+      { label: calendar ? 'Calendar Days (28-31)' : `Salary cycle days (${ordinal(cycle.start.getUTCDate())} to ${ordinal(cycle.end.getUTCDate())})`, value: 'CALENDAR' },
+      { label: 'Fixed 26 Days', value: 'FIXED_26' },
+    ],
+    helpText: `Denominator for daily rate calculation. Now: ${cycleLabel(cycle)}, ${cycle.divisor} days`,
+  };
+}
+
+function ordinal(n: number): string {
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th';
+  return `${n}${suffix}`;
+}
+
+const baseFields: FieldDef[] = [
   {
     name: 'calculationBasis',
     label: 'Calculation Basis',
@@ -76,6 +100,20 @@ const fields: FieldDef[] = [
 ];
 
 export default function LomConfigPage() {
+  const [cycleRule, setCycleRule] = useState<CycleRule | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/masters/payroll-workflow-config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (!cancelled && j) setCycleRule(makeCycleRule(j.cutoffDayOfMonth, j.cycleFrom)); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+  const fields = useMemo(
+    () => baseFields.map((f) => (f.name === 'payrollDaysDenominator' ? { ...f, ...daysDenominator(cycleRule) } : f)),
+    [cycleRule]
+  );
+
   return (
     <SingleConfigPage
       title="LOM Configuration"

@@ -21,7 +21,7 @@ import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManager';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
-import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from '@/lib/weeklyOff';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { refuseSelfApproval } from '@/lib/selfApproval';
@@ -143,7 +143,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       });
     });
 
-    await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+    await refreshSummaryForDate(record.employeeId, record.date);
 
     await notifyEssRequest({
       companyId: scope.companyId,

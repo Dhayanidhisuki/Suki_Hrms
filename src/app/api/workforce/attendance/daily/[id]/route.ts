@@ -14,7 +14,7 @@ import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { dailyAttendanceSchema } from '@/lib/validations/workforce';
 
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
-import { refreshMonthlySummary, resolveEmployeeShiftConfig, resolveDailyShiftWithOverride } from '@/lib/biometricConversion';
+import { refreshSummaryForDate, resolveEmployeeShiftConfig, resolveDailyShiftWithOverride } from '@/lib/biometricConversion';
 import { computeAttendanceMetrics } from '@/lib/attendanceCalc';
 import { workedDayFlags } from '@/lib/weeklyOff';
 
@@ -138,11 +138,7 @@ export async function PUT(
     { userId, changedBySource: 'manual' }
   );
 
-  await refreshMonthlySummary(
-    existing.employeeId,
-    existing.date.getUTCFullYear(),
-    existing.date.getUTCMonth() + 1
-  );
+  await refreshSummaryForDate(existing.employeeId, existing.date);
 
   const record = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId } });
   return NextResponse.json(record);

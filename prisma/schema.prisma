@@ -3460,7 +3460,8 @@ model PayrollWorkflowConfig {
   enableSubmittedStage Boolean  @default(false)
   enablePostedStage    Boolean  @default(false)
   approvalStages       String   @default("HR") @db.NVarChar(100) // HR | MANAGER_HR | HR_FINANCE | MANAGER_HR_FINANCE
-  cutoffDayOfMonth     Int? // e.g. 25 = 25th of each month
+  cutoffDayOfMonth     Int? // e.g. 25 = 25th of each month; only together with cycleFrom
+  cycleFrom            DateTime? @db.Date // first date that follows the cut-off (lib/salaryCycle.ts)
   allowReopenAfterLock Boolean  @default(true)
   reopenRequiresReason Boolean  @default(true)
   createdAt            DateTime @default(now())
@@ -10534,4 +10535,73 @@ model KpiLibraryPack {
 
   @@index([companyId])
   @@map("KpiLibraryPack")
+}
+
+// ── Month Close (2026-11-24) ────────────────────────────────────────────────
+// Masters > Payroll Settings > Month Close. The desks a company's salary month
+// moves through; src/lib/monthClose/rules.ts. No desks = nothing restricted.
+model MonthCloseConfig {
+  id                Int      @id @default(autoincrement())
+  companyId         Int      @unique
+  handOver          String   @default("COMPANY") @db.NVarChar(10) // COMPANY | UNIT
+  returnNeedsReason Boolean  @default(true)
+  allowSamePerson   Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("MonthCloseConfig")
+}
+
+model MonthCloseDesk {
+  id          Int      @id @default(autoincrement())
+  companyId   Int
+  stageOrder  Int
+  name        String   @db.NVarChar(60)
+  kind        String   @db.NVarChar(10) // SUBMIT | LOCK | SALARY | APPROVE | PAY | PUBLISH | MANUAL
+  buttonLabel String   @db.NVarChar(40)
+  roleId      Int? // who works here: a role, or one person; neither = anyone with the page's permission
+  userId      Int?
+  dueDay      Int? // 1-31
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([companyId, stageOrder])
+  @@map("MonthCloseDesk")
+}
+
+// Where one part of a month (unitKey 0 = whole company, -1 = no unit, else Unit.id) is now.
+model MonthClosePart {
+  id         Int      @id @default(autoincrement())
+  companyId  Int
+  year       Int
+  month      Int
+  unitKey    Int
+  deskId     Int?
+  stageOrder Int
+  closed     Boolean  @default(false)
+  version    Int      @default(0) // raised on every move, so two people can't move it at once
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([companyId, year, month, unitKey])
+  @@map("MonthClosePart")
+}
+
+model MonthCloseEvent {
+  id         Int      @id @default(autoincrement())
+  companyId  Int
+  year       Int
+  month      Int
+  unitKey    Int
+  action     String   @db.NVarChar(10) // FORWARD | RETURN
+  fromDesk   String   @db.NVarChar(60) // the desk's name then, kept if it is renamed
+  toDesk     String?  @db.NVarChar(60) // null = closed
+  fromDeskId Int?
+  note       String?  @db.NVarChar(1000)
+  userId     Int?
+  createdAt  DateTime @default(now())
+
+  @@index([companyId, year, month])
+  @@map("MonthCloseEvent")
 }

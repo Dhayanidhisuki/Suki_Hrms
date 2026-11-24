@@ -22,20 +22,21 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { checkDesk } from '@/lib/monthClose/server';
 import { checkMonthNotFrozen, getPayrollMonthLock, LOCKED_SUMMARY_STATUSES } from '@/lib/attendanceFreeze';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { buildWeeklyOffResolver, buildHolidayLookup } from '@/lib/weeklyOff';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
-
-function daysInMonth(year: number, month: number) {
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
-}
+import { cycleDates, salaryCycle } from '@/lib/salaryCycle';
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 
 export async function POST(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.edit');
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  const deskErr = await checkDesk(request, scope.companyId, 'finalize');
+  if (deskErr) return deskErr;
 
   const body = await request.json().catch(() => null);
   const year = Number(body?.year);
@@ -50,7 +51,7 @@ export async function POST(request: NextRequest) {
   // READY_FOR_PAYROLL (re-finalizing the latter used to silently downgrade
   // the hand-off state back to FINALIZED) or payroll already processed.
   if (employeeIdFilter) {
-    const freezeErr = await checkMonthNotFrozen(employeeIdFilter, new Date(Date.UTC(year, month - 1, 1)));
+    const freezeErr = await checkMonthNotFrozen(employeeIdFilter, salaryCycle(year, month, await cycleRuleForCompany(scope.companyId)).start);
     if (freezeErr) return freezeErr;
   }
   // Whole month: employees whose month is still locked (frozen, handed to
@@ -78,9 +79,12 @@ export async function POST(request: NextRequest) {
     for (const s of lockedSummaries) skip.add(s.employeeId);
   }
 
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1));
-  const totalCalendarDays = daysInMonth(year, month);
+  // The salary month's dates — Masters > Payroll Workflow Config (salaryCycle.ts).
+  const cycle = salaryCycle(year, month, await cycleRuleForCompany(scope.companyId));
+  const monthStart = cycle.start;
+  const monthEnd = cycle.endExclusive;
+  const firstIso = cycle.start.toISOString().slice(0, 10);
+  const lastIso = cycle.end.toISOString().slice(0, 10);
 
   // Attendance cut-off (2026-11-19): management can finalise the month up to
   // a date (e.g. today, to process salary before month end). Only days up to
@@ -88,21 +92,19 @@ export async function POST(request: NextRequest) {
   // LOP nor absent — payable, as payroll counts days in month − absent − LOP.
   // Default: today (IST) for the running month, the last day otherwise.
   const istTodayIso = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
-  const monthPrefix = `${year}-${String(month).padStart(2, '0')}`;
   const upToRaw = typeof body?.upTo === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.upTo) ? body.upTo : null;
-  if (body?.upTo != null && (!upToRaw || !upToRaw.startsWith(monthPrefix))) {
-    return NextResponse.json({ error: `"Attendance up to" must be a date in ${monthPrefix}` }, { status: 400 });
+  if (body?.upTo != null && (!upToRaw || upToRaw < firstIso || upToRaw > lastIso)) {
+    return NextResponse.json({ error: `"Attendance up to" must be a date from ${firstIso} to ${lastIso}` }, { status: 400 });
   }
-  if (monthPrefix > istTodayIso.slice(0, 7)) {
+  if (firstIso > istTodayIso) {
     return NextResponse.json({ error: 'A month can only be finalised once it has started' }, { status: 400 });
   }
-  const defaultUpTo = istTodayIso.startsWith(monthPrefix) ? istTodayIso : `${monthPrefix}-${String(totalCalendarDays).padStart(2, '0')}`;
+  const defaultUpTo = istTodayIso < lastIso ? istTodayIso : lastIso;
   const upToIso = upToRaw ?? defaultUpTo;
   if (upToIso > istTodayIso) {
     return NextResponse.json({ error: `Attendance can be finalised up to today at most (${istTodayIso})` }, { status: 400 });
   }
-  const lastDay = Number(upToIso.slice(8, 10));
-  const cutoff = new Date(Date.UTC(year, month - 1, lastDay));
+  const cutoff = new Date(`${upToIso}T00:00:00.000Z`);
 
   // Declared Holidays and the Yearly Leave Calendar both count.
   const holidayDates = await buildHolidayLookup(scope.companyId, monthStart, new Date(monthEnd.getTime() - 1));
@@ -199,9 +201,9 @@ export async function POST(request: NextRequest) {
     const joinDate = emp.jobInfos[0]?.joinDate ? new Date(emp.jobInfos[0].joinDate) : null;
     const exitDate = emp.exitInterview?.exitDate ? new Date(emp.exitInterview.exitDate) : null;
 
-    for (let day = 1; day <= lastDay; day++) {
-      const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-      const date = new Date(Date.UTC(year, month - 1, day));
+    for (const dateStr of cycleDates(cycle)) {
+      if (dateStr > upToIso) break;
+      const date = new Date(`${dateStr}T00:00:00.000Z`);
 
       // Skip dates before joining or after exit (not employed)
       if (joinDate && date < joinDate) continue;

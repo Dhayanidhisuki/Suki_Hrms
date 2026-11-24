@@ -5,14 +5,14 @@
  *   A2 — upsertDailyAttendanceWithHistory must NOT re-queue an approved OT /
  *        LOM decision when a re-sync writes the same minutes again.
  *   A1 — isProtectedFromDeviceOverwrite: which rows the device may not touch.
- *   C5 — monthsBetween walks every month of a range, not just the ends.
+ *   C5 — cyclesBetween walks every salary month of a range, not just the ends.
  *
  * The upsert takes its db client as a parameter, so a hand-rolled fake is
  * enough — no database.
  */
 import { describe, it, expect } from 'vitest';
 import { upsertDailyAttendanceWithHistory, isProtectedFromDeviceOverwrite } from '@/lib/attendanceHistory';
-import { monthsBetween } from '@/lib/attendanceFreeze';
+import { cyclesBetween } from '@/lib/salaryCycle';
 
 type Row = Record<string, unknown>;
 
@@ -170,12 +170,12 @@ describe('A1 — what the device may not overwrite', () => {
   });
 });
 
-describe('C5 — monthsBetween covers the middle of a range', () => {
+describe('C5 — cyclesBetween covers the middle of a range', () => {
   it('Jan 28 → Mar 2 = three months', () => {
-    const months = monthsBetween(new Date('2098-01-28T00:00:00Z'), new Date('2098-03-02T00:00:00Z'));
-    expect(months.map((m) => m.getUTCMonth() + 1)).toEqual([1, 2, 3]);
+    const months = cyclesBetween(new Date('2098-01-28T00:00:00Z'), new Date('2098-03-02T00:00:00Z'), null);
+    expect(months.map((c) => c.month)).toEqual([1, 2, 3]);
   });
   it('same month = one entry', () => {
-    expect(monthsBetween(new Date('2098-05-03T00:00:00Z'), new Date('2098-05-30T00:00:00Z'))).toHaveLength(1);
+    expect(cyclesBetween(new Date('2098-05-03T00:00:00Z'), new Date('2098-05-30T00:00:00Z'), null)).toHaveLength(1);
   });
 });

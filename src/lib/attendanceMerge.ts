@@ -54,6 +54,8 @@ import {
   type DailyShift,
 } from './biometricConversion';
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from './weeklyOff';
+import { cycleMonthOf } from './salaryCycle';
+import { cycleRuleForCompany } from './salaryCycleDb';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -198,11 +200,12 @@ export async function reconcileAttendanceDay(
   date: Date,
   opts: { companyId: number; userId: number | null; shiftConfig?: EmployeeShiftConfig; shiftOverride?: DailyShift }
 ): Promise<MergeOutcome> {
+  const salaryMonth = cycleMonthOf(date, await cycleRuleForCompany(opts.companyId, db));
   const [sourceDays, existing, summary, lastHistory] = await Promise.all([
     db.attendanceSourceDay.findMany({ where: { employeeId, date } }),
     db.dailyAttendance.findUnique({ where: { employeeId_date: { employeeId, date } } }),
     db.monthlyAttendanceSummary.findUnique({
-      where: { employeeId_year_month: { employeeId, year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 } },
+      where: { employeeId_year_month: { employeeId, ...salaryMonth } },
       select: { status: true },
     }),
     db.dailyAttendanceHistory.findFirst({

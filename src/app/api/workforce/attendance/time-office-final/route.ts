@@ -13,6 +13,8 @@
  * this grid to verify attendance is correct before running payroll.
  */
 
+import { salaryCycle } from '@/lib/salaryCycle';
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
@@ -32,8 +34,11 @@ export async function GET(request: NextRequest) {
   const year = parseInt(searchParams.get('year') ?? String(new Date().getUTCFullYear()));
   const month = parseInt(searchParams.get('month') ?? String(new Date().getUTCMonth() + 1));
 
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1));
+  // The salary month's dates — Masters > Payroll Workflow Config (salaryCycle.ts).
+  const cycleRule = scope.companyId ? await cycleRuleForCompany(scope.companyId) : null;
+  const cycle = salaryCycle(year, month, cycleRule);
+  const monthStart = cycle.start;
+  const monthEnd = cycle.endExclusive;
 
   // Load all employees for this company.
   const employees = await prisma.employee.findMany({

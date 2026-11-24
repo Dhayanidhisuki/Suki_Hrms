@@ -9,6 +9,8 @@
  *   from the client. year/month default to the current month.
  */
 
+import { salaryCycle } from '@/lib/salaryCycle';
+import { cycleRuleForEmployee } from '@/lib/salaryCycleDb';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { loadLateAfterGrace } from '@/lib/lateGrace';
@@ -43,6 +45,9 @@ export async function GET(request: NextRequest) {
 
   const monthStart = new Date(Date.UTC(year, month - 1, 1));
   const monthEnd = new Date(Date.UTC(year, month, 1));
+  // Attendance follows the salary cycle (Masters > Payroll Workflow Config), like its monthly summary.
+  const cycleRule = await cycleRuleForEmployee(ownEmployeeId);
+  const cycle = salaryCycle(year, month, cycleRule);
   const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const todayEnd = new Date(todayStart);
   todayEnd.setUTCDate(todayEnd.getUTCDate() + 1);
@@ -133,7 +138,7 @@ export async function GET(request: NextRequest) {
     otPendingNow,
   ] = await Promise.all([
     prisma.dailyAttendance.findMany({
-      where: { employeeId: ownEmployeeId, date: { gte: monthStart, lt: monthEnd } },
+      where: { employeeId: ownEmployeeId, date: { gte: cycle.start, lt: cycle.endExclusive } },
       select: daySelect,
       orderBy: { date: 'asc' },
     }),
@@ -313,6 +318,7 @@ export async function GET(request: NextRequest) {
         month,
         days: monthDays.map((d) => ({ ...d, lateMinutes: lateShown(own(d)), requestLabel: dayLabel.get(dKey(d.date)) ?? null })),
         summary: monthSummary,
+        cycleRule,
       },
       leaveBalances: leaveBalances.map((b) => ({
         leaveMasterId: b.leaveMasterId,

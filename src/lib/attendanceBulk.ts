@@ -27,7 +27,7 @@ import { getAttendanceLock } from '@/lib/attendanceFreeze';
 import { findLinkedLeaveDates } from '@/lib/leave/leaveDays';
 import { validateLeaveSubmission } from '@/lib/leave/submission';
 import { createApprovedLeave } from '@/lib/leave/hrLeave';
-import { refreshMonthlySummary, resolveEmployeeShiftConfig, resolveDailyShiftWithOverride } from '@/lib/biometricConversion';
+import { refreshSummariesForCalendarMonth, resolveEmployeeShiftConfig, resolveDailyShiftWithOverride } from '@/lib/biometricConversion';
 import { saveAttendanceDay } from '@/lib/attendanceSaveDay';
 
 export const BULK_STATUSES = [
@@ -393,7 +393,7 @@ export async function processAttendanceBulk(
     }
     for (const t of touched) {
       const [emp, y, m] = t.split('|').map(Number);
-      await refreshMonthlySummary(emp, y, m);
+      await refreshSummariesForCalendarMonth(emp, y, m);
     }
   }
 

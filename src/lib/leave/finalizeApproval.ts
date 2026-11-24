@@ -25,7 +25,7 @@
 import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
-import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { refreshSummariesForCalendarMonth } from '@/lib/biometricConversion';
 import { debitCompOff } from '@/lib/compOffTransactions';
 import { getAttendanceLockInRange } from '@/lib/attendanceFreeze';
 import { computeLeaveDays, describeDates, datesBetween, LEAVE_TX_OPTS, type LeavePlan } from '@/lib/leave/leaveDays';
@@ -295,7 +295,7 @@ export async function commitLeaveApproval(
 
   for (const key of touchedMonths) {
     const [y, m] = key.split('-').map(Number);
-    await refreshMonthlySummary(target.employeeId, y, m);
+    await refreshSummariesForCalendarMonth(target.employeeId, y, m);
   }
 
   if (target.leaveCode === 'COMPOFF') {

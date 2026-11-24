@@ -24,7 +24,7 @@ import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { findLinkedLeaveDates, linkedLeaveMessage } from '@/lib/leave/leaveDays';
 
-import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { refreshSummariesForCalendarMonth } from '@/lib/biometricConversion';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { getCompanyId } from '@/lib/companyScope';
 import { refuseSelfApproval } from '@/lib/selfApproval';
@@ -122,7 +122,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const months = new Set(dates.map((d) => `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}`));
     for (const key of months) {
       const [year, month] = key.split('-').map(Number);
-      await refreshMonthlySummary(record.employeeId, year, month);
+      await refreshSummariesForCalendarMonth(record.employeeId, year, month);
     }
 
     const updated = await prisma.onDutyRequest.findUnique({ where: { id: requestId } });

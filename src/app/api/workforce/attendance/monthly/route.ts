@@ -18,6 +18,8 @@ import { loadLateAfterGrace } from '@/lib/lateGrace';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { buildHolidayLookup, buildWeeklyOffResolver } from '@/lib/weeklyOff';
+import { cycleDates, salaryCycle } from '@/lib/salaryCycle';
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
@@ -37,8 +39,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'year and month (1-12) are required' }, { status: 400 });
   }
 
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1)); // exclusive
+  // cycle=1: the salary month's dates — Masters > Payroll Workflow Config
+  // (salaryCycle.ts). Without it the calendar month, for the screens that
+  // read this as one.
+  const cycleRule = searchParams.get('cycle') === '1' ? await cycleRuleForCompany(scope.companyId) : null;
+  const cycle = salaryCycle(year, month, cycleRule);
+  const monthStart = cycle.start;
+  const monthEnd = cycle.endExclusive;
 
   // Build job-info filter; jobInfos with effectiveTo == null are current.
   const jobInfoWhere: Record<string, unknown> = { effectiveTo: null };
@@ -107,8 +114,7 @@ export async function GET(request: NextRequest) {
   const holidays = Array.from(await buildHolidayLookup(scope.companyId, monthStart, new Date(monthEnd.getTime() - 1))).sort();
 
   const weeklyOff = await buildWeeklyOffResolver(scope.companyId, employees.map((e) => e.id));
-  const monthDates: string[] = [];
-  for (let d = new Date(monthStart); d < monthEnd; d = new Date(d.getTime() + 24 * 60 * 60 * 1000)) monthDates.push(d.toISOString().slice(0, 10));
+  const monthDates = cycleDates(cycle);
 
   // Late-in shown after the shift grace and approved permission (same order as LOM).
   const lateShown = await loadLateAfterGrace(scope.companyId, employees.flatMap((e) => e.dailyAttendances));
@@ -141,5 +147,5 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  return NextResponse.json({ data, year, month, holidays });
+  return NextResponse.json({ data, year, month, holidays, cycleRule });
 }

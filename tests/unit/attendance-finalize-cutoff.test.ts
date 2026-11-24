@@ -17,7 +17,8 @@ const row = (id: number, day: number, status: string, over: Partial<Row> = {}): 
 let rows: Row[] = [];
 const deleted: number[] = [];
 const history: unknown[] = [];
-const written: { day: number; status: string }[] = [];
+const written: { day: number; status: string; iso?: string }[] = [];
+let cutoff: number | null = null;
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
@@ -26,13 +27,15 @@ vi.mock('@/lib/prisma', () => ({
     dailyAttendanceHistory: { createMany: ({ data }: { data: unknown[] }) => { history.push(...data); return data; } },
     dailyAttendance: { deleteMany: ({ where }: { where: { id: { in: number[] } } }) => { deleted.push(...where.id.in); return where; } },
     $transaction: async (ops: unknown[]) => ops,
+    payrollWorkflowConfig: { findUnique: async () => ({ cutoffDayOfMonth: cutoff, cycleFrom: new Date('2025-01-26T00:00:00Z') }) },
+    monthCloseDesk: { findMany: async () => [] },
   },
 }));
 vi.mock('@/lib/rbac-employee', () => ({ checkSpecificPermission: async () => null }));
 vi.mock('@/lib/companyScope', () => ({ getCompanyId: () => ({ companyId: 1 }) }));
 vi.mock('@/lib/attendanceFreeze', () => ({ checkMonthNotFrozen: async () => null, getPayrollMonthLock: async () => null, LOCKED_SUMMARY_STATUSES: ['FROZEN', 'READY_FOR_PAYROLL'] }));
 vi.mock('@/lib/attendanceHistory', () => ({
-  upsertDailyAttendanceWithHistory: async (_db: unknown, _emp: number, date: Date, v: { status: string }) => { written.push({ day: date.getUTCDate(), status: v.status }); },
+  upsertDailyAttendanceWithHistory: async (_db: unknown, _emp: number, date: Date, v: { status: string }) => { written.push({ day: date.getUTCDate(), status: v.status, iso: date.toISOString().slice(0, 10) }); },
 }));
 vi.mock('@/lib/weeklyOff', () => ({
   buildWeeklyOffResolver: async () => ({ isWeeklyOff: (_e: number, d: Date) => d.getUTCDay() === 0 }),
@@ -47,6 +50,7 @@ const call = (body: Record<string, unknown>) =>
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-19T06:00:00Z')); // 19 Nov, 11:30 IST
+  cutoff = null;
   deleted.length = 0; history.length = 0; written.length = 0;
 });
 
@@ -89,5 +93,27 @@ describe('finalise up to a date', () => {
     const json = await (await call({ year: 2026, month: 10 })).json();
     expect(json.upTo).toBe('2026-10-31');
     expect(Math.max(...written.map((w) => w.day))).toBe(31);
+  });
+});
+
+describe('finalise a 26-25 salary cycle', () => {
+  beforeEach(() => { cutoff = 25; rows = []; });
+
+  it('November fills 26 Oct up to the date given', async () => {
+    const res = await call({ year: 2026, month: 11, upTo: '2026-11-19' });
+    expect(res.status).toBe(200);
+    expect([written[0].iso, written.at(-1)?.iso, written.length]).toEqual(['2026-10-26', '2026-11-19', 25]);
+  });
+
+  it('accepts only dates of the cycle', async () => {
+    expect((await call({ year: 2026, month: 11, upTo: '2026-10-25' })).status).toBe(400);
+    expect((await call({ year: 2026, month: 12 })).status).toBe(400); // starts 26 Nov, not yet
+  });
+
+  it('after the cycle has ended it stops at the 25th', async () => {
+    vi.setSystemTime(new Date('2026-11-28T06:00:00Z'));
+    const json = await (await call({ year: 2026, month: 11 })).json();
+    expect(json.upTo).toBe('2026-11-25');
+    expect((await call({ year: 2026, month: 12 })).status).toBe(200);
   });
 });

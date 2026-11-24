@@ -246,7 +246,8 @@ export const navigation: NavModule[] = [
             { label: "LOM Config", short: "LOM", href: "/masters/lom-config" },
             { label: "Rounding Config", short: "Rounding", href: "/masters/rounding-config" },
             { label: "Payroll Validation Config", short: "Validation", href: "/masters/payroll-validation-config" },
-            { label: "Payroll Workflow Config", short: "Workflow", href: "/masters/payroll-workflow-config" },
+            { label: "Payroll Workflow Config", short: "Salary Cycle", href: "/masters/payroll-workflow-config" },
+            { label: "Month Close Desks", short: "Month Close", href: "/masters/month-close" },
             { label: "Payroll Display Config", short: "Display", href: "/masters/payroll-display-config" },
           ] },
         ],
@@ -511,6 +512,8 @@ export const navigation: NavModule[] = [
             { label: "Monthly Attendance", href: "/workforce/attendance/monthly" },
             { label: "Time Office Final", href: "/workforce/attendance/time-office-final" },
           ] },
+          // The salary month moving between desks; the same screen as Payroll > Month Close.
+          { label: "Month Close", href: "/workforce/attendance/month-close", ready: true },
           // On-duty GPS route, km travelled and Day 360 for field staff (needs workforce.tracking.view).
           { label: "Field Tracking", href: "/workforce/attendance/field-tracking", ready: true },
           // Face photos each in-app punch selfie is compared with; HR reviews what employees send (needs workforce.face.manage).
@@ -575,6 +578,7 @@ export const navigation: NavModule[] = [
       {
         label: "Processing",
         items: [
+          { label: "Month Close", href: "/payroll/month-close", ready: true },
           { label: "Salary Processing", href: "/payroll/processing/salary", ready: true },
           { label: "Project Allocations", short: "Project Alloc", href: "/payroll/project-allocations", ready: true },
           { label: "Additions & Deductions", href: "/payroll/processing/additions-deductions", ready: true },

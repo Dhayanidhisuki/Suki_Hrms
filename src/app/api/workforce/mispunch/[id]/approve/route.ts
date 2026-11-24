@@ -36,7 +36,7 @@ import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { findLinkedLeaveDates, linkedLeaveMessage } from '@/lib/leave/leaveDays';
 
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
-import { resolveEmployeeShiftConfig, resolveDailyShiftWithOverride, deriveStatusAndMinutes, refreshMonthlySummary } from '@/lib/biometricConversion';
+import { resolveEmployeeShiftConfig, resolveDailyShiftWithOverride, deriveStatusAndMinutes, refreshSummaryForDate } from '@/lib/biometricConversion';
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from '@/lib/weeklyOff';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { refuseSelfApproval } from '@/lib/selfApproval';
@@ -153,7 +153,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       });
     });
 
-    await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+    await refreshSummaryForDate(record.employeeId, record.date);
 
     const updated = await prisma.mispunchCorrection.findUnique({ where: { id: mispunchId } });
 

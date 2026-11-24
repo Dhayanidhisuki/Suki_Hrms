@@ -49,7 +49,7 @@ const createApprovedLeave = vi.fn(async () => ({ ok: true, application: { id: 50
 vi.mock('@/lib/leave/hrLeave', () => ({ createApprovedLeave: (...a: unknown[]) => createApprovedLeave(...(a as [])) }));
 const refreshMonthlySummary = vi.fn(async () => {});
 vi.mock('@/lib/biometricConversion', () => ({
-  refreshMonthlySummary: (...a: unknown[]) => refreshMonthlySummary(...(a as [])),
+  refreshSummariesForCalendarMonth: (...a: unknown[]) => refreshMonthlySummary(...(a as [])),
   resolveEmployeeShiftConfig: vi.fn(async () => ({})),
   // General shift 09:30–18:30 (570–1110), 9 h.
   resolveDailyShiftWithOverride: vi.fn(async () => ({ shiftMasterId: 3, startMinutes: 570, endMinutes: 1110, standardMinutes: 540, graceMinutes: 10 })),

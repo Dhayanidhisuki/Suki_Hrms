@@ -10,7 +10,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { decideChainReject } from '@/lib/approvalChainEngine';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
-import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { getCompanyId } from '@/lib/companyScope';
 import { refuseSelfApproval } from '@/lib/selfApproval';
 
@@ -68,6 +68,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     },
   });
 
-  await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+  await refreshSummaryForDate(record.employeeId, record.date);
   return NextResponse.json(updated);
 }

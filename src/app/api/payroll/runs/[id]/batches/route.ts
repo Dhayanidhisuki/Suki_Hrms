@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { checkDesk } from '@/lib/monthClose/server';
 import { processIntoBatch } from '@/lib/payroll/payFlow';
 import { summariseBatch } from '@/lib/payroll/payStage';
 
@@ -42,6 +43,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  const deskErr = await checkDesk(request, scope.companyId, 'batch');
+  if (deskErr) return deskErr;
   const runId = parseInt((await params).id, 10);
   if (!Number.isInteger(runId)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 

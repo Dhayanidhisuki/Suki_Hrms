@@ -28,13 +28,12 @@ import {
   attendanceGridPdfBlob,
   attendanceGridXlsxBlob,
   cellBucket,
-  daysIn,
-  isoDay,
   monthTitle,
   musterCode,
   type AttendanceGridSheet,
   type GridDay,
 } from '@/lib/attendanceGrid';
+import { cycleDates, cycleLabel, salaryCycle, type CycleRule } from '@/lib/salaryCycle';
 
 interface EmployeeMonth {
   employeeId: number;
@@ -86,15 +85,18 @@ export default function MusterReportPage() {
   const [search, setSearch] = useState('');
   const [data, setData] = useState<EmployeeMonth[]>([]);
   const [holidays, setHolidays] = useState<Set<string>>(new Set());
+  /** "Salary cycle ends on day" from Masters > Payroll Workflow Config; null = calendar month. */
+  const [cycleRule, setCycleRule] = useState<CycleRule | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<'' | 'xlsx' | 'pdf'>('');
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/workforce/attendance/monthly?year=${year}&month=${month}`);
+      const res = await fetch(`/api/workforce/attendance/monthly?year=${year}&month=${month}&cycle=1`);
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? 'Could not load attendance');
+      setCycleRule(json.cycleRule ?? null);
       setData(json.data ?? []);
       setHolidays(new Set<string>(json.holidays ?? []));
     } catch (err) {
@@ -109,7 +111,11 @@ export default function MusterReportPage() {
     void fetchData();
   }, [fetchData]);
 
-  const n = daysIn(year, month);
+  const cycle = useMemo(() => salaryCycle(year, month, cycleRule), [year, month, cycleRule]);
+  /** The month's dates in column order; a "day" below is a 1-based position in this list. */
+  const dates = useMemo(() => cycleDates(cycle), [cycle]);
+  const n = cycle.days;
+  const isCalendarMonth = dates[0].endsWith('-01') && dates[n - 1].slice(0, 7) === dates[0].slice(0, 7);
   const dayList = useMemo(() => Array.from({ length: n }, (_, i) => i + 1), [n]);
   const today = todayParts();
   const isFuture = year > today.y || (year === today.y && month > today.m);
@@ -123,12 +129,12 @@ export default function MusterReportPage() {
   const rows = useMemo<MusterRow[]>(() => {
     return data.map((emp) => {
       const byDay = new Map<number, GridDay>();
-      for (const d of emp.days) byDay.set(Number(d.date.slice(8, 10)), d);
+      for (const d of emp.days) byDay.set(dates.indexOf(d.date.slice(0, 10)) + 1, d);
       const t = { present: 0, absent: 0, lop: 0, mp: 0, leave: 0, od: 0, wo: 0, ho: 0 };
       const codes = dayList.map((d) => {
-        const iso = isoDay(year, month, d);
+        const iso = dates[d - 1];
         const rec = byDay.get(d);
-        const weeklyOff = emp.weeklyOffDates ? emp.weeklyOffDates.includes(iso) : new Date(year, month - 1, d).getDay() === 0;
+        const weeklyOff = emp.weeklyOffDates ? emp.weeklyOffDates.includes(iso) : new Date(`${iso}T00:00:00Z`).getUTCDay() === 0;
         const code = musterCode(rec, cellBucket(rec, { holiday: holidays.has(iso), weeklyOff }));
         if (code === 'P') t.present += 1;
         else if (code === 'OD') { t.present += 1; t.od += 1; }
@@ -143,7 +149,7 @@ export default function MusterReportPage() {
       });
       return { emp, codes, t };
     });
-  }, [data, dayList, holidays, year, month]);
+  }, [data, dayList, holidays, dates]);
 
   const dir = useEmployeeDirectory();
   const filterDefs = useMemo(
@@ -169,6 +175,8 @@ export default function MusterReportPage() {
     filters: [...(search.trim() ? [{ label: 'Search', value: search.trim() }] : []), ...f.active],
     year,
     month,
+    dates,
+    subtitle: isCalendarMonth ? undefined : cycleLabel(cycle),
     lead: [{ header: '#', width: 5 }, { header: EMP_ID_LABEL, width: 11 }, { header: 'Name', width: 24 }, { header: 'Department', width: 16 }],
     tail: TOTALS.map((c) => ({ header: c.label, width: c.key === 'present' ? 8.5 : 6 })),
     rows: shown.map((r, i) => ({
@@ -214,6 +222,7 @@ export default function MusterReportPage() {
               </button>
               <span className="min-w-[150px] border-x px-3 py-1.5 text-center text-sm font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                 {label}
+                {!isCalendarMonth && <span className="block text-xs font-normal" style={{ color: 'var(--text-secondary)' }}>{cycleLabel(cycle)} · {n} days</span>}
               </span>
               <button
                 type="button"
@@ -269,10 +278,10 @@ export default function MusterReportPage() {
                 <tr>
                   <th className="border-b border-r px-3 py-2 text-left font-semibold" style={{ ...th, ...stickyEmp, zIndex: 2 }}>Employee</th>
                   {dayList.map((d) => {
-                    const wd = new Date(year, month - 1, d).getDay();
+                    const wd = new Date(`${dates[d - 1]}T00:00:00Z`).getUTCDay();
                     return (
                       <th key={d} className="border-b border-r py-1 text-center font-semibold" style={{ ...th, minWidth: DAY_W, width: DAY_W }}>
-                        <span className="block" style={{ color: 'var(--text-primary)' }}>{d}</span>
+                        <span className="block" style={{ color: 'var(--text-primary)' }}>{Number(dates[d - 1].slice(8, 10))}</span>
                         <span className="block text-[10px] font-normal" style={{ color: wd === 0 ? 'var(--color-danger)' : 'var(--text-muted)' }}>{'SMTWTFS'[wd]}</span>
                       </th>
                     );
@@ -297,7 +306,7 @@ export default function MusterReportPage() {
                       return (
                         <td
                           key={i}
-                          title={c ? `${i + 1} ${label}: ${CODE_STYLE[c]?.label ?? c}` : undefined}
+                          title={c ? `${dates[i]}: ${CODE_STYLE[c]?.label ?? c}` : undefined}
                           className="border-b border-r text-center tabular-nums"
                           style={{
                             borderColor: 'var(--border-main)',

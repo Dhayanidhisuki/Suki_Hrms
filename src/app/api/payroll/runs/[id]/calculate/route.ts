@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { checkDesk } from '@/lib/monthClose/server';
 import { checkPayrollRunEditable } from '@/lib/payrollGuard';
 import { calculatePayrollRun } from '@/lib/payrollCalculation';
 
@@ -22,6 +23,8 @@ export async function POST(
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  const deskErr = await checkDesk(request, scope.companyId, 'calculate');
+  if (deskErr) return deskErr;
   const { id } = await params;
   const runId = parseInt(id);
 

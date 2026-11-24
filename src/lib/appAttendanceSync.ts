@@ -26,7 +26,7 @@ import { biometricApiConfigured, fetchDeviceDailyAttendance, type ParsedDeviceDa
 import { buildEmployeeLookup, resolveDeviceUser } from './biometricSync';
 import { appMergeEnabled, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
 import { SYNC_CANCELLED, cancelWatcher } from './syncCancel';
-import { refreshMonthlySummary, type EmployeeShiftConfig, resolveEmployeeShiftConfig } from './biometricConversion';
+import { refreshSummariesForCalendarMonth, type EmployeeShiftConfig, resolveEmployeeShiftConfig } from './biometricConversion';
 import { isBiometricSyncEnabledForCompany, isAppSyncEnabledForCompany } from './attendanceSourceToggles';
 import type { SyncOutcome, UnmatchedDeviceUser } from './biometricSync';
 
@@ -235,7 +235,7 @@ export async function runAppSync(opts: AppSyncOptions): Promise<SyncOutcome & { 
     for (const key of touchedMonths) {
       const [emp, ym] = key.split(':');
       const [y, m] = ym.split('-').map(Number);
-      await refreshMonthlySummary(Number(emp), y, m);
+      await refreshSummariesForCalendarMonth(Number(emp), y, m);
     }
 
     const unmatchedList = Array.from(unmatched.values()).sort((a, b) => b.days - a.days);

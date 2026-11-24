@@ -106,6 +106,8 @@ export interface AttendanceGridSheet {
   filters?: ActiveFilter[];
   year: number;
   month: number;
+  /** The day columns as YYYY-MM-DD when they are not the calendar month's (salary cycle). */
+  dates?: string[];
   /** Columns before the days (Emp ID, Name …). */
   lead: GridColumn[];
   /** Columns after the days (totals). */
@@ -122,8 +124,9 @@ function legendText(codes: string[]): string {
 }
 
 function table(s: AttendanceGridSheet) {
-  const n = daysIn(s.year, s.month);
-  const dayHeads = Array.from({ length: n }, (_, i) => `${i + 1}\n${WEEKDAY[new Date(s.year, s.month - 1, i + 1).getDay()]}`);
+  const dates = s.dates ?? Array.from({ length: daysIn(s.year, s.month) }, (_, i) => isoDay(s.year, s.month, i + 1));
+  const n = dates.length;
+  const dayHeads = dates.map((iso) => `${Number(iso.slice(8, 10))}\n${WEEKDAY[new Date(`${iso}T00:00:00Z`).getUTCDay()]}`);
   const headers = [...s.lead.map((c) => c.header), ...dayHeads, ...s.tail.map((c) => c.header)];
   const rows: Cell[][] = s.rows.map((r) => [...r.lead, ...Array.from({ length: n }, (_, i) => r.days[i] || null), ...r.tail]);
   if (s.dayTotals) {

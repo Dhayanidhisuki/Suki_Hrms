@@ -17,6 +17,7 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { checkDesk } from '@/lib/monthClose/server';
 import { circulate, mailPayslips } from '@/lib/payroll/payFlow';
 
 const bodySchema = z.object({ lineIds: z.array(z.number().int().positive()).min(1).max(5000).optional() });
@@ -26,6 +27,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  const deskErr = await checkDesk(request, scope.companyId, 'circulate');
+  if (deskErr) return deskErr;
   const runId = parseInt((await params).id, 10);
   if (!Number.isInteger(runId)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 

@@ -5,6 +5,8 @@
  * payroll itself.
  */
 
+import { salaryCycle } from '@/lib/salaryCycle';
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 import { prisma } from '@/lib/prisma';
 import { revisionForMonth } from '@/lib/payroll/revisionForMonth';
 import { parseLeaveBalanceFacts, payslipFactsFor, payslipLeaveBalances } from '@/lib/payroll/payslip-facts';
@@ -136,8 +138,9 @@ export async function listPayslipSummaries(companyId: number, year: number, mont
     : [];
   const summaryByEmp = new Map(summaries.map((s) => [s.employeeId, s]));
   const monthName = `${MON[month - 1]} ${year}`;
-  const monthFirst = `${year}-${String(month).padStart(2, '0')}-01`;
-  const monthLast = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+  const cycle = salaryCycle(year, month, await cycleRuleForCompany(companyId));
+  const monthFirst = cycle.start.toISOString().slice(0, 10);
+  const monthLast = cycle.end.toISOString().slice(0, 10);
   const reasonFor = (e: (typeof employees)[number]): string => {
     if (!payrollRun) return `No payroll run for ${monthName} yet`;
     const join = e.jobInfos[0]?.joinDate;
@@ -181,8 +184,9 @@ export async function getPayslipData(companyId: number, year: number, month: num
     (await prisma.payrollRun.findFirst({ where: { companyId, year, month }, orderBy: { id: 'desc' } }));
   if (!payrollRun) return null;
   // The month the payslip is for: the salary structure and job in force then, not today's.
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59));
+  const cycle = salaryCycle(year, month, await cycleRuleForCompany(companyId));
+  const monthStart = cycle.start;
+  const monthEnd = new Date(cycle.endExclusive.getTime() - 1);
 
   const line = await prisma.payrollLine.findUnique({
     where: { payrollRunId_employeeId: { payrollRunId: payrollRun.id, employeeId } },

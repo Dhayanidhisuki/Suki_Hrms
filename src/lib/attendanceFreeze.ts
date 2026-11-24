@@ -24,6 +24,8 @@
 import { NextResponse } from 'next/server';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { prisma } from './prisma';
+import { cycleMonthOf, cyclesBetween } from './salaryCycle';
+import { cycleRuleForCompany, cycleRuleForEmployee } from './salaryCycleDb';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -117,8 +119,10 @@ export function payrollLockMessage(lock: string, year: number, month: number): s
 
 /** Why this employee's month cannot be written, or null when it is open. */
 export async function getAttendanceLock(employeeId: number, date: Date, db: Db = prisma): Promise<AttendanceLock | null> {
-  const year = date.getUTCFullYear();
-  const month = date.getUTCMonth() + 1;
+  // The salary month the date is paid in — not always its calendar month (salaryCycle.ts).
+  const employee = await db.employee.findUnique({ where: { id: employeeId }, select: { companyId: true } });
+  const cutoff = employee ? await cycleRuleForCompany(employee.companyId, db) : null;
+  const { year, month } = cycleMonthOf(date, cutoff);
   const label = periodLabel(year, month);
 
   const summary = await db.monthlyAttendanceSummary.findUnique({
@@ -137,7 +141,6 @@ export async function getAttendanceLock(employeeId: number, date: Date, db: Db =
     };
   }
 
-  const employee = await db.employee.findUnique({ where: { id: employeeId }, select: { companyId: true } });
   if (!employee) return null;
   const payrollLock = await employeePayrollLock(employeeId, employee.companyId, year, month, db);
   if (payrollLock) {
@@ -163,26 +166,15 @@ export async function checkMonthNotFrozen(employeeId: number, date: Date): Promi
   return lock ? lockResponse(lock) : null;
 }
 
-/** First-of-month UTC dates for every calendar month touched by [from, to]. */
-export function monthsBetween(from: Date, to: Date): Date[] {
-  const months: Date[] = [];
-  const cursor = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), 1));
-  const end = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), 1));
-  while (cursor <= end) {
-    months.push(new Date(cursor));
-    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
-  }
-  return months;
-}
-
 /**
- * Same guard over a date range — EVERY month between the two dates is
+ * Same guard over a date range — EVERY salary month between the two dates is
  * checked, not just the ends. A leave spanning three months used to skip the
  * middle one.
  */
 export async function getAttendanceLockInRange(employeeId: number, from: Date, to: Date, db: Db = prisma): Promise<AttendanceLock | null> {
-  for (const monthStart of monthsBetween(from, to)) {
-    const lock = await getAttendanceLock(employeeId, monthStart, db);
+  const cutoff = await cycleRuleForEmployee(employeeId, db);
+  for (const cycle of cyclesBetween(from, to, cutoff)) {
+    const lock = await getAttendanceLock(employeeId, cycle.start, db);
     if (lock) return lock;
   }
   return null;

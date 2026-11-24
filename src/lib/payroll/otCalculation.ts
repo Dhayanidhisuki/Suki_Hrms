@@ -24,6 +24,8 @@
 
 import { prisma } from '@/lib/prisma';
 import { applyMonthlyOtCap } from '@/lib/attendanceCalc';
+import { salaryCycle } from '@/lib/salaryCycle';
+import { cycleRuleForEmployee } from '@/lib/salaryCycleDb';
 
 /** Prisma Decimal, or anything Number() understands. */
 type Numeric = number | { toString(): string };
@@ -135,7 +137,7 @@ export interface ComputeEmployeeOtArgs {
   revision: OtRevisionLike;
   /** Payable-days / total-days, already clamped to [0,1] by the caller. */
   lopFactor: number;
-  /** daysInMonth(year, month) — payroll's divisor for the hourly rate. */
+  /** Days in the salary cycle — payroll's divisor for the hourly rate. */
   totalWorkingDays: number;
   otPlans: OtPlanLike[];
   otIncentiveSlabs: OtIncentiveSlabLike[];
@@ -160,8 +162,9 @@ export async function computeEmployeeOtForMonth(
   // The row query below decides whether there is anything to pay.
   if (!jobInfo) return { ...EMPTY, days: [] };
 
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1));
+  const cycle = salaryCycle(year, month, await cycleRuleForEmployee(employeeId));
+  const monthStart = cycle.start;
+  const monthEnd = cycle.endExclusive;
 
   // An employee who is not OT-eligible earns no OT — except for weekly-off /
   // holiday days they had converted from comp-off to OT with HR's approval

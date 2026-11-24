@@ -32,7 +32,7 @@ import { creditCompOff } from '@/lib/compOffTransactions';
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from '@/lib/weeklyOff';
 
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
-import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { loadOtPlanLite, otPayLimits, isValidOtPayEdit } from '@/lib/otPayable';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
@@ -80,7 +80,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       { otApprovalStatus: chainStep.status, otApprovalStage: chainStep.stage, otManagerActionByUserId: userId, otManagerActionAt: new Date() },
       { userId, changedBySource: 'manual' }
     );
-    await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+    await refreshSummaryForDate(record.employeeId, record.date);
     const updated = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId } });
     return NextResponse.json(updated);
   }
@@ -104,7 +104,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       },
       { userId, changedBySource: 'manual' }
     );
-    await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+    await refreshSummaryForDate(record.employeeId, record.date);
     const updated = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId } });
     return NextResponse.json(updated);
   }
@@ -166,7 +166,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         },
         { userId, changedBySource: 'manual' }
       );
-      await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+      await refreshSummaryForDate(record.employeeId, record.date);
       const updated = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId } });
       await notifyEssRequest({
         kind: 'OT',
@@ -204,7 +204,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       },
       { userId, changedBySource: 'manual' }
     );
-    await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+    await refreshSummaryForDate(record.employeeId, record.date);
     const updated = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId } });
     await notifyEssRequest({
       kind: 'OT',

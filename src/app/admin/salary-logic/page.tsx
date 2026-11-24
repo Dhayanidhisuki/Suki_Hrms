@@ -14,7 +14,7 @@ const LINKS = [
   { href: '/masters/rounding-config', label: 'Rounding Config', desc: 'Paise rounding for computed components and net pay.' },
   { href: '/masters/payroll-display-config', label: 'Payroll Display Config', desc: 'Which components show on the payslip and in what order.' },
   { href: '/masters/payroll-validation-config', label: 'Payroll Validation Config', desc: 'Run-gate rules (mandatory masters, blockers) checked before payroll.' },
-  { href: '/masters/payroll-workflow-config', label: 'Payroll Workflow Config', desc: 'Who approves a run and how many levels it needs.' },
+  { href: '/masters/payroll-workflow-config', label: 'Payroll Workflow Config', desc: 'The dates of the salary cycle.' },
 ];
 
 export default function SalaryLogicPage() {

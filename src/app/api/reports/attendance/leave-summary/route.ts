@@ -8,6 +8,7 @@
  * Also includes a by-leave-type summary and status breakdown.
  */
 
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
@@ -28,7 +29,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const format = searchParams.get('format');
 
-  const per = parseReportPeriod(searchParams);
+  const per = parseReportPeriod(searchParams, await cycleRuleForCompany(scope.companyId));
   if (isPeriodError(per)) return NextResponse.json({ error: per.error }, { status: 400 });
   if (!per) {
     return NextResponse.json({ error: 'year and month are required' }, { status: 400 });

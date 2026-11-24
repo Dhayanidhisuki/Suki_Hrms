@@ -6,18 +6,19 @@
  * no database.
  */
 import { describe, it, expect } from 'vitest';
-import { getAttendanceLock, getPayrollMonthLock, employeePayrollLock } from '@/lib/attendanceFreeze';
+import { getAttendanceLock, getAttendanceLockInRange, getPayrollMonthLock, employeePayrollLock } from '@/lib/attendanceFreeze';
 
 type Line = { employeeId: number; status: 'OK' | 'HOLD' | 'PROCESSED' };
 
-function fakeDb(o: { runStatus: string | null; lines?: Line[]; summary?: string | null }) {
+function fakeDb(o: { runStatus: string | null; lines?: Line[]; summary?: string | null; cutoff?: number; runMonth?: number }) {
   const lines = o.lines ?? [];
   const db = {
     monthlyAttendanceSummary: { findUnique: async () => (o.summary ? { status: o.summary } : null) },
     employee: { findUnique: async () => ({ companyId: 1 }) },
+    payrollWorkflowConfig: { findUnique: async () => ({ cutoffDayOfMonth: o.cutoff ?? null, cycleFrom: new Date('2025-01-26T00:00:00Z') }) },
     payrollRun: {
-      findFirst: async ({ where }: { where: { status: { in: string[] } } }) =>
-        o.runStatus && where.status.in.includes(o.runStatus) ? { id: 9, status: o.runStatus } : null,
+      findFirst: async ({ where }: { where: { month: number; status: { in: string[] } } }) =>
+        o.runStatus && where.status.in.includes(o.runStatus) && (!o.runMonth || o.runMonth === where.month) ? { id: 9, status: o.runStatus } : null,
     },
     payrollLine: {
       findUnique: async ({ where }: { where: { payrollRunId_employeeId: { employeeId: number } } }) =>
@@ -77,5 +78,22 @@ describe('locked / posted / draft runs', () => {
     const db = fakeDb({ runStatus: 'CALCULATED', lines });
     expect(await getAttendanceLock(1, NOV, db)).toBeNull();
     expect(await getPayrollMonthLock(1, 2026, 11, db)).toBeNull();
+  });
+});
+
+describe('salary cycle 26-25', () => {
+  const db = fakeDb({ runStatus: 'LOCKED', cutoff: 25, runMonth: 11 });
+  const on = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
+
+  it('November payroll locks 26 Oct - 25 Nov only', async () => {
+    expect(await getAttendanceLock(1, on('2026-10-25'), db)).toBeNull();
+    expect((await getAttendanceLock(1, on('2026-10-26'), db))?.month).toBe(11);
+    expect((await getAttendanceLock(1, on('2026-11-25'), db))?.month).toBe(11);
+    expect(await getAttendanceLock(1, on('2026-11-26'), db)).toBeNull();
+  });
+
+  it('a range is checked against every cycle it touches', async () => {
+    expect((await getAttendanceLockInRange(1, on('2026-10-20'), on('2026-10-28'), db))?.month).toBe(11);
+    expect(await getAttendanceLockInRange(1, on('2026-11-26'), on('2026-12-03'), db)).toBeNull();
   });
 });

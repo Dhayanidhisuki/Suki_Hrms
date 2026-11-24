@@ -54,6 +54,8 @@ const { state, fakeDb } = vi.hoisted(() => {
     // No company → no Masters > Approval Chain on OT / LOM queuing.
     employee: { findUnique: async () => null },
     oTPlan: { findFirst: async () => null },
+    // No salary cycle set: calendar months.
+    payrollWorkflowConfig: { findUnique: async () => null },
     shiftMaster: { findUnique: async () => null },
     shiftRotationPlan: { findUnique: async () => null },
     departmentWeeklyOff: { findMany: async () => [] },

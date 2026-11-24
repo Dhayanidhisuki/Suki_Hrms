@@ -35,7 +35,7 @@ import {
   resolveDailyShift,
   resolveDailyShiftWithOverride,
   resolveEmployeeShiftConfig,
-  refreshMonthlySummary,
+  refreshSummariesForCalendarMonth,
   type EmployeeShiftConfig,
   type DailyShift,
 } from './biometricConversion';
@@ -370,7 +370,7 @@ export async function runBiometricSync(opts: SyncOptions): Promise<SyncOutcome> 
     for (const key of touchedMonths) {
       const [emp, ym] = key.split(':');
       const [y, m] = ym.split('-').map(Number);
-      await refreshMonthlySummary(Number(emp), y, m);
+      await refreshSummariesForCalendarMonth(Number(emp), y, m);
     }
 
     // After the loop, never inside it: HR is told once per newly recorded

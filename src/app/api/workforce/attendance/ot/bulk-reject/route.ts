@@ -15,7 +15,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { decideChainReject } from '@/lib/approvalChainEngine';
 import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManager';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
-import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { getCompanyId } from '@/lib/companyScope';
 import { isCallersOwnEmployee, SELF_APPROVAL_MESSAGE } from '@/lib/selfApproval';
 import { safeErrorMessage } from '@/lib/safeError';
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
               : { otHrActionByUserId: userId, otHrActionAt: new Date() }),
           },
         });
-        await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+        await refreshSummaryForDate(record.employeeId, record.date);
         results.push({ id: record.id, status: 'ok' });
         rejected++;
         continue;
@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
             otManagerActionAt: new Date(),
           },
         });
-        await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+        await refreshSummaryForDate(record.employeeId, record.date);
         results.push({ id: record.id, status: 'ok' });
         rejected++;
       } else if (record.otApprovalStatus === 'pending_hr') {
@@ -129,7 +129,7 @@ export async function POST(request: NextRequest) {
             otHrActionAt: new Date(),
           },
         });
-        await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+        await refreshSummaryForDate(record.employeeId, record.date);
         results.push({ id: record.id, status: 'ok' });
         rejected++;
       } else {

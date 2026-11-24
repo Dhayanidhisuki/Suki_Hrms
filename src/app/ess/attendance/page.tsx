@@ -32,6 +32,7 @@
 
 'use client';
 
+import { cycleDates, cycleLabel, salaryCycle, type CycleRule } from '@/lib/salaryCycle';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { Button, DataTable, KPICard, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, toneColors, useToast, type BadgeTone, type Column } from '@/components/ui';
@@ -214,6 +215,8 @@ function ManagerAttendanceView() {
   const [days, setDays] = useState<DayRow[]>([]);
   const [summary, setSummary] = useState<MonthSummary | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  /** The company's salary cycle cut-off (Masters > Payroll Workflow Config); null = calendar month. */
+  const [cycleRule, setCycleRule] = useState<CycleRule | null>(null);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'timeline' | 'timecard'>('timeline');
   const toast = useToast();
@@ -233,6 +236,7 @@ function ManagerAttendanceView() {
       const json = await res.json();
       setDays(json.data ?? []);
       setSummary(json.summary);
+      setCycleRule(json.cycleRule ?? null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to load attendance');
     } finally {
@@ -250,12 +254,12 @@ function ManagerAttendanceView() {
   }, []);
 
   const byDay = useMemo(() => {
-    const map = new Map<number, DayRow>();
-    for (const d of days) map.set(new Date(d.date).getUTCDate(), d);
+    const map = new Map<string, DayRow>();
+    for (const d of days) map.set(d.date.slice(0, 10), d);
     return map;
   }, [days]);
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const isCurrentMonth = year === now.getFullYear() && month === now.getMonth() + 1;
+  const monthDates = useMemo(() => cycleDates(salaryCycle(year, month, cycleRule)), [year, month, cycleRule]);
+  const todayLocalIso = now.toLocaleDateString('en-CA');
 
   const otOf = (d: DayRow) => (d.otApprovalStatus === 'approved' ? (d.otMinutesApproved ?? 0) : d.otMinutesCalculated);
 
@@ -481,8 +485,8 @@ function ManagerAttendanceView() {
         }
       >
         <div className="scroll-thin flex gap-1 overflow-x-auto pb-1">
-          {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => (
-            <StatusDot key={day} day={day} status={byDay.get(day)?.status} today={isCurrentMonth && day === now.getDate()} />
+          {monthDates.map((iso) => (
+            <StatusDot key={iso} day={Number(iso.slice(8, 10))} status={byDay.get(iso)?.status} today={iso === todayLocalIso} />
           ))}
         </div>
       </SectionCard>
@@ -726,6 +730,8 @@ function EmployeeAttendanceView() {
   // Monthly period data
   const [days, setDays] = useState<DayRow[]>([]);
   const [monthSummary, setMonthSummary] = useState<MonthSummary | null>(null);
+  /** The company’s salary cycle cut-off (Masters > Payroll Workflow Config); null = calendar month. */
+  const [cycleRule, setCycleRule] = useState<CycleRule | null>(null);
   const [wfhRanges, setWfhRanges] = useState<WfhRow[]>([]);
   const [pendingLeave, setPendingLeave] = useState<LeaveAppRow[]>([]);
   const [permissions, setPermissions] = useState<PermissionRow[]>([]);
@@ -764,6 +770,7 @@ function EmployeeAttendanceView() {
     }
     const curJson = await curRes.json();
     setDays(curJson.data ?? []);
+    setCycleRule(curJson.cycleRule ?? null);
     setMonthSummary(curJson.summary ?? null);
 
     if (wfhRes.ok) {
@@ -908,12 +915,11 @@ function EmployeeAttendanceView() {
 
   // Sun-first calendar grid: leading blanks for the month's first weekday,
   // trailing blanks to complete the final week.
-  const firstOfMonth = new Date(Date.UTC(year, month - 1, 1));
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const leadingBlanks = firstOfMonth.getUTCDay();
+  const monthCycle = salaryCycle(year, month, cycleRule);
+  const leadingBlanks = monthCycle.start.getUTCDay();
   const cells: (Date | null)[] = [
     ...Array(leadingBlanks).fill(null),
-    ...Array.from({ length: daysInMonth }, (_, i) => new Date(Date.UTC(year, month - 1, i + 1))),
+    ...cycleDates(monthCycle).map((iso) => new Date(`${iso}T00:00:00Z`)),
   ];
   while (cells.length % 7 !== 0) cells.push(null);
 
@@ -1154,7 +1160,7 @@ function EmployeeAttendanceView() {
               </div>
               {period === 'monthly' && (
                 <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  {new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' })} – {new Date(Date.UTC(year, month, 0)).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })}
+                  {cycleLabel(monthCycle)}
                 </div>
               )}
             </div>

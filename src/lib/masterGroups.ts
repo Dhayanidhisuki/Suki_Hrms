@@ -48,6 +48,7 @@ export const MASTER_PATH_TO_GROUP: Record<string, MasterGroup> = {
   '/api/masters/permission-policy': 'statutory',
   '/api/masters/payroll-validation-config': 'statutory',
   '/api/masters/payroll-workflow-config': 'statutory',
+  '/api/masters/month-close': 'statutory',
   '/api/masters/payroll-display-config': 'statutory',
   '/api/masters/comp-off-policy': 'definition',
   '/api/masters/attendance-policy': 'definition',

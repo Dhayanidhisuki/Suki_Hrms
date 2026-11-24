@@ -1,5 +1,6 @@
 'use client';
 
+import { cycleDates, salaryCycle, type CycleRule } from '@/lib/salaryCycle';
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { ReportBarChart, ReportMultiLineChart } from '@/components/ui/ReportCharts';
@@ -84,7 +85,7 @@ interface LeaveBal {
 interface DashboardPayload {
   profile: Profile;
   today: DayRow | null;
-  month: { year: number; month: number; days: DayRow[]; summary: MonthSummary | null };
+  month: { year: number; month: number; days: DayRow[]; summary: MonthSummary | null; cycleRule?: CycleRule | null };
   leaveBalances: LeaveBal[];
   permission: {
     freeHoursPerMonth: number;
@@ -328,18 +329,18 @@ export default function EssDashboardPage() {
     return () => { cancelled = true; };
   }, []);
 
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const cycleRule = data?.month.cycleRule ?? null;
+  const monthDates = useMemo(() => cycleDates(salaryCycle(year, month, cycleRule)), [year, month, cycleRule]);
 
   const chartData = useMemo(() => {
-    const byDay = new Map<number, DayRow>();
-    for (const d of data?.month.days ?? []) byDay.set(new Date(d.date).getUTCDate(), d);
-    return Array.from({ length: daysInMonth }, (_, i) => {
-      const day = i + 1;
-      const row = byDay.get(day);
+    const byDay = new Map<string, DayRow>();
+    for (const d of data?.month.days ?? []) byDay.set(d.date.slice(0, 10), d);
+    return monthDates.map((iso) => {
+      const row = byDay.get(iso);
       const flag = flagForDay(row);
       const minutes = metric === 'worked' ? (row?.workingMinutes ?? 0) : (row?.otMinutesApproved ?? row?.otMinutesCalculated ?? 0);
       return {
-        day: `${day} ${MONTH_NAMES[month - 1].slice(0, 3)}`,
+        day: `${Number(iso.slice(8, 10))} ${MONTH_NAMES[Number(iso.slice(5, 7)) - 1].slice(0, 3)}`,
         hours: Math.round((minutes / 60) * 100) / 100,
         flag,
         status: row?.status ?? 'No record',
@@ -353,7 +354,7 @@ export default function EssDashboardPage() {
         fade: minutes === 0 ? 0.45 : 1,
       };
     });
-  }, [data, daysInMonth, month, metric]);
+  }, [data, monthDates, metric]);
 
   /** One line per attendance status across the chosen period buckets. */
   const flagSeries = useMemo(() => {
@@ -730,7 +731,7 @@ export default function EssDashboardPage() {
         open={selectedDay !== null}
         onClose={() => setSelectedDay(null)}
         size="md"
-        title={selectedDay ? `${selectedDay.day} ${MONTH_NAMES[month - 1]} ${year}` : ''}
+        title={selectedDay ? String(selectedDay.day) : ''}
         subtitle="Attendance for the day"
       >
         {selectedDay && (() => {

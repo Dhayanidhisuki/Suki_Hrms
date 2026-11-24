@@ -5,6 +5,8 @@
  *   session, never taken from the client.
  */
 
+import { salaryCycle } from '@/lib/salaryCycle';
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { loadLateAfterGrace } from '@/lib/lateGrace';
@@ -33,8 +35,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'year and month (1-12) are required' }, { status: 400 });
   }
 
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1));
+  // The salary month's dates — Masters > Payroll Workflow Config (salaryCycle.ts).
+  const cycleRule = scope.companyId ? await cycleRuleForCompany(scope.companyId) : null;
+  const cycle = salaryCycle(year, month, cycleRule);
+  const monthStart = cycle.start;
+  const monthEnd = cycle.endExclusive;
 
   const [days, summary, overlappingLeaves] = await Promise.all([
     prisma.dailyAttendance.findMany({
@@ -119,5 +124,5 @@ export async function GET(request: NextRequest) {
   const shownSummary = summary
     ? { ...summary, lateMinutesTotal: daysWithLeaveFlag.reduce((a, d) => a + (d.lateMinutes || 0), 0) }
     : summary;
-  return NextResponse.json({ data: daysWithLeaveFlag, summary: shownSummary });
+  return NextResponse.json({ cycleRule, data: daysWithLeaveFlag, summary: shownSummary });
 }

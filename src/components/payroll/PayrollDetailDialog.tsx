@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { PreviewButton, useToast } from '@/components/ui';
 import { empId } from '@/lib/employeeId';
+import { cycleDates, salaryCycle } from '@/lib/salaryCycle';
 
 interface SalaryComponent {
   id: number;
@@ -99,7 +100,7 @@ export default function PayrollDetailDialog({ runId, lineId, onClose }: PayrollD
         const line: PayrollLineDetail = await lineRes.json();
         const { year, month } = line.payrollRun;
         const [attRes, balRes] = await Promise.all([
-          fetch(`/api/workforce/attendance/monthly?year=${year}&month=${month}`),
+          fetch(`/api/workforce/attendance/monthly?year=${year}&month=${month}&cycle=1`),
           fetch(`/api/reports/leave?year=${year}&month=${month}`),
         ]);
         const attJson = await attRes.json();
@@ -114,13 +115,11 @@ export default function PayrollDetailDialog({ runId, lineId, onClose }: PayrollD
         // setting, else Sunday) — not just the rows that happen to be stored.
         const weeklyOffSet = new Set<string>(att?.weeklyOffDates ?? []);
         const dayByIso = new Map((att?.days ?? []).map((d) => [d.date.slice(0, 10), d]));
-        const numDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
         let weeklyOffDays = 0;
         let weeklyOffWorked = 0;
         let holidayDays = 0;
         let holidayWorked = 0;
-        for (let d = 1; d <= numDays; d++) {
-          const iso = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        for (const iso of cycleDates(salaryCycle(year, month, attJson.cycleRule ?? null))) {
           const rec = dayByIso.get(iso);
           const punched = !!(rec && (rec.inTime || rec.outTime));
           if (weeklyOffSet.has(iso) || rec?.status === 'WeeklyOff' || rec?.isWeeklyOffWorked) {

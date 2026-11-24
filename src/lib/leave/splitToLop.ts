@@ -17,7 +17,7 @@
 import { prisma } from '@/lib/prisma';
 import type { LeaveApplication } from '@prisma/client';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
-import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { refreshSummariesForCalendarMonth } from '@/lib/biometricConversion';
 import { getAttendanceLockInRange } from '@/lib/attendanceFreeze';
 import { LEAVE_TX_OPTS, utcMidnight } from '@/lib/leave/leaveDays';
 import { audit } from '@/lib/platform/audit/service';
@@ -138,7 +138,7 @@ export async function splitLeaveDaysToLop(
 
   for (const key of touchedMonths) {
     const [y, m] = key.split('-').map(Number);
-    await refreshMonthlySummary(app.employeeId, y, m);
+    await refreshSummariesForCalendarMonth(app.employeeId, y, m);
   }
 
   await audit({
