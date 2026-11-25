@@ -9,7 +9,7 @@ const fields: FieldDef[] = [
     label: 'Show Deduction %',
     type: 'checkbox',
     defaultValue: true,
-    helpText: 'Show each deduction as a percentage of gross on the payslip',
+    helpText: 'Print each deduction with its percentage of gross',
   },
   {
     name: 'decimalPlaces',
@@ -26,21 +26,21 @@ const fields: FieldDef[] = [
     label: 'Show Year-to-Date',
     type: 'checkbox',
     defaultValue: false,
-    helpText: 'Show year-to-date totals on the payslip',
+    helpText: 'Print the financial year so far. An uploaded payslip design needs the year-to-date placeholders',
   },
   {
     name: 'showLeaveBalance',
     label: 'Show Leave Balance',
     type: 'checkbox',
     defaultValue: false,
-    helpText: 'Show leave balance summary on the payslip',
+    helpText: 'Print leave in credit. Unticked = the leave cells stay empty',
   },
   {
     name: 'showTaxBreakdown',
     label: 'Show Tax Breakdown',
     type: 'checkbox',
     defaultValue: false,
-    helpText: 'Show TDS tax breakdown on the payslip',
+    helpText: 'Print the tax declaration and TDS. Built-in payslip layout only',
   },
 ];
 

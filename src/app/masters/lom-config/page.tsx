@@ -57,7 +57,7 @@ const baseFields: FieldDef[] = [
     type: 'select',
     required: true,
     defaultValue: 'FIXED_8',
-    helpText: 'Where to get the standard shift hours for per-minute rate',
+    helpText: 'Work hours behind the per-minute rate: always 8, or the shift of the day less its break',
     options: [
       { label: 'Fixed 8 Hours', value: 'FIXED_8' },
       { label: 'From Shift Master', value: 'SHIFT_MASTER' },
@@ -82,7 +82,7 @@ const baseFields: FieldDef[] = [
     required: true,
     min: 0,
     defaultValue: 0,
-    helpText: 'Minutes of late/early exempt before LOM starts',
+    helpText: "Late minutes exempt on a day with no shift. A shift's own grace is used when the day has one",
   },
   {
     name: 'dailyLomCap',
@@ -96,6 +96,7 @@ const baseFields: FieldDef[] = [
     label: 'Active',
     type: 'checkbox',
     defaultValue: true,
+    helpText: 'Unticked = payroll deducts no LOM',
   },
 ];
 
@@ -117,7 +118,7 @@ export default function LomConfigPage() {
   return (
     <SingleConfigPage
       title="LOM Configuration"
-      description="Loss of Minutes — converts late + early-out minutes to a salary deduction. When no row exists, payroll uses the default formula: (gross / working days / 8 / 60) × minutes."
+      description="Loss of Minutes — converts approved late + early-out minutes (Approvals > LOM) to a salary deduction. When no row exists, payroll uses the default formula: (gross / working days / 8 / 60) × minutes."
       apiPath="/api/masters/lom-config"
       fields={fields}
     />

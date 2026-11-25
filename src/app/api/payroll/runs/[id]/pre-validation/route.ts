@@ -72,7 +72,7 @@ export async function GET(
     // Load attendance summary status.
     const attendanceSummary = await prisma.monthlyAttendanceSummary.findFirst({
       where: { employeeId: line.employeeId, year: run.year, month: run.month },
-      select: { status: true },
+      select: { status: true, otMinutesTotal: true },
     });
 
     // Phase 12 — if config requires attendance frozen, also warn if not READY_FOR_PAYROLL.
@@ -93,7 +93,7 @@ export async function GET(
         totalDeductions: Number(line.pfEmployee) + Number(line.esiEmployee) + Number(line.professionalTax) + Number(line.tds) + Number(line.otherDeductionsTotal),
         netSalary: Number(line.netSalary),
         otAmount: Number(line.otAmount ?? 0),
-        otMinutes: 0, // PayrollLine doesn't store otMinutes; use 0 for validation
+        otMinutes: Number(attendanceSummary?.otMinutesTotal ?? 0),
         lopDays: line.lopDays,
         payableDays: Number(line.payableDays),
         pfEmployee: Number(line.pfEmployee),
@@ -106,6 +106,7 @@ export async function GET(
       },
       {
         allowNegativeNet: config.allowNegativeNet,
+        requireApprovalIfNegative: config.requireApprovalIfNegative,
         minNetPercentOfGross: Number(config.minNetPercentOfGross),
         maxDeductionPercent: Number(config.maxDeductionPercent),
         statutoryIncludedInLimit: config.statutoryIncludedInLimit,

@@ -27,7 +27,7 @@ const fields: FieldDef[] = [
     label: 'Require Approval if Negative',
     type: 'checkbox',
     defaultValue: true,
-    helpText: 'Require manual approval to release negative-net payroll lines',
+    helpText: 'With negative net allowed, still put the line on HOLD until HR releases it',
   },
   {
     name: 'maxDeductionPercent',
@@ -47,13 +47,74 @@ const fields: FieldDef[] = [
     defaultValue: true,
     helpText: 'Whether PF/ESI/PT/TDS count toward the max deduction limit',
   },
+  {
+    name: 'maxOtHoursPerMonth',
+    label: 'Max OT Hours per Month',
+    type: 'number',
+    min: 0,
+    step: '0.01',
+    helpText: 'More OT hours puts the employee on HOLD (blank = no limit)',
+  },
+  {
+    name: 'maxOtPercentOfGross',
+    label: 'Max OT (% of Gross)',
+    type: 'number',
+    min: 0,
+    step: '0.01',
+    helpText: 'Warning when OT pay goes above this (blank = no limit)',
+  },
+  {
+    name: 'maxLopDaysPerMonth',
+    label: 'Max LOP Days per Month',
+    type: 'number',
+    min: 0,
+    max: 31,
+    helpText: 'Warning when LOP days go above this (blank = no limit)',
+  },
+  {
+    name: 'minPayableDays',
+    label: 'Minimum Payable Days',
+    type: 'number',
+    min: 0,
+    max: 31,
+    step: '0.01',
+    helpText: 'Warning when payable days are fewer (blank = no minimum)',
+  },
+  {
+    name: 'checkGrossReconciliation',
+    label: 'Check Gross Adds Up',
+    type: 'checkbox',
+    defaultValue: false,
+    helpText: 'HOLD when the salary components do not add up to the gross',
+  },
+  {
+    name: 'checkDuplicateComponents',
+    label: 'Check Duplicate Components',
+    type: 'checkbox',
+    defaultValue: true,
+    helpText: 'HOLD when the same component is paid or deducted twice',
+  },
+  {
+    name: 'checkAttendanceFrozen',
+    label: 'Check Attendance Is Frozen',
+    type: 'checkbox',
+    defaultValue: false,
+    helpText: 'Warning when the month is not finalised or frozen',
+  },
+  {
+    name: 'warnIfZeroGross',
+    label: 'Warn on Zero Gross',
+    type: 'checkbox',
+    defaultValue: true,
+    helpText: 'Warning when gross earnings are zero',
+  },
 ];
 
 export default function PayrollValidationConfigPage() {
   return (
     <SingleConfigPage
       title="Payroll Validation Configuration"
-      description="Controls payroll validation rules — negative net salary, minimum net, and maximum deduction limits. Employees violating these rules are put on HOLD with a reason."
+      description="Controls payroll validation rules — negative net salary, minimum net, deduction, OT and LOP limits. A HOLD rule stops the employee with a reason; a warning shows in Pre-Validation only."
       apiPath="/api/masters/payroll-validation-config"
       fields={fields}
     />

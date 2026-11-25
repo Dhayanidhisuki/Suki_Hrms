@@ -1,9 +1,9 @@
 /**
  * GET  /api/masters/deduction-rates — this company's Deduction Rates
- *      catalog (paginated, versioned Pattern E rows), incl. Loss-of-Pay
- *      rows (isLop).
+ *      catalog (paginated, versioned Pattern E rows).
  * POST /api/masters/deduction-rates — create a rate; app-layer overlap
- *      validation scoped to this company + code (Q5 pattern).
+ *      validation scoped to this company + code (Q5 pattern). The code gets a
+ *      deduction Salary Component when it has none, so the payslip names it.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -11,15 +11,7 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { deductionRateSchema, validateSlabOverlap } from '@/lib/validations/master';
-
-/** Name slugified to an upper-snake code ("Canteen Deduction" → "CANTEEN_DEDUCTION"). */
-function codeFromName(name: unknown): string {
-  return String(name ?? '')
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-}
+import { deductionCodeFor, ensureDeductionComponent, firstIssue } from '@/lib/masters/deductionRate';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -61,9 +53,14 @@ export async function POST(request: NextRequest) {
   // code legitimately spans several versions here, so the clash check is the
   // effective-window overlap check below rather than a plain code-taken check.
   const incoming = await request.json().catch(() => null);
-  const code = String(incoming?.code ?? '').trim() || codeFromName(incoming?.name);
+  const code =
+    String(incoming?.code ?? '').trim() ||
+    deductionCodeFor(
+      incoming?.name,
+      await prisma.deductionRate.findMany({ where: { companyId: scope.companyId }, select: { code: true, name: true } }),
+    );
   const parsed = deductionRateSchema.safeParse(incoming ? { ...incoming, code } : incoming);
-  if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: firstIssue(parsed.error), details: parsed.error.flatten() }, { status: 400 });
 
   const existing = await prisma.deductionRate.findMany({ where: { companyId: scope.companyId, code: parsed.data.code } });
   const overlapError = validateSlabOverlap(
@@ -72,6 +69,9 @@ export async function POST(request: NextRequest) {
     parsed.data.effectiveTo ?? null
   );
   if (overlapError) return NextResponse.json({ error: overlapError }, { status: 409 });
+
+  const componentErr = await ensureDeductionComponent(scope.companyId, parsed.data.code, parsed.data.name);
+  if (componentErr) return NextResponse.json({ error: componentErr }, { status: 409 });
 
   const record = await prisma.deductionRate.create({ data: { ...parsed.data, companyId: scope.companyId } });
   return NextResponse.json(record, { status: 201 });

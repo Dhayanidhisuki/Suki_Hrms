@@ -158,6 +158,22 @@ export async function POST(request: NextRequest) {
     currentAmount: currentByComponent.get(c.salaryComponentId) ?? 0,
     revisedAmount: c.revisedAmount,
   }));
+  if (data.components.length > 0) {
+    // The earnings must make up the revised gross: payroll pays the components.
+    // Components outside gross (CTC-only, e.g. performance incentive) don't count.
+    const inGross = new Set(
+      (
+        await prisma.salaryComponent.findMany({
+          where: { id: { in: data.components.map((c) => c.salaryComponentId) }, type: 'earning', includeInGross: true, grossTier: { not: 'NON_PAYROLL' } },
+          select: { id: true },
+        })
+      ).map((c) => c.id),
+    );
+    const total = data.components.reduce((sum, c) => sum + (inGross.has(c.salaryComponentId) ? c.revisedAmount : 0), 0);
+    if (inGross.size > 0 && Math.abs(total - revisedGross) > 1) {
+      return NextResponse.json({ error: `The earnings add up to ₹${total}, the revised gross is ₹${revisedGross}. They must be equal.` }, { status: 400 });
+    }
+  }
   if (data.components.length === 0) {
     const splitRules = await prisma.grossSplitRule.findMany({
       where: { companyId: scope.companyId, isActive: true, percentOfGross: { gt: 0 } },
@@ -168,6 +184,11 @@ export async function POST(request: NextRequest) {
       currentAmount: currentByComponent.get(rule.salaryComponentId) ?? 0,
       revisedAmount: Math.round(revisedGross * (Number(rule.percentOfGross) / 100)),
     }));
+    // Rounding leaves a rupee or two: the largest takes it.
+    const gap = revisedGross - componentsToCreate.reduce((sum, c) => sum + c.revisedAmount, 0);
+    if (gap !== 0 && componentsToCreate.length > 0 && Math.abs(gap) <= componentsToCreate.length) {
+      componentsToCreate.reduce((m, c) => (c.revisedAmount > m.revisedAmount ? c : m)).revisedAmount += gap;
+    }
   }
 
   const created = await prisma.salaryRevisionRequest.create({

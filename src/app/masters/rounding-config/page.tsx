@@ -12,7 +12,7 @@ const fields: FieldDef[] = [
     defaultValue: 'NEAREST_1',
     helpText: 'How to round salary amounts',
     options: [
-      { label: 'No Rounding', value: 'NONE' },
+      { label: 'No Rounding (keep paise)', value: 'NONE' },
       { label: 'Nearest 1', value: 'NEAREST_1' },
       { label: 'Nearest 5', value: 'NEAREST_5' },
       { label: 'Nearest 10', value: 'NEAREST_10' },
@@ -25,7 +25,7 @@ const fields: FieldDef[] = [
     type: 'select',
     required: true,
     defaultValue: 'NET_ONLY',
-    helpText: 'Which amounts to round',
+    helpText: 'All Components also rounds each earning of the gross. PF, ESI, PT and TDS stay to the rupee',
     options: [
       { label: 'Net Salary Only', value: 'NET_ONLY' },
       { label: 'All Components', value: 'ALL_COMPONENTS' },

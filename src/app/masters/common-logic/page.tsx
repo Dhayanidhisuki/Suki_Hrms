@@ -7,8 +7,8 @@
  * rather than per-row modals — this is a small settings table, not a
  * repeatable master list.
  *
- * Read-only reference for now: nothing in payroll consumes these rules yet.
- * Wiring this into Salary Revision's component auto-fill is a later session.
+ * Salary Revision, offers and appointment letters split the gross by these
+ * percentages, so the active ones must add up to 100% to be saved.
  */
 
 'use client';
@@ -70,6 +70,9 @@ export default function CommonLogicPage() {
       ) / 100,
     [rows, percents, actives]
   );
+
+  // All blank is allowed: a company that does not use the split.
+  const balanced = totalPercent === 100 || totalPercent === 0;
 
   const handleSave = async () => {
     setSaving(true);
@@ -174,11 +177,11 @@ export default function CommonLogicPage() {
                     <span
                       className="rounded-full px-2.5 py-1 text-xs font-medium"
                       style={{
-                        backgroundColor: totalPercent === 100 ? 'var(--color-success-bg)' : 'var(--color-warning-bg)',
-                        color: totalPercent === 100 ? 'var(--color-success)' : 'var(--color-warning)',
+                        backgroundColor: balanced ? 'var(--color-success-bg)' : 'var(--color-warning-bg)',
+                        color: balanced ? 'var(--color-success)' : 'var(--color-warning)',
                       }}
                     >
-                      {totalPercent}% {totalPercent === 100 ? '' : '(active components should usually add up to 100%)'}
+                      {totalPercent}% {balanced ? '' : '(active components must add up to 100% to save)'}
                     </span>
                   </td>
                 </tr>
@@ -188,7 +191,7 @@ export default function CommonLogicPage() {
           <div className="flex justify-end border-t p-4" style={{ borderColor: 'var(--border-main)' }}>
             <button
               onClick={handleSave}
-              disabled={saving}
+              disabled={saving || !balanced}
               className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-50"
               style={{ backgroundColor: 'var(--primary)' }}
             >

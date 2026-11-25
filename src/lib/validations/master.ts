@@ -5,6 +5,7 @@
 
 import { z } from 'zod';
 import { startDateAllowed } from '../salaryCycle';
+import { columnMappingProblem } from '../payroll/bankFileFormat';
 
 // ─── Pattern A: Simple master (code + name + description) ────────────────────
 
@@ -357,14 +358,14 @@ export const utilitySettingsSchema = z.object({
 
 // Deduction Rates (KUN BRD review, 2026-09-10, item 15). Company-scoped
 // (companyId comes from the session, not the body, same convention as
-// every other company-scoped write). `isLop` flags a Loss-of-Pay row.
+// every other company-scoped write). `isLop` is no longer offered: salary is
+// already cut for LOP days, so payroll skips rows that still carry it.
 export const deductionRateSchema = z
   .object({
     code: z.string().min(1).max(20),
     name: z.string().min(1).max(100),
     deductionType: z.enum(['PERCENT', 'FLAT']),
     rateValue: z.coerce.number().nonnegative(),
-    isLop: z.boolean().default(false),
     effectiveFrom: z.coerce.date(),
     effectiveTo: z.coerce.date().optional().nullable(),
     isActive: z.boolean().default(true),
@@ -580,6 +581,14 @@ export const payrollValidationConfigSchema = z.object({
   requireApprovalIfNegative: z.boolean().default(true),
   maxDeductionPercent: z.coerce.number().min(0).max(100).default(100),
   statutoryIncludedInLimit: z.boolean().default(true),
+  maxOtHoursPerMonth: optionalNumber(z.coerce.number().min(0).max(744)),
+  maxOtPercentOfGross: optionalNumber(z.coerce.number().min(0).max(999)),
+  maxLopDaysPerMonth: optionalNumber(z.coerce.number().int().min(0).max(31)),
+  minPayableDays: optionalNumber(z.coerce.number().min(0).max(31)),
+  checkGrossReconciliation: z.boolean().optional(),
+  checkAttendanceFrozen: z.boolean().optional(),
+  checkDuplicateComponents: z.boolean().optional(),
+  warnIfZeroGross: z.boolean().optional(),
 });
 
 export const payrollWorkflowConfigSchema = z.object({
@@ -737,7 +746,10 @@ export const bankFileTemplateSchema = z.object({
   bankName: z.string().min(1).max(100),
   fileFormat: z.enum(['CSV', 'XLSX', 'TXT', 'FIXED_WIDTH']).default('CSV'),
   delimiter: z.string().max(5).default(','),
-  columnMapping: z.string().min(1).max(2000),
+  columnMapping: z.string().min(1).max(2000).superRefine((text, ctx) => {
+    const problem = columnMappingProblem(text);
+    if (problem) ctx.addIssue({ code: 'custom', message: problem });
+  }),
   headerRow: z.boolean().default(true),
   footerRow: z.boolean().default(false),
   footerTemplate: z.string().max(500).optional().nullable(),

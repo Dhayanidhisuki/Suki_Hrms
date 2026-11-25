@@ -33,6 +33,8 @@ export interface PayrollLineContext {
   otherDeductions: number;
   attendanceStatus: string | null;
   componentCodes: string[];
+  /** Sum of the gross components' rows — checked against grossEarnings when given. */
+  componentEarnings?: number;
 }
 
 /**
@@ -43,6 +45,8 @@ export function validatePayrollLine(
   ctx: PayrollLineContext,
   config: {
     allowNegativeNet: boolean;
+    /** Negative net is allowed, but the line waits for HR to release it. */
+    requireApprovalIfNegative?: boolean;
     minNetPercentOfGross: number;
     maxDeductionPercent: number;
     statutoryIncludedInLimit: boolean;
@@ -64,6 +68,14 @@ export function validatePayrollLine(
       code: 'NEG_NET',
       severity: 'ERROR',
       message: `Net salary is negative (${ctx.netSalary.toFixed(2)})`,
+    });
+  }
+
+  if (ctx.netSalary < 0 && config.allowNegativeNet && config.requireApprovalIfNegative) {
+    results.push({
+      code: 'NEG_NET_APPROVAL',
+      severity: 'ERROR',
+      message: `Net salary is negative (${ctx.netSalary.toFixed(2)}) and needs approval`,
     });
   }
 
@@ -119,12 +131,13 @@ export function validatePayrollLine(
     }
   }
 
-  // 6. Gross reconciliation — sum of components should equal gross
-  // (This is checked at the component level, not here — placeholder)
-  if (config.checkGrossReconciliation) {
-    // This validation requires comparing component sums to grossEarnings.
-    // The payroll engine already ensures this; we flag only if there's a
-    // discrepancy detected externally.
+  // 6. Gross reconciliation — the components should add up to the gross
+  if (config.checkGrossReconciliation && ctx.componentEarnings !== undefined && Math.abs(ctx.componentEarnings - ctx.grossEarnings) > 0.01) {
+    results.push({
+      code: 'GROSS_MISMATCH',
+      severity: 'ERROR',
+      message: `Salary components add up to ${ctx.componentEarnings.toFixed(2)}, gross is ${ctx.grossEarnings.toFixed(2)}`,
+    });
   }
 
   // 7. LOP days exceed monthly cap
@@ -138,7 +151,7 @@ export function validatePayrollLine(
 
   // 8. Attendance not frozen
   if (config.checkAttendanceFrozen && ctx.attendanceStatus &&
-      ctx.attendanceStatus !== 'FINALIZED' && ctx.attendanceStatus !== 'FROZEN') {
+      ctx.attendanceStatus !== 'FINALIZED' && ctx.attendanceStatus !== 'FROZEN' && ctx.attendanceStatus !== 'READY_FOR_PAYROLL') {
     results.push({
       code: 'ATTN_NOT_FROZEN',
       severity: 'WARNING',

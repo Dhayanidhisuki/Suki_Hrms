@@ -3,6 +3,7 @@
 import SlabPage from '@/components/SlabPage';
 import type { Column, FieldDef } from '@/components/ui';
 import { codeField } from '@/components/ui/codeField';
+import { BANK_FIELDS } from '@/lib/payroll/bankFileFormat';
 
 const baseFields: FieldDef[] = [
   { name: 'name', label: 'Template Name', type: 'text', required: true, placeholder: 'e.g. HDFC RTGS Format' },
@@ -13,11 +14,11 @@ const baseFields: FieldDef[] = [
     { label: 'TXT', value: 'TXT' },
     { label: 'Fixed Width', value: 'FIXED_WIDTH' },
   ] },
-  { name: 'delimiter', label: 'Delimiter', type: 'text', defaultValue: ',', helpText: 'Column separator (for CSV/TXT)' },
-  { name: 'columnMapping', label: 'Column Mapping (JSON)', type: 'textarea', required: true, placeholder: '[{"field":"employeeCode","label":"Emp ID"},{"field":"netSalary","label":"Amount"}]', helpText: 'JSON array of column definitions' },
+  { name: 'delimiter', label: 'Delimiter', type: 'text', defaultValue: ',', helpText: 'Column separator for CSV / TXT. Not used for XLSX and Fixed Width' },
+  { name: 'columnMapping', label: 'Column Mapping (JSON)', type: 'textarea', required: true, placeholder: '[{"field":"employeeName","label":"Name"},{"field":"accountNumber","label":"Account No"},{"field":"ifscCode","label":"IFSC"},{"field":"netSalary","label":"Amount"}]', helpText: `One entry per column. Fields: ${Object.entries(BANK_FIELDS).map(([k, v]) => `${k} (${v})`).join(', ')}. Add "value" for a fixed text, and "width" / "pad" for Fixed Width.` },
   { name: 'headerRow', label: 'Include Header Row', type: 'checkbox', defaultValue: true },
   { name: 'footerRow', label: 'Include Footer Row', type: 'checkbox', defaultValue: false },
-  { name: 'footerTemplate', label: 'Footer Template', type: 'textarea', helpText: 'Footer row template (e.g. total count and amount)' },
+  { name: 'footerTemplate', label: 'Footer Template', type: 'textarea', helpText: 'Last line of the file, e.g. TOTAL|{count}|{total}' },
   { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
 ];
 

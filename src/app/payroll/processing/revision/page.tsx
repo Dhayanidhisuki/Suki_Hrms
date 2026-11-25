@@ -31,8 +31,11 @@ interface ComponentOption {
 interface CurrentSalaryComponent {
   salaryComponentId: number;
   amount: string;
-  salaryComponent: { name: string; code: string; type: string };
+  salaryComponent: { name: string; code: string; type: string; grossTier?: string; includeInGross?: boolean };
 }
+/** An earning that makes up the gross (CTC-only ones are paid outside it). */
+const inGross = (c: CurrentSalaryComponent) =>
+  c.salaryComponent.type === 'earning' && c.salaryComponent.includeInGross !== false && c.salaryComponent.grossTier !== 'NON_PAYROLL';
 interface CurrentSalary {
   grossSalary: string;
   components: CurrentSalaryComponent[];
@@ -83,6 +86,7 @@ function todayIso() {
 interface ComponentRow {
   salaryComponentId: number;
   name: string;
+  isEarning: boolean;
   currentAmount: number;
   revisedAmount: number;
   /** Set when this row's revisedAmount tracks the company's Gross % Split
@@ -93,6 +97,7 @@ interface ComponentRow {
 
 interface GrossSplitRuleRow {
   salaryComponentId: number;
+  name: string;
   percentOfGross: string | null;
   isActive: boolean;
 }
@@ -126,6 +131,7 @@ function AddRevisionModal({
   // amount tracks that fixed % of the revised Gross instead of being
   // scaled proportionally from the current amount.
   const [splitPercents, setSplitPercents] = useState<Record<number, number>>({});
+  const [splitNames, setSplitNames] = useState<Record<number, string>>({});
 
   useEffect(() => {
     if (!isOpen) return;
@@ -147,6 +153,7 @@ function AddRevisionModal({
           if (r.isActive && Number(r.percentOfGross) > 0) map[r.salaryComponentId] = Number(r.percentOfGross);
         }
         setSplitPercents(map);
+        setSplitNames(Object.fromEntries(json.data.map((r) => [r.salaryComponentId, r.name])));
       })
       .catch(() => setSplitPercents({}));
   }, [isOpen]);
@@ -206,25 +213,28 @@ function AddRevisionModal({
     }
     const overallRatio = currentGross > 0 ? revisedGross / currentGross : 1;
 
-    const percentComponentsSum = current.components.reduce((sum, c) => {
-      const p = splitPercents[c.salaryComponentId];
+    const nonPercentEarningCurrentSum = current.components.reduce(
+      (sum, c) => (inGross(c) && splitPercents[c.salaryComponentId] == null ? sum + Number(c.amount) : sum),
+      0,
+    );
+    // A split component the employee does not have yet (e.g. DA 10%) is added when
+    // they have no other earning to take its share — leaving it out lost that part
+    // of the gross. With other earnings, those take what is left over, as before.
+    const has = new Set(current.components.map((c) => c.salaryComponentId));
+    const added = nonPercentEarningCurrentSum > 0 ? [] : Object.keys(splitPercents).map(Number).filter((id) => !has.has(id));
+    const percentComponentsSum = [...current.components.map((c) => c.salaryComponentId), ...added].reduce((sum, id) => {
+      const p = splitPercents[id];
       return p != null ? sum + round(revisedGross * (p / 100)) : sum;
-    }, 0);
-    const nonPercentEarningCurrentSum = current.components.reduce((sum, c) => {
-      const isEarning = c.salaryComponent.type === 'earning';
-      const hasPercent = splitPercents[c.salaryComponentId] != null;
-      return isEarning && !hasPercent ? sum + Number(c.amount) : sum;
     }, 0);
     const remainder = revisedGross - percentComponentsSum;
     const nonPercentEarningRatio = nonPercentEarningCurrentSum > 0 ? remainder / nonPercentEarningCurrentSum : 0;
 
-    setComponentRows(
-      current.components.map((c) => {
+    const rows: ComponentRow[] = current.components.map((c) => {
         const percent = splitPercents[c.salaryComponentId];
         let revisedAmount: number;
         if (percent != null) {
           revisedAmount = round(revisedGross * (percent / 100));
-        } else if (c.salaryComponent.type === 'earning') {
+        } else if (inGross(c)) {
           revisedAmount = round(Number(c.amount) * nonPercentEarningRatio);
         } else {
           revisedAmount = round(Number(c.amount) * overallRatio);
@@ -232,14 +242,35 @@ function AddRevisionModal({
         return {
           salaryComponentId: c.salaryComponentId,
           name: `${c.salaryComponent.name} (${c.salaryComponent.type})`,
+          isEarning: inGross(c),
           currentAmount: Number(c.amount),
           revisedAmount,
           splitPercent: percent,
         };
-      })
-    );
+      });
+    for (const id of added) {
+      rows.push({
+        salaryComponentId: id,
+        name: `${splitNames[id] ?? 'Component'} (earning, new)`,
+        isEarning: true,
+        currentAmount: 0,
+        revisedAmount: round(revisedGross * (splitPercents[id] / 100)),
+        splitPercent: splitPercents[id],
+      });
+    }
+    // Rounding leaves a rupee or two: the largest earning takes it.
+    const gap = revisedGross - rows.reduce((sum, x) => sum + (x.isEarning ? x.revisedAmount : 0), 0);
+    if (gap !== 0 && Math.abs(gap) <= rows.length) {
+      const largest = rows.filter((x) => x.isEarning).sort((a, b) => b.revisedAmount - a.revisedAmount)[0];
+      if (largest) largest.revisedAmount = Math.round((largest.revisedAmount + gap) * 100) / 100;
+    }
+    setComponentRows(rows);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, revisedGross, splitPercents]);
+  }, [current, revisedGross, splitPercents, splitNames]);
+
+  const earningsTotal = Math.round(componentRows.reduce((sum, c) => sum + (c.isEarning ? c.revisedAmount : 0), 0) * 100) / 100;
+  const totalGap = Math.round((revisedGross - earningsTotal) * 100) / 100;
+  const addsUp = componentRows.length === 0 || totalGap === 0;
 
   const submit = async (asSubmit: boolean) => {
     if (!employeeId) {
@@ -290,10 +321,10 @@ function AddRevisionModal({
       footer={
         <div className="flex w-full justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
-          <Button disabled={submitting || !current} onClick={() => submit(false)}>
+          <Button disabled={submitting || !current || !addsUp} onClick={() => submit(false)}>
             Save Draft
           </Button>
-          <Button variant="primary" loading={submitting} disabled={submitting || !current} onClick={() => submit(true)}>
+          <Button variant="primary" loading={submitting} disabled={submitting || !current || !addsUp} onClick={() => submit(true)}>
             Submit for Approval
           </Button>
         </div>
@@ -400,7 +431,7 @@ function AddRevisionModal({
                 <h3 className="mb-1 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>Salary Components</h3>
                 {Object.keys(splitPercents).length > 0 && (
                   <p className="mb-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    Components marked <StatusBadge tone="accent">%</StatusBadge> are auto-filled from Masters &gt; Common Logic&apos;s Gross % Split; the remaining earning components split whatever of the revised Gross is left over, proportional to their current amounts, so the row totals always add back up to Revised Gross. Any value is still editable.
+                    Components marked <StatusBadge tone="accent">%</StatusBadge> are auto-filled from Masters &gt; Common Logic&apos;s Gross % Split; the remaining earning components split whatever of the revised Gross is left over, proportional to their current amounts, so the earnings add up to Revised Gross. Any value is still editable.
                   </p>
                 )}
                 <div className="rounded-lg border overflow-hidden" style={{ borderColor: 'var(--border-main)' }}>
@@ -441,8 +472,22 @@ function AddRevisionModal({
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot>
+                      <tr style={{ borderTop: '2px solid var(--border-main)', backgroundColor: 'var(--bg-hover)' }}>
+                        <td className="px-3 py-2 font-semibold" style={{ color: 'var(--text-primary)' }}>Total earnings</td>
+                        <td className="px-3 py-2 text-right" style={{ color: 'var(--text-secondary)' }}>
+                          {componentRows.reduce((sum, c) => sum + (c.isEarning ? c.currentAmount : 0), 0)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold" style={{ color: addsUp ? 'var(--color-success)' : 'var(--color-danger)' }}>{earningsTotal}</td>
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
+                {!addsUp && (
+                  <p className="mt-1 text-xs" style={{ color: 'var(--color-danger)' }}>
+                    Earnings are ₹{Math.abs(totalGap)} {totalGap > 0 ? 'less' : 'more'} than the Revised Gross. Adjust the rows to save.
+                  </p>
+                )}
               </div>
             )}
 

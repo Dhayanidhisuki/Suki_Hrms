@@ -30,7 +30,7 @@ export async function GET(
   const [data, employee] = await Promise.all([
     prisma.employeeSalaryRevision.findMany({
       where: { employeeId },
-      include: { components: { include: { salaryComponent: { select: { name: true, code: true, type: true, grossTier: true } } } } },
+      include: { components: { include: { salaryComponent: { select: { name: true, code: true, type: true, grossTier: true, includeInGross: true } } } } },
       orderBy: { effectiveFrom: 'desc' },
     }),
     prisma.employee.findFirst({
@@ -60,7 +60,7 @@ export async function GET(
       prisma.pfRate.findFirst({ where: { isActive: true, effectiveTo: null }, orderBy: { effectiveFrom: 'desc' } }),
       prisma.esiRate.findFirst({ where: { isActive: true, effectiveTo: null } }),
       // In force today — a rate dated to start later is not deducted yet.
-      prisma.deductionRate.findMany({ where: { companyId, isActive: true, effectiveTo: null, effectiveFrom: { lte: new Date() } } }),
+      prisma.deductionRate.findMany({ where: { companyId, isActive: true, isLop: false, effectiveFrom: { lte: new Date() }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`) } }] } }),
       prisma.employeeDeductionExclusion.findMany({ where: { employeeId }, select: { deductionCode: true, excluded: true, overrideAmount: true } }),
       prisma.bonusRate.findFirst({ where: { companyId, isActive: true, effectiveTo: null } }),
       prisma.professionalTaxSlab.findMany({ where: { isActive: true, effectiveTo: null }, select: { code: true, minSalary: true, maxSalary: true, monthlyAmount: true } }),

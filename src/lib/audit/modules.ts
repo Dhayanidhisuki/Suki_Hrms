@@ -22,7 +22,7 @@ export const AUDIT_MODULES: ReadonlyArray<{ key: AuditModuleKey; label: string; 
   },
   {
     key: 'attendance', label: 'Attendance & Leave',
-    match: /^(DailyAttendance|Leave(Application|Balance|Transaction|AccrualRun|EncashmentRequest)|MispunchCorrection|OTRequest|CompOff(Request|Balance|Transaction)|OtConversionRequest|ShiftChangeRequest|ShiftAssignmentOverride|PermissionRequest|OnDutyRequest|WfhRequest|SiteVisitLog|EmployeeAttendanceSite)$/,
+    match: /^(DailyAttendance|MonthlyLom|Leave(Application|Balance|Transaction|AccrualRun|EncashmentRequest)|MispunchCorrection|OTRequest|CompOff(Request|Balance|Transaction)|OtConversionRequest|ShiftChangeRequest|ShiftAssignmentOverride|PermissionRequest|OnDutyRequest|WfhRequest|SiteVisitLog|EmployeeAttendanceSite)$/,
   },
   {
     key: 'employees', label: 'Employees',

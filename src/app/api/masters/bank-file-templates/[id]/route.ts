@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { bankFileTemplateSchema } from '@/lib/validations/master';
+import { firstIssue } from '@/lib/masters/deductionRate';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const permErr = await checkMasterPermission(request);
@@ -37,7 +38,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const incoming = await request.json().catch(() => null);
   const parsed = bankFileTemplateSchema.safeParse(incoming && stored ? { ...incoming, code: stored.code } : incoming);
   if (!parsed.success) {
-    return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
+    return NextResponse.json({ error: firstIssue(parsed.error), details: parsed.error.flatten() }, { status: 400 });
   }
 
   // (company, code) is unique.

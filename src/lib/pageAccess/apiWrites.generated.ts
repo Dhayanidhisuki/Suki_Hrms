@@ -486,6 +486,7 @@ export const API_WRITES: Record<string, string[]> = {
   '/api/workforce/attendance/lom/:/reject': ['/approvals/workforce/lom'],
   '/api/workforce/attendance/lom/bulk-approve': ['/approvals/workforce/lom'],
   '/api/workforce/attendance/lom/bulk-reject': ['/approvals/workforce/lom'],
+  '/api/workforce/attendance/lom/monthly': ['/approvals/workforce/lom'],
   '/api/workforce/attendance/mail-schedule': ['/workforce/attendance/mail-schedule'],
   '/api/workforce/attendance/mail-schedule/preview': ['/workforce/attendance/mail-schedule'],
   '/api/workforce/attendance/mail-schedule/test': ['/workforce/attendance/mail-schedule'],

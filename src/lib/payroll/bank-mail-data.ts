@@ -10,6 +10,7 @@ import { loadCompanyProfile } from '@/lib/company-profile';
 import { generateBankLetterPdf } from '@/lib/payroll/bank-letter-pdf';
 import { MISSING_BANK, MONTH_NAMES, bankKey, buildMailValues, rupees, type MailValues } from '@/lib/payroll/bank-mail';
 import { empId } from '@/lib/employeeId';
+import { bankFileExt, bankFooter, bankLine, bankRow, parseBankColumns } from '@/lib/payroll/bankFileFormat';
 
 export const PAYABLE = ['OK', 'PROCESSED', 'PAID'];
 
@@ -141,20 +142,14 @@ export async function prepareBankMail(companyId: number, runId: number, bank: st
   };
 }
 
-interface ColumnDef {
-  field: string;
-  label?: string;
-  width?: number;
-  pad?: 'left' | 'right';
-  /** Constant value for every row (e.g. Client_Code, Product_Code) — takes precedence over field lookup. */
-  value?: string;
-}
-
 export type BankFileResult =
   | { ok: false; status: number; error: string }
   | {
       ok: true;
+      /** The text file; XLSX templates are written from `table`. */
       content: string;
+      /** Header (when the template has one), rows and footer, cell by cell. */
+      table: string[][];
       template: NonNullable<Awaited<ReturnType<typeof prisma.bankFileTemplate.findFirst>>>;
       withBank: number;
       missingBank: { employeeCode: string; name: string }[];
@@ -163,13 +158,13 @@ export type BankFileResult =
 
 /**
  * The bank transfer file of a run from a BankFileTemplate (the given one, else
- * the first active). `onlyBank` restricts it to employees banking with that
- * bank — used by the mail, where each bank gets only its own employees.
+ * the first active). `onlyBank` keeps the employees of one bank (the mail sends
+ * each bank its own), `exceptBank` everyone else's — spellings of one bank match.
  */
 export async function buildBankFile(
   companyId: number,
   run: { id: number; year: number; month: number },
-  opts: { templateId?: number | null; onlyBank?: string } = {}
+  opts: { templateId?: number | null; onlyBank?: string; exceptBank?: string; paymentDate?: string } = {}
 ): Promise<BankFileResult> {
   const template = opts.templateId
     ? await prisma.bankFileTemplate.findFirst({ where: { id: opts.templateId, companyId } })
@@ -196,26 +191,26 @@ export async function buildBankFile(
   });
 
   let eligible = lines.filter((l) => Number(l.netSalary) > 0);
-  if (opts.onlyBank) {
-    const k = bankKey(opts.onlyBank);
-    eligible = eligible.filter((l) => bankKey(l.employee.bankDetail?.bankName?.trim() || '') === k);
+  if (opts.onlyBank || opts.exceptBank) {
+    const k = bankKey(opts.onlyBank || opts.exceptBank || '');
+    // No bank on record is nobody's bank: kept, so the caller can report them as missing.
+    eligible = eligible.filter((l) => {
+      const own = l.employee.bankDetail?.bankName?.trim();
+      if (!own) return !opts.onlyBank;
+      return (bankKey(own) === k) === Boolean(opts.onlyBank);
+    });
   }
   const missingBank = eligible.filter((l) => !l.employee.bankDetail?.accountNumber);
   const withBank = eligible.filter((l) => l.employee.bankDetail?.accountNumber);
 
-  let columns: ColumnDef[] = [];
-  try {
-    columns = JSON.parse(template.columnMapping);
-  } catch {
-    return { ok: false, status: 500, error: 'Invalid column mapping JSON in template' };
-  }
+  const parsed = parseBankColumns(template.columnMapping);
+  if ('error' in parsed) return { ok: false, status: 400, error: `${template.name}: ${parsed.error}. Fix it under Masters > Bank File Templates.` };
+  const { columns } = parsed;
 
-  const rows: string[] = [];
-  if (template.headerRow) {
-    rows.push(columns.map((c) => c.label ?? c.field).join(template.delimiter));
-  }
+  const table: string[][] = [];
+  if (template.headerRow) table.push(columns.map((c) => c.label ?? c.field));
 
-  for (const line of withBank) {
+  for (const [i, line] of withBank.entries()) {
     const emp = line.employee;
     const bank = emp.bankDetail!;
     const fieldValues: Record<string, string> = {
@@ -230,26 +225,25 @@ export async function buildBankFile(
       month: String(run.month),
       year: String(run.year),
       payrollRunId: String(run.id),
+      paymentDate: opts.paymentDate ?? '',
+      serialNo: String(i + 1),
     };
-    const row = columns.map((c) => {
-      const val = c.value !== undefined ? c.value : fieldValues[c.field] ?? '';
-      if (c.width && template.fileFormat === 'FIXED_WIDTH') {
-        const padChar = ' ';
-        return c.pad === 'left' ? val.padStart(c.width, padChar) : val.padEnd(c.width, padChar);
-      }
-      return val;
-    });
-    rows.push(row.join(template.delimiter));
+    table.push(bankRow(columns, fieldValues));
   }
 
   const totalAmount = withBank.reduce((sum, l) => sum + Number(l.netSalary), 0);
+  const format = (template.fileFormat || 'CSV').toUpperCase();
+  const lines_ = table.map((cells) => bankLine(cells, columns, format, template.delimiter || ','));
   if (template.footerRow && template.footerTemplate) {
-    rows.push(template.footerTemplate.replace('{count}', String(withBank.length)).replace('{total}', totalAmount.toFixed(2)));
+    const footer = bankFooter(template.footerTemplate, withBank.length, totalAmount);
+    lines_.push(footer);
+    table.push(footer.split(template.delimiter || ','));
   }
 
   return {
     ok: true,
-    content: rows.join('\n'),
+    content: lines_.join('\n'),
+    table,
     template,
     withBank: withBank.length,
     missingBank: missingBank.map((l) => ({
@@ -273,15 +267,18 @@ export async function encodeBankFileAttachment(
     return {
       content: Buffer.from(file.content, 'utf-8'),
       contentType: format === 'CSV' ? 'text/csv; charset=utf-8' : 'text/plain; charset=utf-8',
-      ext: format === 'TXT' || format === 'FIXED_WIDTH' ? 'txt' : 'csv',
+      ext: bankFileExt(format),
     };
   }
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Salary credit');
-  const delimiter = file.template.delimiter || ',';
-  for (const line of file.content.split('\n')) {
-    ws.addRow(line.split(delimiter).map((cell) => (/^\d+\.\d{2}$/.test(cell) ? Number(cell) : cell)));
+  for (const [i, cells] of file.table.entries()) {
+    const row = ws.addRow(cells.map((cell) => (/^\d+\.\d{2}$/.test(cell) ? Number(cell) : cell)));
+    if (i === 0 && file.template.headerRow) row.font = { bold: true };
+  }
+  for (let c = 0; c < Math.max(...file.table.map((x) => x.length), 0); c++) {
+    ws.getColumn(c + 1).width = Math.min(45, Math.max(10, ...file.table.map((x) => (x[c] ?? '').length + 2)));
   }
   const buf = await wb.xlsx.writeBuffer();
   return {
@@ -294,6 +291,5 @@ export async function encodeBankFileAttachment(
 /** File extension the bank file will have, for showing the attachment name before sending. */
 export async function bankFileExtension(companyId: number): Promise<string> {
   const t = await prisma.bankFileTemplate.findFirst({ where: { companyId, isActive: true }, select: { fileFormat: true } });
-  const f = (t?.fileFormat || 'CSV').toUpperCase();
-  return f === 'XLSX' ? 'xlsx' : f === 'TXT' || f === 'FIXED_WIDTH' ? 'txt' : 'csv';
+  return bankFileExt((t?.fileFormat || 'CSV').toUpperCase());
 }

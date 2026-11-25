@@ -9,6 +9,7 @@ import { typedOrNextCode } from '@/lib/master-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { bankFileTemplateSchema } from '@/lib/validations/master';
+import { firstIssue } from '@/lib/masters/deductionRate';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest) {
   if ('error' in resolved) return NextResponse.json({ error: resolved.error }, { status: 409 });
   const parsed = bankFileTemplateSchema.safeParse(incoming ? { ...incoming, code: resolved.code } : incoming);
   if (!parsed.success) {
-    return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
+    return NextResponse.json({ error: firstIssue(parsed.error), details: parsed.error.flatten() }, { status: 400 });
   }
 
   // (company, code) is unique.

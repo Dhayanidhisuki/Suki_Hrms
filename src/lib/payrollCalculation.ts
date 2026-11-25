@@ -27,13 +27,11 @@
  *   separate apply-benefit-rates endpoint as the default path; that
  *   endpoint remains for manual re-application.
  * - DeductionRate: active PERCENT/FLAT rates are auto-applied as
- *   system-generated deduction components. isLop = true rates are
- *   prorated by lopFactor (the LOP deduction itself); others are flat.
- * - LOM: lateMinutesTotal + earlyOutMinutesTotal from the attendance
- *   summary are converted to a currency deduction using a default
- *   (gross / totalWorkingDays / 8 / 60) × lomMinutes formula. This is
- *   intentionally a placeholder until the LomConfig master (Phase 2A.1)
- *   makes the basis/multiplier/denominator configurable.
+ *   system-generated deduction components. Rates flagged isLop are not used:
+ *   salary is already cut for LOP days.
+ * - LOM: the month's APPROVED LOM minutes are converted to a currency
+ *   deduction by the LomConfig master (basis, multiplier, denominator);
+ *   default (gross / totalWorkingDays / 8 / 60) × minutes.
  *
  * Documented simplifications still pending (Phase 2+):
  * - LOP proration is applied uniformly to every recurring earning/deduction
@@ -48,12 +46,12 @@
  */
 
 import { prisma } from './prisma';
+import { shiftLengthMinutes } from './attendanceCalc';
+import { loadLateAfterGrace } from './lateGrace';
 import { salaryCycle } from './salaryCycle';
 import { cycleRuleForCompany } from './salaryCycleDb';
 import { calculateAnnualTds } from './tdsCalculation';
-import { computeLomMinutes } from './attendanceCalc';
 import { computeEmployeeOtForMonth } from './payroll/otCalculation';
-import { getApprovedPermissionMinutes, excusedMinutesFor } from './permissionExcuse';
 import { priceLapsedLeavePay } from './lapsedLeavePay';
 import { isSalaryAdvance } from './loanLimit';
 
@@ -61,16 +59,37 @@ function round(n: number) {
   return Math.round(n);
 }
 
+/** Two decimals — what "No Rounding" keeps. */
+function paise(n: number) {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
 /** Apply configurable rounding mode to a salary amount. */
 function applyRounding(amount: number, mode: string): number {
   switch (mode) {
-    case 'NONE': return amount;
+    case 'NONE': return paise(amount);
     case 'NEAREST_1': return Math.round(amount);
     case 'NEAREST_5': return Math.round(amount / 5) * 5;
     case 'NEAREST_10': return Math.round(amount / 10) * 10;
     case 'NEAREST_100': return Math.round(amount / 100) * 100;
     default: return Math.round(amount);
   }
+}
+
+/**
+ * The month's late minutes after shift grace and approved permission. Falls back
+ * to the summary's raw total when the month has no day-wise late punches (a
+ * month uploaded as totals).
+ */
+async function lateAfterGraceInCycle(companyId: number, employeeId: number, start: Date, endExclusive: Date, summaryLate: number): Promise<number> {
+  if (summaryLate <= 0) return 0;
+  const rows = await prisma.dailyAttendance.findMany({
+    where: { employeeId, date: { gte: start, lt: endExclusive }, lateMinutes: { gt: 0 } },
+    select: { employeeId: true, date: true, shiftMasterId: true, lateMinutes: true },
+  });
+  if (rows.length === 0) return summaryLate;
+  const lateShown = await loadLateAfterGrace(companyId, rows);
+  return rows.reduce((sum, r) => sum + lateShown(r), 0);
 }
 
 /**
@@ -154,6 +173,9 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       where: {
         companyId,
         isActive: true,
+        // Salary is already cut for LOP days (lopFactor): a rate flagged LOP would
+        // charge them twice, so it is not used (decided 2026-11-25).
+        isLop: false,
         effectiveFrom: { lt: new Date(Date.UTC(year, month, 1)) },
         OR: [{ effectiveTo: null }, { effectiveTo: { gte: new Date(Date.UTC(year, month - 1, 1)) } }],
       },
@@ -249,6 +271,24 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
     ? await prisma.salaryComponent.findUnique({ where: { id: otPlans.find((p) => p.payComponentId)!.payComponentId! } })
     : otComponent;
 
+  // Masters > Salary Rounding. Net Salary Only: components to the rupee (paise
+  // with "No Rounding"), the net by the chosen mode. All Components: each earning
+  // of the gross by the chosen mode as well. Statutory deductions always to the rupee.
+  const roundingMode = roundingConfig?.roundingMode ?? 'NEAREST_1';
+  const roundPay = roundingMode === 'NONE' ? paise : round;
+  const roundAll = roundingConfig?.applyTo === 'ALL_COMPONENTS';
+  const roundEarning = roundAll ? (n: number) => applyRounding(n, roundingMode) : roundPay;
+
+  // Deduction Rates find their payslip line by code (Masters > Salary Components).
+  const deductionComponentByCode = new Map(
+    (
+      await prisma.salaryComponent.findMany({
+        where: { companyId, type: 'deduction', code: { in: deductionRates.map((d) => d.code) } },
+        select: { id: true, code: true },
+      })
+    ).map((c) => [c.code.toUpperCase(), c.id] as const),
+  );
+
   let calculated = 0;
   let onHold = 0;
 
@@ -287,7 +327,7 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       const x = empExclusions?.get(code.toUpperCase());
       if (!x) return computed;
       if (x.excluded) return 0;
-      return x.overrideAmount != null ? round(x.overrideAmount) : computed;
+      return x.overrideAmount != null ? roundPay(x.overrideAmount) : computed;
     };
 
     const line = await prisma.payrollLine.upsert({
@@ -349,6 +389,9 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
     let additionalGross = 0;
     let ctcOnlyEarnings = 0;
     let recurringDeductions = 0;
+    /** Sum of the rounded gross components, and where they sit in newComponentRows. */
+    let roundedGross = 0;
+    const grossRows: number[] = [];
     const newComponentRows: { salaryComponentId: number; amount: number }[] = [];
 
     // Phase 17 — wageType handling. For hourly/daily employees, the
@@ -391,24 +434,34 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
           if (c.salaryComponent.code === 'BASIC') fullBasic += Number(c.amount);
           if (c.salaryComponent.code === 'DA') fullDa += Number(c.amount);
           if (c.salaryComponent.grossTier === 'FIXED') {
-            fixedGross += proratedAmount;
+            fixedGross += roundAll ? roundEarning(proratedAmount) : proratedAmount;
           } else {
-            additionalGross += proratedAmount;
+            additionalGross += roundAll ? roundEarning(proratedAmount) : proratedAmount;
           }
-          newComponentRows.push({ salaryComponentId: c.salaryComponent.id, amount: round(proratedAmount) });
+          const shown = roundEarning(proratedAmount);
+          roundedGross += shown;
+          grossRows.push(newComponentRows.length);
+          newComponentRows.push({ salaryComponentId: c.salaryComponent.id, amount: shown });
         }
       } else if (c.salaryComponent.type === 'deduction') {
         recurringDeductions += proratedAmount;
-        newComponentRows.push({ salaryComponentId: c.salaryComponent.id, amount: round(proratedAmount) });
+        newComponentRows.push({ salaryComponentId: c.salaryComponent.id, amount: roundPay(proratedAmount) });
       }
       // employer_contribution components are employer cost, not part of
       // employee earnings/deductions — skipped in Phase 1.
     }
-    grossEarnings = round(grossEarnings);
-    fixedGross = round(fixedGross);
-    additionalGross = round(additionalGross);
-    ctcOnlyEarnings = round(ctcOnlyEarnings);
-    recurringDeductions = round(recurringDeductions);
+    grossEarnings = roundAll ? paise(roundedGross) : roundPay(grossEarnings);
+    fixedGross = roundPay(fixedGross);
+    additionalGross = roundPay(additionalGross);
+    ctcOnlyEarnings = roundPay(ctcOnlyEarnings);
+    recurringDeductions = roundPay(recurringDeductions);
+    // Rounding each component can leave the rows ₹1 off the gross they make up:
+    // the largest one takes the difference, so the payslip adds up.
+    const roundingGap = paise(grossEarnings - roundedGross);
+    if (roundingGap !== 0 && grossRows.length > 0) {
+      const largest = grossRows.reduce((m, i) => (newComponentRows[i].amount > newComponentRows[m].amount ? i : m));
+      newComponentRows[largest].amount = paise(newComponentRows[largest].amount + roundingGap);
+    }
 
     // OT — status filter, threshold/rounding/daily cap, day-type factors,
     // weekly + monthly caps and the OTIncentiveSlab match all live in one
@@ -658,29 +711,19 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       }
     }
 
-    // DeductionRate — active PERCENT/FLAT rates. isLop=true rates are
-    // prorated by lopFactor (the LOP deduction itself); others are flat.
+    // DeductionRate — active PERCENT (of gross) / FLAT rates.
+    let deductionRatesTotal = 0;
     for (const dr of deductionRates) {
-      const amount = applyExclusion(dr.code, dr.deductionType === 'PERCENT'
-        ? round(grossEarnings * (Number(dr.rateValue) / 100))
-        : round(Number(dr.rateValue) * (dr.isLop ? lopFactor : 1)));
-      if (amount !== 0) {
-        // DeductionRate has no salaryComponentId link — look up by code.
-        const comp = await prisma.salaryComponent.findUnique({
-          where: { companyId_code: { companyId, code: dr.code } },
-        });
-        // The resolved component MUST be a deduction. A DeductionRate whose
-        // code happens to match an earning component would otherwise itemise
-        // money taken FROM salary as a +₹ earning on the payslip, while the
-        // amount sits in autoDeductionsTotal — the lines then overstate Total
-        // Earnings and the deduction is invisible. (Live example: a CANTEEN
-        // rate resolving to the "Canteen Allowance" earning row.) Falling
-        // through to no component is safe: the amount still deducts and shows
-        // under "Other Auto Deductions".
-        if (comp && comp.type === 'deduction') {
-          autoComponentRows.push({ salaryComponentId: comp.id, amount });
-        }
-      }
+      const amount = applyExclusion(
+        dr.code,
+        roundPay(dr.deductionType === 'PERCENT' ? grossEarnings * (Number(dr.rateValue) / 100) : Number(dr.rateValue)),
+      );
+      deductionRatesTotal += amount;
+      // Only a deduction component may carry it: a code that matches an earning
+      // would print money taken FROM salary as a +₹ earning. With no component
+      // it still deducts, under "Other Auto Deductions".
+      const componentId = deductionComponentByCode.get(dr.code.toUpperCase());
+      if (amount !== 0 && componentId) autoComponentRows.push({ salaryComponentId: componentId, amount });
     }
 
     // PAYROLL_HIDDEN CTC components (e.g. "Medical") — attached per-employee
@@ -711,14 +754,10 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       else payrollHiddenCtcEarningAmount += amount;
     }
 
-    // LOM (Loss of Minutes) — only APPROVED LOM minutes are deducted.
-    // The LOM approval workflow (Phase TimeOffice) queues late/early-out
-    // minutes for HR/Admin approval. Only rows with lomApprovalStatus=
-    // 'approved' contribute to the deduction. The per-row lomApprovedMinutes
-    // already has the shift grace applied at approval time.
-    // Falls back to the old auto-deduct behavior (all late+early minutes)
-    // when no LOM approval records exist for this month — preserves backward
-    // compatibility for companies that haven't adopted the approval workflow.
+    // LOM (Loss of Minutes) — only APPROVED LOM minutes are deducted (rule
+    // agreed 2026-11-25), whether approved day by day or as the month's total
+    // (Approvals > LOM > Monthly Total). Waiting and rejected days cost nothing.
+    // Grace, stay-back credit and the daily cap were applied at approval time.
     const lomMonthStart = cycle.start;
     const lomMonthEnd = cycle.endExclusive;
     const approvedLomRows = await prisma.dailyAttendance.findMany({
@@ -728,56 +767,31 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
         lomApprovalStatus: 'approved',
         lomApprovedMinutes: { gt: 0 },
       },
-      select: { lomApprovedMinutes: true },
+      select: { lomApprovedMinutes: true, shiftMaster: { select: { startTime: true, endTime: true, breakMinutes: true } } },
     });
-    let lomMinutes: number;
+    // Each day's minutes as a share of that day's work time: a fixed 8 hours, or
+    // the day's own shift less its break (8 hours when the day has no shift).
+    // Masters > LOM Configuration switched off = no LOM deduction.
+    const lomShare =
+      lomConfig?.isActive === false
+        ? 0
+        : approvedLomRows.reduce((sum, r) => {
+            const shiftMinutes =
+              lomConfig?.shiftDurationSource === 'SHIFT_MASTER' && r.shiftMaster
+                ? shiftLengthMinutes({ startTime: r.shiftMaster.startTime, endTime: r.shiftMaster.endTime, graceMinutes: 0 }) - r.shiftMaster.breakMinutes
+                : 0;
+            return sum + (r.lomApprovedMinutes ?? 0) / (shiftMinutes > 0 ? shiftMinutes : 480);
+          }, 0);
     let lomAmount = 0;
-    if (approvedLomRows.length > 0) {
-      // Use only approved LOM minutes (grace already applied at approval).
-      lomMinutes = approvedLomRows.reduce((sum, r) => sum + (r.lomApprovedMinutes ?? 0), 0);
-    } else {
-      // Backward compat: auto-deduct late + early-out minutes.
-      // Grace and daily cap are applied PER DAY via the canonical
-      // computeLomMinutes (grace on late only, daily cap) — the same
-      // function the attendance screens and the LOM approval routes use.
-      // Rows explicitly rejected by HR are never deducted.
-      const lomCfgLite = lomConfig
-        ? { graceMinutesExempt: lomConfig.graceMinutesExempt, dailyLomCap: lomConfig.dailyLomCap }
-        : null;
-      const lomDays = await prisma.dailyAttendance.findMany({
-        where: {
-          employeeId: emp.id,
-          date: { gte: lomMonthStart, lt: lomMonthEnd },
-          NOT: { lomApprovalStatus: 'rejected' },
-        },
-        include: { shiftMaster: { select: { startTime: true, endTime: true, graceMinutes: true } } },
-      });
-      // Approved permission excuses the late/early time it was granted for,
-      // so payroll must not deduct those minutes either.
-      const permissionExcused = await getApprovedPermissionMinutes([emp.id], lomMonthStart, lomMonthEnd);
-      lomMinutes = 0;
-      for (const d of lomDays) {
-        lomMinutes += computeLomMinutes(
-          Number(d.lateMinutes ?? 0),
-          Number(d.earlyOutMinutes ?? 0),
-          d.shiftMaster,
-          lomCfgLite,
-          excusedMinutesFor(permissionExcused, emp.id, d.date),
-          d.workingMinutes
-        );
-      }
-    }
     // Loss of Minutes is deducted only for employees whose profile has "LOM deduction applicable" on.
-    if (jobInfo?.lossOfMinutesDeductionApplicable && lomMinutes > 0 && grossEarnings > 0 && totalDays > 0) {
+    if (jobInfo?.lossOfMinutesDeductionApplicable && lomShare > 0 && grossEarnings > 0 && totalDays > 0) {
       const basis = lomConfig?.calculationBasis === 'BASIC'
         ? revision.components.filter((c) => c.salaryComponent.code === 'BASIC' && c.salaryComponent.type === 'earning')
             .reduce((sum, c) => sum + Number(c.amount) * lopFactor, 0)
         : grossEarnings;
-      const shiftDuration = lomConfig?.shiftDurationSource === 'SHIFT_MASTER' ? 8 : 8; // Phase 2A.6 will read ShiftMaster
       const denom = lomConfig?.payrollDaysDenominator === 'FIXED_26' ? 26 : totalDays;
       const multiplier = lomConfig ? Number(lomConfig.multiplier) : 1;
-      const perMinuteRate = basis / denom / shiftDuration / 60;
-      lomAmount = round(perMinuteRate * lomMinutes * multiplier);
+      lomAmount = roundPay((basis / denom) * lomShare * multiplier);
       if (lomComponent && lomAmount > 0) {
         autoComponentRows.push({ salaryComponentId: lomComponent.id, amount: lomAmount });
       }
@@ -833,10 +847,13 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       if (bonusComp) autoComponentRows.push({ salaryComponentId: bonusComp.id, amount: attendanceBonus });
     } else
     if (attendanceBonusConfig?.isActive && Number(attendanceBonusConfig.bonusAmount) > 0) {
-      const lopDays = Math.round(Number(summary.lopDays));
-      const lateMin = Number(summary.lateMinutesTotal ?? 0);
+      const lopDays = Number(summary.lopDays);
+      // Late counts after the shift grace and approved permission, as on the attendance screens.
+      const lateMin = attendanceBonusConfig.requiresZeroLate
+        ? await lateAfterGraceInCycle(companyId, emp.id, cycle.start, cycle.endExclusive, Number(summary.lateMinutesTotal ?? 0))
+        : 0;
       const earlyMin = Number(summary.earlyOutMinutesTotal ?? 0);
-      const clDays = Math.round(Number(summary.clDays ?? 0));
+      const clDays = Number(summary.clDays ?? 0);
       const payablePercent = totalDays > 0 ? (Number(payableDays) / totalDays) * 100 : 0;
       const qualifies =
         (!attendanceBonusConfig.requiresZeroLop || lopDays === 0) &&
@@ -849,7 +866,7 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
         if (attendanceBonusConfig.prorateByPayableDays && totalDays > 0) {
           attendanceBonus = attendanceBonus * (Number(payableDays) / totalDays);
         }
-        attendanceBonus = round(attendanceBonus);
+        attendanceBonus = roundPay(attendanceBonus);
         // Look up or create an ATT_BONUS component for the payslip line.
         const bonusComp = await prisma.salaryComponent.findUnique({
           where: { companyId_code: { companyId, code: 'ATT_BONUS' } },
@@ -872,12 +889,7 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       if (isDeduction) autoDeductionsTotal += amount;
       else autoEarningsTotal += amount;
     }
-    for (const dr of deductionRates) {
-      const amount = applyExclusion(dr.code, dr.deductionType === 'PERCENT'
-        ? round(grossEarnings * (Number(dr.rateValue) / 100))
-        : round(Number(dr.rateValue) * (dr.isLop ? lopFactor : 1)));
-      autoDeductionsTotal += amount;
-    }
+    autoDeductionsTotal += deductionRatesTotal;
     autoDeductionsTotal += lomAmount;
     autoDeductionsTotal += lwfAmount;
     autoDeductionsTotal += healthInsuranceAmount;
@@ -1095,8 +1107,8 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       }
     }
 
-    autoEarningsTotal = round(autoEarningsTotal);
-    autoDeductionsTotal = round(autoDeductionsTotal);
+    autoEarningsTotal = roundPay(autoEarningsTotal);
+    autoDeductionsTotal = roundPay(autoDeductionsTotal);
 
     // ── Performance Incentive (PMS) — CTC-only, paid outside Gross ──────
     // The Performance Incentive salary component is flagged includeInGross
@@ -1128,23 +1140,21 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       where: { payrollLineId: line.id, isAdhoc: true },
       include: { salaryComponent: { select: { type: true } } },
     });
-    const otherEarningsTotal = round(
+    const otherEarningsTotal = roundPay(
       existingAdhoc.filter((c) => c.salaryComponent.type === 'earning').reduce((sum, c) => sum + Number(c.amount), 0) + autoEarningsTotal
     );
-    const otherDeductionsFromAdhoc = round(
+    const otherDeductionsFromAdhoc = roundPay(
       existingAdhoc.filter((c) => c.salaryComponent.type === 'deduction').reduce((sum, c) => sum + Number(c.amount), 0)
     );
-    const otherDeductionsTotal = round(recurringDeductions + otherDeductionsFromAdhoc + autoDeductionsTotal);
+    const otherDeductionsTotal = roundPay(recurringDeductions + otherDeductionsFromAdhoc + autoDeductionsTotal);
 
-    let netSalary = round(
+    const netBeforeRounding = roundPay(
       grossEarnings + otherEarningsTotal - pfEmployee - esiEmployee - professionalTax - tds - otherDeductionsTotal
     );
 
-    // Apply configurable rounding (RoundingConfig). When no config exists,
-    // round() above (Math.round) is the default — nearest 1.
-    if (roundingConfig && roundingConfig.roundingMode !== 'NEAREST_1') {
-      netSalary = applyRounding(netSalary, roundingConfig.roundingMode);
-    }
+    // Masters > Salary Rounding; without a config, nearest rupee. The payslip
+    // prints the difference as its Round Off line.
+    const netSalary = applyRounding(netBeforeRounding, roundingMode);
 
     // Apply payroll validation (PayrollValidationConfig + Phase 11 engine).
     // When no config exists, all lines pass (no validation enforced).
@@ -1170,12 +1180,13 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
           employeeId: emp.id,
           employeeCode: String(emp.id),
           grossEarnings,
-          totalDeductions: autoDeductionsTotal + otherDeductionsTotal,
+          totalDeductions: otherDeductionsTotal,
+          componentEarnings: grossRows.reduce((sum, i) => sum + newComponentRows[i].amount, 0),
           netSalary,
           otAmount,
           otMinutes: Number(summary.otMinutesTotal) ?? 0,
-          lopDays: line.lopDays,
-          payableDays: Number(line.payableDays),
+          lopDays: Number(summary.lopDays),
+          payableDays,
           pfEmployee,
           esiEmployee,
           professionalTax,
@@ -1186,6 +1197,7 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
         },
         {
           allowNegativeNet: validationConfig.allowNegativeNet,
+          requireApprovalIfNegative: validationConfig.requireApprovalIfNegative,
           minNetPercentOfGross: Number(validationConfig.minNetPercentOfGross),
           maxDeductionPercent: Number(validationConfig.maxDeductionPercent),
           statutoryIncludedInLimit: validationConfig.statutoryIncludedInLimit,

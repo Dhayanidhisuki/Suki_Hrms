@@ -15,6 +15,14 @@ const DEFAULTS = {
   requireApprovalIfNegative: true,
   maxDeductionPercent: 100,
   statutoryIncludedInLimit: true,
+  maxOtHoursPerMonth: null,
+  maxOtPercentOfGross: null,
+  maxLopDaysPerMonth: null,
+  minPayableDays: null,
+  checkGrossReconciliation: false,
+  checkDuplicateComponents: true,
+  checkAttendanceFrozen: false,
+  warnIfZeroGross: true,
 };
 
 export async function GET(request: NextRequest) {

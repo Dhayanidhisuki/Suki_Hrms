@@ -10,7 +10,8 @@
  *   component in a single transaction — the page always submits its whole
  *   (small, company-scoped) table at once rather than one row at a time.
  *
- * Read-only reference for now — nothing in payroll consumes this yet.
+ * Salary Revision, offers and letters split the gross by these percentages:
+ * the active ones must add up to 100 (or all be 0 — the split is not used).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -54,6 +55,11 @@ export async function PUT(request: NextRequest) {
   const parsed = grossSplitRuleBulkSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
+  }
+
+  const total = Math.round(parsed.data.rules.reduce((sum, x) => sum + (x.isActive ? x.percentOfGross : 0), 0) * 100) / 100;
+  if (total !== 100 && total !== 0) {
+    return NextResponse.json({ error: `The active percentages add up to ${total}%. They must add up to 100%.` }, { status: 400 });
   }
 
   // Every component referenced must belong to this company — otherwise a

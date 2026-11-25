@@ -1,10 +1,9 @@
 /**
  * Deduction Rates (KUN BRD review, 2026-09-10, item 15) — a catch-all rate
  * table for misc. statutory/company deductions (Canteen, Uniform, Damage
- * recovery, ...) alongside the dedicated TDS/PT/ESI/PF slabs. Includes
- * Loss-of-Pay rows (isLop) per the client's decision to fold that in here
- * rather than a separate Common Logic section — see /masters/common-logic,
- * which stays just the Gross % split.
+ * recovery, ...) alongside the dedicated TDS/PT/ESI/PF slabs. The LOP tick
+ * was removed on 2026-11-25: salary is already cut for LOP days. A row saved
+ * with it earlier is shown as not deducted.
  *
  * Company-scoped, versioned like the other slab masters — built on the
  * same SlabPage component (companyId is inferred server-side from the
@@ -14,7 +13,7 @@
 'use client';
 
 import SlabPage from '@/components/SlabPage';
-import type { Column, FieldDef } from '@/components/ui';
+import { useToast, type Column, type FieldDef } from '@/components/ui';
 import { codeField } from '@/components/ui/codeField';
 
 interface DeductionRateRow {
@@ -38,7 +37,7 @@ interface DeductionRateRow {
 function buildFields(isEditing: boolean): FieldDef[] {
   return [
   isEditing
-    ? { name: 'code', label: 'Code', type: 'text', required: true }
+    ? { name: 'code', label: 'Code', type: 'text', required: true, maxLength: 20 }
     : codeField({ helpText: 'Type a code, or leave blank and the system derives it from Name (e.g. "Canteen Deduction" → CANTEEN_DEDUCTION).' }),
   { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Canteen Deduction' },
   // Deduction Rates are always a flat currency amount now — no Percent
@@ -46,15 +45,14 @@ function buildFields(isEditing: boolean): FieldDef[] {
   // submitted as FLAT going forward; existing PERCENT rows aren't touched).
   { name: 'deductionType', label: 'Type', type: 'select', defaultValue: 'FLAT', hidden: true, options: [{ label: 'Flat Amount', value: 'FLAT' }] },
   { name: 'rateValue', label: 'Amount', type: 'number', required: true, step: '0.01', min: 0, helpText: 'Flat currency amount deducted.' },
-  { name: 'isLop', label: 'Loss of Pay (LOP) rate', type: 'checkbox', defaultValue: false, helpText: 'Flags this row as the attendance-based Loss-of-Pay deduction rate.' },
   { name: 'effectiveFrom', label: 'Effective From', type: 'date', required: true },
   { name: 'effectiveTo', label: 'Effective To', type: 'date', helpText: 'Leave blank for currently active' },
   { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
   ];
 }
 
-async function toggleActive(row: DeductionRateRow) {
-  await fetch(`/api/masters/deduction-rates/${row.id}`, {
+async function toggleActive(row: DeductionRateRow): Promise<string | null> {
+  const res = await fetch(`/api/masters/deduction-rates/${row.id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -62,12 +60,12 @@ async function toggleActive(row: DeductionRateRow) {
       name: row.name,
       deductionType: row.deductionType,
       rateValue: row.rateValue,
-      isLop: row.isLop,
       effectiveFrom: row.effectiveFrom,
       effectiveTo: row.effectiveTo,
       isActive: !row.isActive,
     }),
   });
+  return res.ok ? null : ((await res.json().catch(() => null))?.error ?? 'Update failed');
 }
 
 const EyeIcon = ({ open }: { open: boolean }) =>
@@ -93,19 +91,22 @@ const columns: Column<DeductionRateRow>[] = [
   },
   {
     key: 'isLop',
-    label: 'LOP',
+    label: '',
     render: (row) =>
       row.isLop ? (
-        <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning)' }}>
-          LOP
+        <span
+          className="rounded-full px-2 py-0.5 text-xs font-medium"
+          style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning)' }}
+          title="Saved as a Loss of Pay rate. Salary is already cut for LOP days, so this is not deducted. Delete it, or add a new rate without it."
+        >
+          LOP rate, not deducted
         </span>
-      ) : (
-        <span style={{ color: 'var(--text-muted)' }}>—</span>
-      ),
+      ) : null,
   },
 ];
 
 export default function DeductionRatesPage() {
+  const toast = useToast();
   return (
     <SlabPage
       title="Deduction Rates"
@@ -118,7 +119,8 @@ export default function DeductionRatesPage() {
         <button
           type="button"
           onClick={async () => {
-            await toggleActive(row);
+            const error = await toggleActive(row);
+            if (error) toast.error(error);
             refetch();
           }}
           title={row.isActive ? 'Deactivate' : 'Activate'}

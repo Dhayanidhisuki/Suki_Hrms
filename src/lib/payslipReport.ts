@@ -11,6 +11,7 @@ import { prisma } from '@/lib/prisma';
 import { revisionForMonth } from '@/lib/payroll/revisionForMonth';
 import { parseLeaveBalanceFacts, payslipFactsFor, payslipLeaveBalances } from '@/lib/payroll/payslip-facts';
 import { empId } from '@/lib/employeeId';
+import { loadPayslipDisplay, type PayslipDisplay } from '@/lib/payroll/payslipDisplay';
 
 export interface PayslipLine { name: string; amount: number; code?: string; actual?: number | null }
 
@@ -52,6 +53,8 @@ export interface PayslipData {
   netPay: number;
   /** EL/CL closing balances for the run's year — the KUN "Leave In Credit" block. */
   leaveBalances: { label: string; days: number }[];
+  /** Masters > Payslip Display: decimals, deduction %, year-to-date, tax. */
+  display: PayslipDisplay;
 }
 
 const MONTH_NAMES = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -329,9 +332,17 @@ export async function getPayslipData(companyId: number, year: number, month: num
   // the handful of fields — Overtime, LOM, TDS… — that aren't sourced from
   // a SalaryComponent and so have none) — a fixed print order, unlike the
   // Salary Components admin table where the code sort is just a view toggle.
+  const display = await loadPayslipDisplay({ companyId, employeeId, year, month, runId: payrollRun.id, line });
+
+  // Masters > Salary Rounding > Show Round-Off Line: what rounding the net added
+  // or took, so the printed earnings less deductions come to the printed net.
+  const roundOff = Math.round((Number(line.netSalary) - (totalEarnings - totalDeductions)) * 100) / 100;
+  const printRoundOff = display.showRoundOff && Math.abs(roundOff) >= 0.01;
+
   const byCodeAsc = (a: PayslipLine, b: PayslipLine) => (a.code ?? a.name).localeCompare(b.code ?? b.name);
   earnings.sort(byCodeAsc);
   deductions.sort(byCodeAsc);
+  if (printRoundOff) (roundOff > 0 ? earnings : deductions).push({ name: 'Round Off', amount: Math.abs(roundOff) });
 
   // Leave in credit — EL/CL closing balances for the run's year, matching
   // the KUN payslip's closing block. A missing balance row just omits it.
@@ -371,11 +382,12 @@ export async function getPayslipData(companyId: number, year: number, month: num
     lopDays: line.lopDays,
     earnings,
     deductions,
-    totalEarnings: Math.round(totalEarnings * 100) / 100,
+    totalEarnings: Math.round((totalEarnings + (printRoundOff && roundOff > 0 ? roundOff : 0)) * 100) / 100,
     fixedGross: Number(line.fixedGross),
-    totalDeductions: Math.round(totalDeductions * 100) / 100,
+    totalDeductions: Math.round((totalDeductions + (printRoundOff && roundOff < 0 ? -roundOff : 0)) * 100) / 100,
     netPay: Number(line.netSalary),
-    leaveBalances: facts.leaveBalances,
+    leaveBalances: display.showLeaveBalance ? facts.leaveBalances : [],
+    display,
     runStatus: payrollRun.status,
   };
 }

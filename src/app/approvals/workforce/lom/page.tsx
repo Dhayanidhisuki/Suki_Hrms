@@ -1,7 +1,8 @@
 /**
  * LOM (Loss of Minutes) Approval — HR/Admin approves late arrival and
  * early checkout minutes for salary deduction. Only approved LOM minutes
- * are deducted in payroll.
+ * are deducted in payroll: by the employee's monthly total (Monthly Total
+ * tab, where the hours can be changed) or day by day.
  *
  * Supports bulk select + bulk approve/reject, same pattern as OT Approval.
  *
@@ -20,6 +21,7 @@ import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilter
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { empId } from '@/lib/employeeId';
+import MonthlyLomSection from './MonthlyLomSection';
 
 interface LomRow {
   id: number;
@@ -348,8 +350,12 @@ const TAB_META: Record<LomStatus, { label: string; description: string }> = {
   rejected: { label: 'Rejected', description: 'LOM entries that were rejected — no deduction will apply.' },
 };
 
+type LomTab = 'monthly' | LomStatus;
+
 export default function LomApprovalPage() {
-  const [tab, setTab] = usePersistedState<LomStatus>('tab', 'pending');
+  const [tab, setTab] = usePersistedState<LomTab>('tab', 'monthly');
+  // Approving a month changes the day lists: remount them so they reload.
+  const [dayListsKey, setDayListsKey] = useState(0);
   const [rowsByStatus, setRowsByStatus] = useState<Record<LomStatus, LomRow[]>>({ pending: [], approved: [], rejected: [] });
   const onLoaded = useCallback((s: LomStatus, rows: LomRow[]) => {
     setRowsByStatus((prev) => (prev[s] === rows ? prev : { ...prev, [s]: rows }));
@@ -369,7 +375,7 @@ export default function LomApprovalPage() {
       <PageHeader
         eyebrow="Time Office · Approvals"
         title="LOM Approval"
-        description="Late arrival (after grace) and early checkout minutes require HR/Admin approval before being deducted from salary."
+        description="Late arrival (after grace) and early checkout time is deducted from salary only after it is approved here."
       />
 
       <KPIGrid columns={4}>
@@ -380,14 +386,19 @@ export default function LomApprovalPage() {
       </KPIGrid>
 
       <Tabs
-        tabs={(['pending', 'approved', 'rejected'] as LomStatus[]).map((s) => ({ key: s, label: TAB_META[s].label, count: rowsByStatus[s].length }))}
+        tabs={[
+          { key: 'monthly' as LomTab, label: 'Monthly Total' },
+          ...(['pending', 'approved', 'rejected'] as LomStatus[]).map((s) => ({ key: s as LomTab, label: `${TAB_META[s].label} days`, count: rowsByStatus[s].length })),
+        ]}
         active={tab}
         onChange={setTab}
       />
 
+      {tab === 'monthly' && <MonthlyLomSection onChanged={() => setDayListsKey((k) => k + 1)} />}
+
       {/* All three sections stay mounted so counts remain accurate; only the active one is visible. */}
       {(['pending', 'approved', 'rejected'] as LomStatus[]).map((s) => (
-        <div key={s} hidden={tab !== s}>
+        <div key={`${s}-${dayListsKey}`} hidden={tab !== s}>
           <LomQueueSection status={s} description={TAB_META[s].description} onLoaded={onLoaded} />
         </div>
       ))}

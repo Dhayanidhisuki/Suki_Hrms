@@ -27,6 +27,7 @@ import { expandLayout } from '@/lib/document-template-layout';
 import { fillDocumentTemplate } from '@/lib/document-template-fill';
 import { computeLomMinutes } from '@/lib/attendanceCalc';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import type { PayslipDisplay } from '@/lib/payroll/payslipDisplay';
 
 const BLACK = rgb(0.15, 0.15, 0.15);
 const MUTED = rgb(0.28, 0.28, 0.28);
@@ -39,9 +40,21 @@ const L = 32;
 const R = 563;
 const MID = 298; // earnings column | deductions column
 
-function money(n: number | null | undefined): string {
+function moneyTo(decimals: number, n: number | null | undefined): string {
   if (n == null) return '-';
-  return Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return Number(n).toLocaleString('en-IN', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
+/** The company's decimal places (Masters > Payslip Display); 2 when not set. */
+function moneyFor(d: PayslipData) {
+  const decimals = d.display?.decimalPlaces ?? 2;
+  return (n: number | null | undefined) => moneyTo(decimals, n);
+}
+
+/** A deduction's printed name — with its % of gross when the company shows it. */
+function deductionLabel(d: PayslipData, x: PayslipLine): string {
+  if (!d.display?.showDeductionPercent || !(d.display.gross > 0) || x.name === 'Round Off') return x.name;
+  return `${x.name} (${Math.round((x.amount / d.display.gross) * 1000) / 10}%)`;
 }
 
 function right(page: PDFPage, font: PDFFont, text: string, rightX: number, y: number, size: number, color = BLACK) {
@@ -98,6 +111,8 @@ export type PayslipData = {
   netSalary: number;
   /** Leave balances at the run's year, keyed by the KUN sample's labels (EL / CL). */
   leaveBalances: { label: string; days: number }[];
+  /** Masters > Payslip Display. Absent (samples) = plain 2-decimal payslip. */
+  display?: PayslipDisplay;
 };
 
 /**
@@ -138,6 +153,7 @@ export function renderDataFromReport(d: ReportPayslipData): PayslipData {
     totalDeductions: d.totalDeductions,
     netSalary: d.netPay,
     leaveBalances: d.leaveBalances,
+    display: d.display,
   };
 }
 
@@ -170,6 +186,8 @@ const isoToDdmmyyyy = (iso: string | null) => (iso && iso.length >= 10 ? `${iso.
  * Unknown field names in the PDF are simply left untouched.
  */
 function payslipTemplateValues(data: PayslipData): Record<string, string> {
+  const money = moneyFor(data);
+  const ytd = data.display?.ytd;
   const values: Record<string, string> = {
     companyName: data.companyName,
     companyAddress: data.companyAddress,
@@ -201,6 +219,10 @@ function payslipTemplateValues(data: PayslipData): Record<string, string> {
     netSalary: money(data.netSalary),
     netSalaryWords: amountInWordsInr(data.netSalary),
     generatedDate: ddmmyyyy(new Date(Date.UTC(data.year, data.month, 0))),
+    ytdGross: ytd ? money(ytd.gross) : '',
+    ytdNet: ytd ? money(ytd.net) : '',
+    ytdPf: ytd ? money(ytd.pf) : '',
+    ytdTds: ytd ? money(ytd.tds) : '',
   };
   data.earnings.forEach((e, i) => {
     const n = i + 1;
@@ -215,7 +237,7 @@ function payslipTemplateValues(data: PayslipData): Record<string, string> {
   });
   data.deductions.forEach((d, i) => {
     const n = i + 1;
-    values[`ded_${n}_name`] = d.name;
+    values[`ded_${n}_name`] = deductionLabel(data, d);
     values[`ded_${n}_amt`] = money(d.amount);
     const key = norm(d.name);
     if (key) values[`ded_${key}_amt`] = money(d.amount);
@@ -232,10 +254,10 @@ function payslipTemplateValues(data: PayslipData): Record<string, string> {
 const dmy = (iso: string | null) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10).split('-').reverse().join('-') : iso ?? '');
 
 /**
- * Loss-of-minutes the pay run deducted for this employee and month — the same
- * rule payroll applies (src/lib/payrollCalculation.ts): approved LOM minutes
- * when the month has any, otherwise late + early-out minutes per day after
- * grace, the daily cap and approved permissions. Payroll stores only the ₹
+ * Loss-of-minutes the pay run deducted for this employee and month: the
+ * approved LOM minutes (src/lib/payrollCalculation.ts). Months paid before
+ * 2026-11-25 could deduct unapproved minutes; their payslips still derive them
+ * per day after grace, the daily cap and approved permissions. Payroll stores only the ₹
  * amount, so the payslip derives the minutes it printed from the same data.
  */
 async function lomMinutesFor(d: PayslipData): Promise<number> {
@@ -268,6 +290,8 @@ async function lomMinutesFor(d: PayslipData): Promise<number> {
 
 /** Payslip data keyed by document-template field source (document-placeholder-sources.ts). */
 function payslipSourceValues(d: PayslipData, lomMinutes = 0, cycleRule: CycleRule | null = null): Record<string, string> {
+  const money = moneyFor(d);
+  const ytd = d.display?.ytd;
   const monthName = new Date(Date.UTC(d.year, d.month - 1, 1)).toLocaleString('en-IN', { month: 'long', timeZone: 'UTC' }).toUpperCase();
   const periodEnd = salaryCycle(d.year, d.month, cycleRule).end;
   const lom = d.deductions.find((x) => /loss of min|\blom\b/i.test(x.name));
@@ -316,6 +340,10 @@ function payslipSourceValues(d: PayslipData, lomMinutes = 0, cycleRule: CycleRul
     'payslip.elBalance': (() => { const b = d.leaveBalances.find((x) => x.label === 'EL'); return b ? days(b.days) : '-'; })(),
     'payslip.leave1': leaveCells[0] || '-',
     'payslip.leave2': leaveCells[1] || '',
+    'payslip.ytdGross': ytd ? money(ytd.gross) : '-',
+    'payslip.ytdNet': ytd ? money(ytd.net) : '-',
+    'payslip.ytdPf': ytd ? money(ytd.pf) : '-',
+    'payslip.ytdTds': ytd ? money(ytd.tds) : '-',
   };
 }
 
@@ -343,12 +371,13 @@ export async function generatePayslipPdf(data: PayslipData, opts: { settings?: F
 }
 
 async function renderPayslipPdf(data: PayslipData, opts: { settings?: FormSettings | null } = {}): Promise<Uint8Array> {
+  const money = moneyFor(data);
   // The company's own payslip design with fields (Admin → Document Templates),
   // filled; null = none uploaded → the layouts below.
   const filled = await fillDocumentTemplate(data.companyId, 'PAYSLIP', payslipSourceValues(data, await lomMinutesFor(data), await cycleRuleForCompany(data.companyId)), {
     tables: {
       'payslip.earnings': data.earnings.map((e) => [e.name, e.actual === null ? '' : money(e.actual), money(e.amount)]),
-      'payslip.deductions': data.deductions.map((x) => [x.name, money(x.amount)]),
+      'payslip.deductions': data.deductions.map((x) => [deductionLabel(data, x), money(x.amount)]),
     },
     meta: {
       anchor: new Date(Date.UTC(data.year, data.month - 1, 1)),
@@ -438,7 +467,10 @@ async function renderPayslipPdf(data: PayslipData, opts: { settings?: FormSettin
     page.drawRectangle({ x: L, y: y - hHeader, width: R - L, height: hHeader, color: WHITE, borderColor: LINE, borderWidth: 0.6 });
     page.drawText(data.companyName, { x: L + 8, y: y - 18, size: 16, font: bold, color: BLACK });
     const contactLine = [data.companyPhone, data.companyEmail].filter(Boolean).join('  ·  ');
-    page.drawText(data.companyAddress, { x: L + 8, y: y - 32, size: 8, font, color: MUTED });
+    // An address saved on several lines is one line here, short of the contact details.
+    const contactW = contactLine ? font.widthOfTextAtSize(contactLine, 8) + 20 : 0;
+    const address = data.companyAddress.split(/\s*[\r\n]+\s*/).filter((s) => s && s !== data.companyName).join(', ');
+    page.drawText(clipped(font, address, 8, R - L - 16 - contactW), { x: L + 8, y: y - 32, size: 8, font, color: MUTED });
     if (contactLine) right(page, font, contactLine, R - 8, y - 32, 8, MUTED);
     // The Factories Act heading the client's own payslip carries.
     page.drawText(pdfSafe(v.title('PAYSLIP / TIME CARD AS PER RULE 103-B')), { x: L + 8, y: y - 46, size: 10, font: bold, color: BLACK });
@@ -522,7 +554,7 @@ async function renderPayslipPdf(data: PayslipData, opts: { settings?: FormSettin
     }
     const d = data.deductions[i];
     if (d) {
-      page.drawText(clipped(font, d.name, 8, 150), { x: MID + 6, y: y - 10, size: 8, font, color: BLACK });
+      page.drawText(clipped(font, deductionLabel(data, d), 8, 170), { x: MID + 6, y: y - 10, size: 8, font, color: BLACK });
       right(page, font, money(d.amount), R - 6, y - 10, 8);
     } else if (i === data.deductions.length && leaveRows) {
       page.drawText(pdfSafe(T('Leave In Credit')), { x: MID + 6, y: y - 10, size: 8, font: bold, color: BLACK });
@@ -559,6 +591,38 @@ async function renderPayslipPdf(data: PayslipData, opts: { settings?: FormSettin
       page.drawText(line, { x: L + 74, y, size: 8.5, font: bold, color: BLACK });
       y -= 11;
     }
+  }
+  // Year to date and the TDS working, when the company shows them.
+  const boxes: { title: string; cells: [string, string][] }[] = [];
+  const { ytd, tax } = data.display ?? {};
+  if (ytd) {
+    boxes.push({
+      title: `Year to date (${ytd.label})`,
+      cells: [['Gross', money(ytd.gross)], ['PF', money(ytd.pf)], ['ESI', money(ytd.esi)], ['PT', money(ytd.pt)], ['TDS', money(ytd.tds)], ['Net', money(ytd.net)]],
+    });
+  }
+  if (tax) {
+    boxes.push({
+      title: `Tax (TDS) ${tax.regime ? `- ${tax.regime} regime` : ''}`.trim(),
+      cells: [
+        ...(tax.declared === null ? [] : ([['Declared', money(tax.declared)], ['HRA exempt', money(tax.hra)], ['Other income', money(tax.otherIncome)]] as [string, string][])),
+        ['TDS this month', money(tax.tdsThisMonth)],
+        ['TDS this year', money(tax.tdsYear)],
+      ],
+    });
+  }
+  for (const box of boxes) {
+    const h = 40;
+    if (y - h - 6 < 100) break;
+    y -= 4;
+    page.drawRectangle({ x: L, y: y - h, width: R - L, height: h, borderColor: LINE, borderWidth: 0.6 });
+    page.drawText(pdfSafe(box.title), { x: L + 6, y: y - 11, size: 8, font: bold, color: BLACK });
+    const w = (R - L) / box.cells.length;
+    box.cells.forEach(([label, value], i) => {
+      page.drawText(pdfSafe(label), { x: L + 6 + i * w, y: y - 23, size: 7, font, color: MUTED });
+      page.drawText(clipped(bold, value, 8, w - 8), { x: L + 6 + i * w, y: y - 34, size: 8, font: bold, color: BLACK });
+    });
+    y -= h + 4;
   }
   // The company's own note, above the sign-off.
   if (v.note && !usingTemplate) {

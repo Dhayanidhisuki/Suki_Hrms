@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { deductionRateSchema, validateSlabOverlap } from '@/lib/validations/master';
+import { ensureDeductionComponent, firstIssue } from '@/lib/masters/deductionRate';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const permErr = await checkMasterPermission(request);
@@ -27,7 +28,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (!existingRecord) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const parsed = deductionRateSchema.safeParse(await request.json());
-  if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: firstIssue(parsed.error), details: parsed.error.flatten() }, { status: 400 });
 
   const siblings = await prisma.deductionRate.findMany({
     where: { companyId: scope.companyId, code: parsed.data.code, NOT: { id: parseInt(id) } },
@@ -38,6 +39,12 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     parsed.data.effectiveTo ?? null
   );
   if (overlapError) return NextResponse.json({ error: overlapError }, { status: 409 });
+
+  // Switching a rate off never needs its payslip component.
+  if (parsed.data.isActive && !existingRecord.isLop) {
+    const componentErr = await ensureDeductionComponent(scope.companyId, parsed.data.code, parsed.data.name);
+    if (componentErr) return NextResponse.json({ error: componentErr }, { status: 409 });
+  }
 
   const record = await prisma.deductionRate.update({ where: { id: parseInt(id) }, data: parsed.data });
   return NextResponse.json(record);

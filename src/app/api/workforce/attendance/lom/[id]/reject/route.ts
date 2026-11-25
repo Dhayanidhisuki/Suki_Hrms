@@ -53,8 +53,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (rej.kind === 'forbidden') return NextResponse.json({ error: rej.message }, { status: 403 });
   if (rej.kind === 'legacy' && permErr) return permErr;
 
-  // Payroll's LOM fallback deducts pending rows and skips rejected ones, so
-  // a rejection after the lock would change what was paid.
+  // A decision after the lock would no longer match what was paid.
   const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);
   if (freezeErr) return freezeErr;
 
