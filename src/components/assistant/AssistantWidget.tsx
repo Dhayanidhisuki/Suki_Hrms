@@ -2,13 +2,15 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { Bot, Send, Volume2, VolumeX, X } from 'lucide-react';
+import { Bot, BookOpen, Send, Volume2, VolumeX, X } from 'lucide-react';
 import { fetchCurrentUser, type CurrentUser } from '@/lib/currentUser';
 import { buildRouteRegistry, type RegistryEntry } from '@/lib/assistant/routeRegistry';
 import { matchIntent } from '@/lib/assistant/matchIntent';
 import { findPageContext } from '@/lib/assistant/pageContext';
 import VoiceSearchButton from './VoiceSearchButton';
 import AssistantRobot from './AssistantRobot';
+import ReadingText from './ReadingText';
+import './pluto.css';
 
 interface ChatMessage {
   id: number;
@@ -22,6 +24,9 @@ const PAGE_QUESTION = /what can i do here|explain this page|explain here|help.*t
 const GREETING_TEXT = 'Hi! Ask me things like "how do I apply leave" or "what can I do here".';
 const GREETING = /^(hi+|hello+|hey+|good (morning|afternoon|evening)|namaste)[.! ]*$/;
 const POLITE = /^(thanks?|thank you|thx|bye|goodbye|ok|okay)[.! ]*$/;
+
+/** How long Pluto leafs through the book before it starts reading an answer. */
+const LOOKUP_MS = 1_100;
 
 function answerFor(query: string, registry: RegistryEntry[], pathname: string): ChatMessage {
   const norm = query.toLowerCase();
@@ -90,6 +95,11 @@ export default function AssistantWidget() {
   const [messages, setMessages] = useState<ChatMessage[]>([
     { id: 0, from: 'assistant', text: GREETING_TEXT },
   ]);
+  /** Pluto is leafing through the book for the last question. */
+  const [lookingUp, setLookingUp] = useState(false);
+  /** The answer being read out word by word. */
+  const [reading, setReading] = useState<number | null>(null);
+  const pending = useRef<{ timer: ReturnType<typeof setTimeout>; deliver: () => void } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const nextMsgId = useRef(1);
 
@@ -111,7 +121,9 @@ export default function AssistantWidget() {
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages, open]);
+  }, [messages, open, lookingUp, reading]);
+
+  useEffect(() => () => clearTimeout(pending.current?.timer), []);
 
   // "Pluto is here!!!" bubble: pops up every 10 seconds, stays ~4s, fades out.
   // (Hidden while the chat is open — see the render below.)
@@ -139,19 +151,47 @@ export default function AssistantWidget() {
     const trimmed = text.trim();
     if (!trimmed) return;
     const userMsg: ChatMessage = { id: nextMsgId.current++, from: 'user', text: trimmed };
-    const reply = answerFor(trimmed, registry, pathname);
-    setMessages((prev) => [...prev, userMsg, reply]);
+    const reply: ChatMessage = { ...answerFor(trimmed, registry, pathname), id: nextMsgId.current++ };
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // A question asked while the last one is still being looked up: put that
+    // answer on the page first so the two stay in order.
+    if (pending.current) {
+      clearTimeout(pending.current.timer);
+      pending.current.deliver();
+    }
+    setReading(null);
     setInput('');
+    setMessages((prev) => [...prev, userMsg]);
     // Asked by speaking → answer by speaking too, by default. Typed
     // questions stay silent unless the reader clicks "Read aloud" themselves.
-    if (viaVoice) speak(reply);
+    const deliver = () => {
+      pending.current = null;
+      setLookingUp(false);
+      setMessages((prev) => [...prev, reply]);
+      if (!calm) setReading(reply.id);
+      if (viaVoice) speak(reply);
+    };
+    if (calm) {
+      deliver();
+      return;
+    }
+    setLookingUp(true);
+    pending.current = { timer: setTimeout(deliver, LOOKUP_MS), deliver };
+  };
+
+  const close = () => {
+    setOpen(false);
+    setReading(null); // reopening shows the answer in full
   };
 
   const speak = (msg: ChatMessage) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(msg.text.replace(/•/g, ''));
-    utterance.onend = () => setSpeaking(null);
+    // A cancelled utterance ends late — it must not clear the one after it.
+    const finished = () => setSpeaking((id) => (id === msg.id ? null : id));
+    utterance.onend = finished;
+    utterance.onerror = finished;
     setSpeaking(msg.id);
     window.speechSynthesis.speak(utterance);
   };
@@ -160,6 +200,8 @@ export default function AssistantWidget() {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
     setSpeaking(null);
   };
+
+  const busy = lookingUp || reading !== null || speaking !== null;
 
   return (
     <>
@@ -170,13 +212,11 @@ export default function AssistantWidget() {
         onFocus={() => setHovered(true)}
         onBlur={() => setHovered(false)}
         type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-label="Pluto"
-        className={`assistant-launcher fixed z-50 flex items-center justify-center transition-transform duration-300 ease-out ${
-          open ? 'bottom-6 right-6' : 'assistant-launcher--robot bottom-2 right-0'
-        }`}
+        onClick={() => (open ? close() : setOpen(true))}
+        aria-label={open ? 'Close Pluto' : 'Pluto'}
+        className="assistant-launcher assistant-launcher--robot fixed bottom-2 right-0 z-50 flex items-center justify-center transition-transform duration-300 ease-out"
       >
-        {open ? <X className="h-6 w-6" /> : <AssistantRobot className="assistant-launcher__robot" excited={hovered} />}
+        <AssistantRobot className="assistant-launcher__robot" excited={hovered} reading={open} busy={open && busy} />
       </button>
 
       {!open && teaserVisible && (
@@ -191,10 +231,26 @@ export default function AssistantWidget() {
       )}
 
       {open && (
-        <div className="fixed bottom-24 right-6 z-50 flex h-[28rem] w-80 flex-col overflow-hidden rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] shadow-2xl">
+        <div
+          className="fixed right-6 z-50 flex h-[28rem] w-80 flex-col overflow-hidden rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] shadow-2xl"
+          style={{ bottom: '8.25rem', maxHeight: 'calc(100vh - 9.25rem)' }}
+        >
           <div className="flex items-center gap-2 border-b border-[var(--border-main)] px-4 py-3">
             <Bot className="h-4 w-4 text-[var(--primary)]" />
             <span className="text-sm font-bold text-[var(--text-primary)]">Pluto</span>
+            {busy && (
+              <span className="flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)]">
+                <BookOpen className="h-3 w-3" /> {lookingUp ? 'Looking it up…' : 'Reading…'}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={close}
+              aria-label="Close chat"
+              className="ml-auto flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
 
           <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-3 py-3">
@@ -205,9 +261,9 @@ export default function AssistantWidget() {
                     m.from === 'user' ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'
                   }`}
                 >
-                  {m.text}
+                  {reading === m.id ? <ReadingText text={m.text} onDone={() => setReading(null)} /> : m.text}
 
-                  {m.from === 'assistant' && (
+                  {m.from === 'assistant' && reading !== m.id && (
                     <div className="mt-1.5 flex flex-wrap items-center gap-2">
                       {m.goTo && (
                         <button
@@ -230,7 +286,7 @@ export default function AssistantWidget() {
                     </div>
                   )}
 
-                  {m.candidates && m.candidates.length > 0 && (
+                  {reading !== m.id && m.candidates && m.candidates.length > 0 && (
                     <div className="mt-1.5 flex flex-col gap-1">
                       {m.candidates.map((c) => (
                         <button
@@ -247,6 +303,12 @@ export default function AssistantWidget() {
                 </div>
               </div>
             ))}
+            {lookingUp && (
+              <div className="flex w-fit items-center gap-1.5 rounded-xl bg-green-50 px-3 py-2 text-xs font-medium text-green-700">
+                <BookOpen className="h-3.5 w-3.5" /> Turning the pages
+                <span className="pluto-dots" aria-hidden="true"><i /><i /><i /></span>
+              </div>
+            )}
           </div>
 
           <form
@@ -260,7 +322,7 @@ export default function AssistantWidget() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Ask about a page or workflow, or use the mic…"
-              className="h-8 flex-1 rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+              className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
             />
             <VoiceSearchButton onInterim={(text) => setInput(text)} onTranscript={(text) => send(text, true)} />
             <button type="submit" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--primary)] text-white">

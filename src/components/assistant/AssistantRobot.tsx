@@ -7,12 +7,17 @@
  *
  * The file is one 480-frame timeline cut into named segments. It loops the
  * idle segment, plays a short reaction every few seconds, and jumps on
- * hover. Each reaction floats its own set of emojis up beside the robot.
+ * hover. Between reactions it blinks (pluto.css). Each reaction floats its own set of emojis up beside the robot.
  * Under prefers-reduced-motion it holds the first frame.
+ *
+ * While the chat is open (`reading`) it stays put with an open book instead
+ * of reacting or hiding; `busy` is when it is looking up or reading an answer.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import type { AnimationItem } from 'lottie-web';
+import PlutoBook from './PlutoBook';
+import { sculptPluto } from './pluto3d';
 
 type Segment = [number, number];
 const IDLE: Segment = [0, 29];
@@ -60,7 +65,14 @@ const HIDE_AT = 3;
 const SHOW_AT = 13;
 const REACT_AT = 15;
 
-export default function AssistantRobot({ className, excited }: { className?: string; excited?: boolean }) {
+interface AssistantRobotProps {
+  className?: string;
+  excited?: boolean;
+  reading?: boolean;
+  busy?: boolean;
+}
+
+export default function AssistantRobot({ className, excited, reading = false, busy = false }: AssistantRobotProps) {
   const box = useRef<HTMLDivElement>(null);
   const anim = useRef<AnimationItem | null>(null);
   const still = useRef(false);
@@ -68,6 +80,7 @@ export default function AssistantRobot({ className, excited }: { className?: str
   /** Rolled into the corner, half behind the screen edge (globals.css). */
   const [hidden, setHidden] = useState(false);
   const idleCount = useRef(0);
+  const readingNow = useRef(reading);
 
   useEffect(() => {
     let cancelled = false;
@@ -79,6 +92,8 @@ export default function AssistantRobot({ className, excited }: { className?: str
       import('./ai-robo.json'),
     ]).then(([{ default: lottie }, { default: animationData }]) => {
       if (cancelled || !box.current) return;
+      // Shade the flat ball into a lit sphere with glowing eyes (pluto3d.ts).
+      sculptPluto(animationData as unknown as Parameters<typeof sculptPluto>[0]);
       item = lottie.loadAnimation({
         container: box.current,
         renderer: 'svg',
@@ -101,6 +116,11 @@ export default function AssistantRobot({ className, excited }: { className?: str
       });
       item.addEventListener('complete', () => {
         if (still.current || !item) return;
+        if (readingNow.current) {
+          idleCount.current = 0;
+          item.playSegments(IDLE, true);
+          return;
+        }
         if (idleCount.current < REACT_AT) {
           setEmojis(null); // back to idle — no-op unless a reaction just ended
           idleCount.current += 1;
@@ -125,20 +145,37 @@ export default function AssistantRobot({ className, excited }: { className?: str
     };
   }, []);
 
+  // Chat opened: drop whatever it was doing and settle down with the book.
+  useEffect(() => {
+    readingNow.current = reading;
+    if (!reading || still.current) return;
+    idleCount.current = 0;
+    anim.current?.playSegments(IDLE, true);
+  }, [reading]);
+
   // Hover / focus: roll out and jump straight away.
   useEffect(() => {
-    if (!excited || still.current || !anim.current) return;
+    if (!excited || readingNow.current || still.current || !anim.current) return;
     idleCount.current = 0;
     setHidden(false);
     setEmojis(HOVER.emojis);
     anim.current.playSegments(HOVER.seg, true);
   }, [excited]);
 
+  const mode = reading
+    ? ` assistant-launcher__robot--reading${busy ? ' assistant-launcher__robot--busy' : ''}`
+    : hidden
+      ? ' assistant-launcher__robot--hidden'
+      : emojis
+        ? ''
+        : ' assistant-launcher__robot--idle';
+
   return (
-    <div className={`relative ${className ?? ''}${hidden ? ' assistant-launcher__robot--hidden' : ''}`} aria-hidden="true">
+    <div className={`relative ${className ?? ''}${mode}`} aria-hidden="true">
       {/* 530 / 400 of the button's height: the extra third is headroom for the jump. */}
       <div ref={box} className="assistant-launcher__ball pointer-events-none absolute bottom-0 left-0 w-full" style={{ height: '132.5%' }} />
-      {emojis?.map((e, i) => (
+      {reading && <PlutoBook busy={busy} />}
+      {!reading && emojis?.map((e, i) => (
         <span key={`${e}${i}`} className="assistant-emo" style={{ ...SPOTS[i], animationDelay: `${i * 0.45}s` }}>
           {e}
         </span>

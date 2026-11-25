@@ -1,0 +1,82 @@
+/* Shadow on the floor under the ball. A separate still element, not a filter
+   on the ball — a filter would redraw on every frame of the animation. It
+   stays on the floor when the ball jumps. */
+.assistant-launcher__robot::before {
+  content: "";
+  position: absolute;
+  bottom: 1%;
+  left: 50%;
+  width: 78%;
+  height: 17%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(30, 20, 80, 0.55), rgba(124, 58, 237, 0.2) 55%, transparent);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+/* Waiting on the launcher (no reaction playing, chat closed): blink, twice
+   in a row every few seconds. Reactions move the eyes themselves. */
+.assistant-launcher__robot--idle .pluto-eyes path {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pluto-blink 3.2s ease-in-out infinite;
+}
+@keyframes pluto-blink {
+  0%, 84%, 92%, 100% { transform: scaleY(1); }
+  87%, 89% { transform: scaleY(0.08); }
+  95%, 97% { transform: scaleY(0.08); }
+}
+/* Chat open: Pluto sits behind an open book (PlutoBook.tsx) and reads. Busy =
+   looking something up or reading an answer: pages turn faster and the ball
+   looks from line to line. Transforms only, so nothing repaints per frame. */
+.assistant-launcher__robot--reading .assistant-launcher__ball,
+.assistant-launcher--robot:hover .assistant-launcher__robot--reading .assistant-launcher__ball,
+.assistant-launcher--robot:focus-visible .assistant-launcher__robot--reading .assistant-launcher__ball {
+  transform: translateY(2px) rotate(-3deg);
+  animation: pluto-read 5s ease-in-out infinite;
+}
+.assistant-launcher--robot .assistant-launcher__robot--busy .assistant-launcher__ball {
+  animation: pluto-read 1.5s ease-in-out infinite !important;
+}
+.pluto-book {
+  overflow: visible;
+  pointer-events: none;
+  animation: pluto-book-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.pluto-book__leaf {
+  transform-box: view-box;
+  transform-origin: 60px 36px;
+  animation: pluto-leaf 4.5s ease-in-out infinite;
+}
+.pluto-book--busy .pluto-book__leaf { animation: pluto-leaf-fast 0.75s ease-in-out infinite; }
+@keyframes pluto-read {
+  0%, 100% { transform: translate(-3px, 2px) rotate(-5deg); }
+  50% { transform: translate(3px, 3px) rotate(5deg); }
+}
+/* scaleX through 0 is the leaf standing on edge; skew lifts it as it goes. */
+@keyframes pluto-leaf {
+  0%, 60% { transform: scaleX(1); opacity: 1; }
+  80% { transform: scaleX(0) skewY(-14deg); opacity: 1; }
+  98% { transform: scaleX(-1); opacity: 1; }
+  100% { transform: scaleX(-1); opacity: 0; }
+}
+@keyframes pluto-leaf-fast {
+  0% { transform: scaleX(1); }
+  50% { transform: scaleX(0) skewY(-14deg); }
+  100% { transform: scaleX(-1); }
+}
+@keyframes pluto-book-in {
+  from { opacity: 0; transform: translate(-50%, 18px) scale(0.7); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+/* An answer being read: unread words faint, the current one marked. */
+.pluto-word { border-radius: 3px; }
+.pluto-word--next { color: color-mix(in srgb, currentColor 32%, transparent); }
+.pluto-word--now { background: color-mix(in srgb, currentColor 18%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 18%, transparent); }
+.pluto-dots { display: inline-flex; gap: 3px; }
+.pluto-dots i { height: 4px; width: 4px; border-radius: 9999px; background: currentColor; animation: pluto-dot 0.9s ease-in-out infinite; }
+.pluto-dots i:nth-child(2) { animation-delay: 0.15s; }
+.pluto-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes pluto-dot { 0%, 60%, 100% { opacity: 0.3; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) {
+  .assistant-launcher__robot--idle .pluto-eyes path, .assistant-launcher__ball, .pluto-book, .pluto-book__leaf, .pluto-dots i { animation: none !important; }
+}
