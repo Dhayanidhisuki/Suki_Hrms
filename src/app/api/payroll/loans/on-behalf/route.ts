@@ -149,7 +149,7 @@ export async function POST(request: NextRequest) {
 
   const { userId, isHr, where } = await callerScope(request, scope.companyId);
   if (!userId) return NextResponse.json({ error: 'Unauthorized — authentication required' }, { status: 401 });
-  const employee = where ? await prisma.employee.findFirst({ where: { ...where, id: employeeId }, select: { id: true, employeeCode: true } }) : null;
+  const employee = where ? await prisma.employee.findFirst({ where: { ...where, id: employeeId }, select: { id: true, oldEmployeeCode: true } }) : null;
   if (!employee) {
     return NextResponse.json(
       { error: isHr ? 'Employee not found in this company' : 'You can apply only for your own team members' },
@@ -176,7 +176,7 @@ export async function POST(request: NextRequest) {
   const disbursementDate = new Date();
   const schedule = generateInstallmentSchedule(principal, 0, tenureMonths, disbursementDate);
   const installmentAmount = schedule[0]?.totalAmount ?? Number((principal / tenureMonths).toFixed(2));
-  const code = `LN-${employee.employeeCode}-${Date.now().toString(36).toUpperCase()}`;
+  const code = `LN-${employee.oldEmployeeCode?.trim() || employee.id}-${Date.now().toString(36).toUpperCase()}`;
   // Approved straight away (HR ticked "approve now") skips the approval chain.
   const chain = approveNow ? null : await chainStart(scope.companyId, 'LOAN', employeeId);
 

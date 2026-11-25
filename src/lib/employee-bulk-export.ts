@@ -49,8 +49,8 @@ interface ManagerRef {
   employeeCode: string;
   oldEmployeeCode: string | null;
 }
-/** The import resolves managers by Device ID first, then Reference Code. */
-const managerCode = (m: ManagerRef | null): string => (m ? m.oldEmployeeCode || m.employeeCode : '');
+/** The import resolves managers by Emp ID; one without it is left blank (not changed on upload). */
+const managerCode = (m: ManagerRef | null): string => m?.oldEmployeeCode?.trim() ?? '';
 
 // ── the shape the export route loads ────────────────────────────────────────
 

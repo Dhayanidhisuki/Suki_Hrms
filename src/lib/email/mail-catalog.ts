@@ -71,7 +71,7 @@ const REC_SAMPLE: Record<string, string> = {
   JoinLink: 'https://meet.example.com/abc', Venue: '', ModeNote: 'Please join five minutes early.',
   JDNote: 'The job description for this role is attached — please go through it to prepare for the interview.',
   JoiningDate: '15 Dec 2026', OfferNo: 'OFL/2026/0013', OfferValidUntil: '20 Nov 2026', AppointmentNo: 'APT/2026/0007',
-  EmployeeId: 'EMP042', HrmsLink: 'https://hrms.yourcompany.com',
+  EmployeeId: 'E042', HrmsLink: 'https://hrms.yourcompany.com',
   DocumentList: 'Aadhaar Card\nPAN Card', InternId: 'INT-0042', InternshipPeriod: '01 Dec 2026 – 28 Feb 2027', MentorName: 'Ravi S',
 };
 

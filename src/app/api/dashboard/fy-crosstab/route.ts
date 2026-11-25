@@ -120,7 +120,7 @@ export async function GET(request: NextRequest) {
         r.[month] AS mo,
         d.[name] AS department,
         u.[name] AS unit,
-        COALESCE(NULLIF(LTRIM(RTRIM(e.[oldEmployeeCode])), ''), e.[employeeCode]) AS employeeCode,
+        COALESCE(NULLIF(LTRIM(RTRIM(e.[oldEmployeeCode])), ''), '-') AS employeeCode,
         LTRIM(RTRIM(e.[firstName] + ' ' + ISNULL(e.[lastName], ''))) AS employeeName,
         COUNT(*) AS employees,
         SUM(CASE WHEN l.[status] = 'OK' THEN 1 ELSE 0 END) AS paidEmployees,
@@ -175,7 +175,7 @@ export async function GET(request: NextRequest) {
         DATEPART(month, a.[fromDate]) AS mo,
         d.[name] AS department,
         u.[name] AS unit,
-        COALESCE(NULLIF(LTRIM(RTRIM(e.[oldEmployeeCode])), ''), e.[employeeCode]) AS employeeCode,
+        COALESCE(NULLIF(LTRIM(RTRIM(e.[oldEmployeeCode])), ''), '-') AS employeeCode,
         LTRIM(RTRIM(e.[firstName] + ' ' + ISNULL(e.[lastName], ''))) AS employeeName,
         COUNT(*) AS applications
       FROM [LeaveApplication] a

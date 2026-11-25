@@ -43,7 +43,6 @@ interface IncentiveRow {
   employeeId: number;
   employeeCode: string;
   oldEmployeeCode: string | null;
-  referenceCode: string;
   employeeName: string;
   department: { id: number; name: string } | null;
   designation: { id: number; name: string } | null;

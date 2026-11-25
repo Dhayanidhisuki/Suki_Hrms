@@ -4,6 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { empId } from '@/lib/employeeId';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
@@ -53,7 +54,7 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
       companyId: scope.companyId,
       entityType: 'ProjectAssignment',
       entityId: record.id,
-      entityRef: `${out.projectCode}/${out.employeeCode}`,
+      entityRef: `${out.projectCode}/${empId(out)}`,
       action: 'UPDATE',
       actor: { userId: Number(request.headers.get('x-user-id')) || null },
       before: serializeAssignment(existing),
@@ -84,7 +85,7 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
     companyId: scope.companyId,
     entityType: 'ProjectAssignment',
     entityId: recordId,
-    entityRef: `${before.projectCode}/${before.employeeCode}`,
+    entityRef: `${before.projectCode}/${empId(before)}`,
     action: 'DELETE',
     actor: { userId: Number(request.headers.get('x-user-id')) || null },
     before,

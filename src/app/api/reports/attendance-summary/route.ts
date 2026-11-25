@@ -63,7 +63,7 @@ async function rangeReport(companyId: number, start: Date, end: Date, org: Prism
   const byEmp = new Map<number, Acc>();
   for (const r of rows) {
     const e = byEmp.get(r.employeeId) ?? {
-      code: r.employee.employeeCode,
+      code: empId(r.employee),
       oldCode: r.employee.oldEmployeeCode,
       name: `${r.employee.firstName} ${r.employee.lastName ?? ''}`.trim(),
       dept: r.employee.jobInfos[0]?.department?.name ?? 'Unknown',

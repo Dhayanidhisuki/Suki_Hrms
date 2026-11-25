@@ -117,7 +117,7 @@ export async function PUT(request: NextRequest) {
 
   const employee = await prisma.employee.findFirst({
     where: { id: employeeId, companyId: scope.companyId, deletedAt: null },
-    select: { id: true, employeeCode: true },
+    select: { id: true, employeeCode: true, oldEmployeeCode: true },
   });
   if (!employee) return NextResponse.json({ error: 'Employee not found' }, { status: 404 });
 
@@ -147,7 +147,7 @@ export async function PUT(request: NextRequest) {
     companyId: scope.companyId,
     entityType: 'EmployeeProjectAllocation',
     entityId: employeeId,
-    entityRef: `${employee.employeeCode} ${year}-${String(month).padStart(2, '0')}`,
+    entityRef: `${empId(employee)} ${year}-${String(month).padStart(2, '0')}`,
     action: 'UPDATE',
     actor: { userId: Number(request.headers.get('x-user-id')) || null },
     after: { count: result.length, allocations },

@@ -1,4 +1,5 @@
 import { emitPlatformEvent } from '@/lib/platform/events';
+import { empId } from '@/lib/employeeId';
 import { prisma } from '@/lib/prisma';
 
 const EVENTS: { code: string; name: string; recipients: string }[] = [
@@ -65,6 +66,7 @@ export async function emitFnfEvent(
 ) {
   try {
     await ensureFnfNotificationCatalog(companyId);
+    const codes = await prisma.employee.findUnique({ where: { id: settlement.employeeId }, select: { employeeCode: true, oldEmployeeCode: true } });
     const name = `${settlement.employee?.firstName ?? ''} ${settlement.employee?.lastName ?? ''}`.trim();
     await emitPlatformEvent(companyId, code, {
       moduleCode: 'FNFS',
@@ -78,7 +80,7 @@ export async function emitFnfEvent(
           Status: settlement.status,
           NetPayable: Number(settlement.netPayable ?? 0),
           EmployeeName: name,
-          EmployeeCode: settlement.employee?.employeeCode ?? '',
+          EmployeeCode: empId(codes),
         },
       },
     });

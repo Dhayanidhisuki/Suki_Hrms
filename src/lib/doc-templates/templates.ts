@@ -124,7 +124,7 @@ export async function renderLetterFromTemplate(input: {
 export const SAMPLE_LETTER: LetterFields = {
   companyName: '',
   personName: 'Arun Kumar',
-  employeeCode: 'EMP042',
+  employeeCode: 'E042',
   designation: 'Senior Software Engineer',
   department: 'Product Engineering',
   joinDate: new Date(Date.UTC(2026, 11, 15)),

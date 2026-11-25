@@ -7,6 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { empId } from '@/lib/employeeId';
 import { prisma } from '@/lib/prisma';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { tryDecryptField, maskValue } from '@/lib/crypto';
@@ -57,7 +58,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     id: employee.id,
-    employeeCode: employee.employeeCode,
+    employeeCode: empId(employee),
     oldEmployeeCode: employee.oldEmployeeCode,
     profilePhotoPath: employee.profilePhotoPath,
     firstName: employee.firstName,

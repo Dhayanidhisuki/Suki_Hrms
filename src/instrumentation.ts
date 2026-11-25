@@ -8,6 +8,7 @@
 
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+  if (process.env.LOCAL_NO_BACKGROUND_JOBS === 'true') { console.log('[local] background jobs OFF'); return; } // TEMP local check - do not commit
   const { startBiometricScheduler } = await import('./lib/biometricScheduler');
   startBiometricScheduler();
 

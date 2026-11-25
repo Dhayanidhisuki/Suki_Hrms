@@ -23,6 +23,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
+import { empId } from '@/lib/employeeId';
 import { getAttendanceLock } from '@/lib/attendanceFreeze';
 import { findLinkedLeaveDates } from '@/lib/leave/leaveDays';
 import { validateLeaveSubmission } from '@/lib/leave/submission';
@@ -221,7 +222,7 @@ export async function processAttendanceBulk(
     const emp = it.employeeId ? byId.get(it.employeeId) : byCode.get(res.employeeCode.toUpperCase());
     if (!emp) { fail(it.employeeId ? 'Employee not found' : `Emp ID "${res.employeeCode}" not found`); continue; }
     res.employeeId = emp.id;
-    res.employeeCode = emp.oldEmployeeCode || emp.employeeCode;
+    res.employeeCode = empId(emp);
     res.name = `${emp.firstName} ${emp.lastName ?? ''}`.trim();
 
     const date = parseDate(it.date);

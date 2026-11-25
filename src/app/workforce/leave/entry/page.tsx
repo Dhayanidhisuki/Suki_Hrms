@@ -710,7 +710,7 @@ export default function LeaveEntryPage() {
   // Drop-downs (2026-11-20): Employee Code and Leave Type Code pick from the
   // masters loaded on this page; Half Day is Yes / No.
   const leaveTemplateDropdowns = (): DropdownRule[] => [
-    { sheet: LEAVE_SHEET, header: 'Employee Code', values: employees.map((e) => e.oldEmployeeCode || e.employeeCode) },
+    { sheet: LEAVE_SHEET, header: 'Employee Code', values: employees.map((e) => e.oldEmployeeCode ?? '').filter(Boolean) },
     { sheet: LEAVE_SHEET, header: 'Leave Type Code', values: leaveMasters.map((l) => l.code) },
     { sheet: LEAVE_SHEET, header: 'Half Day (Yes/No)', values: ['Yes', 'No'] },
   ];

@@ -7,6 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { empId } from '@/lib/employeeId';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
@@ -67,7 +68,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       companyId: scope.companyId,
       entityType: 'ProjectAssignment',
       entityId: record.id,
-      entityRef: `${out.projectCode}/${out.employeeCode}`,
+      entityRef: `${out.projectCode}/${empId(out)}`,
       action: 'CREATE',
       actor: { userId: Number(request.headers.get('x-user-id')) || null },
       after: out,

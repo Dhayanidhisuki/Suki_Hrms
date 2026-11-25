@@ -85,7 +85,7 @@ export async function attendanceOverview(
       ${dayExpr} AS dy,
       d.[name] AS department,
       u.[name] AS unit,
-      ${byEmployee ? Prisma.sql`COALESCE(NULLIF(LTRIM(RTRIM(e.[oldEmployeeCode])), ''), e.[employeeCode]) AS employeeCode, LTRIM(RTRIM(e.[firstName] + ' ' + ISNULL(e.[lastName], ''))) AS employeeName,` : Prisma.sql`CAST(NULL AS NVARCHAR(50)) AS employeeCode, CAST(NULL AS NVARCHAR(200)) AS employeeName,`}
+      ${byEmployee ? Prisma.sql`COALESCE(NULLIF(LTRIM(RTRIM(e.[oldEmployeeCode])), ''), '-') AS employeeCode, LTRIM(RTRIM(e.[firstName] + ' ' + ISNULL(e.[lastName], ''))) AS employeeName,` : Prisma.sql`CAST(NULL AS NVARCHAR(50)) AS employeeCode, CAST(NULL AS NVARCHAR(200)) AS employeeName,`}
       a.[status] AS status,
       COUNT(*) AS n
     FROM [DailyAttendance] a

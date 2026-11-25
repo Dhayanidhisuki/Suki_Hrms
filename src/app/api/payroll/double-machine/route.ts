@@ -172,7 +172,6 @@ export async function GET(request: NextRequest) {
       employeeId: emp.id,
       employeeCode: displayCode(emp),
       oldEmployeeCode: emp.oldEmployeeCode,
-      referenceCode: emp.employeeCode,
       employeeName: displayName(emp),
       department: emp.jobInfos[0]?.department ?? null,
       designation: emp.jobInfos[0]?.designation ?? null,

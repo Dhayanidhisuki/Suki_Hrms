@@ -287,7 +287,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       profile: {
-        employeeCode: employee.employeeCode,
+        employeeCode: empId(employee),
         oldEmployeeCode: employee.oldEmployeeCode,
         firstName: employee.firstName,
         name: [employee.firstName, employee.middleName, employee.lastName].filter(Boolean).join(' '),

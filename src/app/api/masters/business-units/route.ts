@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
 
   const headIds = rows.map((r) => r.headEmpId).filter((v): v is number => v !== null);
   const heads = headIds.length
-    ? await prisma.employee.findMany({ where: { id: { in: headIds } }, select: { id: true, employeeCode: true, firstName: true, lastName: true } })
+    ? await prisma.employee.findMany({ where: { id: { in: headIds } }, select: { id: true, oldEmployeeCode: true, firstName: true, lastName: true } })
     : [];
   const headById = new Map(heads.map((h) => [h.id, h]));
 

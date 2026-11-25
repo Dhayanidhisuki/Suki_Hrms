@@ -13,6 +13,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { empId } from '@/lib/employeeId';
 import { isReportingManagerRole } from '@/lib/dashboardRole';
 import { prisma } from '@/lib/prisma';
 import { hasAnyPermission, hasAnyPermissionInModule, hasPermission, permissionModulesForRole } from '@/lib/rbac';
@@ -62,7 +63,7 @@ export async function GET(request: NextRequest) {
     companyId
       ? prisma.employee.findFirst({
           where: { userId: Number(userId), companyId: Number(companyId), deletedAt: null },
-          select: { id: true, employeeCode: true, firstName: true, lastName: true, profilePhotoPath: true },
+          select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true, profilePhotoPath: true },
         })
       : Promise.resolve(null),
   ]);
@@ -124,7 +125,7 @@ export async function GET(request: NextRequest) {
     isReportingManagerRole: await isReportingManagerRole(roleId ? Number(roleId) : null),
     isInterviewer,
     employeeId,
-    employeeCode: employee?.employeeCode ?? null,
+    employeeCode: employee ? empId(employee) : null,
     employeeName: employee ? `${employee.firstName} ${employee.lastName}`.trim() : null,
     employeeFirstName: employee?.firstName ?? null,
     employeeLastName: employee?.lastName ?? null,
