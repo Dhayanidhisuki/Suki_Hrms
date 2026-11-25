@@ -538,7 +538,7 @@ async function renderPayslipPdf(data: PayslipData, opts: { settings?: FormSettin
   // ── Totals ────────────────────────────────────────────────────────────────
   page.drawRectangle({ x: L, y: y - bandH, width: MID - L, height: bandH, color: GRAY, borderColor: LINE, borderWidth: 0.6 });
   page.drawText(pdfSafe(T('Total')), { x: L + 6, y: y - 12, size: 9, font: bold, color: BLACK });
-  if (showActual) right(page, bold, money(data.fixedGross), eActX, y - 12, 8.5);
+  if (showActual) right(page, bold, money(data.earnings.reduce((sum, e) => sum + (e.actual ?? 0), 0)), eActX, y - 12, 8.5);
   right(page, bold, money(data.grossEarnings), eErnX, y - 12, 8.5);
   page.drawRectangle({ x: MID, y: y - bandH, width: R - MID, height: bandH, color: GRAY, borderColor: LINE, borderWidth: 0.6 });
   page.drawText(pdfSafe(T('Total Deductions')), { x: MID + 6, y: y - 12, size: 9, font: bold, color: BLACK });
