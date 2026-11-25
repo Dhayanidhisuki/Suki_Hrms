@@ -20,7 +20,10 @@ import { Briefcase, CircleCheck, Clock, Eye, Users } from 'lucide-react';
 import Icon from '@/components/layout/NavIcons';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import OrgChartCanvas from '@/components/masters/OrgChartCanvas';
-import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
+import { empId } from '@/lib/employeeId';
+import { saveBlob } from '@/lib/downloadUrl';
+import { reportXlsxBookBlob, reportXlsxFileName } from '@/lib/reportXlsx';
+import { reportingStructureSheets } from '@/lib/reportingStructureXlsx';
 
 interface EmployeeNode {
   id: number;
@@ -84,10 +87,13 @@ interface ApiResponse {
  * active; a live search always shows every match regardless of count. */
 const LARGE_TEAM_THRESHOLD = 15;
 
+const STATUS_LABELS = { ALL: 'All', MANAGERS: 'Managers', ASSIGNED: 'Assigned', UNASSIGNED: 'Unassigned' } as const;
+
 export default function ReportingStructurePage() {
   const toast = useToast();
   const [tree, setTree] = useState<EmployeeNode[]>([]);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [flatList, setFlatList] = useState<FlatEmployee[]>([]);
   const [managerOptions, setManagerOptions] = useState<ManagerOption[]>([]);
   const [stats, setStats] = useState({
@@ -245,48 +251,39 @@ export default function ReportingStructurePage() {
 
   /**
    * Exports exactly what the user is looking at — the filtered list, not the
-   * whole company — so an export taken after narrowing to one department
-   * contains that department. Quotes are doubled and every field is wrapped,
-   * because names and designations legitimately contain commas.
+   * whole company — as the letterhead workbook every report uses. The filters
+   * are named in the file and under its title.
    */
-  const buildCsvBlob = useCallback(() => {
-    const headers = [
-      EMP_ID_LABEL, 'Employee Name', 'Designation', 'Department',
-      'Reporting Manager', 'Second Reporting Manager', 'Direct Reports', 'Is Manager',
-    ];
-    const cell = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = filteredFlatList.map((e) => [
-      cell(empId(e)),
-      cell(e.fullName),
-      cell(e.designation),
-      cell(e.department),
-      cell(e.reportingManager ? `${e.reportingManager.firstName} ${e.reportingManager.lastName}` : ''),
-      cell(e.secondReportingManager ? `${e.secondReportingManager.firstName} ${e.secondReportingManager.lastName}` : ''),
-      cell(e.directReportsCount),
-      cell(e.isManager ? 'Yes' : 'No'),
-    ].join(','));
-
-    // BOM so Excel opens non-ASCII names correctly instead of mojibake.
-    return new Blob(['\ufeff' + [headers.map(cell).join(','), ...rows].join('\r\n')], {
-      type: 'text/csv;charset=utf-8;',
-    });
-  }, [filteredFlatList]);
+  const exportFilters = useMemo(
+    () => [
+      ...(deptFilter ? [{ label: 'Department', value: deptFilter }] : []),
+      ...(statusFilter !== 'ALL' ? [{ label: 'Status', value: STATUS_LABELS[statusFilter] }] : []),
+      ...(search ? [{ label: 'Search', value: search }] : []),
+    ],
+    [deptFilter, statusFilter, search],
+  );
+  const exportName = reportXlsxFileName({ title: 'Reporting Structure', filters: exportFilters });
+  const buildExcelBlob = useCallback(
+    () => reportXlsxBookBlob(reportingStructureSheets(filteredFlatList, tree, exportFilters)),
+    [filteredFlatList, tree, exportFilters],
+  );
 
   // Export saves the file above; Preview (in the header) shows the same blob first.
-  const handleExportCsv = useCallback(() => {
+  const handleExport = useCallback(async () => {
     if (filteredFlatList.length === 0) {
       toast.warning('Nothing to export for the current filters');
       return;
     }
-    const blob = buildCsvBlob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `reporting-structure-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
-    toast.success(`Exported ${filteredFlatList.length} row${filteredFlatList.length === 1 ? '' : 's'}`);
-  }, [filteredFlatList, toast, buildCsvBlob]);
+    setExporting(true);
+    try {
+      saveBlob(await buildExcelBlob(), exportName);
+      toast.success(`Exported ${filteredFlatList.length} employee${filteredFlatList.length === 1 ? '' : 's'}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Export failed');
+    } finally {
+      setExporting(false);
+    }
+  }, [filteredFlatList, toast, buildExcelBlob, exportName]);
 
   // The chart thinks in "collapsed", the tree in "expanded". Deriving one from
   // the other keeps a single source of truth, so collapsing a branch in one
@@ -760,18 +757,19 @@ export default function ReportingStructurePage() {
                 open
                 onClose={() => setPreviewOpen(false)}
                 title="Reporting Structure — export"
-                source={() => Promise.resolve(buildCsvBlob())}
-                fileName={`reporting-structure-${new Date().toISOString().slice(0, 10)}.csv`}
+                source={buildExcelBlob}
+                fileName={exportName}
               />
             )}
 
             <button
-              onClick={handleExportCsv}
-              className="px-3.5 py-2 text-sm font-medium rounded-lg border shadow-sm transition flex items-center gap-1.5"
+              onClick={handleExport}
+              disabled={exporting}
+              className="px-3.5 py-2 text-sm font-medium rounded-lg border shadow-sm transition flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-50"
               style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
             >
               <Icon name="download" size={16} />
-              <span>Export</span>
+              <span>{exporting ? 'Exporting…' : 'Export Excel'}</span>
             </button>
 
             <button

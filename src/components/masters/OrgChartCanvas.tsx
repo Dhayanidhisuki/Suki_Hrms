@@ -18,7 +18,9 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Download, Eye, Maximize2, Minus, Plus } from 'lucide-react';
 import { FilePreviewModal, useToast } from '@/components/ui';
+import { saveBlob } from '@/lib/downloadUrl';
 import { empId } from '@/lib/employeeId';
+import { orgChartPng, type OrgImageNode } from '@/lib/orgChartImage';
 
 export interface OrgNode {
   id: number;
@@ -71,6 +73,17 @@ function initials(first: string, last: string | null | undefined) {
   return `${first.charAt(0)}${last?.charAt(0) ?? ''}`.toUpperCase();
 }
 
+function toImageNode(n: OrgNode): OrgImageNode {
+  return {
+    id: n.id,
+    name: `${n.firstName} ${n.lastName ?? ''}`.trim(),
+    empId: empId(n),
+    designation: n.designation,
+    department: n.department,
+    directReports: n.directReports.map(toImageNode),
+  };
+}
+
 export default function OrgChartCanvas({
   roots,
   collapsed,
@@ -87,9 +100,9 @@ export default function OrgChartCanvas({
   const [zoom, setZoom] = useState(1);
   const [downloading, setDownloading] = useState(false);
   const [previewing, setPreviewing] = useState(false);
-  const pngName = `org-chart-${new Date().toISOString().slice(0, 10)}.png`;
+  const pngName = `reporting-structure-${new Date().toISOString().slice(0, 10)}.png`;
+  const [imageScope, setImageScope] = useState<'all' | 'open'>('all');
   const viewportRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
   const toast = useToast();
 
   /** Bottom-up width measurement, then top-down placement. */
@@ -158,52 +171,22 @@ export default function OrgChartCanvas({
   }, [width]);
 
   /**
-   * Rasterizes the full chart — not just the scrolled-into-view portion — as
-   * a PNG. Captures the inner content node directly rather than the
-   * scrollable viewport, so it is unaffected by the viewport's overflow
-   * clipping or current scroll position.
-   *
-   * The node is captured at its natural (unzoomed) size: the on-screen CSS
-   * `scale(zoom)` transform is cleared on the DOM node just before the
-   * capture and restored right after, because html2canvas does not reliably
-   * account for a CSS transform on the element it is asked to render —
-   * capturing at zoom itself would either crop or mis-scale the output.
-   * `scale: 2` (a html2canvas option, unrelated to the chart's own zoom)
-   * is what actually controls the exported image's resolution.
+   * The downloadable image is drawn for reading, not captured from the canvas:
+   * a capture of the side-by-side chart was a strip thousands of pixels wide
+   * whose text could not be read (see src/lib/orgChartImage.ts). By default it
+   * holds every level, whatever is open on screen; "Open branches" follows the
+   * branches opened here.
    */
-  const renderPng = useCallback(async (): Promise<Blob> => {
-    const node = contentRef.current;
-    if (!node) throw new Error('Nothing to export');
-    const prevTransform = node.style.transform;
-    try {
-      node.style.transform = 'none';
-      const html2canvas = (await import('html2canvas')).default;
-      const bgColor = getComputedStyle(document.documentElement).getPropertyValue('--bg-subtle').trim() || '#f8fafc';
-      const canvas = await html2canvas(node, {
-        backgroundColor: bgColor,
-        scale: 2,
-        width,
-        height,
-        useCORS: true,
-      });
-      return await new Promise<Blob>((resolve, reject) =>
-        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Failed to export chart'))), 'image/png'),
-      );
-    } finally {
-      node.style.transform = prevTransform;
-    }
-  }, [width, height]);
+  const renderPng = useCallback(
+    () => orgChartPng(roots.map(toImageNode), imageScope === 'open' ? { collapsed } : {}),
+    [roots, collapsed, imageScope],
+  );
 
   const handleDownload = useCallback(async () => {
-    if (!contentRef.current || count === 0) return;
+    if (count === 0) return;
     setDownloading(true);
     try {
-      const url = URL.createObjectURL(await renderPng());
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = pngName;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari cancels the download if revoked at once
+      saveBlob(await renderPng(), pngName);
       toast.success('Org chart downloaded');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to export chart');
@@ -275,6 +258,16 @@ export default function OrgChartCanvas({
               <span>Fit</span>
             </button>
           </div>
+          <select
+            value={imageScope}
+            onChange={(e) => setImageScope(e.target.value === 'open' ? 'open' : 'all')}
+            className="h-7 cursor-pointer rounded-lg border px-1.5"
+            style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+            aria-label="What the image shows"
+          >
+            <option value="all">Image: full structure</option>
+            <option value="open">Image: open branches</option>
+          </select>
           <button
             type="button"
             onClick={() => setPreviewing(true)}
@@ -319,7 +312,6 @@ export default function OrgChartCanvas({
             }}
           >
             <div
-              ref={contentRef}
               style={{
                 transform: `scale(${zoom})`,
                 transformOrigin: 'top left',
