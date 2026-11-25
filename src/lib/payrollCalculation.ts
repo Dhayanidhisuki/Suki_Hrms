@@ -121,6 +121,7 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
             pfApplicable: true,
             esiApplicable: true,
             professionalTaxApplicable: true,
+            lossOfMinutesDeductionApplicable: true,
             overtimeAllowed: true,
             overtimeFactor: true,
             overtimeRatePerHour: true,
@@ -766,7 +767,8 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
         );
       }
     }
-    if (lomMinutes > 0 && grossEarnings > 0 && totalDays > 0) {
+    // Loss of Minutes is deducted only for employees whose profile has "LOM deduction applicable" on.
+    if (jobInfo?.lossOfMinutesDeductionApplicable && lomMinutes > 0 && grossEarnings > 0 && totalDays > 0) {
       const basis = lomConfig?.calculationBasis === 'BASIC'
         ? revision.components.filter((c) => c.salaryComponent.code === 'BASIC' && c.salaryComponent.type === 'earning')
             .reduce((sum, c) => sum + Number(c.amount) * lopFactor, 0)
