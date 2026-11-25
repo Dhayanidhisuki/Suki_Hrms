@@ -20,6 +20,7 @@ import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
 import { empId } from '@/lib/employeeId';
 import MonthlyLomSection from './MonthlyLomSection';
 
@@ -105,6 +106,7 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
   const [bulkRejectOpen, setBulkRejectOpen] = useState(false);
   const [rejectId, setRejectId] = useState<number | null>(null);
   const f = useApprovalFilters(records, lomOrg, LOM_FILTERS);
+  const waiting = useWaitingManagers('LOM', records);
 
   useEffect(() => {
     if (!loading) onLoaded(status, records);
@@ -196,6 +198,7 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
         <div className="leading-tight">
           <div className="font-medium">{r.employee.firstName} {r.employee.lastName}</div>
           <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{empId(r.employee)}</div>
+          <WaitingManagerNote row={waiting.get(r.id)} />
         </div>
       ),
     },

@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManager';
+import { isAdminRequest } from '@/lib/adminApproval';
 import { decideChainReject } from '@/lib/approvalChainEngine';
 import { mispunchRejectSchema } from '@/lib/validations/workforce';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
@@ -50,7 +51,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   if (byChain ? chainManagerStage : record.status === 'pending_manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!byChain && (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId)))) {
+    if (!byChain && !isAdminRequest(request) && (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId)))) {
       return NextResponse.json({ error: 'Forbidden — only this employee\'s Reporting Manager can reject this stage' }, { status: 403 });
     }
     const updated = await prisma.mispunchCorrection.update({

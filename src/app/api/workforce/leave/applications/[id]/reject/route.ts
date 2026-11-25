@@ -19,6 +19,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { leaveRejectSchema } from '@/lib/validations/workforce';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
+import { isAdminRequest } from '@/lib/adminApproval';
 import { decideChainReject } from '@/lib/approvalChainEngine';
 import { refuseSelfApproval } from '@/lib/selfApproval';
 
@@ -61,7 +62,7 @@ export async function POST(
   if (byChain ? chainManagerStage : application.status === 'pending_manager') {
     if (!byChain) {
       const ownEmployeeId = await resolveOwnEmployeeId(userId);
-      if (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, application.employeeId))) {
+      if (!isAdminRequest(request) && (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, application.employeeId)))) {
         return NextResponse.json(
           { error: "Forbidden — only the employee's Reporting Manager can reject this stage" },
           { status: 403 }

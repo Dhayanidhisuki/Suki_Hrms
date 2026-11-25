@@ -19,6 +19,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 import { empId } from '@/lib/employeeId';
 import { Alert, ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, Button, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
@@ -331,6 +332,8 @@ function PermissionApprovalInner() {
         onResolvedEmployee={setManagerResolved}
         highlightKey={openId}
       />
+
+      <WaitingManagerSection flow="PERMISSION" detailLabel="Time" employeeId={viewingEmployeeId} highlightKey={openId} />
 
       <PermissionQueueSection
         title="Pending HR Approval"

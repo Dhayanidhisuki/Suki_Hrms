@@ -15,6 +15,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId } from '@/lib/employeeId';
+import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 
 interface ShiftChangeRequestRow {
   id: number;
@@ -278,6 +279,8 @@ export default function ShiftChangeRequestPage() {
           )}
         />
       </SectionCard>
+
+      <WaitingManagerSection flow="SHIFT_CHANGE" detailLabel="Shift Change" />
 
       <SectionCard title="My Requests" description="Requests you have raised, with their current approval stage." count={myQueue.loading ? undefined : myQueue.records.length} flush>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-3">

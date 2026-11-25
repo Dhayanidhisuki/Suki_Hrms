@@ -10,6 +10,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { DataTable, FormModal, PageHeader, useToast, type Column, type FieldDef } from '@/components/ui';
 import { formatMonthKey, monthKey, useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { empId } from '@/lib/employeeId';
+import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
 
 interface PendingEmployee {
   id: number;
@@ -64,6 +65,7 @@ export default function ConfirmationApprovalPage() {
   const [approving, setApproving] = useState(false);
   const [userRole, setUserRole] = useState<'manager' | 'hr' | 'unknown'>('unknown');
   const f = useTableFilters(employees, CONFIRMATION_FILTERS);
+  const waiting = useWaitingManagers('EMP_CONFIRMATION', employees);
 
   const fetchEmployees = useCallback(async () => {
     setLoading(true);
@@ -171,7 +173,12 @@ export default function ConfirmationApprovalPage() {
     {
       key: 'probationEndDate',
       label: 'Probation End',
-      render: (r) => new Date(r.probationEndDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }),
+      render: (r) => (
+        <div>
+          {new Date(r.probationEndDate).toLocaleDateString('en-IN', { timeZone: 'UTC' })}
+          <WaitingManagerNote row={waiting.get(r.id)} />
+        </div>
+      ),
     },
   ];
 

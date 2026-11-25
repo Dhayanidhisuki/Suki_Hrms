@@ -15,6 +15,7 @@
 import type { NextRequest } from 'next/server';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { prisma } from './prisma';
+import { isAdminRequest } from './adminApproval';
 import { checkSpecificPermission } from './rbac-employee';
 import { resolveOwnEmployeeId, isReportingManagerOf, isManagerOfAnyLevel } from './reportingManager';
 
@@ -89,6 +90,7 @@ export async function canActOnStage(stage: ChainStage, ctx: ActorContext): Promi
   if (subject?.userId != null && subject.userId === ctx.userId) return false;
   switch (stage.approverType) {
     case 'REPORTING_MANAGER': {
+      if (isAdminRequest(ctx.request)) return true; // admin on the manager's behalf; self-approval refused above
       const own = await resolveOwnEmployeeId(ctx.userId);
       if (!own) return false;
       return ctx.managerLevel === 'l1'

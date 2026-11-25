@@ -3,6 +3,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { isAdminRequest } from '@/lib/adminApproval';
 import { approve } from '@/lib/platform/workflow/engine';
 import { errorResponse, parseId, readJson, resolveActor } from '@/lib/platform/workflow/http';
 import { wfApproveSchema } from '@/lib/validations/platform-workflow';
@@ -19,7 +20,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   try {
     const actor = await resolveActor(request);
-    return NextResponse.json(await approve(scope.companyId, id, actor, parsed.data.remark));
+    return NextResponse.json(await approve(scope.companyId, id, actor, parsed.data.remark, { asManager: isAdminRequest(request) }));
   } catch (err) {
     return errorResponse(err);
   }

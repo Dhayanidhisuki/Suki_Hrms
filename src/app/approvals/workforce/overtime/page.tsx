@@ -24,6 +24,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 import { DashboardScopeBanner, useDashboardScope } from '@/components/approvals/useDashboardScope';
 import OtConversionApprovals from '@/components/approvals/OtConversionApprovals';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, Alert, StatusBadge, StatusFilterTabs, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
@@ -640,6 +641,8 @@ function OvertimeApprovalInner() {
   const onCount = useCallback((scope: 'manager' | 'hr', count: number, minutes: number) => {
     setCounts((prev) => (prev[scope].count === count && prev[scope].minutes === minutes ? prev : { ...prev, [scope]: { count, minutes } }));
   }, []);
+  // Admin only: what still waits for other managers (null for everyone else).
+  const [otherManagers, setOtherManagers] = useState<number | null>(null);
   const totalPending = useMemo(() => counts.manager.count + counts.hr.count, [counts]);
   const totalMinutes = useMemo(() => counts.manager.minutes + counts.hr.minutes, [counts]);
 
@@ -654,7 +657,7 @@ function OvertimeApprovalInner() {
       <DashboardScopeBanner />
 
       <KPIGrid columns={3}>
-        <KPICard label="Awaiting Manager" value={counts.manager.count} subtitle={formatHoursMinutes(counts.manager.minutes)} tone="warning" />
+        <KPICard label="Awaiting Manager" value={counts.manager.count} subtitle={`${formatHoursMinutes(counts.manager.minutes)}${otherManagers ? ` · ${otherManagers} with other managers` : ''}`} tone="warning" />
         <KPICard label="Awaiting HR" value={counts.hr.count} subtitle={formatHoursMinutes(counts.hr.minutes)} tone="info" />
         <KPICard label="Total Pending OT" value={formatHoursMinutes(totalMinutes)} subtitle={`${totalPending} entries`} tone={totalPending > 0 ? 'danger' : 'success'} />
       </KPIGrid>
@@ -667,6 +670,8 @@ function OvertimeApprovalInner() {
         onCount={onCount}
         highlightKey={openId}
       />
+
+      <WaitingManagerSection flow="OT" detailLabel="Overtime" highlightKey={openId} onCount={setOtherManagers} />
 
       <OtQueueSection
         title="Pending HR Approval"

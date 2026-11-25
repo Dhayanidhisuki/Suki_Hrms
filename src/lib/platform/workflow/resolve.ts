@@ -50,6 +50,11 @@ export const POSITION_TOKENS = [
   'BU_HEAD',
   'COST_CENTRE_OWNER',
 ] as const;
+/** Slots that stand for a reporting manager. */
+export const REPORTING_MANAGER_TOKENS: ReadonlySet<string> = new Set([
+  'REQUESTER_MANAGER_L1', 'REQUESTER_MANAGER_L2', 'REQUESTER_DOTTED', 'SUBJECT_MANAGER_L1', 'SUBJECT_MANAGER_L2',
+]);
+export const isReportingManagerRef = (ref: string | null | undefined) => REPORTING_MANAGER_TOKENS.has((ref ?? '').trim().toUpperCase());
 export type PositionToken = (typeof POSITION_TOKENS)[number];
 
 const HEAD_ROLE_CODES: Record<string, string> = {

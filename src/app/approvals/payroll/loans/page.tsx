@@ -15,6 +15,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
 import ApplyLoanOnBehalfModal, { fetchOnBehalfOptions, type OnBehalfOptions } from '@/components/loans/ApplyLoanOnBehalfModal';
 
 interface PendingLoan {
@@ -88,6 +89,7 @@ export default function LoanApprovalPage() {
 
   const tabs = useStatusTabs(rows, getLoanStatus, { statuses: APPROVAL_STATUSES, initial: 'pending', includeUnknown: false });
   const f = useApprovalFilters(tabs.filtered, loanOrg, LOAN_FILTERS);
+  const waiting = useWaitingManagers('LOAN', rows);
 
   // "Apply Loan": who this login may apply for (hidden when nobody).
   const [applyOpen, setApplyOpen] = useState(false);
@@ -158,7 +160,16 @@ export default function LoanApprovalPage() {
     { key: 'installmentAmount', label: 'EMI', numeric: true, render: (r) => inr(r.installmentAmount), numericValue: (r) => Number(r.installmentAmount) },
     { key: 'tenureMonths', label: 'Tenure', render: (r) => `${r.tenureMonths} mo` },
     { key: 'createdAt', label: 'Requested', render: (r) => fmtDate(r.createdAt) },
-    { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={r.status === 'active' ? 'info' : statusTone(r.status)}>{r.status.replace(/_/g, ' ')}</StatusBadge> },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (r) => (
+        <div>
+          <StatusBadge tone={r.status === 'active' ? 'info' : statusTone(r.status)}>{r.status.replace(/_/g, ' ')}</StatusBadge>
+          <WaitingManagerNote row={waiting.get(r.id)} />
+        </div>
+      ),
+    },
   ];
 
   const review = rows.find((r) => r.id === reviewId) ?? null;

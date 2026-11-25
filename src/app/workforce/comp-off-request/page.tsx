@@ -17,6 +17,7 @@ import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId } from '@/lib/employeeId';
+import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
 import DateInput from '@/components/ui/DateInput';
 
 interface CompOffRequest {
@@ -61,6 +62,7 @@ function CompOffRequestInner() {
   const openId = Number(searchParams.get('open')) || undefined;
   const toast = useToast();
   const [requests, setRequests] = useState<CompOffRequest[]>([]);
+  const waiting = useWaitingManagers('COMP_OFF', requests);
   const [loading, setLoading] = useState(true);
   const [isHr, setIsHr] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -247,6 +249,7 @@ function CompOffRequestInner() {
                   <div className="w-52 min-w-0 leading-tight">
                     <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{req.employee.firstName} {req.employee.lastName}</div>
                     <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{empId(req.employee)} · raised {new Date(req.createdAt).toLocaleDateString()}</div>
+                    <WaitingManagerNote row={waiting.get(req.id)} />
                   </div>
                   <div className="flex flex-wrap items-center gap-4">
                     <DateTile iso={req.workedDate} label="Worked on" tone="warning" />

@@ -26,6 +26,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManager';
+import { isAdminRequest } from '@/lib/adminApproval';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { grantCompOff } from '@/lib/leaveAccrual';
 import { creditCompOff } from '@/lib/compOffTransactions';
@@ -88,7 +89,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   if (!chainFinal && record.otApprovalStatus === 'pending_manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId))) {
+    if (!isAdminRequest(request) && (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId)))) {
       return NextResponse.json({ error: "Forbidden — only this employee's Reporting Manager can approve this stage" }, { status: 403 });
     }
     const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);

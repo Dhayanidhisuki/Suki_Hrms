@@ -16,6 +16,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
+import { isAdminRequest } from '@/lib/adminApproval';
 import { checkCanApprove, commitLeaveApproval, planFor, LeaveApprovalError, type LeaveApprovalTarget } from '@/lib/leave/finalizeApproval';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
@@ -60,7 +61,7 @@ export async function POST(
   // ── Stage 1: Manager approval ──────────────────────────────────────────
   if (!chainFinal && application.status === 'pending_manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, application.employeeId))) {
+    if (!isAdminRequest(request) && (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, application.employeeId)))) {
       return NextResponse.json(
         { error: "Forbidden — only the employee's Reporting Manager can approve this stage" },
         { status: 403 }

@@ -14,6 +14,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 import { DashboardScopeBanner, useDashboardScope } from '@/components/approvals/useDashboardScope';
 import { workedOnColumns } from '@/lib/compOffLeave';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
@@ -309,6 +310,8 @@ function LeaveApprovalPageInner() {
         description="Leave requests from your team members awaiting your review."
         highlightKey={openId}
       />
+
+      <WaitingManagerSection flow="LEAVE" detailLabel="Leave" highlightKey={openId} />
 
       <LeaveQueueSection
         title="Pending HR Approval"

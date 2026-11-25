@@ -9,6 +9,7 @@ import { formatInr } from '@/lib/fnf/presentation';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 type Row = {
@@ -77,6 +78,7 @@ function FnFApprovalInner() {
   );
   const tabs = useStatusTabs(queueRows, getQueue, { statuses: QUEUES, labels: QUEUE_LABELS, tones: { manager: 'warning', hr: 'warning', finance: 'warning' } });
   const f = useApprovalFilters(tabs.filtered, fnfOrg, FNF_FILTERS);
+  const waiting = useWaitingManagers('FULL_AND_FINAL', queueRows);
   const [banner, setBanner] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; message: ReactNode; confirmLabel: string; run: () => Promise<void> } | null>(null);
   const [rejectRow, setRejectRow] = useState<Row | null>(null);
@@ -104,7 +106,12 @@ function FnFApprovalInner() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => <StatusBadge tone={FNF_STATUS_TONE[r.status] ?? 'neutral'}>{r.status}</StatusBadge>,
+      render: (r) => (
+        <div>
+          <StatusBadge tone={FNF_STATUS_TONE[r.status] ?? 'neutral'}>{r.status}</StatusBadge>
+          <WaitingManagerNote row={waiting.get(r.id)} />
+        </div>
+      ),
     },
   ];
 

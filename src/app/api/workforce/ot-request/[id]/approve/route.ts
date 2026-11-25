@@ -19,6 +19,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManager';
+import { isAdminRequest } from '@/lib/adminApproval';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshSummaryForDate } from '@/lib/biometricConversion';
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // ── Stage 1: Manager approval ──────────────────────────────────────────
   if (record.status === 'pending_manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId))) {
+    if (!isAdminRequest(request) && (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId)))) {
       return NextResponse.json(
         { error: "Forbidden — only this employee's Reporting Manager can approve this stage" },
         { status: 403 }

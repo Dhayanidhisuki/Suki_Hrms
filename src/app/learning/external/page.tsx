@@ -12,6 +12,7 @@ import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
 import { empId } from '@/lib/employeeId';
+import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
@@ -118,6 +119,7 @@ const EXT_FILTERS: FilterDef<ExtTraining>[] = [
 export default function ExternalTrainingsPage() {
 
   const [rows, setRows] = useState<ExtTraining[]>([]);
+  const waiting = useWaitingManagers('TRAINING_EXTERNAL', rows);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -213,7 +215,7 @@ export default function ExternalTrainingsPage() {
     { key: 'poNumber', label: 'PO', render: (r) => (r.poNumber ? `${r.poNumber} (${r.poAmount ?? '—'})` : '—') },
     { key: 'invoiceNumber', label: 'Invoice', render: (r) => (r.invoiceNumber ? `${r.invoiceNumber} (${r.invoiceAmount ?? '—'})` : '—') },
     { key: 'paymentStatus', label: 'Payment', render: (r) => badge(r.paymentStatus) },
-    { key: 'status', label: 'Status', render: (r) => badge(r.status) },
+    { key: 'status', label: 'Status', render: (r) => <div>{badge(r.status)}<WaitingManagerNote row={waiting.get(r.id)} /></div> },
     { key: 'participants', label: 'Participants', render: (r) => (
       <Button size="xs" variant="secondary" onClick={() => setPartForId(r.id)}>
         {r.participants?.length ?? 0} people

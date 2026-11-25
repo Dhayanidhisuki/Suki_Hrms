@@ -26,6 +26,7 @@ import { applySalaryRevision } from '@/lib/salaryRevisioning';
 import { calculateArrear } from '@/lib/arrearCalculation';
 import { logActivity } from '@/lib/activity-log';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
+import { isAdminRequest } from '@/lib/adminApproval';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { REVISION_PENDING_STATUSES, revisionStatusForStage } from '@/lib/salaryRevisionChain';
 import { refuseSelfApproval } from '@/lib/selfApproval';
@@ -86,7 +87,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // ── Stage 1: Manager approval ──────────────────────────────────────────
   if (step.kind === 'legacy' && record.status === 'PENDING_MANAGER') {
     const ownEmployeeId = await resolveOwnEmployeeId(performedByUserId ?? 0);
-    if (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId))) {
+    if (!isAdminRequest(request) && (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId)))) {
       return NextResponse.json(
         { error: "Forbidden — only the employee's Reporting Manager can approve this stage" },
         { status: 403 }

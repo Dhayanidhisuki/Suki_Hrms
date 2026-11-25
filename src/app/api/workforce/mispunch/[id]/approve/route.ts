@@ -32,6 +32,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManager';
+import { isAdminRequest } from '@/lib/adminApproval';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { findLinkedLeaveDates, linkedLeaveMessage } from '@/lib/leave/leaveDays';
 
@@ -76,7 +77,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   if (!chainFinal && record.status === 'pending_manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId))) {
+    if (!isAdminRequest(request) && (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId)))) {
       return NextResponse.json({ error: 'Forbidden — only this employee\'s Reporting Manager can approve this stage' }, { status: 403 });
     }
 

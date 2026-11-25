@@ -15,6 +15,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { logActivity } from '@/lib/activity-log';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
+import { isAdminRequest } from '@/lib/adminApproval';
+import { findEmployeeInCompany, getCompanyId } from '@/lib/companyScope';
+import { refuseSelfApproval } from '@/lib/selfApproval';
 import { z } from 'zod';
 
 const recommendSchema = z.object({
@@ -30,16 +33,27 @@ export async function POST(
   const employeeId = parseInt(id);
   const userId = Number(request.headers.get('x-user-id')) || null;
 
-  // Hierarchy check: only the employee's own Reporting Manager may recommend
-  const ownEmployeeId = await resolveOwnEmployeeId(userId ?? 0);
-  if (!ownEmployeeId) {
-    return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
-  }
-  if (!(await isManagerOfAnyLevel(ownEmployeeId, employeeId))) {
-    return NextResponse.json(
-      { error: "Forbidden — only the employee's Reporting Manager can submit a recommendation" },
-      { status: 403 }
-    );
+  if (isAdminRequest(request)) {
+    // Admin on the manager's behalf: own company only, never for themselves.
+    const scope = getCompanyId(request);
+    if ('error' in scope) return scope.error;
+    if (!(await findEmployeeInCompany(employeeId, scope.companyId))) {
+      return NextResponse.json({ error: 'Employee not found' }, { status: 404 });
+    }
+    const selfErr = await refuseSelfApproval(request, employeeId);
+    if (selfErr) return selfErr;
+  } else {
+    // Hierarchy check: only the employee's own Reporting Manager may recommend
+    const ownEmployeeId = await resolveOwnEmployeeId(userId ?? 0);
+    if (!ownEmployeeId) {
+      return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
+    }
+    if (!(await isManagerOfAnyLevel(ownEmployeeId, employeeId))) {
+      return NextResponse.json(
+        { error: "Forbidden — only the employee's Reporting Manager can submit a recommendation" },
+        { status: 403 }
+      );
+    }
   }
 
   const body = await request.json().catch(() => ({}));

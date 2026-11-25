@@ -7,6 +7,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import type { FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
 import { empId } from '@/lib/employeeId';
 
 interface Nomination {
@@ -51,6 +52,7 @@ export default function NominationApprovalsPage() {
     ];
   }, [schedules]);
   const f = useApprovalFilters(tabs.filtered, nominationOrg, nominationFilters);
+  const waiting = useWaitingManagers('TRAINING_NOMINATION', records);
 
   const empName = (id: number) => {
     const e = employees.find((x) => x.id === id);
@@ -111,7 +113,15 @@ export default function NominationApprovalsPage() {
     { key: 'reason', label: 'Reason', render: (r) => r.reason ?? '—' },
     { key: 'priority', label: 'Priority' },
     { key: 'createdAt', label: 'Requested', render: (r) => r.createdAt?.slice(0, 10) ?? '—' },
-    { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={statusTone(r.status)} dot>{r.status}</StatusBadge> },
+    {
+      key: 'status', label: 'Status',
+      render: (r) => (
+        <div>
+          <StatusBadge tone={statusTone(r.status)} dot>{r.status}</StatusBadge>
+          <WaitingManagerNote row={waiting.get(r.id)} />
+        </div>
+      ),
+    },
     {
       key: 'actions', label: 'Action',
       render: (r) => r.status === 'PENDING' ? (

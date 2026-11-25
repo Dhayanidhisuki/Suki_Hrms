@@ -10,6 +10,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId } from '@/lib/employeeId';
+import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
 
 interface TrainingNeed {
   id: number;
@@ -118,6 +119,7 @@ const YEAR_OPTIONS = Array.from({ length: 6 }, (_, i) => String(THIS_YEAR + 1 - 
 
 export default function TrainingNeedsPage() {
   const [records, setRecords] = useState<TrainingNeed[]>([]);
+  const waiting = useWaitingManagers('TRAINING', records);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = usePersistedState('search', '');
@@ -267,7 +269,10 @@ export default function TrainingNeedsPage() {
       key: 'status',
       label: 'Status',
       render: (row) => (
-        <StatusBadge tone={STATUS_TONE[row.status] ?? 'warning'}>{row.status}</StatusBadge>
+        <div>
+          <StatusBadge tone={STATUS_TONE[row.status] ?? 'warning'}>{row.status}</StatusBadge>
+          <WaitingManagerNote row={waiting.get(row.id)} />
+        </div>
       ),
     },
     {

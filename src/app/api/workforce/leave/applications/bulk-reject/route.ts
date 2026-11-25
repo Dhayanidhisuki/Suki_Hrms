@@ -18,6 +18,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
+import { isAdminRequest } from '@/lib/adminApproval';
 import { decideChainReject } from '@/lib/approvalChainEngine';
 import { isCallersOwnEmployee, SELF_APPROVAL_MESSAGE } from '@/lib/selfApproval';
 import type { BulkLeaveResult } from '@/lib/leave/finalizeApproval';
@@ -89,7 +90,7 @@ export async function POST(request: NextRequest) {
         continue;
       }
       if (record.status === 'pending_manager') {
-        if (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId))) {
+        if (!isAdminRequest(request) && (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId)))) {
           results.push({ ...base, status: 'skipped', stage: 'manager', message: 'Not the reporting manager' });
           skipped++;
           continue;

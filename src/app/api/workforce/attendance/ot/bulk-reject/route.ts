@@ -14,6 +14,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { decideChainReject } from '@/lib/approvalChainEngine';
 import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManager';
+import { isAdminRequest } from '@/lib/adminApproval';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { getCompanyId } from '@/lib/companyScope';
@@ -97,7 +98,7 @@ export async function POST(request: NextRequest) {
         continue;
       }
       if (record.otApprovalStatus === 'pending_manager') {
-        if (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId))) {
+        if (!isAdminRequest(request) && (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId)))) {
           results.push({ id: record.id, status: 'skipped', message: 'Not the reporting manager' });
           skipped++;
           continue;

@@ -14,6 +14,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
 import { empId } from '@/lib/employeeId';
 import { ApproveRevisionModal } from '@/components/payroll/ApproveRevisionModal';
 import type { PlannedMonth } from '@/components/payroll/PlannedMonthSelect';
@@ -65,6 +66,7 @@ export default function SalaryRevisionApprovalPage() {
 
   const tabs = useStatusTabs(revisions, getRevisionTab, { statuses: REVISION_TABS, tones: REVISION_TAB_TONES, initial: 'pending', includeUnknown: false });
   const f = useApprovalFilters(tabs.filtered, revisionOrg, REVISION_FILTERS);
+  const waiting = useWaitingManagers('SALARY_REVISION', revisions);
 
   const fetchRevisions = useCallback(async () => {
     setLoading(true);
@@ -158,7 +160,12 @@ export default function SalaryRevisionApprovalPage() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => <StatusBadge tone={r.status === 'DRAFT' || r.status === 'CANCELLED' ? 'neutral' : PENDING_STATUSES.includes(r.status) ? 'warning' : statusTone(r.status)}>{r.status.replace(/_/g, ' ')}</StatusBadge>,
+      render: (r) => (
+        <div>
+          <StatusBadge tone={r.status === 'DRAFT' || r.status === 'CANCELLED' ? 'neutral' : PENDING_STATUSES.includes(r.status) ? 'warning' : statusTone(r.status)}>{r.status.replace(/_/g, ' ')}</StatusBadge>
+          <WaitingManagerNote row={waiting.get(r.id)} />
+        </div>
+      ),
     },
   ];
 

@@ -13,6 +13,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from './useApprovalFilters';
+import { useWaitingManagers, WaitingManagerNote } from './WaitingManager';
 import { empId } from '@/lib/employeeId';
 
 interface Row {
@@ -53,6 +54,7 @@ export default function OtConversionApprovals() {
   const status = tabs.value;
   const items = tabs.items.map((i) => (i.value === status ? i : { ...i, count: undefined }));
   const f = useApprovalFilters(tabs.filtered, conversionOrg, CONVERSION_FILTERS);
+  const waiting = useWaitingManagers('OT_CONVERSION', rows);
 
   // A slow response for a tab the user already left must not overwrite the current one.
   const seqRef = useRef(0);
@@ -113,7 +115,7 @@ export default function OtConversionApprovals() {
     { key: 'employee', label: 'Employee', render: (r) => `${r.employee.firstName} ${r.employee.lastName ?? ''}`.trim() + ` (${empId(r.employee)})` },
     { key: 'workedDate', label: 'Worked On', render: (r) => fmtDate(r.workedDate) },
     { key: 'direction', label: 'Conversion', render: (r) => (r.direction === 'COMPOFF_TO_OT' ? 'Comp-off to OT' : 'OT to comp-off') },
-    { key: 'reason', label: 'Reason', render: (r) => r.reason ?? '—' },
+    { key: 'reason', label: 'Reason', render: (r) => <div>{r.reason ?? '—'}<WaitingManagerNote row={waiting.get(r.id)} /></div> },
     {
       key: 'actions',
       label: '',

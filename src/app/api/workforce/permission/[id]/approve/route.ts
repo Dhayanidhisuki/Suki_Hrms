@@ -20,6 +20,7 @@ import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
+import { isAdminRequest } from '@/lib/adminApproval';
 import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
 import { effectivePermissionHours, settlePermissionUsage } from '@/lib/permissionUsage';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
@@ -62,7 +63,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   if (!chainFinal && record.status === 'pending_manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId))) {
+    if (!isAdminRequest(request) && (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId)))) {
       return NextResponse.json(
         { error: "Forbidden — only the employee's Reporting Manager can approve this stage" },
         { status: 403 }

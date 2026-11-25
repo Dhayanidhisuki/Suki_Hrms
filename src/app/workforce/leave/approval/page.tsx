@@ -18,6 +18,7 @@ import { workedOnColumns } from '@/lib/compOffLeave';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId } from '@/lib/employeeId';
+import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
 
 /** Both approval stages read as "pending" to the generic status vocabulary, but which one a row is in changes who can act on it — worth its own two-way color split rather than one shared "pending" tone. */
 function stageTone(status: string | undefined): BadgeTone {
@@ -53,6 +54,7 @@ export default function LeaveApprovalPage() {
   const toast = useToast();
   const [records, setRecords] = useState<LeaveApplicationRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const waiting = useWaitingManagers('LEAVE', records);
   const tabs = useStatusTabs(records, getStage, { statuses: STAGE_STATUSES, labels: STAGE_LABELS, tones: STAGE_TONES, allLabel: 'Pending' });
 
   // Leave Type + Month come from the row; Department / Designation / Employee Type from the employee directory
@@ -207,16 +209,19 @@ export default function LeaveApprovalPage() {
         // needs workforce.leave.approve. Showing the stage stops a bulk
         // approve from silently skipping half the selection.
         render: (r) => (
-          <StatusBadge tone={stageTone(r.status)}>
-            {r.status === 'pending_hr' ? 'With HR' : r.status === 'pending_manager' ? 'With Manager' : (r.status ?? '—')}
-          </StatusBadge>
+          <div>
+            <StatusBadge tone={stageTone(r.status)}>
+              {r.status === 'pending_hr' ? 'With HR' : r.status === 'pending_manager' ? 'With Manager' : (r.status ?? '—')}
+            </StatusBadge>
+            <WaitingManagerNote row={waiting.get(r.id)} />
+          </div>
         ),
       },
       { key: 'reason', label: 'Reason', render: (r) => r.reason ?? '—' },
     ],
     // toggleAll/toggleOne are stable enough for this table's size; the
     // checkbox state is what actually needs to re-render.
-    [visible, selectedIds, allSelected, someSelected, records] // eslint-disable-line react-hooks/exhaustive-deps
+    [visible, selectedIds, allSelected, someSelected, records, waiting] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   return (

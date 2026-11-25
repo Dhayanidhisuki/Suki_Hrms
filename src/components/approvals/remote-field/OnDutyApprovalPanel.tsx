@@ -17,6 +17,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import { empId } from '@/lib/employeeId';
 
@@ -246,6 +247,8 @@ export function OnDutyApprovalPanel() {
         description="Requests from your direct reports awaiting your review."
         highlightKey={openId}
       />
+
+      <WaitingManagerSection flow="ON_DUTY" detailLabel="Location" highlightKey={openId} />
 
       <OnDutyQueueSection
         title="Pending HR Approval"

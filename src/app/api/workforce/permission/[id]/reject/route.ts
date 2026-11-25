@@ -12,6 +12,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 import { permissionRejectSchema } from '@/lib/validations/workforce';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
+import { isAdminRequest } from '@/lib/adminApproval';
 import { decideChainReject } from '@/lib/approvalChainEngine';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { refuseSelfApproval } from '@/lib/selfApproval';
@@ -46,7 +47,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   if (byChain ? chainManagerStage : record.status === 'pending_manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!byChain && (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId)))) {
+    if (!byChain && !isAdminRequest(request) && (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId)))) {
       return NextResponse.json(
         { error: "Forbidden — only the employee's Reporting Manager can reject this stage" },
         { status: 403 }

@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ConfirmDialog, DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
 
 interface ExtensionRow {
   id: number;
@@ -39,6 +40,8 @@ export default function HeadcountExtensionApprovalPage() {
   const [approving, setApproving] = useState<ExtensionRow | null>(null);
   const [rejecting, setRejecting] = useState<ExtensionRow | null>(null);
   const tabs = useStatusTabs(records, statusOf, { statuses: STATUSES, tones: TONES, includeUnknown: false, initial: 'Pending' });
+
+  const waiting = useWaitingManagers('RECRUIT_HEADCOUNT', records);
 
   const [reloadKey, setReloadKey] = useState(0);
   const fetchData = useCallback(async () => setReloadKey((k) => k + 1), []);
@@ -99,6 +102,7 @@ export default function HeadcountExtensionApprovalPage() {
       render: (r) => (
         <span title={r.rejectReason ?? undefined}>
           <StatusBadge tone={TONES[statusOf(r) as keyof typeof TONES] ?? 'neutral'} dot>{statusOf(r)}</StatusBadge>
+          <WaitingManagerNote row={waiting.get(r.id)} />
         </span>
       ),
     },

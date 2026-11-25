@@ -8,6 +8,7 @@ import { FNF_MANAGER_APPROVABLE, assertStatus } from '@/lib/fnf/workflow';
 import { emitFnfEvent } from '@/lib/fnf/notify';
 import { segregationConflict } from '@/lib/fnf/segregation';
 import { refuseSelfApproval } from '@/lib/selfApproval';
+import { isAdminRequest } from '@/lib/adminApproval';
 
 export async function POST(
   request: NextRequest,
@@ -37,7 +38,7 @@ export async function POST(
   const manageErr = await checkSpecificPermission(request, 'payroll.processing.manage');
   const canManage = !manageErr;
   const isManager = Boolean(actor && subject?.reportingManagerId && actor.id === subject.reportingManagerId);
-  if (!isManager && !canManage) {
+  if (!isManager && !canManage && !isAdminRequest(request)) {
     return NextResponse.json({ error: 'Only the reporting manager or payroll can manager-approve' }, { status: 403 });
   }
 

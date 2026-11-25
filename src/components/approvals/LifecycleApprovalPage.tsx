@@ -21,11 +21,13 @@ import {
   useToast,
   type Column,
 } from '@/components/ui';
+import type { WaitingFlow } from '@/lib/waitingManager';
 import { fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields';
 import { formatDate } from '@/lib/format-date';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from './useApprovalFilters';
+import { WaitingManagerSection } from './WaitingManager';
 
 interface InboxRow {
   id: number;
@@ -39,6 +41,8 @@ interface InboxRow {
   dueAt: string | null;
   payload?: Record<string, unknown> | null;
 }
+
+type LifecycleFlow = Extract<WaitingFlow, 'EMP_TRANSFER' | 'EMP_PROMOTION' | 'EMP_DESIGNATION_CHANGE'>;
 
 const FIELD_LABELS: Record<string, string> = {
   departmentId: 'Department', subDepartmentId: 'Sub-Department', designationId: 'Designation',
@@ -55,7 +59,7 @@ const LIFECYCLE_FILTERS: FilterDef<InboxRow>[] = [
 ];
 
 function LifecycleApprovalPageInner({ requestTypeCode, title, description }: {
-  requestTypeCode: string;
+  requestTypeCode: LifecycleFlow;
   title: string;
   description: string;
 }) {
@@ -176,6 +180,8 @@ function LifecycleApprovalPageInner({ requestTypeCode, title, description }: {
         )}
       </SectionCard>
 
+      <WaitingManagerSection flow={requestTypeCode} detailLabel="Request" highlightKey={openId} />
+
       <ConfirmDialog
         isOpen={approveTarget !== null}
         onClose={() => setApproveTarget(null)}
@@ -210,7 +216,7 @@ function LifecycleApprovalPageInner({ requestTypeCode, title, description }: {
   );
 }
 
-export default function LifecycleApprovalPage(props: { requestTypeCode: string; title: string; description: string }) {
+export default function LifecycleApprovalPage(props: { requestTypeCode: LifecycleFlow; title: string; description: string }) {
   // useSearchParams (for the notification deep-link's ?open=) needs a Suspense boundary.
   return (
     <Suspense fallback={null}>

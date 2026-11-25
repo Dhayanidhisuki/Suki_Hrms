@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+import { isAdminRequest } from '@/lib/adminApproval';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { refuseSelfApproval } from '@/lib/selfApproval';
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (currentStage) {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
     if (currentStage.approverType === 'REPORTING_MANAGER') {
-      if (req.employee.reportingManagerId !== ownEmployeeId) {
+      if (!isAdminRequest(request) && req.employee.reportingManagerId !== ownEmployeeId) {
         return NextResponse.json({ error: 'Only the reporting manager can reject this stage' }, { status: 403 });
       }
     } else if (currentStage.approverType === 'HR') {
@@ -80,7 +81,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // entirely, which previously let any signed-in user reject any request.
     const fallbackApprover = await resolveOwnEmployeeId(userId);
     const isManager = fallbackApprover != null && req.employee.reportingManagerId === fallbackApprover;
-    if (!isManager) {
+    if (!isManager && !isAdminRequest(request)) {
       const permErr = await checkSpecificPermission(request, 'workforce.attendance.edit');
       if (permErr) return permErr;
     }

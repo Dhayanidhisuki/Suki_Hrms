@@ -28,7 +28,7 @@ import { getWorkflowHandler } from './registry';
 // Import-time handler registration — modules with a WorkflowRequestType
 // handlerKey must be loaded before the engine resolves it.
 import './handlers/employee-lifecycle';
-import { resolveApprovers, type ResolutionContext } from './resolve';
+import { isReportingManagerRef, resolveApprovers, type ResolutionContext } from './resolve';
 import {
   SLOT_STATUS,
   TERMINAL_STATUSES,
@@ -54,6 +54,11 @@ type DelegationRow = Prisma.WorkflowDelegationGetPayload<Record<string, never>>;
 export type VerbOptions = {
   /** Caller holds platform.workflow.admin (HR Workflow Administrator). Never grants Approve/Reject/Return (§6.5). */
   asAdmin?: boolean;
+};
+
+export type DecideOptions = {
+  /** Caller is Company Admin / super admin: may act on a reporting manager's pending slot (never on a request they raised or are the subject of). */
+  asManager?: boolean;
 };
 
 const TX_OPTS = { maxWait: 10_000, timeout: 30_000 } as const;
@@ -695,7 +700,7 @@ export async function submit(companyId: number, requestId: number, actor: Platfo
 
 // ─── slot lookup for approve / reject / return ──────────────────────────────
 
-type ActorSlot = { slot: SlotRow; delegation: DelegationRow | null };
+type ActorSlot = { slot: SlotRow; delegation: DelegationRow | null; onBehalfOfEmpId: number | null };
 
 function scopeMatches(d: DelegationRow, req: RequestRow): boolean {
   if (d.scopeType === 'ALL') return true;
@@ -723,11 +728,22 @@ async function activeDelegationsFor(db: Db, companyId: number, delegateEmpId: nu
  * own slot first; otherwise a delegator's slot under an active delegation
  * (§8.3 rules 1, 2, 6, 8 applied here; 3/4 at delegation save).
  */
-async function findActorSlot(tx: Tx, req: RequestRow, requestType: RequestTypeRow, actor: PlatformActor): Promise<ActorSlot | null> {
+async function findActorSlot(tx: Tx, req: RequestRow, requestType: RequestTypeRow, actor: PlatformActor, opts: DecideOptions): Promise<ActorSlot | null> {
   const pending = await tx.workflowSlot.findMany({ where: { requestId: req.id, levelNo: req.currentLevel, status: SLOT_STATUS.Pending }, orderBy: [{ sequence: 'asc' }, { id: 'asc' }] });
   const own = pending.find((s) => (actor.employeeId != null && s.resolvedEmpId === actor.employeeId) || (actor.userId != null && s.resolvedUserId != null && s.resolvedUserId === actor.userId));
-  if (own) return { slot: own, delegation: null }; // rule 8: a holder acts on their own slot
+  if (own) return { slot: own, delegation: null, onBehalfOfEmpId: null }; // rule 8: a holder acts on their own slot
 
+  const delegated = await findDelegatedSlot(tx, req, requestType, actor, pending);
+  if (delegated || !opts.asManager) return delegated;
+  const ownRequest =
+    (actor.employeeId != null && (actor.employeeId === req.requesterEmpId || actor.employeeId === req.subjectEmpId)) ||
+    (actor.userId != null && actor.userId === req.requesterUserId);
+  if (ownRequest) return null;
+  const managers = pending.find((s) => isReportingManagerRef(s.approverRef));
+  return managers ? { slot: managers, delegation: null, onBehalfOfEmpId: managers.resolvedEmpId } : null;
+}
+
+async function findDelegatedSlot(tx: Tx, req: RequestRow, requestType: RequestTypeRow, actor: PlatformActor, pending: SlotRow[]): Promise<ActorSlot | null> {
   if (!actor.employeeId || !requestType.allowDelegation) return null;
   if (actor.employeeId === req.requesterEmpId) return null; // rule 1: a delegate never acts on their own request
   const delegations = await activeDelegationsFor(tx, req.companyId, actor.employeeId, istToday());
@@ -736,7 +752,7 @@ async function findActorSlot(tx: Tx, req: RequestRow, requestType: RequestTypeRo
     if (!scopeMatches(d, req) || !ceilingAllows(d, req)) continue; // rule 6
     if (!d.includeInFlight && req.submittedAt && req.submittedAt.getTime() < d.fromDate.getTime()) continue;
     const slot = pending.find((s) => s.resolvedEmpId === d.delegatorEmpId);
-    if (slot) return { slot, delegation: d };
+    if (slot) return { slot, delegation: d, onBehalfOfEmpId: d.delegatorEmpId };
   }
   return null;
 }
@@ -750,7 +766,7 @@ async function decideSlot(tx: Tx, found: ActorSlot, actor: PlatformActor, status
       status,
       actedByEmpId: actor.employeeId ?? null,
       actedByUserId: actor.userId ?? null,
-      onBehalfOfEmpId: found.delegation ? found.delegation.delegatorEmpId : null,
+      onBehalfOfEmpId: found.onBehalfOfEmpId,
       delegationId: found.delegation?.id ?? null,
       actedAt: new Date(),
       remark: remark ? remark.slice(0, 500) : null,
@@ -767,14 +783,14 @@ async function loadPendingRequest(tx: Tx, companyId: number, requestId: number):
   return { req, requestType };
 }
 
-export async function approve(companyId: number, requestId: number, actor: PlatformActor, remark?: string): Promise<WorkflowRequestView> {
+export async function approve(companyId: number, requestId: number, actor: PlatformActor, remark?: string, opts: DecideOptions = {}): Promise<WorkflowRequestView> {
   const now = new Date();
   let effects: Parameters<typeof afterCommit>[1] = {};
   const trimmed = (remark ?? '').trim() || null;
 
   await prisma.$transaction(async (tx) => {
     const { req, requestType } = await loadPendingRequest(tx, companyId, requestId);
-    const found = await findActorSlot(tx, req, requestType, actor);
+    const found = await findActorSlot(tx, req, requestType, actor, opts);
     if (!found) throw new WorkflowError('WF-FORBIDDEN-403', 'You do not hold a pending approval slot on this request at its current level', 403);
     if (!trimmed && requestType.remarkMandatoryOnApprove) throw new WorkflowError('WF-REMARK-400', 'A remark is mandatory on approval for this request type', 400);
     if (!trimmed && req.matrixId) {
@@ -792,7 +808,7 @@ export async function approve(companyId: number, requestId: number, actor: Platf
       toStatus: WF_STATUS.PendingApproval,
       levelNo: req.currentLevel,
       actor,
-      onBehalfOfEmpId: found.delegation?.delegatorEmpId ?? null,
+      onBehalfOfEmpId: found.onBehalfOfEmpId,
       delegationId: found.delegation?.id ?? null,
       remark: trimmed,
       detail: { slotId: found.slot.id, levelSatisfied: ev.satisfied },
@@ -817,13 +833,13 @@ export async function approve(companyId: number, requestId: number, actor: Platf
   return view;
 }
 
-export async function reject(companyId: number, requestId: number, actor: PlatformActor, reason: string): Promise<WorkflowRequestView> {
+export async function reject(companyId: number, requestId: number, actor: PlatformActor, reason: string, opts: DecideOptions = {}): Promise<WorkflowRequestView> {
   const r = requireReason(reason, 'WF-REASON-400', 'Rejection reason');
   let effects: Parameters<typeof afterCommit>[1] = {};
 
   await prisma.$transaction(async (tx) => {
     const { req, requestType } = await loadPendingRequest(tx, companyId, requestId);
-    const found = await findActorSlot(tx, req, requestType, actor);
+    const found = await findActorSlot(tx, req, requestType, actor, opts);
     if (!found) throw new WorkflowError('WF-FORBIDDEN-403', 'You do not hold a pending approval slot on this request at its current level', 403);
 
     await decideSlot(tx, found, actor, 'Rejected', r);
@@ -834,7 +850,7 @@ export async function reject(companyId: number, requestId: number, actor: Platfo
       toStatus: WF_STATUS.Rejected,
       levelNo: req.currentLevel,
       actor,
-      onBehalfOfEmpId: found.delegation?.delegatorEmpId ?? null,
+      onBehalfOfEmpId: found.onBehalfOfEmpId,
       delegationId: found.delegation?.id ?? null,
       remark: r,
       detail: { slotId: found.slot.id },
@@ -847,14 +863,14 @@ export async function reject(companyId: number, requestId: number, actor: Platfo
   return view;
 }
 
-export async function returnForCorrection(companyId: number, requestId: number, actor: PlatformActor, reason: string): Promise<WorkflowRequestView> {
+export async function returnForCorrection(companyId: number, requestId: number, actor: PlatformActor, reason: string, opts: DecideOptions = {}): Promise<WorkflowRequestView> {
   const r = requireReason(reason, 'WF-REASON-400', 'Return reason', 1);
   let effects: Parameters<typeof afterCommit>[1] = {};
 
   await prisma.$transaction(async (tx) => {
     const { req, requestType } = await loadPendingRequest(tx, companyId, requestId);
     if (!requestType.allowReturn) throw new WorkflowError('WF-RETURN-403', 'Return for correction is not permitted for this request type', 403);
-    const found = await findActorSlot(tx, req, requestType, actor);
+    const found = await findActorSlot(tx, req, requestType, actor, opts);
     if (!found) throw new WorkflowError('WF-FORBIDDEN-403', 'You do not hold a pending approval slot on this request at its current level', 403);
 
     await decideSlot(tx, found, actor, 'Returned', r);
@@ -866,7 +882,7 @@ export async function returnForCorrection(companyId: number, requestId: number, 
       toStatus: WF_STATUS.Returned,
       levelNo: req.currentLevel,
       actor,
-      onBehalfOfEmpId: found.delegation?.delegatorEmpId ?? null,
+      onBehalfOfEmpId: found.onBehalfOfEmpId,
       delegationId: found.delegation?.id ?? null,
       remark: r,
       detail: { slotId: found.slot.id },

@@ -17,6 +17,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import { empId } from '@/lib/employeeId';
 
@@ -272,6 +273,8 @@ function MispunchApprovalPageInner() {
         description="Requests from your direct reports awaiting your review."
         highlightKey={openId}
       />
+
+      <WaitingManagerSection flow="MISPUNCH" detailLabel="Requested Punch" highlightKey={openId} />
 
       <MispunchQueueSection
         title="Pending HR Approval"

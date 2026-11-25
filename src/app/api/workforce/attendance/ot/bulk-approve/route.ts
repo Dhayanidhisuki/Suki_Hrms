@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManager';
+import { isAdminRequest } from '@/lib/adminApproval';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { grantCompOff } from '@/lib/leaveAccrual';
 import { creditCompOff } from '@/lib/compOffTransactions';
@@ -115,7 +116,7 @@ export async function POST(request: NextRequest) {
       const chainFinal = step.kind === 'final';
       if (!chainFinal && record.otApprovalStatus === 'pending_manager') {
         // Manager stage — check hierarchy.
-        if (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId))) {
+        if (!isAdminRequest(request) && (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId)))) {
           results.push({ id: record.id, status: 'skipped', message: 'Not the reporting manager' });
           skipped++;
           continue;
