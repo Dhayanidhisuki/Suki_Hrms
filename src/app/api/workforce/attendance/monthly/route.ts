@@ -10,6 +10,8 @@
  * grid can show HO for any of them. Each employee also carries `weeklyOffDates`:
  * their weekly-off dates for the month per the department weekly-off setting
  * (Sunday when none is set), whether or not a day row exists for them.
+ * Each day carries `permissionMinutes` and `lomMinutes` (LOM as payroll will
+ * take it), and each employee `leaveBalance` (null without workforce.leave.view).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -20,6 +22,9 @@ import { getCompanyId } from '@/lib/companyScope';
 import { buildHolidayLookup, buildWeeklyOffResolver } from '@/lib/weeklyOff';
 import { cycleDates, salaryCycle } from '@/lib/salaryCycle';
 import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
+import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import { dayLomMinutes } from '@/lib/dayLom';
+import { loadLeaveBalances } from '@/lib/leave/balanceSummary';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
@@ -119,6 +124,17 @@ export async function GET(request: NextRequest) {
   // Late-in shown after the shift grace and approved permission (same order as LOM).
   const lateShown = await loadLateAfterGrace(scope.companyId, employees.flatMap((e) => e.dailyAttendances));
 
+  // LOM and permission per day, as Daily Attendance and payroll count them.
+  const ids = employees.map((e) => e.id);
+  const canSeeLeave = !(await checkSpecificPermission(request, 'workforce.leave.view'));
+  const [permission, lomConfig, shifts, leaveBalances] = await Promise.all([
+    ids.length ? getApprovedPermissionMinutes(ids, monthStart, monthEnd) : Promise.resolve(new Map<string, number>()),
+    prisma.lomConfig.findUnique({ where: { companyId: scope.companyId }, select: { graceMinutesExempt: true, dailyLomCap: true } }),
+    prisma.shiftMaster.findMany({ select: { id: true, startTime: true, endTime: true, graceMinutes: true } }),
+    canSeeLeave ? loadLeaveBalances(ids, new Date(monthEnd.getTime() - 1).getUTCFullYear()) : Promise.resolve(new Map<number, never>()),
+  ]);
+  const shiftById = new Map(shifts.map((s) => [s.id, s]));
+
   const data = employees.map((e) => {
     const summary = e.monthlyAttendance[0] ?? null;
     const job = e.jobInfos[0];
@@ -135,8 +151,15 @@ export async function GET(request: NextRequest) {
       // source attribution for the grid's source tooltip.
       days: e.dailyAttendances.map(({ inLatitude, inLongitude, outLatitude, outLongitude, ...d }) => {
         void inLatitude; void inLongitude; void outLatitude; void outLongitude;
-        return { ...d, lateMinutes: lateShown(d) };
+        const permissionMinutes = excusedMinutesFor(permission, e.id, d.date);
+        return {
+          ...d,
+          lateMinutes: lateShown(d),
+          permissionMinutes,
+          lomMinutes: dayLomMinutes(d, (d.shiftMasterId && shiftById.get(d.shiftMasterId)) || null, lomConfig, permissionMinutes),
+        };
       }),
+      leaveBalance: leaveBalances.get(e.id) ?? null,
       summary: summary
         ? {
             ...summary,

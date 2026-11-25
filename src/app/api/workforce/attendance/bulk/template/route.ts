@@ -32,6 +32,10 @@ const bodySchema = z.object({
         outTime: z.string().max(10).nullable().optional(),
         leaveType: z.string().max(100).nullable().optional(),
         remarks: z.string().max(500).nullable().optional(),
+        leaveBalance: z.string().max(200).nullable().optional(),
+        otMinutes: z.number().min(0).max(1440).nullable().optional(),
+        permissionMinutes: z.number().min(0).max(1440).nullable().optional(),
+        lomMinutes: z.number().min(0).max(1440).nullable().optional(),
       }),
     )
     .max(MAX_ROWS),

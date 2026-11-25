@@ -23,6 +23,7 @@ import { buildWeeklyOffResolver, buildHolidayLookup } from '@/lib/weeklyOff';
 import { istWallClock, utcMidnight } from '@/lib/attendancePunch';
 import { sourceResolver, sourceTags } from '@/lib/attendanceSourceGroups';
 import { saveAttendanceDay } from '@/lib/attendanceSaveDay';
+import { loadLeaveBalances } from '@/lib/leave/balanceSummary';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
@@ -209,6 +210,10 @@ export async function GET(request: NextRequest) {
   // App / Web, from their recent attendance) and where today's punch came from.
   const sources = await sourceResolver(scope.companyId, date);
 
+  // Leave balance column: only for someone who may see leave.
+  const canSeeLeave = !(await checkSpecificPermission(request, 'workforce.leave.view'));
+  const leaveBalances = canSeeLeave ? await loadLeaveBalances(employees.map((e) => e.id), date.getUTCFullYear()) : new Map<number, never>();
+
   const data = records.map((r) => {
     // GPS stays server-side for now — strip it from the response (inSource/
     // outSource do flow through for the per-endpoint source badges).
@@ -236,6 +241,7 @@ export async function GET(request: NextRequest) {
       ...rest, lomMinutes, earlyInCreditMinutes: earlyInCredit, lateAfterGraceMinutes, otPayableMinutes: otEligible ? otPayableMinutes : 0, otEligible, permissionExcusedMinutes,
       inPhotoCheck: pc?.inPhotoCheck ?? null, inPhotoScore: pc?.inPhotoScore ?? null,
       outPhotoCheck: pc?.outPhotoCheck ?? null, outPhotoScore: pc?.outPhotoScore ?? null,
+      leaveBalance: leaveBalances.get(r.employeeId) ?? null,
       sourceGroup: sources.groupOf(r.employeeId),
       sourceTags: r.inTime || r.outTime ? sourceTags('source' in r ? r.source : null) : [],
     };

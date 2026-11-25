@@ -9,7 +9,8 @@
  * Permissions: workforce.attendance.edit for everything; Leave rows also need
  * workforce.leave.edit; mode 'upload' also needs workforce.attendance.bulkupload
  * (Admin > Roles) — until that permission exists in the database, attendance
- * edit is enough.
+ * edit is enough. Rows that set LOM also need workforce.ot.approve (the LOM
+ * approval permission).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -17,6 +18,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { processAttendanceBulk } from '@/lib/attendanceBulk';
 
 const BULK_UPLOAD_PERMISSION = 'workforce.attendance.bulkupload';
@@ -27,7 +29,7 @@ const itemSchema = z.object({
   employeeId: z.number().int().positive().optional(),
   employeeCode: z.string().max(40).optional(),
   date: z.string().max(20),
-  status: z.string().max(40),
+  status: z.string().max(40).default(''),
   inTime: z.string().max(20).nullable().optional(),
   outTime: z.string().max(20).nullable().optional(),
   remarks: z.string().max(500).nullable().optional(),
@@ -37,6 +39,10 @@ const itemSchema = z.object({
   useShiftTimes: z.boolean().optional(),
   shift: z.string().max(100).nullable().optional(),
   keepIfSame: z.boolean().optional(),
+  ot: z.string().max(20).nullable().optional(),
+  permission: z.string().max(20).nullable().optional(),
+  lom: z.string().max(20).nullable().optional(),
+  decideLom: z.boolean().optional(),
 });
 const bodySchema = z.object({
   items: z.array(itemSchema).min(1).max(MAX_ITEMS),
@@ -70,7 +76,10 @@ export async function POST(request: NextRequest) {
     ? !(await checkSpecificPermission(request, 'workforce.leave.edit'))
     : false;
 
+  const canLom = items.some((i) => i.lom?.trim()) ? !(await checkSpecificPermission(request, 'workforce.ot.approve')) : false;
+
   const userId = Number(request.headers.get('x-user-id')) || null;
-  const out = await processAttendanceBulk(scope.companyId, userId, items, { dryRun, canLeave });
+  const selfEmployeeId = canLom && userId ? await resolveOwnEmployeeId(userId) : null;
+  const out = await processAttendanceBulk(scope.companyId, userId, items, { dryRun, canLeave, canLom, selfEmployeeId });
   return NextResponse.json({ dryRun, ...out });
 }

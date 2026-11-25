@@ -15,6 +15,7 @@ import { buildMusterSheet } from '@/lib/attendanceBulkTemplate';
 import { MUSTER_STATUS_CODES, musterLeaveEntries } from '@/lib/attendanceMusterCodes';
 import { prisma } from '@/lib/prisma';
 
+const total = z.number().min(0).max(31 * 1440).nullable().optional();
 const bodySchema = z.object({
   heading: z.string().max(120).default(''),
   fileName: z.string().max(80).default('attendance-muster'),
@@ -29,6 +30,10 @@ const bodySchema = z.object({
         shift: z.string().max(100).nullable().optional(),
         cells: z.array(z.string().max(20)).max(31),
         offDays: z.array(z.number().int().min(1).max(31)).max(31).optional(),
+        leaveBalance: z.string().max(200).nullable().optional(),
+        otTotal: total,
+        permissionTotal: total,
+        lomTotal: total,
       }),
     )
     .max(5000),

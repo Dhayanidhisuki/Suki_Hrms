@@ -42,9 +42,10 @@ describe('muster sheet', () => {
     });
     const wb = await load(buf);
     const ws = wb.getWorksheet('Muster')!;
-    expect(listAt(ws, 'D3')?.formulae?.[0]).toMatch(/^Lists!\$A\$1:\$A\$12$/); // 10 day codes + CL + CL/2
-    expect(listAt(ws, 'AG3')?.type).toBe('list'); // day 30
-    expect(listAt(ws, 'C3')?.formulae?.[0]).toBe('Lists!$B$1:$B$2');
+    // Emp ID, Name, Leave balance, Shift, then the days.
+    expect(listAt(ws, 'E3')?.formulae?.[0]).toMatch(/^Lists!\$A\$1:\$A\$12$/); // 10 day codes + CL + CL/2
+    expect(listAt(ws, 'AH3')?.type).toBe('list'); // day 30
+    expect(listAt(ws, 'D3')?.formulae?.[0]).toBe('Lists!$B$1:$B$2');
     const lists = wb.getWorksheet('Lists')!;
     expect(lists.state).toBe('hidden');
     expect(lists.getCell('K1').value).toBeNull();
@@ -53,10 +54,10 @@ describe('muster sheet', () => {
     // Read back the way the upload does (SheetJS, raw): row 1 dates come back as Excel serials.
     const x = XLSX.read(new Uint8Array(buf as ArrayBuffer), { type: 'array' });
     const rows = XLSX.utils.sheet_to_json<unknown[]>(x.Sheets['Muster'], { header: 1, raw: true, blankrows: false });
-    const firstDay = rows[0][3] as number;
+    const firstDay = rows[0][4] as number;
     expect(new Date(Math.round((firstDay - 25569) * 86400000)).toISOString().slice(0, 10)).toBe('2026-11-01');
     expect(rows[2][0]).toBe('E002');
-    expect(parseMusterCell(rows[2][5], leaves)).toEqual({ status: 'Present' });
+    expect(parseMusterCell(rows[2][6], leaves)).toEqual({ status: 'Present' });
   });
 });
 
@@ -64,8 +65,9 @@ describe('day-by-day attendance sheet', () => {
   it('Shift is now an editable drop-down from the Shift master', async () => {
     const buf = await buildStyledAttendanceSheet([{ empId: 'E002', name: 'M', date: '2026-11-03', status: 'Present' }], ['Casual Leave'], 'Nov', ['General']);
     const ws = (await load(buf)).getWorksheet('Attendance')!;
-    expect(listAt(ws, 'D2')?.formulae?.[0]).toBe('Lists!$B$1:$B$1');
-    expect(listAt(ws, 'E2')?.type).toBe('list');
+    // Emp ID, Name, Date, Leave balance, Shift, Status.
+    expect(listAt(ws, 'E2')?.formulae?.[0]).toBe('Lists!$B$1:$B$1');
+    expect(listAt(ws, 'F2')?.type).toBe('list');
   });
 });
 

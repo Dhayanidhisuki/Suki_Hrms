@@ -16,7 +16,10 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
 import { Button, OverlayModal, SearchableSelect, useToast } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
-import { musterLeaveEntries, parseMusterCell } from '@/lib/attendanceMusterCodes';
+import { musterLeaveEntries } from '@/lib/attendanceMusterCodes';
+import { MINUTE_TABS, cellText, readMuster, serialIso, sumOf, type BulkItem, type MusterTemplateRow } from '@/lib/attendanceMusterRead';
+
+export type { MusterTemplateRow } from '@/lib/attendanceMusterRead';
 
 export const BULK_STATUS_OPTIONS = [
   { value: 'Present', label: 'Present' },
@@ -53,11 +56,10 @@ export interface BulkTarget { employeeId: number; date: string }
 interface BulkResultRow {
   row: number; employeeCode: string; name: string; date: string; fromStatus: string | null; status: string;
   inTime: string | null; outTime: string | null; leaveType: string | null;
+  otMinutes: number | null; permissionMinutes: number | null; lomMinutes: number | null; note?: string;
   result: 'unchanged' | 'change' | 'saved' | 'error'; message?: string;
 }
 interface BulkResponse { results: BulkResultRow[]; summary: { total: number; unchanged: number; change: number; saved: number; errors: number } }
-
-type BulkItem = Record<string, unknown> & { row?: number };
 
 /** Posts in chunks so a whole month (thousands of rows) stays within the request limit. */
 async function postBulk(items: BulkItem[], dryRun: boolean, mode: 'select' | 'upload', onProgress?: (done: number) => void): Promise<BulkResponse> {
@@ -194,17 +196,6 @@ export function BulkStatusBar({
 
 /* ------------------------------------------------------------ Excel upload */
 
-/** One employee's month for the muster sheet. */
-export interface MusterTemplateRow {
-  empId: string;
-  name: string;
-  shift?: string | null;
-  /** One code per day ('' = nothing saved). */
-  cells: string[];
-  /** Weekly off / holiday days (1-based), shaded grey. */
-  offDays?: number[];
-}
-
 export interface TemplateRow {
   empId: string;
   name: string;
@@ -216,81 +207,10 @@ export interface TemplateRow {
   outTime?: string | null;
   leaveType?: string | null;
   remarks?: string | null;
-}
-
-const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
-
-/** Excel cell → text: serial dates → DD-MM-YYYY, day fractions → HH:MM. */
-function cellText(v: unknown, kind: 'date' | 'time' | 'text'): string {
-  if (v === null || v === undefined) return '';
-  if (typeof v === 'number') {
-    if (kind === 'time') {
-      const mins = Math.round((v % 1) * 24 * 60);
-      return `${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
-    }
-    if (kind === 'date') {
-      const d = new Date(Math.round((v - 25569) * 86400 * 1000));
-      return `${String(d.getUTCDate()).padStart(2, '0')}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${d.getUTCFullYear()}`;
-    }
-  }
-  if (v instanceof Date) return kind === 'time' ? `${String(v.getHours()).padStart(2, '0')}:${String(v.getMinutes()).padStart(2, '0')}` : ddmmyyyy(v.toISOString());
-  return String(v).trim();
-}
-
-/** Excel serial day → YYYY-MM-DD (the muster sheet's row 1 holds real dates). */
-const serialIso = (v: unknown): string | null => {
-  if (v instanceof Date) return v.toISOString().slice(0, 10);
-  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
-  return new Date(Math.round((v - 25569) * 86400 * 1000)).toISOString().slice(0, 10);
-};
-
-/** Muster sheet rows → bulk items, one per filled day cell (matching days are skipped server-side). */
-function readMuster(
-  rows: unknown[][],
-  leaves: ReturnType<typeof musterLeaveEntries>,
-  expect?: { year: number; month: number; dates?: string[] },
-): BulkItem[] {
-  const head = rows[0] ?? [];
-  const text = head.map((h) => String(h ?? '').trim().toLowerCase());
-  const empCol = text.indexOf('emp id');
-  const shiftCol = text.indexOf('shift');
-  const remarksCol = text.indexOf('remarks');
-  if (empCol < 0) throw new Error('This file has no Emp ID column — download the muster sheet from here and fill that one.');
-  const dayCols = head.map((h, i) => ({ i, iso: serialIso(h) })).filter((d): d is { i: number; iso: string } => !!d.iso);
-  if (!dayCols.length) throw new Error('No dates found in row 1 — download the muster sheet from here and fill that one.');
-  if (expect) {
-    const want = `${expect.year}-${String(expect.month).padStart(2, '0')}`;
-    const got = dayCols[0].iso.slice(0, 7);
-    if (expect.dates ? dayCols.some((d) => !expect.dates!.includes(d.iso)) : got !== want) {
-      if (expect.dates) throw new Error(`This sheet’s dates are not in the month shown. Switch the page to that month, or download the sheet again.`);
-      const [y, m] = got.split('-').map(Number);
-      const label = new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-      throw new Error(`This sheet is for ${label}. Switch the page to that month, or download the sheet again.`);
-    }
-  }
-  const out: BulkItem[] = [];
-  rows.slice(1).forEach((r, i) => {
-    const empId = cellText(r[empCol], 'text');
-    if (!empId) return;
-    const shift = shiftCol >= 0 ? cellText(r[shiftCol], 'text') || null : null;
-    const remarks = remarksCol >= 0 ? cellText(r[remarksCol], 'text') || null : null;
-    for (const { i: c, iso } of dayCols) {
-      const cell = parseMusterCell(r[c], leaves);
-      if (!cell) continue;
-      out.push({
-        row: i + 2,
-        employeeCode: empId,
-        date: ddmmyyyy(iso),
-        status: cell.status,
-        ...(cell.leaveType ? { leaveType: cell.leaveType, halfDay: !!cell.halfDay } : {}),
-        ...(shift ? { shift } : {}),
-        ...(remarks ? { remarks } : {}),
-        keepIfSame: true,
-      });
-    }
-  });
-  if (!out.length) throw new Error('No day codes are filled in this file.');
-  return out;
+  leaveBalance?: string | null;
+  otMinutes?: number | null;
+  permissionMinutes?: number | null;
+  lomMinutes?: number | null;
 }
 
 export function BulkUploadModal({
@@ -312,7 +232,7 @@ export function BulkUploadModal({
   fileName: string;
   onDone: () => void;
   /** Offer the muster format (Monthly): the month shown and its rows. */
-  muster?: { year: number; month: number; dates?: string[]; getRows: () => MusterTemplateRow[] };
+  muster?: { year: number; month: number; dates?: string[]; getRows: () => MusterTemplateRow[]; getSaved?: () => MusterTemplateRow[] };
 }) {
   const toast = useToast();
   const [format, setFormat] = useState<'muster' | 'daily'>(muster ? 'muster' : 'daily');
@@ -321,6 +241,8 @@ export function BulkUploadModal({
   const [preview, setPreview] = useState<BulkResponse | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [saved, setSaved] = useState<BulkResponse | null>(null);
+  /** Monthly totals that could not be placed. */
+  const [problems, setProblems] = useState<string[]>([]);
   const [fileLabel, setFileLabel] = useState<string | null>(null);
   // Remounting the picker lets the same file be chosen again after editing it.
   const [pickerKey, setPickerKey] = useState(0);
@@ -332,6 +254,7 @@ export function BulkUploadModal({
     setItems(null);
     setPreview(null);
     setSaved(null);
+    setProblems([]);
     setFileLabel(null);
     setPickerKey((k) => k + 1);
     onClose();
@@ -351,7 +274,9 @@ export function BulkUploadModal({
               year: muster.year,
               month: muster.month,
               dates: muster.dates,
-              rows: muster.getRows(),
+              rows: muster.getRows().map(({ otMinutes, permissionMinutes, lomMinutes, ...r }) => ({
+                ...r, otTotal: sumOf(otMinutes), permissionTotal: sumOf(permissionMinutes), lomTotal: sumOf(lomMinutes),
+              })),
             }),
           })
         : await fetch('/api/workforce/attendance/bulk/template', {
@@ -382,6 +307,7 @@ export function BulkUploadModal({
 
   const onFile = async (file: File) => {
     setFileLabel(file.name);
+    setProblems([]);
     setPreview(null);
     setSaved(null);
     setBusy('Checking…');
@@ -393,18 +319,24 @@ export function BulkUploadModal({
       const col = (name: string) => header.indexOf(name.toLowerCase());
       // Muster sheet: no Date column, real dates across row 1.
       if (col('Date') < 0 && (rows[0] ?? []).some((h) => serialIso(h))) {
-        const musterItems = readMuster(rows, musterLeaveEntries(leaveTypes), muster);
+        const minuteTabs = MINUTE_TABS.flatMap(([name, field]) =>
+          wb.Sheets[name] ? [{ field, rows: XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, raw: true, blankrows: false }) }] : []);
+        const { items: musterItems, problems: notPlaced } = readMuster(rows, minuteTabs, musterLeaveEntries(leaveTypes), muster, (muster?.getSaved ?? muster?.getRows)?.());
+        setProblems(notPlaced);
         setItems(musterItems);
+        if (!musterItems.length) return;
         setPreview(await postBulk(musterItems, true, 'upload', (n) => setBusy(`Checking ${n} / ${musterItems.length}…`)));
         return;
       }
-      const ix = { emp: col('Emp ID'), date: col('Date'), shift: col('Shift'), status: col('Status'), in: col('In'), out: col('Out'), leave: col('Leave type'), half: col('Half day'), remarks: col('Remarks') };
+      const ix = { emp: col('Emp ID'), date: col('Date'), shift: col('Shift'), status: col('Status'), in: col('In'), out: col('Out'), leave: col('Leave type'), half: col('Half day'), remarks: col('Remarks'), ot: col('OT (min)'), perm: col('Permission (min)'), lom: col('LOM (min)') };
       if (ix.emp < 0 || ix.date < 0 || ix.status < 0) throw new Error('This file has no Emp ID / Date / Status columns — download the sheet from here and fill that one.');
       const parsed: BulkItem[] = [];
       rows.slice(1).forEach((r, i) => {
         const empId = cellText(r[ix.emp], 'text');
-        // A row without a status has nothing to change.
-        if (!empId || !cellText(r[ix.status], 'text')) return;
+        const minute = (c: number) => (c >= 0 ? cellText(r[c], 'text') || null : null);
+        const typed = { ot: minute(ix.ot), permission: minute(ix.perm), lom: minute(ix.lom) };
+        // A row without a status, OT, Permission or LOM has nothing to change.
+        if (!empId || (!cellText(r[ix.status], 'text') && !typed.ot && !typed.permission && !typed.lom)) return;
         const half = ix.half >= 0 ? cellText(r[ix.half], 'text').toLowerCase() : '';
         parsed.push({
           row: i + 2,
@@ -417,6 +349,7 @@ export function BulkUploadModal({
           leaveType: ix.leave >= 0 ? cellText(r[ix.leave], 'text') || null : null,
           halfDay: half === 'yes' || half === 'y' || half === 'true' || half === '1',
           remarks: ix.remarks >= 0 ? cellText(r[ix.remarks], 'text') || null : null,
+          ...typed,
         });
       });
       if (!parsed.length) throw new Error('No rows with an Emp ID and a Status in this file.');
@@ -433,8 +366,10 @@ export function BulkUploadModal({
 
   const changeRows = useMemo(() => {
     if (!items || !preview) return [];
-    const want = new Set(preview.results.filter((r) => r.result === 'change').map((r) => r.row));
-    return items.filter((i) => i.row !== undefined && want.has(i.row));
+    const want = new Set(preview.results.filter((r) => r.result === 'change').map((r) => `${r.row}|${r.date}`));
+    // Items carry the date as typed (DD-MM-YYYY); results as YYYY-MM-DD.
+    const iso = (d: string) => (/^\d{4}-/.test(d) ? d : d.split(/[-/.]/).reverse().map((p) => p.padStart(2, '0')).join('-'));
+    return items.filter((i) => i.row !== undefined && want.has(`${i.row}|${iso(String(i.date ?? ''))}`));
   }, [items, preview]);
 
   const save = async () => {
@@ -457,8 +392,8 @@ export function BulkUploadModal({
   const errorRows = shown?.results.filter((r) => r.result === 'error') ?? [];
   const downloadErrors = () => {
     const ws = XLSX.utils.aoa_to_sheet([
-      ['Row', 'Emp ID', 'Name', 'Date', 'Status', 'In', 'Out', 'Leave type', 'Problem'],
-      ...errorRows.map((r) => [r.row, r.employeeCode, r.name, r.date, statusLabel(r.status), r.inTime ?? '', r.outTime ?? '', r.leaveType ?? '', r.message ?? '']),
+      ['Row', 'Emp ID', 'Name', 'Date', 'Status', 'In', 'Out', 'OT (min)', 'Permission (min)', 'LOM (min)', 'Leave type', 'Problem'],
+      ...errorRows.map((r) => [r.row, r.employeeCode, r.name, r.date, statusLabel(r.status), r.inTime ?? '', r.outTime ?? '', r.otMinutes ?? '', r.permissionMinutes ?? '', r.lomMinutes ?? '', r.leaveType ?? '', r.message ?? '']),
     ]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Errors');
@@ -512,8 +447,8 @@ export function BulkUploadModal({
           )}
           <p className="mb-3 mt-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
             {asMuster
-              ? 'One row per employee and a column per day. Each day cell has a drop-down of codes (P, A, HD, LOP, WO, leave codes…) and Shift has a drop-down from the Shift master.'
-              : 'An Excel file of the rows in view, one per employee per day, with the saved values filled in and drop-downs for Shift, Status and Leave type.'}
+              ? 'One row per employee and a column per day, with the leave balance. Each day cell has a drop-down of codes (P, A, HD, LOP, WO, leave codes…). Type the month’s OT, Permission and LOM totals in the green columns before Remarks.'
+              : 'An Excel file of the rows in view, one per employee per day, with the saved values and the leave balance filled in, drop-downs for Shift, Status and Leave type, and columns for OT, Permission and LOM in minutes.'}
           </p>
           <Button size="sm" onClick={() => void download()} disabled={!!busy}>Download sheet</Button>
         </div>
@@ -521,8 +456,8 @@ export function BulkUploadModal({
           <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>2. Edit in Excel</p>
           <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
             {asMuster
-              ? 'Pick a code in the days you want to change, or drag one across a row. A code that already matches the saved day is skipped, so real punches stay. The Read me sheet lists every code.'
-              : 'Change Shift, Status, In, Out, Leave type, Half day or Remarks in the blue columns. Present / Half day / On duty with blank In and Out take the shift timing.'}
+              ? 'Pick a code in the days you want to change, or drag one across a row. A code that already matches the saved day is skipped, so real punches stay. OT is the month’s hours (5.5 = 5 h 30 min), Permission and LOM its minutes; the app places them on the days worked. The Read me sheet explains it.'
+              : 'Change Shift, Status, In, Out, Leave type, Half day or Remarks in the blue columns, and OT, Permission or LOM in the green ones (90 = 1½ hours). Present / Half day / On duty with blank In and Out take the shift timing.'}
           </p>
         </div>
       </div>
@@ -540,6 +475,14 @@ export function BulkUploadModal({
         />
       </div>
 
+      {problems.length > 0 && (
+        <div className="mt-4 rounded-xl border px-3 py-2 text-xs" style={{ borderColor: 'var(--color-danger)', color: 'var(--color-danger)' }}>
+          <p className="font-semibold">These totals were not read. Correct them in the sheet and upload it again:</p>
+          {problems.slice(0, 20).map((p) => <p key={p}>{p}</p>)}
+          {problems.length > 20 && <p>…and {problems.length - 20} more</p>}
+        </div>
+      )}
+
       {shown && (
         <div className="mt-4">
           <div className="mb-2 flex flex-wrap gap-2 text-xs">
@@ -556,7 +499,7 @@ export function BulkUploadModal({
               <table className="w-full text-xs">
                 <thead style={{ color: 'var(--text-secondary)' }}>
                   <tr>
-                    {['Row', 'Emp ID', 'Name', 'Date', 'Now', 'New', 'In', 'Out', 'Result'].map((h) => (
+                    {['Row', 'Emp ID', 'Name', 'Date', 'Now', 'New', 'In', 'Out', 'OT (min)', 'Perm (min)', 'LOM (min)', 'Result'].map((h) => (
                       <th key={h} className="sticky top-0 px-2 py-1.5 text-left font-medium" style={{ backgroundColor: 'var(--bg-card)' }}>{h}</th>
                     ))}
                   </tr>
@@ -572,8 +515,12 @@ export function BulkUploadModal({
                       <td className="px-2 py-1">{statusLabel(r.status)}{r.leaveType ? ` · ${r.leaveType}` : ''}</td>
                       <td className="px-2 py-1">{r.inTime ?? ''}</td>
                       <td className="px-2 py-1">{r.outTime ?? ''}</td>
-                      <td className="px-2 py-1" style={{ color: r.result === 'error' ? 'var(--color-danger)' : r.result === 'saved' ? 'var(--color-success)' : 'var(--color-warning-text)' }}>
+                      {[r.otMinutes, r.permissionMinutes, r.lomMinutes].map((v, k) => (
+                        <td key={k} className="px-2 py-1 tabular-nums font-medium">{v ?? ''}</td>
+                      ))}
+                      <td className="px-2 py-1" style={{ whiteSpace: 'normal', minWidth: 180, color: r.result === 'error' ? 'var(--color-danger)' : r.result === 'saved' ? 'var(--color-success)' : 'var(--color-warning-text)' }}>
                         {r.result === 'error' ? r.message : r.result === 'saved' ? 'Saved' : 'Will change'}
+                        {r.note && r.result !== 'error' && <span className="block" style={{ color: 'var(--color-warning-text)' }}>{r.note}</span>}
                       </td>
                     </tr>
                   ))}

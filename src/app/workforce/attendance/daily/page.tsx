@@ -85,6 +85,8 @@ interface AttendanceRow {
   permissionExcusedMinutes?: number;
   permissionOverrideMinutes?: number | null;
   metricsManual?: boolean;
+  /** Days left per leave type; null without leave types or the leave permission. */
+  leaveBalance?: { total: number; text: string } | null;
   remarks: string | null;
   inSource: string | null;
   outSource: string | null;
@@ -1029,6 +1031,10 @@ export default function DailyAttendancePage() {
       inTime: r.inTime ? r.inTime.slice(11, 16) : null,
       outTime: r.outTime ? r.outTime.slice(11, 16) : null,
       remarks: r.remarks,
+      leaveBalance: r.leaveBalance?.text ?? null,
+      otMinutes: r.otEligible === false ? null : r.otMinutesCalculated,
+      permissionMinutes: r.permissionExcusedMinutes ?? 0,
+      lomMinutes: lomShown(r),
     }));
 
   // ── Add out-punch ────────────────────────────────────────────────────────
@@ -1222,6 +1228,14 @@ export default function DailyAttendancePage() {
           </div>
         );
       },
+    },
+    {
+      key: 'leaveBalance', label: 'Leave balance', numericValue: (r) => r.leaveBalance?.total ?? 0,
+      render: (r) => (
+        <span className="whitespace-nowrap text-xs tabular-nums" style={{ color: r.leaveBalance ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+          {r.leaveBalance?.text ?? '—'}
+        </span>
+      ),
     },
   ];
 

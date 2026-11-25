@@ -26,6 +26,12 @@ export interface TemplateRowIn {
   outTime?: string | null;
   leaveType?: string | null;
   remarks?: string | null;
+  /** "CL 3 · SL 2.5" — information only. */
+  leaveBalance?: string | null;
+  /** Saved minutes; blank when none. */
+  otMinutes?: number | null;
+  permissionMinutes?: number | null;
+  lomMinutes?: number | null;
 }
 
 export const STATUS_LABELS = [
@@ -43,24 +49,65 @@ const GRID = 'FFD6DEE8';
 const LOCKED_HEAD = 'FF8A96A3';
 const LOCKED_A = 'FFF2F4F7';
 const LOCKED_B = 'FFE6EAEF';
+/** Header of the OT / Permission / LOM columns, so they read as one group. */
+const TEAL = 'FF1F7A6D';
 const FONT = 'Aptos';
+
+/** Minute columns: header → what to type (shown by Excel when the cell is picked). */
+const MINUTE_PROMPT: Record<string, string> = {
+  'OT (min)': 'Overtime in whole minutes: 90 = 1½ hours. Leave as it is to calculate from In / Out.',
+  'Permission (min)': 'Permission for the day in whole minutes. It comes off LOM.',
+  'LOM (min)': 'Loss of minutes to deduct for the day. 0 = do not deduct.',
+};
+/** The Muster sheet's monthly totals, typed beside Remarks: OT in hours like the wage sheet, the others in minutes. */
+export const MUSTER_TOTALS = [
+  { header: 'OT (hours)', kind: 'OT (min)', prompt: 'Overtime of the whole month in hours: 5.5 = 5 hours 30 minutes. 0 removes it.' },
+  { header: 'Permission (min)', kind: 'Permission (min)', prompt: 'Permission of the whole month in minutes. 0 removes it.' },
+  { header: 'LOM (min)', kind: 'LOM (min)', prompt: 'Loss of minutes to deduct for the whole month. 0 = deduct nothing.' },
+] as const;
+/** [fill, font] when a minute cell is above 0. */
+const MINUTE_COLOUR: Record<string, [string, string]> = {
+  'OT (min)': ['FFE2F0D9', 'FF375623'],
+  'Permission (min)': ['FFFFF2CC', 'FF7F6000'],
+  'LOM (min)': ['FFF8D7DA', 'FF9C0006'],
+};
+const minuteValidation = (header: string): ExcelJS.DataValidation => ({
+  type: 'whole', operator: 'between', allowBlank: true, formulae: [0, 1440],
+  showInputMessage: true, promptTitle: header, prompt: MINUTE_PROMPT[header],
+  showErrorMessage: true, errorStyle: 'stop', errorTitle: header, error: 'Enter whole minutes, like 90 for 1½ hours.',
+});
+const minuteRule = (header: string, topLeft: string, priority: number): ExcelJS.ConditionalFormattingRule => ({
+  type: 'expression', formulae: [`AND(ISNUMBER(${topLeft}),${topLeft}>0)`], priority,
+  style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: MINUTE_COLOUR[header][0] } }, font: { color: { argb: MINUTE_COLOUR[header][1] }, bold: true } },
+});
+const shownMinutes = (n: number | null | undefined) => (n ? n : null);
 
 const solid = (argb: string): ExcelJS.Fill => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
 const thin = (argb: string): Partial<ExcelJS.Border> => ({ style: 'thin', color: { argb } });
 
 /** [header, width, editable] — order matches what the importer looks up by name. */
 const COLUMNS: [string, number, boolean][] = [
-  ['Emp ID', 11, false],
+  ['Emp ID', 13, false],
   ['Name', 26, false],
-  ['Date', 13, false],
+  ['Date', 14, false],
+  ['Leave balance', 22, false],
   ['Shift', 16, true],
   ['Status', 16, true],
   ['In', 9, true],
   ['Out', 9, true],
+  ['OT (min)', 14, true],
+  ['Permission (min)', 22, true],
+  ['LOM (min)', 15, true],
   ['Leave type', 20, true],
-  ['Half day', 10, true],
+  ['Half day', 14, true],
   ['Remarks', 34, true],
 ];
+
+/** Column letter of a header in the day-by-day sheet (14 columns, A–N). */
+const L = (header: string) => String.fromCharCode(65 + COLUMNS.findIndex(([h]) => h === header));
+const colNo = (header: string) => COLUMNS.findIndex(([h]) => h === header) + 1;
+const MINUTE_HEADERS = Object.keys(MINUTE_PROMPT);
+const LEFT_HEADERS = new Set(['Name', 'Leave balance', 'Remarks']);
 
 /** Status text → [fill, font] for the colour rules. */
 const STATUS_COLOURS: [string, string, string][] = [
@@ -95,7 +142,7 @@ export async function buildStyledAttendanceSheet(
 
   const ws = wb.addWorksheet('Attendance', {
     properties: { tabColor: { argb: ACCENT } },
-    views: [{ state: 'frozen', xSplit: 2, ySplit: 1, showGridLines: false }],
+    views: [{ state: 'frozen', xSplit: 3, ySplit: 1, showGridLines: false }],
   });
   COLUMNS.forEach(([, w], i) => (ws.getColumn(i + 1).width = w));
 
@@ -105,7 +152,7 @@ export async function buildStyledAttendanceSheet(
     const c = head.getCell(i + 1);
     c.value = h;
     c.font = { name: FONT, size: 11, bold: true, color: { argb: WHITE } };
-    c.fill = solid(editable ? ACCENT : LOCKED_HEAD);
+    c.fill = solid(!editable ? LOCKED_HEAD : MINUTE_HEADERS.includes(h) ? TEAL : ACCENT);
     c.border = { right: thin(WHITE), bottom: { style: 'medium', color: { argb: editable ? ORANGE : WHITE } } };
     c.alignment = { horizontal: 'center', vertical: 'middle' };
   });
@@ -127,25 +174,31 @@ export async function buildStyledAttendanceSheet(
       r.empId,
       r.name,
       toDate(r.date),
+      r.leaveBalance ?? '—',
       r.shift ?? null,
       r.status ?? null,
       toTime(r.inTime),
       toTime(r.outTime),
+      shownMinutes(r.otMinutes),
+      shownMinutes(r.permissionMinutes),
+      shownMinutes(r.lomMinutes),
       r.leaveType ?? null,
       null,
       r.remarks ?? null,
     ];
-    COLUMNS.forEach(([, , editable], c) => {
+    COLUMNS.forEach(([h, , editable], c) => {
+      const left = LEFT_HEADERS.has(h);
       const cell = row.getCell(c + 1);
       cell.value = values[c];
       cell.font = { name: FONT, size: 10, color: { argb: editable ? INK : MUTED }, bold: c === 0 };
       cell.border = { top, left: thin(GRID), bottom: thin(GRID), right: thin(GRID) };
-      cell.alignment = { vertical: 'middle', horizontal: c === 1 || c === 9 ? 'left' : 'center', indent: c === 1 || c === 9 ? 1 : 0 };
+      cell.alignment = { vertical: 'middle', horizontal: left ? 'left' : 'center', indent: left ? 1 : 0 };
       if (!editable) cell.fill = solid(shade);
     });
-    row.getCell(3).numFmt = 'dd-mm-yyyy';
-    row.getCell(6).numFmt = 'hh:mm';
-    row.getCell(7).numFmt = 'hh:mm';
+    row.getCell(colNo('Date')).numFmt = 'dd-mm-yyyy';
+    row.getCell(colNo('In')).numFmt = 'hh:mm';
+    row.getCell(colNo('Out')).numFmt = 'hh:mm';
+    for (const h of MINUTE_HEADERS) row.getCell(colNo(h)).numFmt = '0';
   });
 
   if (rows.length) {
@@ -153,7 +206,7 @@ export async function buildStyledAttendanceSheet(
 
     // Status colours (so a month of attendance can be scanned by eye).
     ws.addConditionalFormatting({
-      ref: `E2:E${last}`,
+      ref: `${L('Status')}2:${L('Status')}${last}`,
       rules: STATUS_COLOURS.map(([text, fill, font], i): ExcelJS.ConditionalFormattingRule => ({
         type: 'cellIs',
         operator: 'equal',
@@ -163,28 +216,34 @@ export async function buildStyledAttendanceSheet(
       })),
     });
 
+    MINUTE_HEADERS.forEach((h, i) => ws.addConditionalFormatting({
+      ref: `${L(h)}2:${L(h)}${last}`,
+      rules: [minuteRule(h, `${L(h)}2`, STATUS_COLOURS.length + i + 1)],
+    }));
+
     // Drop-downs. Typing something else is allowed (warning) because the importer
     // also accepts aliases like "WO" / "CL"; the preview flags what it can't read.
     // exceljs keeps validations in ws.dataValidations.model keyed by range; its typings omit it.
     const dv = (ws as unknown as { dataValidations: { model: Record<string, ExcelJS.DataValidation> } }).dataValidations.model;
-    dv[`E2:E${last}`] = {
+    dv[`${L('Status')}2:${L('Status')}${last}`] = {
       type: 'list', allowBlank: true, formulae: [`"${STATUS_LABELS.join(',')}"`],
       showErrorMessage: true, errorStyle: 'warning', errorTitle: 'Status', error: 'Pick a status from the list.',
     };
-    dv[`I2:I${last}`] = { type: 'list', allowBlank: true, formulae: ['"Yes,No"'] };
+    for (const h of MINUTE_HEADERS) dv[`${L(h)}2:${L(h)}${last}`] = minuteValidation(h);
+    dv[`${L('Half day')}2:${L('Half day')}${last}`] = { type: 'list', allowBlank: true, formulae: ['"Yes,No"'] };
     if (leaveTypes.length) {
-      dv[`H2:H${last}`] = {
+      dv[`${L('Leave type')}2:${L('Leave type')}${last}`] = {
         type: 'list', allowBlank: true, formulae: [`Lists!$A$1:$A$${leaveTypes.length}`],
         showErrorMessage: true, errorStyle: 'warning', errorTitle: 'Leave type', error: 'Pick a leave type from the list.',
       };
     }
     if (shifts.length) {
-      dv[`D2:D${last}`] = {
+      dv[`${L('Shift')}2:${L('Shift')}${last}`] = {
         type: 'list', allowBlank: true, formulae: [`Lists!$B$1:$B$${shifts.length}`],
         showErrorMessage: true, errorStyle: 'warning', errorTitle: 'Shift', error: 'Pick a shift from the Shift master list.',
       };
     }
-    dv[`F2:G${last}`] = {
+    dv[`${L('In')}2:${L('Out')}${last}`] = {
       type: 'time', operator: 'between', allowBlank: true, formulae: [0, 0.999988],
       showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Time', error: 'Enter a 24-hour time like 09:30.',
     } as unknown as ExcelJS.DataValidation; // 'time' is valid OOXML but missing from exceljs's typings
@@ -233,12 +292,15 @@ export async function buildStyledAttendanceSheet(
   };
 
   section('How to fill the Attendance sheet');
-  line('1', 'Grey columns (Emp ID, Name, Date) identify the day. Do not change them.');
-  line('2', 'Change Shift, Status, In, Out, Leave type, Half day or Remarks in the blue columns. Leave a row as it is to skip it. A new Shift gives the day that shift and its timing.');
+  line('1', 'Grey columns (Emp ID, Name, Date, Leave balance) are for reading. Do not change them.');
+  line('2', 'Change Shift, Status, In, Out, Leave type, Half day or Remarks in the blue columns, and OT, Permission or LOM in the green ones. Leave a row as it is to skip it. A new Shift gives the day that shift and its timing.');
   line('3', 'Times are 24-hour, like 09:30 and 18:30. Present, Half day and On duty with In and Out blank take the employee\'s shift timing.');
   line('4', 'Leave needs a Leave type (pick from the list). Set Half day to Yes for half a day. The leave balance is deducted.');
   line('5', 'Days with an approved leave, or in a frozen month, cannot be changed here.');
   line('6', 'Save the file and upload it back on the same screen. It is checked first; nothing is saved until you press Save.');
+  r++;
+  section('OT, Permission, LOM (whole minutes)');
+  minuteHelp(line);
   r++;
   section('Statuses');
   STATUS_LABELS.forEach((s) => {
@@ -261,6 +323,16 @@ export async function buildStyledAttendanceSheet(
   return wb.xlsx.writeBuffer();
 }
 
+/** The Read me lines both sheets share. */
+function minuteHelp(line: (a: string, b: string) => void) {
+  line('Minutes', 'All three are whole minutes: 30 = half an hour, 60 = 1 hour, 90 = 1½ hours, 120 = 2 hours.');
+  line('Leave as it is', 'The saved figure is filled in. A figure you do not change, or a blank, is calculated from In / Out as usual. Type 0 to remove one.');
+  line('OT', 'Replaces the calculated overtime of the day. It is approved and paid by the OT Plan (completed slabs), and only for employees who are allowed OT.');
+  line('Permission', 'The day’s total permission. It comes off late / early minutes, so it reduces LOM.');
+  line('LOM', 'The minutes to deduct for the day, decided by you: the day is approved with that figure; 0 means not deducted. Once one day of a month is approved, payroll deducts only approved days, so fill every day that should be deducted.');
+  line('Leave balance', 'Days left per leave type, for reading only. A dash means no leave types are set up yet.');
+}
+
 /* ────────────────────────────────────────────────────────── muster format ── */
 
 export interface MusterRowIn {
@@ -273,6 +345,11 @@ export interface MusterRowIn {
   /** Days (1-based) that are this employee's weekly off or a holiday — shaded grey. */
   offDays?: number[];
   remarks?: string | null;
+  leaveBalance?: string | null;
+  /** The month's saved minutes; 0 / null = blank. */
+  otTotal?: number | null;
+  permissionTotal?: number | null;
+  lomTotal?: number | null;
 }
 
 /** Code → [fill, font] for the colour rules (same palette as the day-wise sheet). */
@@ -318,9 +395,12 @@ export async function buildMusterSheet(opts: {
 }): Promise<ExcelJS.Buffer> {
   const { year, month, heading, rows, statusCodes, leaves, shifts } = opts;
   const days = opts.dates?.length ?? new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const FIRST_DAY_COL = 4;
+  const FIRST_DAY_COL = 5;
   const lastDayCol = FIRST_DAY_COL + days - 1;
-  const remarksCol = lastDayCol + 1;
+  // The month's OT / Permission / LOM, typed here, then Remarks. Hidden columns after it
+  // keep the figures as downloaded, so the upload knows which ones were changed.
+  const totalCols = MUSTER_TOTALS.map((t, i) => ({ ...t, col: lastDayCol + 1 + i }));
+  const remarksCol = lastDayCol + MUSTER_TOTALS.length + 1;
   const firstData = 3;
   const lastRow = firstData + Math.max(rows.length, 1) - 1;
 
@@ -330,10 +410,12 @@ export async function buildMusterSheet(opts: {
     properties: { tabColor: { argb: ACCENT } },
     views: [{ state: 'frozen', xSplit: 3, ySplit: 2, showGridLines: false }],
   });
-  ws.getColumn(1).width = 11;
+  ws.getColumn(1).width = 13;
   ws.getColumn(2).width = 24;
-  ws.getColumn(3).width = 16;
+  ws.getColumn(3).width = 22;
+  ws.getColumn(4).width = 16;
   for (let c = FIRST_DAY_COL; c <= lastDayCol; c++) ws.getColumn(c).width = 6.2;
+  for (const m of totalCols) ws.getColumn(m.col).width = m.header.length + 4;
   ws.getColumn(remarksCol).width = 30;
 
   const headCell = (r: number, c: number, value: ExcelJS.CellValue, editable: boolean) => {
@@ -348,10 +430,12 @@ export async function buildMusterSheet(opts: {
   ws.getRow(2).height = 16;
   headCell(1, 1, 'Emp ID', false);
   headCell(1, 2, 'Name', false);
-  headCell(1, 3, 'Shift', true);
+  headCell(1, 3, 'Leave balance', false);
+  headCell(1, 4, 'Shift', true);
   headCell(2, 1, null, false);
   headCell(2, 2, null, false);
-  headCell(2, 3, null, true);
+  headCell(2, 3, null, false);
+  headCell(2, 4, null, true);
   const weekday = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
   for (let d = 1; d <= days; d++) {
     const date = opts.dates ? new Date(`${opts.dates[d - 1]}T00:00:00.000Z`) : new Date(Date.UTC(year, month - 1, d));
@@ -359,6 +443,16 @@ export async function buildMusterSheet(opts: {
     ws.getCell(1, FIRST_DAY_COL + d - 1).numFmt = 'dd';
     headCell(2, FIRST_DAY_COL + d - 1, weekday[date.getUTCDay()], true);
   }
+  for (const m of totalCols) {
+    headCell(1, m.col, m.header, true);
+    headCell(2, m.col, 'month total', true);
+    ws.getCell(1, m.col).fill = solid(TEAL);
+    ws.getCell(2, m.col).fill = solid(TEAL);
+  }
+  MUSTER_TOTALS.forEach((m, i) => {
+    ws.getCell(1, remarksCol + 1 + i).value = `as downloaded: ${m.header}`;
+    ws.getColumn(remarksCol + 1 + i).hidden = true;
+  });
   headCell(1, remarksCol, 'Remarks', true);
   headCell(2, remarksCol, 'saved on every changed day', true);
 
@@ -378,19 +472,39 @@ export async function buildMusterSheet(opts: {
     };
     put(1, r.empId, true);
     put(2, r.name, true, 'left');
-    put(3, r.shift ?? null, false);
+    put(3, r.leaveBalance ?? '—', true, 'left');
+    put(4, r.shift ?? null, false);
     for (let d = 1; d <= days; d++) {
       put(FIRST_DAY_COL + d - 1, r.cells[d - 1] || null, false);
       if (off.has(d)) row.getCell(FIRST_DAY_COL + d - 1).fill = solid(OFF_SHADE);
     }
+    const totals = [r.otTotal ? Math.round((r.otTotal / 60) * 100) / 100 : null, shownMinutes(r.permissionTotal), shownMinutes(r.lomTotal)];
+    totalCols.forEach((m, k) => {
+      put(m.col, totals[k], false);
+      row.getCell(m.col).numFmt = k === 0 ? 'General' : '0';
+      row.getCell(remarksCol + 1 + k).value = totals[k];
+    });
     put(remarksCol, r.remarks ?? null, false, 'left');
   });
 
+  if (rows.length) {
+    const checks = (ws as unknown as { dataValidations: { model: Record<string, ExcelJS.DataValidation> } }).dataValidations.model;
+    totalCols.forEach((m, i) => {
+      const range = `${colLetter(m.col)}${firstData}:${colLetter(m.col)}${lastRow}`;
+      ws.addConditionalFormatting({ ref: range, rules: [minuteRule(m.kind, `${colLetter(m.col)}${firstData}`, 100 + i)] });
+      checks[range] = {
+        type: i === 0 ? 'decimal' : 'whole', operator: 'between', allowBlank: true, formulae: [0, i === 0 ? 300 : 18000],
+        showInputMessage: true, promptTitle: m.header, prompt: m.prompt,
+        showErrorMessage: true, errorStyle: 'stop', errorTitle: m.header,
+        error: i === 0 ? 'Enter hours, like 5.5 for 5 hours 30 minutes.' : 'Enter whole minutes, like 90 for 1½ hours.',
+      };
+    });
+  }
   const dayRange = `${colLetter(FIRST_DAY_COL)}${firstData}:${colLetter(lastDayCol)}${lastRow}`;
   const codes = [...statusCodes.map((s) => s.code), ...leaves.flatMap((l) => [l.full, l.half])];
 
   if (rows.length) {
-    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: lastRow, column: 3 } };
+    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: lastRow, column: 4 } };
     ws.addConditionalFormatting({
       ref: dayRange,
       rules: [
@@ -412,7 +526,7 @@ export async function buildMusterSheet(opts: {
       showErrorMessage: true, errorStyle: 'warning', errorTitle: 'Day code', error: 'Pick a code from the list (see Read me).',
     };
     if (shifts.length) {
-      dv[`C${firstData}:C${lastRow}`] = {
+      dv[`D${firstData}:D${lastRow}`] = {
         type: 'list', allowBlank: true, formulae: [`Lists!$B$1:$B$${shifts.length}`],
         showErrorMessage: true, errorStyle: 'warning', errorTitle: 'Shift', error: 'Pick a shift from the Shift master list.',
       };
@@ -456,14 +570,25 @@ export async function buildMusterSheet(opts: {
     r++;
   };
   section('How to fill the Muster sheet');
-  line('1', 'One row per employee, one column per day. Grey columns (Emp ID, Name) and the dates in row 1 identify the cell. Do not change them.');
+  line('1', 'One row per employee, one column per day. Grey columns (Emp ID, Name, Leave balance) and the dates in row 1 identify the cell. Do not change them.');
   line('2', 'Pick a code in a day cell from the drop-down. Copy or drag a cell across a row or down a column to fill many days at once.');
   line('3', 'Leave a cell blank to leave that day as it is. A cell whose code already matches the saved day is skipped, so punches are not re-written.');
   line('4', 'Present (P), Half day (HD) and On duty (OD) take the shift timing. The Shift column (drop-down from the Shift master) is used for the days you change in that row.');
   line('5', 'Leave: pick the leave code (e.g. CL) for a full day or CL/2 for half a day. The balance is deducted. "L" marks a leave already entered; change leave in the Leave screen.');
   line('6', 'Grey day cells are the employee’s weekly off or a holiday. Days with an approved leave, or in a frozen month, cannot be changed here.');
   line('7', 'Remarks (last column) is saved on every day you change in that row.');
-  line('8', 'Save the file and upload it on Monthly Attendance. It is checked first; nothing is saved until you press Save.');
+  line('8', 'OT, Permission and LOM: type the month’s total in the green columns before Remarks (see below).');
+  line('9', 'Save the file and upload it on Monthly Attendance. It is checked first; nothing is saved until you press Save.');
+  r++;
+  section('OT, Permission, LOM (total of the month)');
+  line('Units', 'OT is in hours: 11, or 5.5 for 5 hours 30 minutes. Permission and LOM are in minutes: 90 = 1½ hours.');
+  line('How it is placed', 'The app puts the total on the days worked up to today: 1 hour a day from the first day, more when the days are too few. Days that already have some keep it; only the difference is added, or taken off from the last day. The check shows every day before you save.');
+  line('Leave as it is', 'A figure you do not change, or a blank, changes nothing. Type 0 to remove it for the month.');
+  line('OT', 'Paid in completed slabs of the OT Plan, so use half hours where the slab is 30 minutes. Only for employees who are allowed OT. The OT shown on a single day is not the real day’s OT.');
+  line('Permission', 'Goes first to the days with LOM, which it reduces.');
+  line('LOM', 'Your decision for the month: exactly this total is deducted, and every other late or early day of the employee is set to not deducted.');
+  line('By day', 'To give the real days, use the Day by day sheet instead.');
+  line('Leave balance', 'Days left per leave type, for reading only. A dash means no leave types are set up yet.');
   r++;
   section('Day codes');
   for (const s of statusCodes) {

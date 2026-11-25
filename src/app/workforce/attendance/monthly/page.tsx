@@ -43,7 +43,9 @@ interface DayRecord {
   inSource: string | null;
   outSource: string | null;
   // The monthly API returns whole DailyAttendance rows; these are read for the Exceptions / Shift filters.
+  /** LOM as payroll will take it, and the day's permission (from the API). */
   lomMinutes?: number;
+  permissionMinutes?: number;
   otPayableMinutes?: number;
   metricsManual?: boolean;
   shiftMasterId?: number | null;
@@ -62,6 +64,8 @@ interface EmployeeMonth {
   designation?: string | null;
   employeeType?: string | null;
   days: DayRecord[];
+  /** Days left per leave type; null without leave types or the leave permission. */
+  leaveBalance?: { total: number; text: string } | null;
   summary: {
     status: PeriodStatus;
     reopenedAt: string | null;
@@ -143,11 +147,16 @@ const TOTAL_COLS = [
   { key: 'leave', label: 'Leave' },
   { key: 'mp', label: 'MP' },
   { key: 'ot', label: 'OT hrs' },
+  { key: 'perm', label: 'Perm hrs' },
+  { key: 'lom', label: 'LOM hrs' },
+  { key: 'bal', label: 'Leave bal' },
 ] as const;
+/** Totals that are minutes, shown as h:mm. */
+const HOUR_COLS = new Set<string>(['ot', 'perm', 'lom']);
 
 const EMP_W = 250;
 const DAY_W = 38;
-const TOT_W = 60;
+const TOT_W = 66;
 const VER_W = 128;
 const totalRight = (i: number) => VER_W + (TOTAL_COLS.length - 1 - i) * TOT_W;
 
@@ -230,6 +239,8 @@ interface Totals {
   leave: number;
   mp: number;
   ot: number;
+  perm: number;
+  lom: number;
   noRecord: number;
   /** Days up to today that are working days for this employee — not their own weekly off, not a holiday. */
   workingDays: number;
@@ -387,7 +398,7 @@ export default function MonthlyAttendancePage() {
     return data.map((emp) => {
       const byDay = new Map<number, DayRecord>();
       for (const d of emp.days) byDay.set(dates.indexOf(d.date.slice(0, 10)) + 1, d);
-      const t: Totals = { present: 0, absent: 0, lop: 0, lopFuture: 0, leave: 0, mp: 0, ot: 0, noRecord: 0, workingDays: 0 };
+      const t: Totals = { present: 0, absent: 0, lop: 0, lopFuture: 0, leave: 0, mp: 0, ot: 0, perm: 0, lom: 0, noRecord: 0, workingDays: 0 };
       let lastRecordDay = 0;
       for (let d = 1; d <= numDays; d++) {
         const rec = byDay.get(d);
@@ -412,6 +423,8 @@ export default function MonthlyAttendancePage() {
         else if (b === 'leave') t.leave++;
         else if (b === 'missing-punch') t.mp++;
         t.ot += otMinutes(rec);
+        t.perm += rec.permissionMinutes ?? 0;
+        t.lom += rec.lomMinutes ?? 0;
       }
       let flag: string | null = null;
       if (elapsedDays > 0 && lastRecordDay === 0) flag = 'No records this month';
@@ -484,7 +497,7 @@ export default function MonthlyAttendancePage() {
       month,
       dates,
       lead: [{ header: 'Emp ID', width: 11 }, { header: 'Name', width: 24 }, { header: 'Department', width: 16 }, { header: 'Designation', width: 16 }],
-      tail: [...TOTAL_COLS.map((c) => ({ header: c.label, width: c.key === 'ot' ? 8 : 7.5 })), { header: 'Verified', width: 10 }],
+      tail: [...TOTAL_COLS.map((c) => ({ header: c.label, width: c.key === 'bal' ? 20 : HOUR_COLS.has(c.key) ? 9 : 7.5 })), { header: 'Verified', width: 10 }],
       rows: filteredRows.map(({ emp, byDay, t }) => ({
         lead: [empId(emp), emp.name, emp.department ?? '', emp.designation ?? ''],
         days: dayList.map((d) => {
@@ -498,7 +511,7 @@ export default function MonthlyAttendancePage() {
           else bucket = 'none';
           return bucket === 'none' ? '' : CELL[bucket].short;
         }),
-        tail: [t.present, t.absent, t.lop, t.leave, t.mp, hm(t.ot), emp.summary?.verifiedAt ? 'Yes' : 'No'],
+        tail: [t.present, t.absent, t.lop, t.leave, t.mp, hm(t.ot), hm(t.perm), hm(t.lom), emp.leaveBalance?.text ?? '', emp.summary?.verifiedAt ? 'Yes' : 'No'],
       })),
       legend: ['P', 'EO', 'HD', 'A', 'LOP', 'MP', 'L', 'WO', 'HO'],
     };
@@ -584,12 +597,16 @@ export default function MonthlyAttendancePage() {
           inTime: rec?.inTime ? rec.inTime.slice(11, 16) : null,
           outTime: rec?.outTime ? rec.outTime.slice(11, 16) : null,
           remarks: rec?.remarks ?? null,
+          leaveBalance: emp.leaveBalance?.text ?? null,
+          otMinutes: rec?.otMinutesCalculated ?? null,
+          permissionMinutes: rec?.permissionMinutes ?? null,
+          lomMinutes: rec?.lomMinutes ?? null,
         };
       }),
     );
   // Muster format (2026-11-20): one row per employee, a day code per day.
-  const musterTemplateRows = (): MusterTemplateRow[] =>
-    filteredRows.map(({ emp, byDay }) => {
+  const musterTemplateRows = (list: MonthRow[] = filteredRows): MusterTemplateRow[] =>
+    list.map(({ emp, byDay }) => {
       const shiftCount = new Map<number, number>();
       for (const rec of byDay.values()) if (rec.shiftMasterId) shiftCount.set(rec.shiftMasterId, (shiftCount.get(rec.shiftMasterId) ?? 0) + 1);
       const usual = [...shiftCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -598,6 +615,14 @@ export default function MonthlyAttendancePage() {
         name: emp.name,
         shift: usual ? shiftNames.get(usual) ?? null : null,
         cells: dayList.map((d) => musterCodeForStatus(byDay.get(d)?.status)),
+        leaveBalance: emp.leaveBalance?.text ?? null,
+        // Paid OT, like the OT hrs column; OT still waiting for approval counts too.
+        otMinutes: dayList.map((d) => {
+          const rec = byDay.get(d);
+          return rec ? (rec.otApprovalStatus?.startsWith('pending') ? rec.otMinutesCalculated : otMinutes(rec)) : null;
+        }),
+        permissionMinutes: dayList.map((d) => byDay.get(d)?.permissionMinutes ?? null),
+        lomMinutes: dayList.map((d) => byDay.get(d)?.lomMinutes ?? null),
         offDays: dayList.filter((d) => {
           const iso = isoAt(d);
           return holidays.has(iso) || (emp.weeklyOffDates ? emp.weeklyOffDates.includes(iso) : isSunday(d));
@@ -1206,19 +1231,19 @@ export default function MonthlyAttendancePage() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={numDays + 8} className="px-4 py-10 text-center" style={{ color: 'var(--text-secondary)' }}>
+                  <td colSpan={numDays + TOTAL_COLS.length + 2} className="px-4 py-10 text-center" style={{ color: 'var(--text-secondary)' }}>
                     Loading…
                   </td>
                 </tr>
               ) : data.length === 0 ? (
                 <tr>
-                  <td colSpan={numDays + 8}>
+                  <td colSpan={numDays + TOTAL_COLS.length + 2}>
                     <EmptyState title={`No attendance data for ${monthLabel}`} description="Nothing has been recorded yet for this period." />
                   </td>
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={numDays + 8}>
+                  <td colSpan={numDays + TOTAL_COLS.length + 2}>
                     <EmptyState title="No employees match these filters" description="Try a different search or clear the filters." />
                   </td>
                 </tr>
@@ -1320,12 +1345,13 @@ export default function MonthlyAttendancePage() {
                         );
                       })}
                       {TOTAL_COLS.map((c, i) => {
-                        const raw = c.key === 'ot' ? t.ot : t[c.key];
-                        const shown = c.key === 'ot' ? (raw ? hm(raw) : 0) : raw;
-                        const alarm = raw > 0 && (c.key === 'absent' || c.key === 'lop' || c.key === 'mp');
+                        const raw = c.key === 'bal' ? emp.leaveBalance?.total ?? 0 : t[c.key];
+                        const shown = c.key === 'bal' ? (emp.leaveBalance ? raw : '—') : HOUR_COLS.has(c.key) ? (raw ? hm(raw) : 0) : raw;
+                        const alarm = raw > 0 && (c.key === 'absent' || c.key === 'lop' || c.key === 'mp' || c.key === 'lom');
                         return (
                           <td
                             key={c.key}
+                            title={c.key === 'bal' ? emp.leaveBalance?.text : undefined}
                             className="border-b px-2 text-right text-[13px] font-medium tabular-nums group-hover:!bg-[var(--bg-hover)]"
                             style={{ ...totalCell(i), zIndex: pinTotals ? 2 : undefined, ...rowBg, borderColor: 'var(--border-main)', color: raw ? (alarm ? 'var(--color-danger)' : 'var(--text-primary)') : 'var(--text-muted)', fontWeight: raw ? 500 : 400 }}
                           >
@@ -1438,7 +1464,7 @@ export default function MonthlyAttendancePage() {
         getTemplateRows={uploadTemplateRows}
         fileName={`attendance-${year}-${String(month).padStart(2, '0')}`}
         onDone={fetchData}
-        muster={{ year, month, dates, getRows: musterTemplateRows }}
+        muster={{ year, month, dates, getRows: () => musterTemplateRows(), getSaved: () => musterTemplateRows(rows) }}
       />
 
       {selected.size > 0 && daySel.size === 0 && !locked && (

@@ -20,6 +20,17 @@
  * changed day takes that shift and its timing. Muster-sheet cells send
  * `keepIfSame`: a day whose saved status already matches is left exactly as it
  * is (real punches and an entered leave are never re-written).
+ *
+ * 2026-11-25: OT, Permission and LOM columns (whole minutes). The sheet is
+ * pre-filled with the saved figures, so a value equal to the saved one, or a
+ * blank, is "not typed": the day is calculated from its punches as before.
+ *   - ot          replaces the day's calculated OT (then approval / pay limits
+ *                 work on it as always); employees allowed OT only;
+ *   - permission  the day's total excused minutes (as in the daily editor);
+ *   - lom         HR's decision on the day's LOM: > 0 = approved for that many
+ *                 minutes, 0 = not deducted. Needs the LOM approval permission,
+ *                 never one's own day, and no LOM approvers in Approval Chain.
+ * A row may carry only these (no status): the saved day keeps its status.
  */
 
 import { prisma } from '@/lib/prisma';
@@ -30,6 +41,9 @@ import { validateLeaveSubmission } from '@/lib/leave/submission';
 import { createApprovedLeave } from '@/lib/leave/hrLeave';
 import { refreshSummariesForCalendarMonth, resolveEmployeeShiftConfig, resolveDailyShiftWithOverride } from '@/lib/biometricConversion';
 import { saveAttendanceDay } from '@/lib/attendanceSaveDay';
+import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import { chainStart } from '@/lib/approvalChainEngine';
+import { dayLomMinutes } from '@/lib/dayLom';
 
 export const BULK_STATUSES = [
   'Present', 'Absent', 'HalfDay', 'WeeklyOff', 'Holiday', 'Leave', 'Permission', 'OnDuty', 'MissingPunch', 'LOP',
@@ -72,6 +86,15 @@ export function parseTime(raw: string | null | undefined): number | null {
   return h * 60 + min;
 }
 
+/** '90', '1:30' → whole minutes; null for blank; NaN for anything else ('1.5', text, over 24 h). */
+export function parseMinutes(raw: string | null | undefined): number | null {
+  if (raw === null || raw === undefined || String(raw).trim() === '') return null;
+  const s = String(raw).trim();
+  const t = s.match(/^(\d{1,2}):([0-5]\d)$/);
+  const n = t ? Number(t[1]) * 60 + Number(t[2]) : /^\d+(\.0+)?$/.test(s) ? Number(s) : NaN;
+  return n <= 24 * 60 ? n : NaN;
+}
+
 /** 'YYYY-MM-DD', 'DD-MM-YYYY', 'DD/MM/YYYY' → UTC midnight; null when invalid. */
 export function parseDate(raw: string | null | undefined): Date | null {
   const s = String(raw ?? '').trim();
@@ -98,6 +121,7 @@ export interface BulkItemIn {
   /** Emp ID as shown on screen (employee code or old / device code). */
   employeeCode?: string;
   date: string;
+  /** Blank = keep the saved status (a row that only carries OT / Permission / LOM). */
   status: string;
   inTime?: string | null;
   outTime?: string | null;
@@ -112,6 +136,12 @@ export interface BulkItemIn {
   shift?: string | null;
   /** Muster cell: leave the day untouched when its saved status already matches. */
   keepIfSame?: boolean;
+  /** Whole minutes; blank or equal to the saved figure = not typed. */
+  ot?: string | null;
+  permission?: string | null;
+  lom?: string | null;
+  /** Monthly LOM total: `lom` is the decision for this day even when it equals the calculated figure. */
+  decideLom?: boolean;
 }
 
 export interface BulkItemResult {
@@ -125,6 +155,12 @@ export interface BulkItemResult {
   inTime: string | null;
   outTime: string | null;
   leaveType: string | null;
+  /** Typed in the sheet and different from the saved day; null = not changed. */
+  otMinutes: number | null;
+  permissionMinutes: number | null;
+  lomMinutes: number | null;
+  /** Something to know about a row that will save. */
+  note?: string;
   result: 'unchanged' | 'change' | 'saved' | 'error';
   message?: string;
 }
@@ -150,7 +186,23 @@ interface Prepared {
   shiftMasterId: number | null;
   existingStatus: string | null;
   existingHasPunch: boolean;
+  inTime: Date | null;
+  outTime: Date | null;
+  /** Minutes to keep when the punches do not change. */
+  metrics: { workingMinutes: number; lateMinutes: number; earlyOutMinutes: number; otMinutesCalculated: number };
+  ot: number | null;
+  permission: number | null;
+  lom: number | null;
 }
+
+const NO_METRICS = { workingMinutes: 0, lateMinutes: 0, earlyOutMinutes: 0, otMinutesCalculated: 0 };
+const DAY_SELECT = {
+  employeeId: true, date: true, status: true, inTime: true, outTime: true, remarks: true, leaveApplicationId: true, shiftMasterId: true,
+  workingMinutes: true, lateMinutes: true, earlyOutMinutes: true, otMinutesCalculated: true, permissionOverrideMinutes: true,
+  lomApprovalStatus: true, lomApprovedMinutes: true,
+} as const;
+/** Statuses a day can be late / early on. */
+const LOM_STATUSES = new Set<BulkStatus>(['Present', 'HalfDay', 'OnDuty', 'Permission', 'MissingPunch']);
 
 /**
  * Checks every item (and, unless dryRun, applies the changing ones).
@@ -160,7 +212,7 @@ export async function processAttendanceBulk(
   companyId: number,
   userId: number | null,
   items: BulkItemIn[],
-  opts: { dryRun: boolean; canLeave: boolean },
+  opts: { dryRun: boolean; canLeave: boolean; canLom?: boolean; selfEmployeeId?: number | null },
 ): Promise<{ results: BulkItemResult[]; summary: BulkSummary }> {
   const employees = await prisma.employee.findMany({
     where: { companyId, deletedAt: null },
@@ -196,6 +248,39 @@ export async function processAttendanceBulk(
     shiftByKey.set(s.code.trim().toUpperCase(), s);
   }
 
+  // Every saved day the items touch, in one query.
+  const findEmp = (it: BulkItemIn) => (it.employeeId ? byId.get(it.employeeId) : byCode.get(String(it.employeeCode ?? '').trim().toUpperCase()));
+  const wantIds = new Set<number>();
+  let minDate: Date | null = null;
+  let maxDate: Date | null = null;
+  for (const it of items) {
+    const e = findEmp(it);
+    const d = parseDate(it.date);
+    if (!e || !d) continue;
+    wantIds.add(e.id);
+    if (!minDate || d < minDate) minDate = d;
+    if (!maxDate || d > maxDate) maxDate = d;
+  }
+  const savedDays = minDate && maxDate
+    ? await prisma.dailyAttendance.findMany({ where: { employeeId: { in: [...wantIds] }, date: { gte: minDate, lte: maxDate } }, select: DAY_SELECT })
+    : [];
+  const savedByKey = new Map(savedDays.map((d) => [`${d.employeeId}|${isoDay(d.date)}`, d]));
+
+  // Only needed when a row types Permission or LOM.
+  const anyPermLom = items.some((it) => parseMinutes(it.permission) !== null || parseMinutes(it.lom) !== null);
+  const permissionOf = anyPermLom && minDate && maxDate
+    ? await getApprovedPermissionMinutes([...wantIds], minDate, new Date(maxDate.getTime() + 86_400_000))
+    : new Map<string, number>();
+  const anyLom = items.some((it) => parseMinutes(it.lom) !== null);
+  const lomConfig = anyLom ? await prisma.lomConfig.findUnique({ where: { companyId }, select: { graceMinutesExempt: true, dailyLomCap: true } }) : null;
+  const lomShifts = new Map(
+    anyLom
+      ? (await prisma.shiftMaster.findMany({ select: { id: true, startTime: true, endTime: true, graceMinutes: true } })).map((s) => [s.id, s])
+      : [],
+  );
+  const otAllowed = new Map<number, boolean>();
+  const lomChain = new Map<number, boolean>();
+
   const prepared: (Prepared | BulkItemResult)[] = [];
   const seen = new Set<string>();
 
@@ -212,6 +297,9 @@ export async function processAttendanceBulk(
       inTime: it.inTime ? String(it.inTime).trim() : null,
       outTime: it.outTime ? String(it.outTime).trim() : null,
       leaveType: null,
+      otMinutes: null,
+      permissionMinutes: null,
+      lomMinutes: null,
       result: 'error',
     };
     const fail = (message: string) => {
@@ -219,7 +307,7 @@ export async function processAttendanceBulk(
       prepared.push(res);
     };
 
-    const emp = it.employeeId ? byId.get(it.employeeId) : byCode.get(res.employeeCode.toUpperCase());
+    const emp = findEmp(it);
     if (!emp) { fail(it.employeeId ? 'Employee not found' : `Emp ID "${res.employeeCode}" not found`); continue; }
     res.employeeId = emp.id;
     res.employeeCode = empId(emp);
@@ -233,35 +321,97 @@ export async function processAttendanceBulk(
     if (seen.has(key)) { fail('Same employee and date appear twice'); continue; }
     seen.add(key);
 
-    const status = normalizeStatus(it.status);
-    if (!status) { fail(`Status "${res.status}" not understood`); continue; }
-    res.status = status;
+    const existing = savedByKey.get(key) ?? null;
+    const typed = { ot: parseMinutes(it.ot), permission: parseMinutes(it.permission), lom: parseMinutes(it.lom) };
+    const badColumn = Number.isNaN(typed.ot) ? 'OT' : Number.isNaN(typed.permission) ? 'Permission' : Number.isNaN(typed.lom) ? 'LOM' : null;
+    if (badColumn) { fail(`${badColumn} must be whole minutes, like 90 for 1½ hours`); continue; }
 
-    if (it.keepIfSame) {
-      const saved = await prisma.dailyAttendance.findUnique({
-        where: { employeeId_date: { employeeId: emp.id, date } },
-        select: { status: true, inTime: true, outTime: true },
-      });
-      if (saved && saved.status === status) {
-        res.fromStatus = saved.status;
-        res.inTime = wallClock(saved.inTime);
-        res.outTime = wallClock(saved.outTime);
-        res.result = 'unchanged';
-        prepared.push(res);
+    let status = normalizeStatus(it.status);
+    const noStatus = res.status === '';
+    if (noStatus) {
+      if (!existing) {
+        // Show what was typed beside the reason.
+        res.otMinutes = typed.ot;
+        res.permissionMinutes = typed.permission;
+        res.lomMinutes = typed.lom;
+        fail('No attendance saved on this day yet — give a status too');
         continue;
       }
+      status = normalizeStatus(existing.status);
+    }
+    if (!status) { fail(`Status "${res.status}" not understood`); continue; }
+    res.status = status;
+    res.fromStatus = existing?.status ?? null;
+
+    // What was really typed: a pre-filled figure left as it was is not.
+    const savedPermission = excusedMinutesFor(permissionOf, emp.id, date);
+    const ot = typed.ot !== null && typed.ot !== (existing?.otMinutesCalculated ?? 0) ? typed.ot : null;
+    const permission = typed.permission !== null && typed.permission !== savedPermission ? typed.permission : null;
+    let lom: number | null = null;
+    if (typed.lom !== null) {
+      const same: number[] = [];
+      if (!existing) same.push(0);
+      else {
+        same.push(dayLomMinutes(existing, (existing.shiftMasterId && lomShifts.get(existing.shiftMasterId)) || null, lomConfig, savedPermission));
+        if (!existing.shiftMasterId) {
+          // Daily Attendance shows such a day by its roster shift.
+          let cfg = shiftConfigs.get(emp.id);
+          if (!cfg) { cfg = await resolveEmployeeShiftConfig(emp.id); shiftConfigs.set(emp.id, cfg); }
+          const roster = (await resolveDailyShiftWithOverride(emp.id, date, cfg)).shiftMasterId;
+          same.push(dayLomMinutes(existing, (roster && lomShifts.get(roster)) || null, lomConfig, savedPermission));
+        }
+      }
+      const decided = existing && (typed.lom > 0
+        ? existing.lomApprovalStatus === 'approved' && existing.lomApprovedMinutes === typed.lom
+        : existing.lomApprovalStatus !== 'pending' && existing.lomApprovalStatus !== 'approved');
+      if (!same.includes(typed.lom) || (it.decideLom && !decided)) lom = typed.lom;
+    }
+    res.otMinutes = ot;
+    res.permissionMinutes = permission;
+    res.lomMinutes = lom;
+    const anyTyped = ot !== null || permission !== null || lom !== null;
+
+    // The day keeps its status and punches: a muster cell that already matches,
+    // a row without a status, or a Leave row left as it was.
+    const keep =
+      noStatus ||
+      (existing?.status === status && (!!it.keepIfSame || (status === 'Leave' && !it.leaveMasterId && !it.leaveType)));
+    if (keep && !anyTyped) {
+      res.inTime = wallClock(existing?.inTime);
+      res.outTime = wallClock(existing?.outTime);
+      res.result = 'unchanged';
+      prepared.push(res);
+      continue;
+    }
+    if (keep && status === 'Leave') { fail('OT, Permission and LOM cannot be set on a leave day'); continue; }
+    if (ot !== null && ot > 0) {
+      if (!TIMED_STATUSES.has(status)) { fail('OT needs Present, Half day or On duty on that day'); continue; }
+      if (!otAllowed.has(emp.id)) {
+        otAllowed.set(emp.id, !!(await prisma.jobInfo.findFirst({ where: { employeeId: emp.id, effectiveTo: null }, select: { overtimeAllowed: true } }))?.overtimeAllowed);
+      }
+      if (!otAllowed.get(emp.id)) { fail('OT is not allowed for this employee (Job Profile › Overtime Allowed)'); continue; }
+      if (ot < 15) res.note = `OT is in minutes: ${ot} = ${ot} minute${ot === 1 ? '' : 's'}`;
+    }
+    if (lom !== null) {
+      if (!opts.canLom) { fail('You cannot set LOM (needs the OT / LOM approval permission)'); continue; }
+      if (opts.selfEmployeeId === emp.id) { fail('You cannot decide your own LOM'); continue; }
+      if (!lomChain.has(emp.id)) lomChain.set(emp.id, !!(await chainStart(companyId, 'LOM', emp.id)));
+      if (lomChain.get(emp.id)) { fail('LOM has approvers (Approval Chain) — decide it in Approvals › LOM'); continue; }
+      if (lom > 0 && !LOM_STATUSES.has(status)) { fail('LOM needs a day the employee worked'); continue; }
     }
 
-    const shiftKey = String(it.shift ?? '').trim().toUpperCase();
+    const shiftKey = keep ? '' : String(it.shift ?? '').trim().toUpperCase();
     const pickedShift = shiftKey ? shiftByKey.get(shiftKey) : undefined;
     if (shiftKey && !pickedShift) { fail(`Shift "${String(it.shift).trim()}" not found in the Shift master`); continue; }
 
-    let inMins = parseTime(it.inTime);
-    let outMins = parseTime(it.outTime);
+    let inMins = keep ? parseTime(wallClock(existing?.inTime)) : parseTime(it.inTime);
+    let outMins = keep ? parseTime(wallClock(existing?.outTime)) : parseTime(it.outTime);
     if (Number.isNaN(inMins) || Number.isNaN(outMins)) { fail('In / Out must look like 09:30'); continue; }
 
     let leaveMasterId: number | null = null;
-    if (status === 'Leave') {
+    if (keep) {
+      // punches stay as saved
+    } else if (status === 'Leave') {
       if (!opts.canLeave) { fail('You cannot enter leave (needs leave edit permission)'); continue; }
       const lm = it.leaveMasterId ? leaveById.get(it.leaveMasterId) : leaveByKey.get(String(it.leaveType ?? '').trim().toUpperCase());
       if (!lm) { fail(it.leaveType ? `Leave type "${it.leaveType}" not found` : 'Pick a leave type'); continue; }
@@ -294,24 +444,10 @@ export async function processAttendanceBulk(
     res.inTime = inMins === null ? null : hhmm(inMins);
     res.outTime = outMins === null ? null : hhmm(outMins);
 
-    const lock = await getAttendanceLock(emp.id, date);
-    if (lock) { fail(lock.message); continue; }
-
-    const existing = await prisma.dailyAttendance.findUnique({
-      where: { employeeId_date: { employeeId: emp.id, date } },
-      select: { status: true, inTime: true, outTime: true, remarks: true, leaveApplicationId: true, shiftMasterId: true },
-    });
-    res.fromStatus = existing?.status ?? null;
-
-    const linked = await findLinkedLeaveDates(emp.id, [date], { allowHalf: true });
-    if (linked.length > 0) {
-      fail(`Approved leave on this day (application #${linked[0].leaveApplicationId}) — cancel that leave first`);
-      continue;
-    }
-
     const remarks = it.remarks === undefined ? (existing?.remarks ?? null) : (it.remarks?.trim() || null);
     const same =
       existing &&
+      !anyTyped &&
       existing.status === status &&
       wallClock(existing.inTime) === res.inTime &&
       wallClock(existing.outTime) === res.outTime &&
@@ -324,11 +460,29 @@ export async function processAttendanceBulk(
       continue;
     }
 
+    const lock = await getAttendanceLock(emp.id, date);
+    if (lock) { fail(lock.message); continue; }
+
+    const linked = await findLinkedLeaveDates(emp.id, [date], { allowHalf: true });
+    if (linked.length > 0) {
+      fail(`Approved leave on this day (application #${linked[0].leaveApplicationId}) — cancel that leave first`);
+      continue;
+    }
+
     if (status === 'Leave') {
       const halfDay = !!it.halfDay;
       const checked = await validateLeaveSubmission({ companyId, employeeId: emp.id, leaveMasterId: leaveMasterId!, fromDate: date, toDate: date, isHalfDay: halfDay });
       if (!checked.ok) { fail(checked.error); continue; }
     }
+
+    // An unchanged punch keeps its exact saved time; unchanged punches keep the day's minutes.
+    const overnight = inMins !== null && outMins !== null && outMins <= inMins;
+    const inTime = inMins === null ? null : existing?.inTime && wallClock(existing.inTime) === res.inTime ? existing.inTime : toStored(date, inMins);
+    const outTime = outMins === null ? null : existing?.outTime && wallClock(existing.outTime) === res.outTime ? existing.outTime : toStored(date, outMins, overnight);
+    const samePunches = !!existing && existing.inTime?.getTime() === inTime?.getTime() && existing.outTime?.getTime() === outTime?.getTime();
+    const metrics = existing && samePunches && (inTime || outTime)
+      ? { workingMinutes: existing.workingMinutes, lateMinutes: existing.lateMinutes, earlyOutMinutes: existing.earlyOutMinutes, otMinutesCalculated: existing.otMinutesCalculated }
+      : NO_METRICS;
 
     res.result = 'change';
     prepared.push({
@@ -344,7 +498,34 @@ export async function processAttendanceBulk(
       shiftMasterId: pickedShift?.id ?? null,
       existingStatus: existing?.status ?? null,
       existingHasPunch: !!(existing?.inTime || existing?.outTime),
+      inTime,
+      outTime,
+      metrics,
+      ot,
+      permission,
+      lom,
     });
+  }
+
+  // Payroll takes only approved LOM once one of the month's days is approved.
+  const lomRows = prepared.filter((p): p is Prepared => 'res' in p && p.lom !== null && p.lom > 0);
+  if (lomRows.length) {
+    const months = new Set(lomRows.map((p) => p.res.date.slice(0, 7)));
+    const decided = new Set(prepared.filter((p): p is Prepared => 'res' in p && p.lom !== null).map((p) => `${p.employeeId}|${p.res.date}`));
+    const first = [...months].sort()[0];
+    const last = [...months].sort().at(-1)!;
+    const pending = await prisma.dailyAttendance.findMany({
+      where: {
+        employeeId: { in: [...new Set(lomRows.map((p) => p.employeeId))] },
+        lomApprovalStatus: 'pending',
+        date: { gte: new Date(`${first}-01T00:00:00.000Z`), lt: new Date(Date.UTC(Number(last.slice(0, 4)), Number(last.slice(5, 7)), 1)) },
+      },
+      select: { employeeId: true, date: true },
+    });
+    for (const p of lomRows) {
+      const others = pending.filter((d) => d.employeeId === p.employeeId && isoDay(d.date).slice(0, 7) === p.res.date.slice(0, 7) && !decided.has(`${d.employeeId}|${isoDay(d.date)}`)).length;
+      if (others) p.res.note = `${others} other day${others === 1 ? '' : 's'} of this month still ha${others === 1 ? 's' : 've'} LOM waiting: payroll will deduct only approved LOM, so fill those too or approve them`;
+    }
   }
 
   if (!opts.dryRun) {
@@ -370,20 +551,30 @@ export async function processAttendanceBulk(
           });
           if (!created.ok) throw new Error(created.error);
         } else {
-          const overnight = p.inMins !== null && p.outMins !== null && p.outMins <= p.inMins;
           await saveAttendanceDay(companyId, userId, {
             employeeId: p.employeeId,
             date: p.date,
             status: p.status,
-            inTime: p.inMins === null ? null : toStored(p.date, p.inMins),
-            outTime: p.outMins === null ? null : toStored(p.date, p.outMins, overnight),
-            workingMinutes: 0,
-            lateMinutes: 0,
-            earlyOutMinutes: 0,
-            otMinutesCalculated: 0,
+            inTime: p.inTime,
+            outTime: p.outTime,
+            ...p.metrics,
             remarks: p.remarks,
             ...(p.shiftMasterId ? { shiftMasterId: p.shiftMasterId } : {}),
-          }, { refreshSummary: false });
+            ...(p.permission !== null ? { permissionOverrideMinutes: p.permission } : {}),
+          }, { refreshSummary: false, ...(p.ot !== null ? { manualOtMinutes: p.ot } : {}) });
+          if (p.lom !== null) {
+            await prisma.dailyAttendance.update({
+              where: { employeeId_date: { employeeId: p.employeeId, date: p.date } },
+              data: {
+                lomApprovalStatus: p.lom > 0 ? 'approved' : 'rejected',
+                lomApprovedMinutes: p.lom > 0 ? p.lom : null,
+                lomRejectionReason: p.lom > 0 ? null : 'Set to 0 in the bulk upload',
+                lomApprovalStage: null,
+                lomActionByUserId: userId,
+                lomActionAt: new Date(),
+              },
+            });
+          }
         }
         p.res.result = 'saved';
         touched.add(`${p.employeeId}|${p.date.getUTCFullYear()}|${p.date.getUTCMonth() + 1}`);

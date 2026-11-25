@@ -38,8 +38,11 @@ export function excusedMinutesFor(
 }
 
 /**
- * Approved permission minutes per employee per date across a window, in one
- * query. `employeeIds` empty means "every employee" — used by the screens
+ * Approved permission minutes per employee per date across a window. A day's
+ * permission typed by HR (DailyAttendance.permissionOverrideMinutes: the daily
+ * editor or the bulk upload) replaces the request total for that day, so what
+ * HR enters is what payroll, the LOM approval and the payslip take.
+ * `employeeIds` empty means "every employee" — used by the screens
  * that list a whole company for a day or a month.
  */
 export async function getApprovedPermissionMinutes(
@@ -63,5 +66,14 @@ export async function getApprovedPermissionMinutes(
     const k = key(r.employeeId, r.date.toISOString().slice(0, 10));
     map.set(k, (map.get(k) ?? 0) + Math.round(Number(r.hours) * 60));
   }
+  const typed = await prisma.dailyAttendance.findMany({
+    where: {
+      permissionOverrideMinutes: { not: null },
+      date: { gte: from, lt: to },
+      ...(employeeIds.length ? { employeeId: { in: employeeIds } } : {}),
+    },
+    select: { employeeId: true, date: true, permissionOverrideMinutes: true },
+  });
+  for (const d of typed) map.set(key(d.employeeId, d.date.toISOString().slice(0, 10)), d.permissionOverrideMinutes ?? 0);
   return map;
 }

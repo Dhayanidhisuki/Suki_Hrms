@@ -30,7 +30,8 @@ export async function saveAttendanceDay(
   companyId: number,
   userId: number | null,
   input: SaveDayInput,
-  opts: { refreshSummary?: boolean } = {},
+  /** manualOtMinutes: OT typed in the bulk upload — the other minutes stay calculated. */
+  opts: { refreshSummary?: boolean; manualOtMinutes?: number } = {},
 ) {
   // manualMetrics is a save-behavior flag, not a column — strip it from the
   // payload before it can land in `dataToSave`.
@@ -96,6 +97,11 @@ export async function saveAttendanceDay(
         computed.workingMinutes = Math.max(0, mins);
       }
     }
+  }
+
+  if (opts.manualOtMinutes !== undefined) {
+    computed = { ...computed, otMinutesCalculated: opts.manualOtMinutes };
+    metricsManual = true;
   }
 
   const dataToSave = {

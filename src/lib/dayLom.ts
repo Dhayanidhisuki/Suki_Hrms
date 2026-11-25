@@ -1,0 +1,24 @@
+/**
+ * LOM of one saved day as payroll will take it: the approved minutes once
+ * decided (rejected = none), else the calculated figure. The same rule as the
+ * Daily Attendance table; used by Monthly Attendance and the bulk upload.
+ */
+
+import { computeLomMinutes } from '@/lib/attendanceCalc';
+
+type Shift = Parameters<typeof computeLomMinutes>[2];
+type Config = Parameters<typeof computeLomMinutes>[3];
+
+export interface LomDay {
+  lateMinutes: number;
+  earlyOutMinutes: number;
+  workingMinutes: number;
+  lomApprovalStatus: string | null;
+  lomApprovedMinutes: number | null;
+}
+
+export function dayLomMinutes(d: LomDay, shift: Shift, config: Config, permissionMinutes: number): number {
+  if (d.lomApprovalStatus === 'rejected') return 0;
+  const calculated = computeLomMinutes(d.lateMinutes, d.earlyOutMinutes, shift, config, permissionMinutes, d.workingMinutes);
+  return d.lomApprovalStatus === 'approved' ? d.lomApprovedMinutes ?? calculated : calculated;
+}
