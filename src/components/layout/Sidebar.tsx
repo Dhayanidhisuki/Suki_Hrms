@@ -42,6 +42,8 @@ interface CurrentUser {
   permissionModules: string[];
   /** Superadmin per-company opt-in for the in-app GPS + camera-liveness attendance punch. */
   hrmsAttendancePunchEnabled?: boolean;
+  /** The role's per-page list (Admin > Roles). */
+  pageAccess?: Record<string, 'NONE' | 'VIEW' | 'EDIT'> | null;
 }
 
 /** Label tooltip for the collapsed rail. */
@@ -93,6 +95,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
             disabledModules: data.disabledModules ?? [],
             permissionModules: data.permissionModules ?? [],
             hrmsAttendancePunchEnabled: !!data.hrmsAttendancePunchEnabled,
+            pageAccess: data.pageAccess ?? null,
           });
       })
       .catch(() => {});

@@ -25,6 +25,7 @@ function toViewer(u: CurrentUser): NavViewer {
     disabledModules: u.disabledModules ?? [],
     permissionModules: u.permissionModules ?? [],
     hrmsAttendancePunchEnabled: !!u.hrmsAttendancePunchEnabled,
+    pageAccess: u.pageAccess ?? null,
   };
 }
 

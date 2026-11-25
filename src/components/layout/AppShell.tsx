@@ -1,6 +1,7 @@
 "use client";
 
 import { BackToDashboardBar } from "./BackToDashboardBar";
+import { ViewOnlyNotice } from "./ViewOnlyNotice";
 
 import { Suspense, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
@@ -88,6 +89,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <FilterMemory />
             </Suspense>
             <BackToDashboardBar />
+            <ViewOnlyNotice />
             {children}
           </main>
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-main)] px-4 py-3 pr-16 text-[11px] text-[var(--text-muted)] md:px-5 md:pr-16">

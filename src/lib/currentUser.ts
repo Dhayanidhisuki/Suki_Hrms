@@ -46,6 +46,8 @@ export interface CurrentUser {
   permissionModules?: string[];
   /** Superadmin per-company opt-in for the in-app GPS + camera-liveness attendance punch. */
   hrmsAttendancePunchEnabled?: boolean;
+  /** The role's per-page list (Admin > Roles); null = follow module permissions. */
+  pageAccess?: Record<string, 'NONE' | 'VIEW' | 'EDIT'> | null;
 }
 
 let inFlight: Promise<CurrentUser | null> | null = null;

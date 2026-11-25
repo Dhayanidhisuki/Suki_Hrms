@@ -1,11 +1,12 @@
 /**
- * Per-role module access panel — one toggle card per permission module.
- * Mirrors the superadmin CompanyModulePanel UX: turning a module ON grants
- * every permission inside it to this role, OFF revokes them all. A module
- * with some (not all) permissions shows "Partial"; clicking it completes the
- * grant. Granular per-permission editing still lives in the existing
- * Permissions modal — this panel only ever reads/writes the same
- * /api/admin/roles/[id]/permissions endpoint, nothing else.
+ * Per-role access panel: one card per sidebar module. Expanding a card lists
+ * its submodules and pages with View and Edit for each page; the permission
+ * codes behind them follow along (pageCodes.ts) and can still be fine-tuned
+ * underneath. The card's switch opens or closes the whole module.
+ *
+ * Until a page is ticked the role has no page list and follows its module
+ * permissions (the boxes then show what those permissions open). The first
+ * tick starts a list, which the proxy enforces (src/lib/pageAccess).
  */
 
 'use client';
@@ -31,23 +32,21 @@ import {
 } from 'lucide-react';
 import { useToast } from '@/components/ui';
 import { navigation } from '@/components/layout/navigation';
-
-interface Permission {
-  id: number;
-  code: string;
-  module: string;
-  submodule: string | null;
-  page: string | null;
-  action: string;
-  description: string | null;
-}
+import { canSeeLeaf, navigationFor, type NavViewer } from '@/components/layout/navAccess';
+import { cleanPath, PAGE_MODULES, type PageAccess, type PageGroup, type PageLevel } from '@/lib/pageAccess/catalog';
+import { looksLikeReportingManager } from '@/lib/dashboardRoleMatch';
+import { changeLevels, MODULE_PERMISSION_AREAS, pageCodes, type Permission } from './pageCodes';
+import { PageAccessTable } from './PageAccessTable';
 
 interface ModuleGroup {
   key: string;
   label: string;
   description: string;
+  /** Submodules and pages; empty for a permission family with no pages (System). */
+  pageGroups: PageGroup[];
+  paths: string[];
   perms: Permission[];
-  /** 'on' = all granted, 'off' = none, 'partial' = some */
+  /** 'on' = everything open, 'off' = nothing, 'partial' = some */
   state: 'on' | 'off' | 'partial';
 }
 
@@ -93,6 +92,8 @@ const MODULE_COLORS: Record<string, string> = {
   platform: '#6366f1',
   system: '#64748b',
   dashboard: '#a855f7',
+  Performance: '#eab308',
+  performance: '#eab308',
 };
 
 // The Services menu items an admin can switch off one by one.
@@ -118,18 +119,25 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
   // Services items hidden for this role (hrefs) and whether the card is expanded.
   const [essHidden, setEssHidden] = useState<Set<string>>(new Set());
   const [essExpanded, setEssExpanded] = useState(false);
+  // Per-page list: null = none (follows module permissions). ready = the database has the table.
+  const [pages, setPages] = useState<PageAccess | null>(null);
+  const [pagesReady, setPagesReady] = useState(false);
+  const [pagesDirty, setPagesDirty] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetch('/api/admin/permissions'), fetch(`/api/admin/roles/${roleId}/permissions`), fetch(`/api/admin/roles/${roleId}`)])
-      .then(async ([permsRes, grantedRes, roleRes]) => {
-        if (!permsRes.ok || !grantedRes.ok || !roleRes.ok) throw new Error('Failed to load');
+    Promise.all([fetch('/api/admin/permissions'), fetch(`/api/admin/roles/${roleId}/permissions`), fetch(`/api/admin/roles/${roleId}`), fetch(`/api/admin/roles/${roleId}/page-access`)])
+      .then(async ([permsRes, grantedRes, roleRes, pagesRes]) => {
+        if (!permsRes.ok || !grantedRes.ok || !roleRes.ok || !pagesRes.ok) throw new Error('Failed to load');
+        const pageJson: { ready: boolean; pages: PageAccess | null } = await pagesRes.json();
         const perms: Permission[] = await permsRes.json();
         const granted: number[] = await grantedRes.json();
         const roleRow = await roleRes.json();
         if (!cancelled) {
           setAllPermissions(perms);
           setGrantedIds(new Set(granted));
+          setPages(pageJson.pages);
+          setPagesReady(pageJson.ready);
           setRole({ code: roleRow.code, name: roleRow.name, description: roleRow.description ?? null, isActive: roleRow.isActive });
           setEssEnabled(roleRow.essServicesEnabled !== false);
           try {
@@ -151,46 +159,130 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
     };
   }, [roleId, toast]);
 
-  const groups = useMemo<ModuleGroup[]>(() => {
-    const byModule = new Map<string, Permission[]>();
-    for (const perm of allPermissions) {
-      if (!byModule.has(perm.module)) byModule.set(perm.module, []);
-      byModule.get(perm.module)!.push(perm);
+  // What the role's permissions open today, shown until the role has a list of its own.
+  const derived = useMemo<PageAccess>(() => {
+    const modules = [...new Set(allPermissions.filter((p) => grantedIds.has(p.id)).map((p) => p.module))];
+    const viewer: NavViewer = {
+      isSuperAdmin: false,
+      hasAdminAccess: modules.includes('admin'),
+      hasHrAccess: grantedIds.size > 0,
+      roleCode: role?.code ?? null,
+      essServicesEnabled: true,
+      essServicesHidden: [],
+      isManager: true,
+      isReportingManagerRole: looksLikeReportingManager(role),
+      isInterviewer: true,
+      disabledModules: [],
+      permissionModules: modules,
+    };
+    const open = new Set<string>();
+    // A team lead decides on these by the reporting line, not by a permission code.
+    const managerPages = new Set<string>();
+    for (const mod of navigationFor(viewer)) {
+      for (const g of mod.groups) {
+        for (const leaf of g.items) {
+          if (!canSeeLeaf(leaf, viewer)) continue;
+          const hrefs = (leaf.tabs?.length ? leaf.tabs.map((t) => t.href) : [leaf.href]).map(cleanPath);
+          hrefs.forEach((h) => open.add(h));
+          if (leaf.managerQueue || leaf.managerOnly) hrefs.forEach((h) => managerPages.add(h));
+        }
+      }
     }
-    return [...byModule.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, perms]) => {
-        const granted = perms.filter((p) => grantedIds.has(p.id)).length;
-        const submodules = [...new Set(perms.map((p) => p.submodule).filter(Boolean))] as string[];
-        return {
-          key,
-          label: titleize(key),
-          description:
-            submodules.length > 0
-              ? `${submodules.slice(0, 3).map(titleize).join(', ')}${submodules.length > 3 ? '…' : ''} · ${perms.length} permissions`
-              : `${perms.length} permissions`,
-          perms,
-          state: granted === 0 ? 'off' : granted === perms.length ? 'on' : 'partial',
-        };
-      });
-  }, [allPermissions, grantedIds]);
+    const out: PageAccess = {};
+    for (const m of PAGE_MODULES) {
+      for (const g of m.groups) {
+        for (const p of g.pages) {
+          if (!open.has(p.path)) {
+            out[p.path] = 'NONE';
+            continue;
+          }
+          const { edit } = pageCodes(p.path, allPermissions);
+          out[p.path] = managerPages.has(p.path) || edit.length === 0 || edit.some((id) => grantedIds.has(id)) ? 'EDIT' : 'VIEW';
+        }
+      }
+    }
+    return out;
+  }, [allPermissions, grantedIds, role]);
 
-  const enabledCount = groups.filter((g) => g.state === 'on').length + (essEnabled ? 1 : 0);
-  // Which module card is expanded to show its individual permission toggles.
+  const levels = pages ?? derived;
+  // Company Admin always has every page; a database without the table can't store a list.
+  const pagesLocked = !pagesReady || role?.code === 'company-admin';
+
+  const groups = useMemo<ModuleGroup[]>(() => {
+    const used = new Set<string>();
+    const build = (key: string, label: string, pageGroups: PageGroup[], perms: Permission[]): ModuleGroup => {
+      const paths = pageGroups.flatMap((g) => g.pages.map((p) => p.path));
+      const openPages = paths.filter((p) => levels[p] && levels[p] !== 'NONE').length;
+      const editPages = paths.filter((p) => levels[p] === 'EDIT').length;
+      const grantedPerms = perms.filter((p) => grantedIds.has(p.id)).length;
+      const full = editPages === paths.length && grantedPerms === perms.length;
+      // With pages, the pages decide: a code granted for another module's page doesn't open this one.
+      const none = paths.length > 0 ? openPages === 0 : grantedPerms === 0;
+      return {
+        key,
+        label,
+        description: paths.length
+          ? `${openPages} of ${paths.length} pages open · ${editPages} with edit`
+          : `${grantedPerms}/${perms.length} permissions`,
+        pageGroups,
+        paths,
+        perms,
+        state: none ? 'off' : full ? 'on' : 'partial',
+      };
+    };
+    const out = PAGE_MODULES.map((m) => {
+      const areas = MODULE_PERMISSION_AREAS[m.id] ?? [];
+      areas.forEach((a) => used.add(a));
+      return build(m.id, m.label, m.groups, allPermissions.filter((p) => areas.includes(p.module)));
+    });
+    for (const key of [...new Set(allPermissions.map((p) => p.module))].sort()) {
+      if (!used.has(key)) out.push(build(key, titleize(key), [], allPermissions.filter((p) => p.module === key)));
+    }
+    return out;
+  }, [allPermissions, grantedIds, levels]);
+
+  const openCount = groups.filter((g) => g.state !== 'off').length + (essEnabled ? 1 : 0);
+  // Which module card is expanded to show its pages.
   const [expandedModule, setExpandedModule] = useState<string | null>(null);
+  // The permission codes under a module's pages stay folded until asked for.
+  const [codesOpen, setCodesOpen] = useState<string | null>(null);
+
+  const setLevels = (paths: string[], level: PageLevel) => {
+    const next = changeLevels(levels, grantedIds, allPermissions, paths, level);
+    setPages(next.pages);
+    setGrantedIds(next.granted);
+    setPagesDirty(true);
+    setDirty(true);
+  };
 
   const toggleGroup = (g: ModuleGroup) => {
     setDirty(true);
-    setGrantedIds((prev) => {
-      const next = new Set(prev);
-      // Fully on → revoke all; off or partial → grant all.
-      const grant = g.state !== 'on';
-      for (const p of g.perms) {
-        if (grant) next.add(p.id);
-        else next.delete(p.id);
+    // Fully on → close everything; off or partial → open everything.
+    const open = g.state !== 'on';
+    const base =
+      g.paths.length > 0 && !pagesLocked && (pages !== null || g.perms.length === 0)
+        ? changeLevels(levels, grantedIds, allPermissions, g.paths, open ? 'EDIT' : 'NONE')
+        : null;
+    const next = new Set(base ? base.granted : grantedIds);
+    if (open) g.perms.forEach((p) => next.add(p.id));
+    else {
+      // A code another open module's pages still use stays.
+      const keep = new Set<number>();
+      if (base) {
+        for (const [path, level] of Object.entries(base.pages)) {
+          if (level === 'NONE') continue;
+          const c = pageCodes(path, allPermissions);
+          c.view.forEach((x) => keep.add(x));
+          if (level === 'EDIT') c.edit.forEach((x) => keep.add(x));
+        }
       }
-      return next;
-    });
+      g.perms.forEach((p) => { if (!keep.has(p.id)) next.delete(p.id); });
+    }
+    if (base) {
+      setPages(base.pages);
+      setPagesDirty(true);
+    }
+    setGrantedIds(next);
   };
 
   const togglePermission = (id: number) => {
@@ -203,9 +295,26 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
     });
   };
 
+  const clearPages = () => {
+    setPages(null);
+    setPagesDirty(true);
+    setDirty(true);
+  };
+
+  const savePages = async (list: PageAccess | null) => {
+    const res = await fetch(`/api/admin/roles/${roleId}/page-access`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pages: list }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Saving the page access failed');
+  };
+
   const save = async () => {
     setSaving(true);
     try {
+      // The page list goes first: it only narrows, so a save that stops half-way never leaves more open than asked.
+      if (pagesDirty && pages) await savePages(pages);
       const res = await fetch(`/api/admin/roles/${roleId}/permissions`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -221,8 +330,10 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
         });
         if (!roleRes.ok) throw new Error((await roleRes.json().catch(() => ({}))).error ?? 'Saving the Services switch failed');
       }
+      if (pagesDirty && !pages) await savePages(null);
       toast.success(`Module access saved for ${roleName}`);
       setDirty(false);
+      setPagesDirty(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Save failed');
     } finally {
@@ -246,7 +357,7 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
               {roleName} Module Access
             </p>
             <p className="text-[11px] leading-tight" style={{ color: 'var(--text-muted)' }}>
-              Toggle a module to grant or revoke all of its permissions for this role
+              {pages ? 'Set per page: only the pages ticked below are open to this role' : 'Follows module permissions. Tick a page to set View and Edit per page'}
             </p>
           </div>
         </div>
@@ -265,14 +376,25 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
           >
             {grantedIds.size} / {allPermissions.length} permissions
           </span>
+          {pages && !pagesLocked && (
+            <button
+              type="button"
+              onClick={clearPages}
+              className="rounded-full border px-2.5 py-1 text-[11px] font-semibold transition hover:opacity-80"
+              style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}
+              title="Remove the per-page list: the role then follows its permission codes again"
+            >
+              Use module permissions
+            </button>
+          )}
           <span
             className="rounded-full px-3 py-1 text-xs font-semibold tabular-nums"
             style={{
-              backgroundColor: enabledCount > 0 ? '#e0ecff' : '#f1f5f9',
-              color: enabledCount > 0 ? '#1d4ed8' : '#64748b',
+              backgroundColor: openCount > 0 ? '#e0ecff' : '#f1f5f9',
+              color: openCount > 0 ? '#1d4ed8' : '#64748b',
             }}
           >
-            {enabledCount} / {groups.length + 1} Enabled
+            {openCount} / {groups.length + 1} open
           </span>
         </div>
       </div>
@@ -294,7 +416,6 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
             const on = g.state === 'on';
             const partial = g.state === 'partial';
             const expanded = expandedModule === g.key;
-            const grantedCount = g.perms.filter((p) => grantedIds.has(p.id)).length;
             const accent = moduleColor(g.key);
             return (
               <div
@@ -306,7 +427,7 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
                   opacity: on || partial ? 1 : 0.75,
                 }}
               >
-                {/* Module header — click expands the permission toggles */}
+                {/* Module header — click expands the pages */}
                 <div
                   role="button"
                   tabIndex={0}
@@ -346,7 +467,7 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
                       </span>
                     </span>
                     <span className="mt-0.5 block truncate text-xs" style={{ color: 'var(--text-muted)' }} title={g.description}>
-                      {grantedCount}/{g.perms.length} granted · {g.description}
+                      {g.description}
                     </span>
                   </span>
                   <span
@@ -374,70 +495,87 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
                   </button>
                 </div>
 
-                {/* Expanded — every permission in this module gets its own toggle,
-                    grouped under its submodule for readability */}
+                {/* Expanded — submodules and pages with View / Edit, then the permission codes behind them */}
                 {expanded && (
                   <div
                     className="space-y-3 border-t px-4 py-3.5"
                     style={{ borderColor: 'var(--border, #e2e8f0)', backgroundColor: `color-mix(in srgb, ${accent} 3%, transparent)` }}
                   >
-                    {[...g.perms.reduce((m, p) => {
-                      const k = p.submodule ?? '';
-                      if (!m.has(k)) m.set(k, []);
-                      m.get(k)!.push(p);
-                      return m;
-                    }, new Map<string, Permission[]>()).entries()].map(([sub, perms]) => (
-                      <div key={sub || '(general)'}>
-                        <p
-                          className="mb-1.5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider"
-                          style={{ color: accent }}
-                        >
-                          {sub ? titleize(sub) : 'General'}
-                          <span className="font-normal normal-case tracking-normal" style={{ color: 'var(--text-muted)' }}>
-                            {perms.filter((p) => grantedIds.has(p.id)).length}/{perms.length}
-                          </span>
-                        </p>
-                        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                          {perms.map((p) => {
-                            const granted = grantedIds.has(p.id);
-                            return (
-                              <button
-                                key={p.id}
-                                type="button"
-                                onClick={() => togglePermission(p.id)}
-                                aria-pressed={granted}
-                                className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition hover:shadow-sm"
-                                style={{
-                                  borderColor: granted ? `color-mix(in srgb, ${accent} 35%, var(--border, #e2e8f0))` : 'var(--border, #e2e8f0)',
-                                  backgroundColor: granted ? `color-mix(in srgb, ${accent} 6%, var(--card, #fff))` : 'var(--card, #fff)',
-                                }}
-                                title={p.description ?? p.code}
-                              >
-                                <span className="min-w-0">
-                                  <span className="block truncate text-xs font-medium" style={{ color: 'var(--foreground)' }}>
-                                    {titleize(p.action)}
-                                  </span>
-                                  <span className="block truncate text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                                    {p.code}
-                                  </span>
-                                </span>
-                                <span
-                                  role="switch"
-                                  aria-checked={granted}
-                                  className="relative shrink-0 rounded-full transition-colors duration-200"
-                                  style={{ backgroundColor: granted ? accent : '#cbd5e1', height: 18, width: 32 }}
-                                >
-                                  <span
-                                    className="absolute top-[2px] h-3.5 w-3.5 rounded-full bg-white shadow transition-all duration-200"
-                                    style={{ left: granted ? 'calc(100% - 16px)' : '2px' }}
-                                  />
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
+                    {g.pageGroups.length > 0 && (
+                      <PageAccessTable groups={g.pageGroups} levels={levels} disabled={pagesLocked} accent={accent} onChange={setLevels} />
+                    )}
+                    {g.pageGroups.length > 0 && g.perms.length > 0 && (
+                      <button
+                        type="button"
+                        aria-expanded={codesOpen === g.key}
+                        onClick={() => setCodesOpen(codesOpen === g.key ? null : g.key)}
+                        className="text-xs font-semibold hover:underline"
+                        style={{ color: accent }}
+                      >
+                        {codesOpen === g.key ? 'Hide' : 'Show'} other permissions (approve, export, salary …) · {g.perms.filter((p) => grantedIds.has(p.id)).length}/{g.perms.length}
+                      </button>
+                    )}
+                    {(g.pageGroups.length === 0 || codesOpen === g.key) && (
+                      <>
+                        {[...g.perms.reduce((m, p) => {
+                          const k = p.submodule ?? '';
+                          if (!m.has(k)) m.set(k, []);
+                          m.get(k)!.push(p);
+                          return m;
+                        }, new Map<string, Permission[]>()).entries()].map(([sub, perms]) => (
+                          <div key={sub || '(general)'}>
+                            <p
+                              className="mb-1.5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider"
+                              style={{ color: accent }}
+                            >
+                              {sub ? titleize(sub) : 'General'}
+                              <span className="font-normal normal-case tracking-normal" style={{ color: 'var(--text-muted)' }}>
+                                {perms.filter((p) => grantedIds.has(p.id)).length}/{perms.length}
+                              </span>
+                            </p>
+                            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                              {perms.map((p) => {
+                                const granted = grantedIds.has(p.id);
+                                return (
+                                  <button
+                                    key={p.id}
+                                    type="button"
+                                    onClick={() => togglePermission(p.id)}
+                                    aria-pressed={granted}
+                                    className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition hover:shadow-sm"
+                                    style={{
+                                      borderColor: granted ? `color-mix(in srgb, ${accent} 35%, var(--border, #e2e8f0))` : 'var(--border, #e2e8f0)',
+                                      backgroundColor: granted ? `color-mix(in srgb, ${accent} 6%, var(--card, #fff))` : 'var(--card, #fff)',
+                                    }}
+                                    title={p.description ?? p.code}
+                                  >
+                                    <span className="min-w-0">
+                                      <span className="block truncate text-xs font-medium" style={{ color: 'var(--foreground)' }}>
+                                        {titleize(p.action)}
+                                      </span>
+                                      <span className="block truncate text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                                        {p.code}
+                                      </span>
+                                    </span>
+                                    <span
+                                      role="switch"
+                                      aria-checked={granted}
+                                      className="relative shrink-0 rounded-full transition-colors duration-200"
+                                      style={{ backgroundColor: granted ? accent : '#cbd5e1', height: 18, width: 32 }}
+                                    >
+                                      <span
+                                        className="absolute top-[2px] h-3.5 w-3.5 rounded-full bg-white shadow transition-all duration-200"
+                                        style={{ left: granted ? 'calc(100% - 16px)' : '2px' }}
+                                      />
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -573,8 +711,12 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
         style={{ borderColor: 'var(--border, #e2e8f0)', backgroundColor: 'color-mix(in srgb, var(--border, #e2e8f0) 20%, transparent)' }}
       >
         <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-          Turning a module on grants all of its permissions to this role; off revokes them.
-          &quot;Partial&quot; means only some are granted — expand a module card to fine-tune individual permissions.
+          View opens a page; Edit also allows adding, changing and deciding on it. The permissions a page needs are granted with it.
+          {' '}{role?.code === 'company-admin'
+            ? 'Company Admin always has every page.'
+            : !pagesReady
+              ? 'Per-page access is not available yet: this database needs migration 20261125180000_role_page_access.'
+              : 'Employee records a role can see still follow User Scopes.'}
         </p>
         <button
           onClick={save}

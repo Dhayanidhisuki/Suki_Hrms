@@ -1,8 +1,11 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { navigation, type NavLeaf, type NavTab } from '@/components/layout/navigation';
+import { fetchCurrentUser } from '@/lib/currentUser';
+import { levelFor, type PageAccess } from '@/lib/pageAccess/catalog';
 
 const isOn = (pathname: string, tab: NavTab) =>
   pathname === tab.href || (!tab.exact && pathname.startsWith(`${tab.href}/`));
@@ -37,15 +40,25 @@ function combinedLinkFor(moduleKey: string, pathname: string): { module: string;
  */
 export default function ModuleTabStrip({ moduleKey }: { moduleKey: string }) {
   const pathname = usePathname() ?? '';
+  // Tabs the role's page list closes are left out, as in the sidebar.
+  const [access, setAccess] = useState<PageAccess | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetchCurrentUser().then((me) => {
+      if (!cancelled) setAccess(me?.pageAccess ?? null);
+    });
+    return () => { cancelled = true; };
+  }, []);
   const hit = combinedLinkFor(moduleKey, pathname);
   if (!hit?.leaf.tabs) return null;
+  const tabs = access ? hit.leaf.tabs.filter((t) => levelFor(t.href, access) !== 'NONE') : hit.leaf.tabs;
 
   return (
     // No heading line of its own: each page already shows one ("Employees ·
     // Profile"), and a second one above the tabs read as a doubled header.
     <nav aria-label={`${hit.leaf.label} pages`} className="mb-4">
       <div className="flex flex-wrap items-center gap-1 border-b" style={{ borderColor: 'var(--border-main)' }}>
-        {hit.leaf.tabs.map((tab) => {
+        {tabs.map((tab) => {
           const active = isOn(pathname, tab);
           return (
             <Link

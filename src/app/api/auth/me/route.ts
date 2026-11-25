@@ -20,6 +20,7 @@ import { disabledModuleKeys } from '@/lib/moduleCatalog';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { MASTER_GROUPS, type MasterGroup } from '@/lib/rbac-masters';
 import { isSelfEditEnabled } from '@/lib/essSelfEdit';
+import { pageAccessForRole } from '@/lib/pageAccess/server';
 
 export async function GET(request: NextRequest) {
   const userId = request.headers.get('x-user-id');
@@ -139,5 +140,7 @@ export async function GET(request: NextRequest) {
     // punch in/out (a third attendance capture method, alongside app sync
     // and biometric). Default false.
     hrmsAttendancePunchEnabled: user?.company?.hrmsAttendancePunchEnabled ?? false,
+    // Per-page View / Edit (Admin > Roles); null = follows module permissions.
+    pageAccess: !isSuperAdmin && roleId && roleCode !== 'company-admin' ? await pageAccessForRole(Number(roleId)) : null,
   });
 }

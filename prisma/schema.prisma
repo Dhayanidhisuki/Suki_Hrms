@@ -1018,6 +1018,7 @@ model Role {
 
   company         Company          @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   rolePermissions RolePermission[]
+  pageAccess      RolePageAccess[]
   users           User[]
 
   @@unique([companyId, code])
@@ -1056,6 +1057,20 @@ model RolePermission {
   @@unique([roleId, permissionId])
   @@index([permissionId])
   @@map("RolePermission")
+}
+
+/// Per-page level for a role (Admin > Roles). No rows = follow the module permissions.
+model RolePageAccess {
+  id        Int      @id @default(autoincrement())
+  roleId    Int
+  path      String   @db.NVarChar(200)
+  level     String   @db.NVarChar(10) // NONE | VIEW | EDIT
+  createdAt DateTime @default(now())
+
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([roleId, path])
+  @@map("RolePageAccess")
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -6,6 +6,7 @@
  */
 
 import { navigation, type NavModule, type NavLeaf } from "./navigation";
+import { applyPageAccess, type PageAccess } from "@/lib/pageAccess/catalog";
 
 /** What the rules need to know about the login. */
 export interface NavViewer {
@@ -29,6 +30,8 @@ export interface NavViewer {
   permissionModules: string[];
   /** Superadmin per-company opt-in for the in-app GPS + camera-liveness attendance punch. */
   hrmsAttendancePunchEnabled?: boolean;
+  /** The role's per-page list (Admin > Roles); null / absent = follow module permissions. */
+  pageAccess?: PageAccess | null;
 }
 
 /**
@@ -124,6 +127,11 @@ export function canSeeLeaf(item: NavLeaf, me: NavViewer | null): boolean {
 // flag used to strip every HR module the moment that person was given an
 // employee record.
 export function navigationFor(me: NavViewer | null): NavModule[] {
+  return me?.isSuperAdmin ? moduleNavigationFor(me) : applyPageAccess(moduleNavigationFor(me), me?.pageAccess);
+}
+
+/** The menu by module permissions alone, before the role's per-page list. */
+function moduleNavigationFor(me: NavViewer | null): NavModule[] {
   // Services items an admin hid for this role (Admin > Roles > Services card),
   // plus Attendance Punch when the superadmin hasn't enabled it for this company.
   const hiddenEss = new Set(me?.essServicesHidden ?? []);

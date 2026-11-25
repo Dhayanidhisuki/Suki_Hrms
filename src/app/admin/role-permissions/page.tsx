@@ -21,6 +21,8 @@ import { fetchCurrentUser } from '@/lib/currentUser';
 import { looksLikeReportingManager } from '@/lib/dashboardRoleMatch';
 import { APPROVAL_FLOWS, approvalPageFor, essPagesFor } from '@/lib/approvalFlows';
 import { permissionAreaFor, type PermissionArea } from './pageAreas';
+import type { PageAccess } from '@/lib/pageAccess/catalog';
+import { levelFor } from '@/lib/pageAccess/catalog';
 
 interface Role {
   id: number;
@@ -121,7 +123,7 @@ export default function RolePermissionsPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   // Granted ids, tagged with the role they belong to so a role switch shows
   // the skeleton until that role's own grants arrive.
-  const [grantsOf, setGrantsOf] = useState<{ roleId: number; ids: Set<number> } | null>(null);
+  const [grantsOf, setGrantsOf] = useState<{ roleId: number; ids: Set<number>; pages: PageAccess | null } | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   useEffect(() => {
@@ -162,11 +164,12 @@ export default function RolePermissionsPage() {
   useEffect(() => {
     if (selectedId === null) return;
     let cancelled = false;
-    fetch(`/api/admin/roles/${selectedId}/permissions`)
-      .then(async (res) => {
-        if (!res.ok) throw new Error('Failed to load this role’s permissions');
+    Promise.all([fetch(`/api/admin/roles/${selectedId}/permissions`), fetch(`/api/admin/roles/${selectedId}/page-access`)])
+      .then(async ([res, pagesRes]) => {
+        if (!res.ok || !pagesRes.ok) throw new Error('Failed to load this role’s permissions');
         const ids: number[] = await res.json();
-        if (!cancelled) setGrantsOf({ roleId: selectedId, ids: new Set(ids) });
+        const { pages } = (await pagesRes.json()) as { pages: PageAccess | null };
+        if (!cancelled) setGrantsOf({ roleId: selectedId, ids: new Set(ids), pages });
       })
       .catch((err) => {
         if (!cancelled) toast.error(err instanceof Error ? err.message : 'Failed to load');
@@ -178,6 +181,7 @@ export default function RolePermissionsPage() {
 
   const role = roles.find((r) => r.id === selectedId) ?? null;
   const granted = grantsOf && grantsOf.roleId === selectedId ? grantsOf.ids : null;
+  const pageAccess = grantsOf && grantsOf.roleId === selectedId && role?.code !== 'company-admin' ? grantsOf.pages : null;
 
   // A grant only applies while both the permission and the role are active —
   // the same rule hasPermission() applies server-side.
@@ -202,13 +206,14 @@ export default function RolePermissionsPage() {
       disabledModules: company.disabledModules,
       permissionModules,
       hrmsAttendancePunchEnabled: company.hrmsAttendancePunchEnabled,
+      pageAccess,
     };
     return {
       base: visibleLeaves(viewer),
       asManager: visibleLeaves({ ...viewer, isManager: true }),
       asInterviewer: visibleLeaves({ ...viewer, isInterviewer: true }),
     };
-  }, [role, granted, effective, catalog, company]);
+  }, [role, granted, effective, catalog, company, pageAccess]);
 
   // Masters › Approval Chain, as the sidebar applies it (lib/approvalFlowAccess
   // hiddenPathsFor): an ESS page is hidden while its flow is on Hold; an
@@ -434,6 +439,12 @@ export default function RolePermissionsPage() {
                                   </td>
                                   <td className="px-3 py-2">
                                     <StatusBadge tone={badge.tone} title={badge.title}>{badge.label}</StatusBadge>
+                                    {pageAccess && levelFor(href, pageAccess) === 'VIEW' && (
+                                      <StatusBadge tone="warning" title="Set to View on Roles: can open, cannot change">View only</StatusBadge>
+                                    )}
+                                    {pageAccess && levelFor(href, pageAccess) === 'NONE' && state !== 'hidden' && (
+                                      <StatusBadge tone="neutral" title="Closed on Roles for this role">Closed</StatusBadge>
+                                    )}
                                   </td>
                                   {perms.length === 0 ? (
                                     <td colSpan={MAIN_ACTIONS.length + 1} className="px-3 py-2 text-xs" style={{ color: 'var(--text-muted)' }}>

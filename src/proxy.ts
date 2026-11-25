@@ -29,6 +29,9 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { verifyTokenJose, type TokenPayload } from '@/lib/jwt';
 import { disabledModuleKeys, moduleKeyForPath } from '@/lib/moduleCatalog';
 import { permissionModulesForRole } from '@/lib/rbac';
+import { levelFor } from '@/lib/pageAccess/catalog';
+import { mayWrite } from '@/lib/pageAccess/writes';
+import { pageAccessForRole } from '@/lib/pageAccess/server';
 import { flowsForPath, hiddenPathsFor } from '@/lib/approvalFlowAccess';
 import { SESSION_COOKIE, checkSession, sessionCookieOptions } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
@@ -440,6 +443,25 @@ export async function proxy(request: NextRequest) {
       const isHr = roleId !== null && (await permissionModulesForRole(roleId)).length > 0;
       if (!isHr && !essMayUseLearningApi(pathname, request.method)) {
         return denied(request, true);
+      }
+    }
+  }
+
+  // Per-page View / Edit (Admin > Roles). Only a role that has a page list is
+  // affected, and the list only narrows: every check above still applies.
+  if (payload.isSuperAdmin !== true && payload.roleId !== undefined && payload.roleCode !== 'company-admin') {
+    const access = await pageAccessForRole(Number(payload.roleId));
+    if (access) {
+      if (!isApiRoute && levelFor(pathname, access) === 'NONE') {
+        // The landing pages are where sign-in sends people: fall back to the person's own dashboard.
+        if (pathname === '/' || startsWithSegment(pathname, '/dashboard')) {
+          return NextResponse.redirect(new URL('/ess/dashboard', request.url));
+        }
+        return denied(request, false);
+      }
+      const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
+      if (isApiRoute && isWrite && !interviewerOnly && !mayWrite(pathname, access)) {
+        return NextResponse.json({ error: 'Your role can view this page but not change it.' }, { status: 403 });
       }
     }
   }

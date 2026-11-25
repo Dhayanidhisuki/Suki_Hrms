@@ -10,6 +10,7 @@
 
 import { navigation, type NavModule } from '@/components/layout/navigation';
 import type { CurrentUser } from '@/lib/currentUser';
+import { applyPageAccess } from '@/lib/pageAccess/catalog';
 
 function isEmployeeModule(mod: NavModule): boolean {
   const employeeModules = ['Dashboard', 'Services', 'Profile', 'Visitors'];
@@ -25,6 +26,10 @@ function managerApprovalModule(mod: NavModule): NavModule | null {
 }
 
 export function visibleModulesFor(me: CurrentUser | null): NavModule[] {
+  return me?.isSuperAdmin ? modulesFor(me) : applyPageAccess(modulesFor(me), me?.pageAccess);
+}
+
+function modulesFor(me: CurrentUser | null): NavModule[] {
   if (me?.isSuperAdmin) {
     return navigation.filter((mod) => mod.label === 'Superadmin');
   }
