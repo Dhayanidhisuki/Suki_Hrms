@@ -156,8 +156,10 @@ export function useDashboardFilters() {
     [params, pathname],
   );
 
+  /** Sets one filter; `clear` drops others that no longer fit it, in the same step. */
   const setFilter = useCallback(
-    (key: SettableKey, value: string) => setParams({ [PARAM[key]]: value || null }),
+    (key: SettableKey, value: string, clear: SettableKey[] = []) =>
+      setParams({ ...Object.fromEntries(clear.map((k) => [PARAM[k], null])), [PARAM[key]]: value || null }),
     [setParams],
   );
 
@@ -217,7 +219,7 @@ export function useOrgMatcher(f: DashboardFilters) {
       if (!org) return false;
       if (f.unit && String(org.unitId ?? '') !== f.unit) return false;
       if (f.department && String(org.departmentId ?? '') !== f.department) return false;
-      if (f.shift && String(org.shiftId ?? '') !== f.shift) return false;
+      if (f.shift && !org.shiftIds.some((id) => String(id) === f.shift)) return false;
       if (f.employee && String(org.id) !== f.employee) return false;
       return true;
     };

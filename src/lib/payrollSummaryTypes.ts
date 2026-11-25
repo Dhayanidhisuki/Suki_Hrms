@@ -1,3 +1,5 @@
+import type { StageTotal } from './payroll/salaryMonths';
+
 /**
  * Response of GET /api/reports/payroll-summary.
  *
@@ -25,6 +27,7 @@ export interface PayrollSummaryReport {
     netSalary: number;
   };
   byDepartment: Array<{ department: string; count: number; gross: number; net: number }>;
+  stages: StageTotal[];
   holdReasons: Array<{ employeeCode: string; name: string; holdReason: string | null }>;
 }
 

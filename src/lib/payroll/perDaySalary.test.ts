@@ -28,6 +28,14 @@ describe('paidShare', () => {
     expect(paidShare(day('WeeklyOff'), 'monthly').share).toBe(1);
   });
 
+  it('today is in progress until the punch-out is in', () => {
+    for (const s of [null, 'MissingPunch']) expect(paidShare(day(s, { today: true }), 'monthly')).toEqual({ share: 0, kind: 'progress' });
+    expect(paidShare(day('Present', { today: true }), 'monthly').share).toBe(1);
+    expect(paidShare(day('Absent', { today: true }), 'monthly').kind).toBe('unpaid');
+    expect(paidShare(day(null, { today: true, weeklyOff: true }), 'monthly').kind).toBe('off');
+    expect(paidShare(day('MissingPunch'), 'monthly').kind).toBe('unpaid');
+  });
+
   it('a working day with no record is not counted', () => {
     expect(paidShare(day(null), 'monthly')).toEqual({ share: 0, kind: 'none' });
   });

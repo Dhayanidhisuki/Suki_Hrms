@@ -24,11 +24,13 @@ import { salaryRangeTitle } from '@/lib/payroll/perDaySalary';
 import { inr, inrShort } from '@/lib/payrollSummaryTypes';
 
 interface DayPay {
+  /** "YYYY-MM-DD", or the salary month "YYYY-MM" when the range is too long to list days. */
   date: string;
   status: string | null;
   share: number;
   gross: number;
   net: number;
+  inProgress?: boolean;
 }
 
 interface Row {
@@ -42,10 +44,11 @@ interface Row {
   unit: string | null;
   employeeType: string | null;
   wageType: string;
-  hasSalary: boolean;
+  salary: 'set' | 'zero' | 'none';
   perDay: number;
   paidDays: number;
   noRecord: number;
+  inProgress: number;
   gross: number;
   net: number;
   estimated: boolean;
@@ -68,6 +71,7 @@ interface Payload {
   cycles: CycleInfo[];
   current: CycleInfo;
   previous: CycleInfo;
+  dayWise: boolean;
   data: Row[];
 }
 
@@ -81,11 +85,15 @@ const JOB_DEFS: FilterDef<Row>[] = [
 
 const shortDate = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const monthLabel = (key: string) => new Date(`${key}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const longDate = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 const STATUS_LABEL: Record<string, string> = { WeeklyOff: 'Weekly off', HalfDay: 'Half day', MissingPunch: 'Missing punch', OnDuty: 'On duty', LOP: 'Loss of pay' };
 const statusLabel = (status: string | null) => (status ? STATUS_LABEL[status] ?? status : 'No record');
+const SALARY_FLAG = { none: 'No salary set', zero: 'Salary is ₹0' } as const;
+/** Nothing earned yet only because today is still running. */
+const onlyInProgress = (r: Row) => r.inProgress > 0 && r.paidDays === 0 && r.salary === 'set';
 
 export function PerDaySalarySection({ filters }: DashboardSectionProps) {
   const toast = useToast();
@@ -140,14 +148,14 @@ export function PerDaySalarySection({ filters }: DashboardSectionProps) {
         const b = map.get(d.date) ?? { date: d.date, gross: 0, net: 0, people: 0 };
         b.gross += d.gross;
         b.net += d.net;
-        if (d.share > 0 && r.hasSalary) b.people += 1;
+        if (d.share > 0 && r.salary === 'set') b.people += 1;
         map.set(d.date, b);
       }
     }
     return [...map.values()]
       .sort((a, b) => a.date.localeCompare(b.date))
-      .map((b) => ({ ...b, gross: Math.round(b.gross * 100) / 100, net: Math.round(b.net * 100) / 100, label: shortDate(b.date) }));
-  }, [rows]);
+      .map((b) => ({ ...b, gross: Math.round(b.gross * 100) / 100, net: Math.round(b.net * 100) / 100, label: data?.dayWise === false ? monthLabel(b.date) : shortDate(b.date) }));
+  }, [rows, data]);
 
   const totals = useMemo(
     () => ({
@@ -155,7 +163,9 @@ export function PerDaySalarySection({ filters }: DashboardSectionProps) {
       net: rows.reduce((s, r) => s + r.net, 0),
       paidDays: rows.reduce((s, r) => s + r.paidDays, 0),
       noRecord: rows.reduce((s, r) => s + r.noRecord, 0),
-      noSalary: rows.filter((r) => !r.hasSalary).length,
+      inProgress: rows.reduce((s, r) => s + r.inProgress, 0),
+      noSalary: rows.filter((r) => r.salary === 'none').length,
+      zeroSalary: rows.filter((r) => r.salary === 'zero').length,
       estimated: rows.some((r) => r.estimated),
       daily: rows.some((r) => r.wageType === 'daily'),
     }),
@@ -171,10 +181,10 @@ export function PerDaySalarySection({ filters }: DashboardSectionProps) {
       { key: 'designation', label: 'Designation', sortable: true, render: (r) => r.designation ?? '—' },
       { key: 'unit', label: 'Unit', sortable: true, render: (r) => r.unit ?? '—' },
       { key: 'employeeType', label: 'Type', sortable: true, render: (r) => r.employeeType ?? '—' },
-      { key: 'perDay', label: 'Per day', numeric: true, sortable: true, render: (r) => (r.hasSalary ? inr(r.perDay) : <StatusBadge tone="warning">No salary set</StatusBadge>) },
-      { key: 'paidDays', label: 'Paid days', numeric: true, sortable: true },
-      { key: 'gross', label: 'Gross', numeric: true, sortable: true, render: (r) => inr(r.gross) },
-      { key: 'net', label: 'Net', numeric: true, sortable: true, render: (r) => `${inr(r.net)}${r.estimated ? ' *' : ''}`, numericValue: (r) => r.net },
+      { key: 'perDay', label: 'Per day', numeric: true, sortable: true, render: (r) => (r.salary === 'set' ? inr(r.perDay) : <StatusBadge tone="warning">{SALARY_FLAG[r.salary]}</StatusBadge>) },
+      { key: 'paidDays', label: 'Paid days', numeric: true, sortable: true, render: (r) => (onlyInProgress(r) ? <StatusBadge tone="info">In progress</StatusBadge> : r.paidDays) },
+      { key: 'gross', label: 'Gross', numeric: true, sortable: true, render: (r) => (onlyInProgress(r) ? '—' : inr(r.gross)), numericValue: (r) => r.gross },
+      { key: 'net', label: 'Net', numeric: true, sortable: true, render: (r) => (onlyInProgress(r) ? '—' : `${inr(r.net)}${r.estimated ? ' *' : ''}`), numericValue: (r) => r.net },
       { key: 'status', label: 'Status', sortable: true, render: (r) => <StatusBadge tone={r.status === 'Credited' ? 'success' : /Hold/.test(r.status) ? 'danger' : r.status === 'Not processed' ? 'neutral' : 'info'}>{r.status}</StatusBadge> },
     ],
     []
@@ -187,7 +197,8 @@ export function PerDaySalarySection({ filters }: DashboardSectionProps) {
     ...(data ? [{ label: 'This cycle', from: data.current.from, to: data.current.to }, { label: 'Last cycle', from: data.previous.from, to: data.previous.to }] : []),
   ];
   const title = salaryRangeTitle(from, to, named, today);
-  const dayCount = byDate.length;
+  const dayWise = data?.dayWise !== false;
+  const dayCount = data ? Math.round((Date.parse(data.to) - Date.parse(data.from)) / 86_400_000) + 1 : 0;
   const daysText = `${dayCount} day${dayCount === 1 ? '' : 's'}`;
   const rangeLabel = data ? (data.from === data.to ? longDate(data.from) : `${longDate(data.from)} – ${longDate(data.to)}`) : '';
   const exportExcel = async () => {
@@ -200,7 +211,7 @@ export function PerDaySalarySection({ filters }: DashboardSectionProps) {
       const head = [EMP_ID_LABEL, 'Employee', 'Department', 'Sub-department', 'Designation', 'Unit', 'Employee type', 'Per day', 'Paid days', 'Gross', 'Net', 'Net is', 'Status'];
       const body = rows.map((r) => [
         empId(r), r.name, r.department, r.subDepartment, r.designation, r.unit, r.employeeType,
-        r.hasSalary ? r.perDay : 'No salary set', r.paidDays, r.gross, r.net, r.estimated ? 'Estimated' : 'From payroll', r.status,
+        r.salary === 'set' ? r.perDay : SALARY_FLAG[r.salary], r.paidDays, r.gross, r.net, r.estimated ? 'Estimated' : 'From payroll', r.status,
         ...byDate.map((b) => r.days.find((d) => d.date === b.date)?.gross ?? null),
       ]);
       const total = ['TOTAL', null, null, null, null, null, null, null, totals.paidDays, Math.round(totals.gross * 100) / 100, Math.round(totals.net * 100) / 100, null, null, ...byDate.map((b) => b.gross)];
@@ -223,7 +234,7 @@ export function PerDaySalarySection({ filters }: DashboardSectionProps) {
     <DashSection title={title} hint={data && dayCount > 0 ? `Salary due for ${daysText}, from attendance` : 'Salary due from attendance'} icon={CalendarDays}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-          {data ? `${rangeLabel} · Salary cycle: ${data.cycles.map((x) => `${x.label} (${x.days} days)`).join(' · ')}` : ''}
+          {data ? `${rangeLabel} · ${data.cycles.length > 3 ? `${data.cycles.length} salary cycles` : `Salary cycle: ${data.cycles.map((x) => `${x.label} (${x.days} days)`).join(' · ')}`}` : ''}
         </p>
         <div className="flex flex-wrap gap-2" data-export-skip>
           {data && (
@@ -247,15 +258,22 @@ export function PerDaySalarySection({ filters }: DashboardSectionProps) {
             className="mb-0"
             items={[
               { id: 'gross', label: 'Gross Payable', value: inrShort(totals.gross), icon: Wallet, subtext: inr(totals.gross) },
-              { id: 'net', label: 'Net Payable', value: inrShort(totals.net), icon: Banknote, subtext: totals.estimated ? 'Part is estimated (*)' : 'Deductions from payroll' },
+              { id: 'net', label: 'Net Payable', value: inrShort(totals.net), icon: Banknote, subtext: totals.paidDays === 0 ? (totals.inProgress > 0 ? 'Today is still in progress' : 'No paid days') : totals.estimated ? 'Part is estimated (*)' : 'Deductions from payroll' },
               ...(dayCount > 1
                 ? [{ id: 'average', label: 'Average per Day', value: inrShort(totals.gross / dayCount), icon: CalendarDays, subtext: `Gross · ${daysText}` }]
                 : []),
-              { id: 'people', label: 'Employees', value: rows.length, icon: Users, subtext: totals.noSalary ? undefined : `${totals.paidDays} paid days`, badge: totals.noSalary ? { label: `${totals.noSalary} without salary`, type: 'warning' } : undefined },
+              {
+                id: 'people',
+                label: 'Employees',
+                value: rows.length,
+                icon: Users,
+                subtext: totals.noSalary + totals.zeroSalary ? undefined : totals.paidDays === 0 && totals.inProgress > 0 ? `${totals.inProgress} in progress today` : `${totals.paidDays} paid days`,
+                badge: totals.noSalary + totals.zeroSalary ? { label: `${totals.noSalary + totals.zeroSalary} without salary`, type: 'warning' } : undefined,
+              },
             ]}
           />
 
-          {byDate.length > 1 && <HideableChartCard title={`Day-wise Amount · ${daysText}`} subtitle={`Gross · ${rangeLabel}`} className="mb-0" height={260}>
+          {byDate.length > 1 && <HideableChartCard title={`${dayWise ? 'Day-wise' : 'Month-wise'} Amount · ${daysText}`} subtitle={`Gross · ${rangeLabel}`} className="mb-0" height={260}>
             <ReportBarChart data={byDate} xKey="label" yKey="gross" seriesName="Gross" valueFormatter={inr} axisFormatter={inrShort} />
           </HideableChartCard>}
 
@@ -275,6 +293,8 @@ export function PerDaySalarySection({ filters }: DashboardSectionProps) {
           <ul className="list-disc space-y-1 pl-5 text-xs" style={{ color: 'var(--text-muted)' }}>
             <li>Estimate from attendance up to today, salary only: no overtime, late or early cuts, or additions. Month-end payroll is the final figure.</li>
             <li>Net = gross less PF, ESI, PT, TDS and loan EMI. * means the month has no payroll yet, so these are estimated.</li>
+            {totals.inProgress > 0 && <li>Today is in progress for {totals.inProgress} employee{totals.inProgress === 1 ? '' : 's'} (no punch-out yet). It is counted once the day is complete.</li>}
+            {totals.zeroSalary > 0 && <li>{totals.zeroSalary} employee{totals.zeroSalary === 1 ? ' has' : 's have'} a salary that comes to ₹0 on these dates. Check their salary structure.</li>}
             {totals.noRecord > 0 && <li>{totals.noRecord} working day(s) have no attendance yet and are not counted.</li>}
             {totals.daily && <li>Weekly offs and holidays are not paid to daily-wage staff here; month-end payroll counts them as paid.</li>}
           </ul>
@@ -286,9 +306,9 @@ export function PerDaySalarySection({ filters }: DashboardSectionProps) {
           <div className="pb-4">
             <DataTable
               columns={[
-                { key: 'date', label: 'Date', render: (d: DayPay) => longDate(d.date) },
-                { key: 'status', label: 'Attendance', render: (d: DayPay) => statusLabel(d.status) },
-                { key: 'share', label: 'Paid', numeric: true },
+                { key: 'date', label: dayWise ? 'Date' : 'Salary month', render: (d: DayPay) => (dayWise ? longDate(d.date) : monthLabel(d.date)) },
+                ...(dayWise ? [{ key: 'status', label: 'Attendance', render: (d: DayPay) => (d.inProgress ? 'In progress' : statusLabel(d.status)) }] : []),
+                { key: 'share', label: dayWise ? 'Paid' : 'Paid days', numeric: true },
                 { key: 'gross', label: 'Gross', numeric: true, render: (d: DayPay) => inr(d.gross) },
                 { key: 'net', label: 'Net', numeric: true, render: (d: DayPay) => inr(d.net) },
               ]}

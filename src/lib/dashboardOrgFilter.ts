@@ -6,6 +6,7 @@
  *
  * Placement is the employee's *current* job record (effectiveTo = null) —
  * the same placement the employee directory and the dashboard pickers show.
+ * Shift: a fixed shift, or a rotation that includes it (shiftJobWhere).
  */
 
 import { Prisma } from '@prisma/client';
@@ -36,6 +37,28 @@ export function hasOrgFilter(f: OrgFilter): boolean {
   return f.unitId !== undefined || f.departmentId !== undefined || f.shiftId !== undefined || f.employeeId !== undefined;
 }
 
+/**
+ * Prisma `JobInfo` where-fragment for "works this shift" — the same choice
+ * resolveDailyShift makes: a rotational employee works the shifts of their
+ * rotation plan, everyone else (and a rotation without slots) the fixed shift.
+ */
+export function shiftJobWhere(shiftId: number): Prisma.JobInfoWhereInput {
+  return {
+    OR: [
+      { shiftAssignmentType: 'ROTATIONAL', shiftRotationPlan: { slots: { some: { shiftMasterId: shiftId } } } },
+      {
+        shiftMasterId: shiftId,
+        OR: [
+          { shiftAssignmentType: null },
+          { shiftAssignmentType: { not: 'ROTATIONAL' } },
+          { shiftRotationPlanId: null },
+          { shiftRotationPlan: { slots: { none: {} } } },
+        ],
+      },
+    ],
+  };
+}
+
 /** Prisma `Employee` where-fragment for the filter; `{}` when no filter is set. */
 export function employeeOrgWhere(f: OrgFilter): Prisma.EmployeeWhereInput {
   if (!hasOrgFilter(f)) return {};
@@ -47,7 +70,7 @@ export function employeeOrgWhere(f: OrgFilter): Prisma.EmployeeWhereInput {
               effectiveTo: null,
               ...(f.unitId !== undefined ? { unitId: f.unitId } : {}),
               ...(f.departmentId !== undefined ? { departmentId: f.departmentId } : {}),
-              ...(f.shiftId !== undefined ? { shiftMasterId: f.shiftId } : {}),
+              ...(f.shiftId !== undefined ? shiftJobWhere(f.shiftId) : {}),
             },
           },
         }
@@ -67,7 +90,11 @@ export function employeeOrgSql(f: OrgFilter): Prisma.Sql {
       ? Prisma.sql` AND EXISTS (SELECT 1 FROM [JobInfo] jf WHERE jf.[employeeId] = e.[id] AND jf.[effectiveTo] IS NULL${
           f.unitId !== undefined ? Prisma.sql` AND jf.[unitId] = ${f.unitId}` : Prisma.empty
         }${f.departmentId !== undefined ? Prisma.sql` AND jf.[departmentId] = ${f.departmentId}` : Prisma.empty}${
-          f.shiftId !== undefined ? Prisma.sql` AND jf.[shiftMasterId] = ${f.shiftId}` : Prisma.empty
+          f.shiftId !== undefined
+            ? Prisma.sql` AND ((jf.[shiftAssignmentType] = 'ROTATIONAL' AND EXISTS (SELECT 1 FROM [ShiftRotationSlot] rs WHERE rs.[shiftRotationPlanId] = jf.[shiftRotationPlanId] AND rs.[shiftMasterId] = ${f.shiftId}))
+                OR (jf.[shiftMasterId] = ${f.shiftId} AND (jf.[shiftAssignmentType] IS NULL OR jf.[shiftAssignmentType] <> 'ROTATIONAL'
+                  OR NOT EXISTS (SELECT 1 FROM [ShiftRotationSlot] rs WHERE rs.[shiftRotationPlanId] = jf.[shiftRotationPlanId]))))`
+            : Prisma.empty
         })`
       : Prisma.empty;
   const emp = f.employeeId !== undefined ? Prisma.sql` AND e.[id] = ${f.employeeId}` : Prisma.empty;

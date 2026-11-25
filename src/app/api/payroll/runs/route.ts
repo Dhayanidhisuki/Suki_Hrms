@@ -9,6 +9,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { createPayrollRunSchema } from '@/lib/validations/payroll';
 import { employeeOrgWhere, hasOrgFilter, parseOrgFilter } from '@/lib/dashboardOrgFilter';
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'payroll.processing.view');
@@ -46,6 +47,8 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     data: runs.map((r) => ({ ...r, holdCount: holdByRun.get(r.id) ?? 0 })),
+    // Which dates a run's month covers (null = calendar months).
+    cycleRule: await cycleRuleForCompany(scope.companyId),
   });
 }
 

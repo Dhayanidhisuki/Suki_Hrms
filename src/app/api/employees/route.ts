@@ -20,6 +20,7 @@ import { scopeContextFromHeaders, visibleEmployeeWhere } from '@/lib/employee/sc
 import { audit } from '@/lib/platform/audit/service';
 import { emitPlatformEvent } from '@/lib/platform/events';
 import { safeErrorMessage } from '@/lib/safeError';
+import { shiftJobWhere } from '@/lib/dashboardOrgFilter';
 
 /**
  * Sort allowlist for the Employees list (UI-redesign scope exception —
@@ -87,7 +88,7 @@ export async function GET(request: NextRequest) {
             ...(designationId ? { designationId: parseInt(designationId) } : {}),
             ...(employeeTypeId ? { employeeTypeId: parseInt(employeeTypeId) } : {}),
             ...(unitId ? { unitId: parseInt(unitId) } : {}),
-            ...(shiftId ? { shiftMasterId: shiftId } : {}),
+            ...(shiftId ? shiftJobWhere(shiftId) : {}),
           },
         }
       : undefined;
@@ -132,6 +133,7 @@ export async function GET(request: NextRequest) {
             designation: { select: { id: true, name: true } },
             employeeType: { select: { id: true, name: true } },
             unit: { select: { id: true, name: true } },
+            shiftRotationPlan: { select: { slots: { select: { shiftMasterId: true } } } },
           },
           take: 1,
         },

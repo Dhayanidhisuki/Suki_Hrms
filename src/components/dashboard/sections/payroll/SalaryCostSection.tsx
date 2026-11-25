@@ -168,10 +168,10 @@ export function SalaryCostSection({ filters }: DashboardSectionProps) {
               },
               {
                 id: 'headcount',
-                label: 'Employees Paid',
+                label: 'Employees Calculated',
                 value: data.headcount.ok,
                 icon: Users,
-                subtext: perHead > 0 ? `${inrShort(perHead)} average earnings` : 'No paid lines',
+                subtext: perHead > 0 ? `${inrShort(perHead)} average earnings` : 'Nothing calculated',
                 badge: data.headcount.hold > 0
                   ? { label: `${data.headcount.hold} on hold`, type: 'warning' }
                   : undefined,
@@ -189,7 +189,7 @@ export function SalaryCostSection({ filters }: DashboardSectionProps) {
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <HideableChartCard
               title="Earnings by Department"
-              subtitle={`${deptRows.length} department${deptRows.length === 1 ? '' : 's'} · gross + other earnings · paid (OK) lines only`}
+              subtitle={`${deptRows.length} department${deptRows.length === 1 ? '' : 's'} · gross + other earnings · calculated lines only`}
               className="mb-0"
               height={300}
             >
@@ -207,13 +207,13 @@ export function SalaryCostSection({ filters }: DashboardSectionProps) {
 
             <HideableChartCard
               title="Where the Earnings Go"
-              subtitle="Net vs employee deductions (paid lines)"
+              subtitle="Net vs employee deductions (calculated lines)"
               className="mb-0"
               height={300}
             >
               <ReportDonutChart
                 data={[
-                  { name: 'Net paid', value: Math.round(t.netSalary), color: '#10b981' },
+                  { name: 'Net payable', value: Math.round(t.netSalary), color: '#10b981' },
                   { name: 'PF (employee)', value: Math.round(t.pfEmployee), color: '#6d4aff' },
                   { name: 'ESI (employee)', value: Math.round(t.esiEmployee), color: '#38bdf8' },
                   { name: 'Prof. tax', value: Math.round(t.professionalTax), color: '#f59e0b' },
@@ -230,7 +230,7 @@ export function SalaryCostSection({ filters }: DashboardSectionProps) {
 
           <HideableChartCard
             title="Headcount by Department"
-            subtitle={data.headcount.hold > 0 ? `Paid (OK) employees · ${data.headcount.hold} on hold not shown` : 'Paid (OK) employees in this run'}
+            subtitle={data.headcount.hold > 0 ? `Calculated employees · ${data.headcount.hold} on hold not shown` : 'Calculated employees in this run'}
             className="mb-0"
           >
             <ReportBarChart
@@ -347,7 +347,7 @@ function AllMonthsView({ months, year }: { months: PayrollMonthSlice[]; year: nu
           },
           {
             id: 'headcount',
-            label: 'Employees Paid',
+            label: 'Employees Calculated',
             value: avgPaid,
             icon: Users,
             subtext: `Average OK lines per run${holds > 0 ? ` · ${holds} hold line${holds === 1 ? '' : 's'} in the year` : ''}`,
@@ -388,7 +388,7 @@ function AllMonthsView({ months, year }: { months: PayrollMonthSlice[]; year: nu
         >
           <ReportDonutChart
             data={[
-              { name: 'Net paid', value: Math.round(net), color: '#10b981' },
+              { name: 'Net payable', value: Math.round(net), color: '#10b981' },
               { name: 'PF (employee)', value: Math.round(pfEe), color: '#6d4aff' },
               { name: 'ESI (employee)', value: Math.round(esiEe), color: '#38bdf8' },
               { name: 'Prof. tax', value: Math.round(pt), color: '#f59e0b' },
@@ -424,7 +424,7 @@ function AllMonthsView({ months, year }: { months: PayrollMonthSlice[]; year: nu
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
-                {['Month', 'Run', 'Employees', 'Earnings', 'Deductions', 'OT', 'Net Paid'].map((h, i) => (
+                {['Month', 'Run', 'Employees', 'Earnings', 'Deductions', 'OT', 'Net Payable'].map((h, i) => (
                   <th
                     key={h}
                     className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider ${i >= 2 ? 'text-right' : 'text-left'}`}

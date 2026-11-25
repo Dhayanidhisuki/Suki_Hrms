@@ -10,6 +10,7 @@
  *                      Weekly off and holiday are paid, except for daily-wage
  *                      staff and, until they are saved, for anyone who neither
  *                      worked nor was on leave in that cycle. A working day with no record yet is not counted.
+ *                      Today, until the punch-out is in, is in progress: not counted and not unpaid.
  *   deductions         PF + ESI + PT + TDS + loan EMI of the salary month,
  *                      spread over its days
  *
@@ -17,7 +18,7 @@
  */
 
 export type WageType = 'monthly' | 'daily' | 'hourly';
-export type DayKind = 'paid' | 'half' | 'off' | 'unpaid' | 'none';
+export type DayKind = 'paid' | 'half' | 'off' | 'unpaid' | 'none' | 'progress';
 
 export interface DayInput {
   /** DailyAttendance.status, or null when the day has no row. */
@@ -28,10 +29,13 @@ export interface DayInput {
   holiday: boolean;
   /** The person worked or was on leave on at least one day of this salary cycle. */
   hasAttendance: boolean;
+  /** The day is today, so it may still be running. */
+  today?: boolean;
 }
 
 export function paidShare(day: DayInput, wageType: WageType): { share: number; kind: DayKind } {
   const off = { share: wageType === 'daily' ? 0 : 1, kind: 'off' as const };
+  if (day.today && (day.status === 'MissingPunch' || (day.status === null && !day.weeklyOff && !day.holiday))) return { share: 0, kind: 'progress' };
   switch (day.status) {
     case null:
       // An off day with nothing saved is paid only alongside real attendance:

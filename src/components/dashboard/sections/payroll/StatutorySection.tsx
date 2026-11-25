@@ -171,7 +171,7 @@ export function StatutorySection({ filters }: DashboardSectionProps) {
                 label: 'Total Remittance',
                 value: inrShort(grandTotal),
                 icon: Landmark,
-                subtext: `Run #${data.run.id} · ${data.run.status} · paid lines${data.headcount.hold > 0 ? ` · ${data.headcount.hold} on hold excluded` : ''}`,
+                subtext: `Run #${data.run.id} · ${data.run.status} · calculated lines${data.headcount.hold > 0 ? ` · ${data.headcount.hold} on hold excluded` : ''}`,
               },
               {
                 id: 'pf',
@@ -331,7 +331,7 @@ function AllMonthsStatutoryView({ months, year, breakdown }: { months: PayrollMo
             label: 'Total Remittance',
             value: inrShort(grandTotal),
             icon: Landmark,
-            subtext: `${months.length} payroll run${months.length === 1 ? '' : 's'} in ${year} · paid lines only`,
+            subtext: `${months.length} payroll run${months.length === 1 ? '' : 's'} in ${year} · calculated lines only`,
           },
           {
             id: 'pf',

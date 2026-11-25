@@ -4,10 +4,14 @@
  * Payroll Overview > Per Day Salary: gross and net salary due per employee per
  * day from attendance (src/lib/payroll/perDaySalary.ts). Read-only. Each date
  * uses its own salary cycle (Masters > Payroll Workflow Config). Days after
- * today are never counted.
+ * today are never counted, and today is in progress until it has a punch-out.
+ * Someone who has left is included for the dates before they left, and nobody
+ * is listed for dates outside their employment. Past DAY_WISE_DAYS days the
+ * breakdown is per salary month instead of per day.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
@@ -20,7 +24,8 @@ import { dayRate, grossOf, paidShare, revisionOn, round2, type WageType } from '
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
-const MAX_DAYS = 93;
+const MAX_DAYS = 366;
+const DAY_WISE_DAYS = 93;
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'payroll.processing.view');
@@ -57,8 +62,23 @@ export async function GET(request: NextRequest) {
     label: cycleLabel(c),
   });
 
+  const monthsWhere = cycles.map((c) => ({ year: c.year, month: c.month }));
+  const employeeWhere: Prisma.EmployeeWhereInput = {
+    companyId,
+    deletedAt: null,
+    AND: [
+      employeeOrgWhere(parseOrgFilter(sp)),
+      {
+        OR: [
+          { isActive: true },
+          { exitInterview: { exitDate: { gte: from } } },
+          ...(monthsWhere.length ? [{ payrollLines: { some: { payrollRun: { companyId, OR: monthsWhere } } } }] : []),
+        ],
+      },
+    ],
+  };
   const employees = await prisma.employee.findMany({
-    where: { companyId, deletedAt: null, isActive: true, ...employeeOrgWhere(parseOrgFilter(sp)) },
+    where: employeeWhere,
     orderBy: { employeeCode: 'asc' },
     select: {
       id: true,
@@ -103,13 +123,12 @@ export async function GET(request: NextRequest) {
   });
   const ids = employees.map((e) => e.id);
 
-  const monthsWhere = cycles.map((c) => ({ year: c.year, month: c.month }));
   const firstDue = cycles.length ? new Date(Date.UTC(cycles[0].year, cycles[0].month - 1, 1)) : from;
   const lastDue = cycles.length ? new Date(Date.UTC(cycles[cycles.length - 1].year, cycles[cycles.length - 1].month, 1)) : from;
 
   const [attendance, holidays, weeklyOff, lines, tdsLines, pfRate, esiRate, ptSlabs, statePt, installments] = await Promise.all([
     prisma.dailyAttendance.findMany({
-      where: { employee: { companyId }, date: { gte: from, lte: to } },
+      where: { employee: employeeWhere, date: { gte: from, lte: to } },
       select: { employeeId: true, date: true, status: true, leaveApplicationId: true },
     }),
     buildHolidayLookup(companyId, from, to),
@@ -154,7 +173,7 @@ export async function GET(request: NextRequest) {
     cycles.map(async (c) => {
       const groups = await prisma.dailyAttendance.groupBy({
         by: ['employeeId'],
-        where: { employee: { companyId }, date: { gte: c.start, lt: c.endExclusive }, status: { notIn: ['WeeklyOff', 'Holiday', 'Absent', 'LOP', 'MissingPunch'] } },
+        where: { employee: employeeWhere, date: { gte: c.start, lt: c.endExclusive }, status: { notIn: ['WeeklyOff', 'Holiday', 'Absent', 'LOP', 'MissingPunch'] } },
       });
       for (const g of groups) present.add(`${g.employeeId}|${monthKey(c)}`);
     })
@@ -177,6 +196,8 @@ export async function GET(request: NextRequest) {
 
   const dates: Date[] = [];
   for (let t = from; t <= to; t = new Date(t.getTime() + DAY_MS)) dates.push(t);
+
+  const dayWise = dates.length <= DAY_WISE_DAYS;
 
   const rows = employees.map((e) => {
     const job = e.jobInfos[0];
@@ -245,12 +266,16 @@ export async function GET(request: NextRequest) {
     let net = 0;
     let paidDays = 0;
     let noRecord = 0;
+    let inProgress = 0;
+    let workDates = 0;
     let estimated = false;
     let rate = 0;
-    const days: { date: string; status: string | null; share: number; gross: number; net: number }[] = [];
+    /** Per date, or per salary month (its first date in the range) for a long range. */
+    const days: { date: string; status: string | null; share: number; gross: number; net: number; inProgress?: boolean }[] = [];
     for (const date of dates) {
       if (joined && date < joined) continue;
       if (left && date > left) continue;
+      workDates += 1;
       const iso = date.toISOString().slice(0, 10);
       const rec = dayOf.get(`${e.id}|${iso}`);
       const { share, kind } = paidShare(
@@ -259,16 +284,19 @@ export async function GET(request: NextRequest) {
           leavePaid: rec?.leaveApplicationId != null ? leavePaid.get(rec.leaveApplicationId) ?? null : null,
           weeklyOff: weeklyOff.isWeeklyOff(e.id, date),
           holiday: holidays.has(iso),
+          today: date.getTime() === todayIst.getTime(),
           hasAttendance: present.has(`${e.id}|${monthKey(cycleOf(date, cycleRule))}`),
         },
         wageType
       );
       if (kind === 'none') noRecord += 1;
+      if (kind === 'progress') inProgress += 1;
+      const dateCycle = cycleOf(date, cycleRule);
       const rev = revisionOn(e.salaryRevisions, date);
       let dayGross = 0;
       let dayNet = 0;
       if (rev) {
-        const cycle = cycleOf(date, cycleRule);
+        const cycle = dateCycle;
         rate = dayRate(grossFor(rev), wageType, cycle.divisor);
         if (share > 0) {
           const cacheKey = `${monthKey(cycle)}|${rev.effectiveFrom.getTime()}`;
@@ -285,8 +313,26 @@ export async function GET(request: NextRequest) {
       gross += dayGross;
       net += dayNet;
       paidDays += share;
-      days.push({ date: iso, status: rec?.status ?? (kind === 'off' ? (holidays.has(iso) ? 'Holiday' : 'WeeklyOff') : null), share, gross: round2(dayGross), net: round2(dayNet) });
+      if (dayWise) {
+        days.push({
+          date: iso,
+          status: rec?.status ?? (kind === 'off' ? (holidays.has(iso) ? 'Holiday' : 'WeeklyOff') : null),
+          share,
+          gross: round2(dayGross),
+          net: round2(dayNet),
+          ...(kind === 'progress' ? { inProgress: true } : {}),
+        });
+      } else {
+        const bucket = `${dateCycle.year}-${String(dateCycle.month).padStart(2, '0')}`;
+        const last = days[days.length - 1];
+        if (last?.date === bucket) {
+          last.share += share;
+          last.gross += dayGross;
+          last.net += dayNet;
+        } else days.push({ date: bucket, status: null, share, gross: dayGross, net: dayNet });
+      }
     }
+    if (!dayWise) for (const d of days) Object.assign(d, { gross: round2(d.gross), net: round2(d.net) });
 
     // One status per salary month in the range; several months show each.
     const statuses = cycles.map((c) => {
@@ -305,10 +351,13 @@ export async function GET(request: NextRequest) {
       unit: job?.unit?.name ?? null,
       employeeType: job?.employeeType?.name ?? null,
       wageType,
-      hasSalary: e.salaryRevisions.length > 0,
+      employed: workDates > 0,
+      // "zero": a salary is saved but comes to nothing (or was not in force on these dates).
+      salary: rate > 0 ? ('set' as const) : e.salaryRevisions.length > 0 ? ('zero' as const) : ('none' as const),
       perDay: round2(rate),
       paidDays,
       noRecord,
+      inProgress,
       gross: round2(gross),
       net: round2(net),
       estimated,
@@ -323,6 +372,7 @@ export async function GET(request: NextRequest) {
     cycles: cycles.map(cycleInfo),
     current: cycleInfo(current),
     previous: cycleInfo(previous),
-    data: rows,
+    dayWise,
+    data: dates.length ? rows.filter((r) => r.employed) : rows,
   });
 }

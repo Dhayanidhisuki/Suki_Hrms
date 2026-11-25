@@ -14,6 +14,7 @@ import {
   type GlobalFilterKey,
 } from './useDashboardFilters';
 import DateInput from '@/components/ui/DateInput';
+import { empId } from '@/lib/employeeId';
 
 interface ShiftOption {
   id: number;
@@ -220,8 +221,9 @@ export function DateRangePicker({ from, to, presetKey, presets, onChange, maxDat
  * control with quick picks), Unit, Department, Shift and Employee, then Reset
  * and the page's own actions (Export) at the row's end. Unit / Department /
  * Employee options come from the employee directory, so they list only what
- * the viewer is allowed to see. Picking a unit, department or shift narrows
- * the Employee list to match. A slicer moved off its default is ringed and
+ * the viewer is allowed to see. Picking a unit narrows the Department list,
+ * and a unit, department or shift narrows the Employee list; a department or
+ * employee already picked that no longer fits is cleared. A slicer moved off its default is ringed and
  * gets its own ✕.
  */
 export function DashboardFilterBar({
@@ -232,7 +234,7 @@ export function DashboardFilterBar({
   actions,
 }: {
   filters: DashboardFilters;
-  setFilter: (key: 'from' | 'to' | 'unit' | 'department' | 'shift' | 'employee', value: string) => void;
+  setFilter: (key: 'from' | 'to' | 'unit' | 'department' | 'shift' | 'employee', value: string, clear?: ('department' | 'employee')[]) => void;
   setRange: (from: string, to: string) => void;
   reset: () => void;
   /** Rendered at the end of the row, e.g. the page's Export button. */
@@ -247,22 +249,40 @@ export function DashboardFilterBar({
     const d = new Map<number, string>();
     for (const e of dir.byId.values()) {
       if (e.unitId != null) u.set(e.unitId, e.unit);
-      if (e.departmentId != null) d.set(e.departmentId, e.department);
+      if (e.departmentId != null && (!filters.unit || String(e.unitId ?? '') === filters.unit)) d.set(e.departmentId, e.department);
     }
     const emps: FieldOption[] = [...dir.byId.values()]
       .filter((e) => matchOrg(e))
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((e) => ({ value: String(e.id), label: `${e.name} · ${e.employeeCode}` }));
+      .map((e) => ({ value: String(e.id), label: `${e.name} · ${empId(e)}${e.isActive ? '' : ' (Inactive)'}` }));
     const sorted = (m: Map<number, string>) =>
       [...m.entries()].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => ({ value: String(id), label: name }));
     return { units: sorted(u), departments: sorted(d), employees: emps };
-  }, [dir, matchOrg]);
+  }, [dir, matchOrg, filters.unit]);
+
+  /** Changes unit / department / shift, clearing a department or employee that no longer fits. */
+  const pickOrg = (key: 'unit' | 'department' | 'shift', value: string) => {
+    const next = { ...filters, [key]: value };
+    const clear: ('department' | 'employee')[] = [];
+    const inUnit = (e: { unitId: number | null }) => !next.unit || String(e.unitId ?? '') === next.unit;
+    const inDepartment = (e: { departmentId: number | null }) => !next.department || String(e.departmentId ?? '') === next.department;
+    const people = [...dir.byId.values()];
+    if (key === 'unit' && next.department && people.length && !people.some((e) => inUnit(e) && inDepartment(e))) {
+      clear.push('department');
+      next.department = '';
+    }
+    const picked = next.employee ? dir.byId.get(Number(next.employee)) : undefined;
+    if (picked && !(inUnit(picked) && inDepartment(picked) && (!next.shift || picked.shiftIds.some((id) => String(id) === next.shift)))) {
+      clear.push('employee');
+    }
+    setFilter(key, value, clear);
+  };
 
   const shiftOptions = useMemo<FieldOption[]>(() => {
     if (shifts.length) return shifts.map((s) => ({ value: String(s.id), label: s.code ? `${s.name} (${s.code})` : s.name }));
     // No masters access: fall back to the shift ids actually assigned.
     const ids = new Set<number>();
-    for (const e of dir.byId.values()) if (e.shiftId != null) ids.add(e.shiftId);
+    for (const e of dir.byId.values()) for (const id of e.shiftIds) ids.add(id);
     return [...ids].sort((a, b) => a - b).map((id) => ({ value: String(id), label: `Shift #${id}` }));
   }, [shifts, dir]);
 
@@ -289,13 +309,13 @@ export function DashboardFilterBar({
           <DateRangePicker from={filters.from} to={filters.to} presetKey={preset} presets={presets} onChange={setRange} />
         </Slot>
         <Slot icon={Building2} label={FILTER_LABEL.unit} active={!!filters.unit} onClear={() => setFilter('unit', '')}>
-          <SearchableSelect value={filters.unit} options={withAll('All units', units)} onChange={(v) => setFilter('unit', String(v))} placeholder="All units" />
+          <SearchableSelect value={filters.unit} options={withAll('All units', units)} onChange={(v) => pickOrg('unit', String(v))} placeholder="All units" />
         </Slot>
         <Slot icon={Network} label={FILTER_LABEL.department} active={!!filters.department} onClear={() => setFilter('department', '')}>
-          <SearchableSelect value={filters.department} options={withAll('All departments', departments)} onChange={(v) => setFilter('department', String(v))} placeholder="All departments" />
+          <SearchableSelect value={filters.department} options={withAll('All departments', departments)} onChange={(v) => pickOrg('department', String(v))} placeholder="All departments" />
         </Slot>
         <Slot icon={Clock} label={FILTER_LABEL.shift} active={!!filters.shift} onClear={() => setFilter('shift', '')}>
-          <SearchableSelect value={filters.shift} options={withAll('All shifts', shiftOptions)} onChange={(v) => setFilter('shift', String(v))} placeholder="All shifts" />
+          <SearchableSelect value={filters.shift} options={withAll('All shifts', shiftOptions)} onChange={(v) => pickOrg('shift', String(v))} placeholder="All shifts" />
         </Slot>
         <Slot icon={User} label={FILTER_LABEL.employee} active={!!filters.employee} onClear={() => setFilter('employee', '')}>
           <SearchableSelect value={filters.employee} options={withAll('All employees', employees)} onChange={(v) => setFilter('employee', String(v))} placeholder="All employees" typeToSearch />

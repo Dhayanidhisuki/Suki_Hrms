@@ -251,7 +251,7 @@ export function SalaryBiSection({ filters }: DashboardSectionProps) {
                 label: 'Total Earnings',
                 value: inrShort(scoped.cards.totalEarnings ?? scoped.cards.totalGross),
                 icon: Wallet,
-                subtext: `${inrShort(scoped.cards.totalNet)} net paid · ${inrShort(scoped.cards.totalDeductions ?? 0)} deducted`
+                subtext: `${inrShort(scoped.cards.totalNet)} net payable · ${inrShort(scoped.cards.totalDeductions ?? 0)} deducted`
                   + (scoped.cards.holdEmployees ? ` · ${scoped.cards.holdEmployees} on hold excluded` : ''),
               },
               {

@@ -14,6 +14,9 @@ export interface EmployeeOrg {
   unit: string;
   /** Fixed shift on the current job record; null for rotational / unassigned. */
   shiftId: number | null;
+  /** Every shift they work: the rotation's shifts, or the fixed one. */
+  shiftIds: number[];
+  isActive: boolean;
   departmentId: number | null;
   unitId: number | null;
   /** Serving URL of the profile photo, or null when none is on file. */
@@ -36,12 +39,15 @@ interface RawEmployee {
   firstName: string;
   lastName: string;
   profilePhotoPath?: string | null;
+  isActive?: boolean;
   jobInfos?: {
     department?: { id?: number; name: string } | null;
     designation?: { name: string } | null;
     employeeType?: { name: string } | null;
     unit?: { id?: number; name: string } | null;
     shiftMasterId?: number | null;
+    shiftAssignmentType?: string | null;
+    shiftRotationPlan?: { slots: { shiftMasterId: number }[] } | null;
   }[];
 }
 
@@ -66,6 +72,7 @@ function load(): Promise<Omit<EmployeeDirectory, 'loading'>> {
         const sharedNames = new Set<string>();
         for (const e of json.data ?? []) {
           const job = e.jobInfos?.[0];
+          const rotation = job?.shiftAssignmentType === 'ROTATIONAL' ? job.shiftRotationPlan?.slots.map((s) => s.shiftMasterId) ?? [] : [];
           const org: EmployeeOrg = {
             id: e.id,
             employeeCode: e.employeeCode,
@@ -76,6 +83,8 @@ function load(): Promise<Omit<EmployeeDirectory, 'loading'>> {
             employeeType: job?.employeeType?.name ?? '',
             unit: job?.unit?.name ?? '',
             shiftId: job?.shiftMasterId ?? null,
+            shiftIds: rotation.length ? rotation : job?.shiftMasterId != null ? [job.shiftMasterId] : [],
+            isActive: e.isActive !== false,
             departmentId: job?.department?.id ?? null,
             unitId: job?.unit?.id ?? null,
             photo: e.profilePhotoPath ?? null,

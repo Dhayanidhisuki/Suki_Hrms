@@ -11,6 +11,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { employeeOrgWhere, hasOrgFilter, parseOrgFilter } from '@/lib/dashboardOrgFilter';
+import { stageTotals } from '@/lib/payroll/salaryMonths';
 
 // Paid lines: OK, plus PROCESSED (set by Auto Payroll) and PAID — the same
 // rule as the other payroll reports. Counting only OK showed ₹0 for a run
@@ -120,6 +121,8 @@ export async function GET(request: NextRequest) {
     headcount: { total: lines.length, ok: okLines.length, hold: holdLines.length, other: lines.length - okLines.length - holdLines.length },
     totals: { ...totals, totalEarnings, employeeDeductions, employerContributions },
     holdTotals,
+    /** Pending / In Progress / Credited / holds — the same statuses Salary Processing shows. */
+    stages: stageTotals(lines),
     byDepartment: Array.from(byDept.entries()).map(([dept, data]) => ({ department: dept, ...data })),
     holdReasons: holdLines.map((l) => ({
       employeeCode: l.employee.employeeCode,
