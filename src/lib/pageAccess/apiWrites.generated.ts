@@ -248,6 +248,7 @@ export const API_WRITES: Record<string, string[]> = {
   '/api/ojt-assignments': ['/learning/ojt', '/learning/operations'],
   '/api/ojt-assignments/:': ['/learning/ojt', '/learning/operations'],
   '/api/payroll/arrears/:/apply': ['/payroll/processing/arrears'],
+  '/api/payroll/arrears/:/planned-month': ['/payroll/processing/arrears'],
   '/api/payroll/arrears/:/recalculate': ['/payroll/processing/arrears'],
   '/api/payroll/double-machine': ['/workforce/benefits/other-incentives'],
   '/api/payroll/double-machine/bulk': ['/workforce/benefits/other-incentives'],

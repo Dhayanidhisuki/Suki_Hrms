@@ -13,6 +13,9 @@
  * A revision submitted while approvers are set on Masters > Approval Chain
  * follows those approvers instead (e.g. Reporting Manager → HR → Company
  * Admin); the last one applies the revision.
+ *
+ * Body (optional): { plannedArrear: { year, month } | null } — the payroll month
+ * the arrear is to be paid in.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -26,6 +29,7 @@ import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManage
 import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { REVISION_PENDING_STATUSES, revisionStatusForStage } from '@/lib/salaryRevisionChain';
 import { refuseSelfApproval } from '@/lib/selfApproval';
+import { approveRevisionSchema, plannedPeriodError } from '@/lib/plannedArrear';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const scope = getCompanyId(request);
@@ -46,6 +50,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const selfErr = await refuseSelfApproval(request, record.employeeId);
   if (selfErr) return selfErr;
 
+  const body = approveRevisionSchema.safeParse((await request.json().catch(() => null)) ?? {});
+  if (!body.success) {
+    return NextResponse.json({ error: 'Validation failed', details: body.error.flatten() }, { status: 400 });
+  }
+  const { plannedArrear } = body.data;
+  if (plannedArrear) {
+    const plannedErr = await plannedPeriodError(scope.companyId, record.effectiveFrom, plannedArrear);
+    if (plannedErr) return NextResponse.json({ error: plannedErr }, { status: 400 });
+  }
+  const planned = plannedArrear === undefined ? {} : { plannedArrearYear: plannedArrear?.year ?? null, plannedArrearMonth: plannedArrear?.month ?? null };
+
   // ── Masters > Approval Chain ───────────────────────────────────────────
   const step = await decideChainApproval(
     scope.companyId,
@@ -58,6 +73,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const updated = await prisma.salaryRevisionRequest.update({
       where: { id: record.id },
       data: {
+        ...planned,
         status: await revisionStatusForStage(scope.companyId, step.stage),
         approvalStage: step.stage,
         managerActionByUserId: performedByUserId,
@@ -79,6 +95,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const updated = await prisma.salaryRevisionRequest.update({
       where: { id: record.id },
       data: {
+        ...planned,
         status: 'PENDING_HR',
         managerActionByUserId: performedByUserId,
         managerActionAt: new Date(),
@@ -106,6 +123,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       await tx.salaryRevisionRequest.update({
         where: { id: record.id },
         data: {
+          ...planned,
           status: 'APPROVED',
           appliedRevisionId: revision.id,
           approvedByUserId: performedByUserId,

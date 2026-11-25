@@ -11,6 +11,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { applyArrearSchema } from '@/lib/validations/payroll';
 import { applyArrearToPayroll } from '@/lib/arrearApply';
+import { isCallersOwnEmployee } from '@/lib/selfApproval';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const permErr = await checkSpecificPermission(request, 'payroll.revision.approve');
@@ -26,6 +27,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const record = await prisma.salaryArrear.findFirst({ where: { id: Number(id), companyId: scope.companyId } });
   if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
+  if (await isCallersOwnEmployee(request, record.employeeId)) {
+    return NextResponse.json({ error: 'You cannot apply your own arrear — another person has to apply it.' }, { status: 403 });
+  }
 
   const targetRun = await prisma.payrollRun.findFirst({
     where: { id: parsed.data.payrollRunId, companyId: scope.companyId },

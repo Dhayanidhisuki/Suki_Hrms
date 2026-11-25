@@ -55,7 +55,7 @@ export const APPROVAL_FLOWS: ApprovalFlowDef[] = [
   { code: 'FULL_AND_FINAL', label: 'Full & Final Settlement', group: 'Payroll', defaults: HR },
   { code: 'LEAVE_ENCASHMENT', label: 'Leave Encashment', group: 'Payroll', defaults: HR },
   { code: 'TDS_DECLARATION', label: 'TDS Declaration', group: 'Payroll', defaults: HR },
-  { code: 'ARREARS', label: 'Arrears', group: 'Payroll', defaults: HR },
+  { code: 'ARREARS', label: 'Manual Arrears', group: 'Payroll', defaults: HR, wired: true },
   { code: 'BONUS', label: 'Bonus', group: 'Payroll', defaults: HR },
   { code: 'GRATUITY', label: 'Gratuity', group: 'Payroll', defaults: HR },
   { code: 'PETROL_ALLOWANCE', label: 'Petrol Allowance', group: 'Payroll', defaults: HR },

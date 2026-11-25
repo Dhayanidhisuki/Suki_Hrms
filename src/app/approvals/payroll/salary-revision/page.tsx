@@ -9,12 +9,14 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column, type FieldDef } from '@/components/ui';
+import { ApprovalActions, DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column, type FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { empId } from '@/lib/employeeId';
+import { ApproveRevisionModal } from '@/components/payroll/ApproveRevisionModal';
+import type { PlannedMonth } from '@/components/payroll/PlannedMonthSelect';
 
 interface SalaryRevision {
   id: number;
@@ -27,7 +29,7 @@ interface SalaryRevision {
   incrementPercent: string;
   revisedGross: string;
   status: string;
-  effectiveDate: string;
+  effectiveDate?: string;
   createdAt: string;
 }
 
@@ -56,7 +58,7 @@ export default function SalaryRevisionApprovalPage() {
   const [revisions, setRevisions] = useState<SalaryRevision[]>([]);
   const [loading, setLoading] = useState(true);
   const toast = useToast();
-  const [approveId, setApproveId] = useState<number | null>(null);
+  const [approveRow, setApproveRow] = useState<SalaryRevision | null>(null);
   const [rejectId, setRejectId] = useState<number | null>(null);
   const [approving, setApproving] = useState(false);
   const [rejecting, setRejecting] = useState(false);
@@ -85,12 +87,17 @@ export default function SalaryRevisionApprovalPage() {
     fetchRevisions();
   }, [fetchRevisions]);
 
-  const handleApprove = async (id: number) => {
+  const handleApprove = async (id: number, plannedArrear: PlannedMonth | null | undefined) => {
     setApproving(true);
     try {
-      const res = await fetch(`/api/payroll/revisions/${id}/approve`, { method: 'POST' });
+      const res = await fetch(`/api/payroll/revisions/${id}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(plannedArrear === undefined ? {} : { plannedArrear }),
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? 'Approve failed');
+      setApproveRow(null);
       fetchRevisions();
       toast.success(data.message ?? 'Salary revision approved.');
     } catch (err) {
@@ -146,7 +153,7 @@ export default function SalaryRevisionApprovalPage() {
     {
       key: 'effectiveDate',
       label: 'Effective',
-      render: (r) => new Date(r.effectiveDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }),
+      render: (r) => new Date(r.effectiveFrom ?? r.effectiveDate ?? '').toLocaleDateString('en-IN', { timeZone: 'UTC' }),
     },
     {
       key: 'status',
@@ -176,7 +183,7 @@ export default function SalaryRevisionApprovalPage() {
         emptyMessage={f.activeCount > 0 ? 'No salary revision requests match the filters.' : tabs.value ? `No ${tabs.value} salary revision requests.` : 'No salary revision requests.'}
         renderRowActions={(row) => canDecide(row) ? (
           <ApprovalActions
-            onApprove={() => setApproveId(row.id)}
+            onApprove={() => setApproveRow(row)}
             onReject={() => setRejectId(row.id)}
             approving={approving}
             rejecting={rejecting}
@@ -185,17 +192,16 @@ export default function SalaryRevisionApprovalPage() {
       />
       </div>
 
-      <ConfirmDialog
-        title="Approve Salary Revision"
-        message="Approve this salary revision request? The new gross will be effective from the specified date."
-        confirmLabel="Approve"
-        tone="success"
-        isOpen={approveId !== null}
-        onConfirm={() => {
-          if (approveId) handleApprove(approveId);
-          setApproveId(null);
+      <ApproveRevisionModal
+        revision={approveRow && {
+          id: approveRow.id,
+          employeeLabel: `${empId(approveRow.employee)} — ${approveRow.employee.firstName} ${approveRow.employee.lastName}`,
+          currentGross: approveRow.currentGross,
+          revisedGross: approveRow.revisedGross,
+          effectiveFrom: approveRow.effectiveFrom ?? approveRow.effectiveDate ?? '',
         }}
-        onClose={() => setApproveId(null)}
+        onClose={() => setApproveRow(null)}
+        onApprove={handleApprove}
       />
 
       <FormModal

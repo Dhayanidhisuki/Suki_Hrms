@@ -3,7 +3,7 @@
  *
  * A revision is retroactive when its effectiveFrom falls in or before a
  * month this company has already run Payroll for (a PayrollRun in
- * CALCULATED/APPROVED/LOCKED status). For every such month, "old gross" is
+ * CALCULATED/APPROVED/LOCKED/POSTED status). For every such month, "old gross" is
  * read from that month's actual PayrollLine.grossEarnings — the amount
  * really paid — not re-derived from a salary structure, so the arrear
  * reflects reality even if that month's own calculation had ad-hoc
@@ -34,22 +34,26 @@ function round(n: number) {
   return Math.round(n);
 }
 
-export async function calculateArrear(salaryRevisionRequestId: number) {
-  const request = await prisma.salaryRevisionRequest.findUniqueOrThrow({
-    where: { id: salaryRevisionRequestId },
-  });
+interface RevisionFigures {
+  companyId: number;
+  employeeId: number;
+  effectiveFrom: Date;
+  revisedGross: unknown;
+}
 
-  if (request.status !== 'APPROVED' || !request.appliedRevisionId) {
-    throw new Error('Arrear can only be calculated for an approved, applied revision.');
-  }
-
+/**
+ * The month-wise arrear of a revision — nothing is saved. Also what an approver
+ * is shown before approving. `runStatus` is that month's payroll run status: a
+ * CALCULATED run is still open, so recalculating it pays the new salary there.
+ */
+export async function arrearMonths(request: RevisionFigures) {
   const effYear = request.effectiveFrom.getUTCFullYear();
   const effMonth = request.effectiveFrom.getUTCMonth() + 1;
 
   const candidateRuns = await prisma.payrollRun.findMany({
     where: {
       companyId: request.companyId,
-      status: { in: ['CALCULATED', 'APPROVED', 'LOCKED'] },
+      status: { in: ['CALCULATED', 'APPROVED', 'LOCKED', 'POSTED'] },
       OR: [{ year: { gt: effYear } }, { year: effYear, month: { gte: effMonth } }],
     },
     orderBy: [{ year: 'asc' }, { month: 'asc' }],
@@ -57,21 +61,7 @@ export async function calculateArrear(salaryRevisionRequestId: number) {
   });
 
   const affected = candidateRuns.filter((run) => run.lines.length > 0);
-
-  const existing = await prisma.salaryArrear.findUnique({ where: { salaryRevisionRequestId } });
-  if (existing?.status === 'APPLIED') {
-    throw new Error('This arrear has already been applied to payroll and cannot be recalculated.');
-  }
-
-  if (affected.length === 0) {
-    if (existing) {
-      await prisma.$transaction([
-        prisma.salaryArrearMonth.deleteMany({ where: { salaryArrearId: existing.id } }),
-        prisma.salaryArrear.delete({ where: { id: existing.id } }),
-      ]);
-    }
-    return null;
-  }
+  if (affected.length === 0) return [];
 
   const [pfRate, esiRate, currentJobInfo] = await Promise.all([
     prisma.pfRate.findFirst({ where: { effectiveTo: null, isActive: true } }),
@@ -84,7 +74,7 @@ export async function calculateArrear(salaryRevisionRequestId: number) {
 
   const revisedGross = Number(request.revisedGross);
 
-  const monthRows = affected.map((run) => {
+  return affected.map((run) => {
     const line = run.lines[0];
     const oldGross = Number(line.grossEarnings);
 
@@ -116,27 +106,57 @@ export async function calculateArrear(salaryRevisionRequestId: number) {
 
     const netArrear = round(grossDifference - pfArrear - esiArrear);
 
-    return { year: run.year, month: run.month, oldGross, revisedGross: proratedRevisedGross, grossDifference, pfArrear, esiArrear, netArrear };
+    return { year: run.year, month: run.month, oldGross, revisedGross: proratedRevisedGross, grossDifference, pfArrear, esiArrear, netArrear, runStatus: run.status };
+  });
+}
+
+export function arrearTotals(rows: { grossDifference: number; pfArrear: number; esiArrear: number; netArrear: number }[]) {
+  return {
+    grossArrearTotal: rows.reduce((s, m) => s + m.grossDifference, 0),
+    pfArrearTotal: rows.reduce((s, m) => s + m.pfArrear, 0),
+    esiArrearTotal: rows.reduce((s, m) => s + m.esiArrear, 0),
+    netArrearTotal: rows.reduce((s, m) => s + m.netArrear, 0),
+  };
+}
+
+export async function calculateArrear(salaryRevisionRequestId: number) {
+  const request = await prisma.salaryRevisionRequest.findUniqueOrThrow({
+    where: { id: salaryRevisionRequestId },
   });
 
-  const grossArrearTotal = monthRows.reduce((s, m) => s + m.grossDifference, 0);
-  const pfArrearTotal = monthRows.reduce((s, m) => s + m.pfArrear, 0);
-  const esiArrearTotal = monthRows.reduce((s, m) => s + m.esiArrear, 0);
-  const netArrearTotal = monthRows.reduce((s, m) => s + m.netArrear, 0);
+  if (request.status !== 'APPROVED' || !request.appliedRevisionId) {
+    throw new Error('Arrear can only be calculated for an approved, applied revision.');
+  }
+
+  const rows = await arrearMonths(request);
+
+  const existing = await prisma.salaryArrear.findUnique({ where: { salaryRevisionRequestId } });
+  if (existing?.status === 'APPLIED') {
+    throw new Error('This arrear has already been applied to payroll and cannot be recalculated.');
+  }
+
+  if (rows.length === 0) {
+    if (existing) {
+      await prisma.$transaction([
+        prisma.salaryArrearMonth.deleteMany({ where: { salaryArrearId: existing.id } }),
+        prisma.salaryArrear.delete({ where: { id: existing.id } }),
+      ]);
+    }
+    return null;
+  }
+
+  const monthRows = rows.map(({ year, month, oldGross, revisedGross, grossDifference, pfArrear, esiArrear, netArrear }) => ({ year, month, oldGross, revisedGross, grossDifference, pfArrear, esiArrear, netArrear }));
 
   const header = {
     employeeId: request.employeeId,
     companyId: request.companyId,
     oldGross: monthRows[0].oldGross,
-    revisedGross,
+    revisedGross: Number(request.revisedGross),
     arrearFromYear: monthRows[0].year,
     arrearFromMonth: monthRows[0].month,
     arrearToYear: monthRows[monthRows.length - 1].year,
     arrearToMonth: monthRows[monthRows.length - 1].month,
-    grossArrearTotal,
-    pfArrearTotal,
-    esiArrearTotal,
-    netArrearTotal,
+    ...arrearTotals(monthRows),
     status: 'CALCULATED' as const,
     calculatedAt: new Date(),
   };

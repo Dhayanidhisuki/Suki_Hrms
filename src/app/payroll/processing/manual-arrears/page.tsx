@@ -1,13 +1,15 @@
 /**
  * Manual Arrears — list, create, approve, reject, and apply arrears
  * for non-revision arrear types (ALLOWANCE, DEDUCTION_REVERSAL,
- * ATTENDANCE, INCENTIVE, MANUAL — BRD §5).
+ * ATTENDANCE, INCENTIVE, MANUAL — BRD §5). Approve / Reject show only to the
+ * current approver (Masters > Approval Chain > Manual Arrears), never to whoever
+ * added the arrear.
  */
 
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { DataTable, FormModal, PageHeader, Button, StatusFilterTabs, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, Button, StatusBadge, StatusFilterTabs, useToast, type Column, type FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -23,9 +25,19 @@ interface Row {
   arrearMonth: number;
   description: string | null;
   status: string;
+  rejectReason: string | null;
+  addedBy: string | null;
+  approvedBy: string | null;
+  rejectedBy: string | null;
+  waitingFor: string | null;
+  canAct: boolean;
   employee: { id: number; oldEmployeeCode: string | null; firstName: string; lastName: string };
   [key: string]: unknown;
 }
+
+const STATUS_TONE: Record<string, 'warning' | 'info' | 'success' | 'danger'> = {
+  PENDING: 'warning', APPROVED: 'info', APPLIED: 'success', REJECTED: 'danger',
+};
 
 const columns: Column<Row>[] = [
   { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, className: 'font-medium' },
@@ -34,7 +46,24 @@ const columns: Column<Row>[] = [
   { key: 'amountType', label: 'Earning/Deduction' },
   { key: 'amount', label: 'Amount', sortable: true },
   { key: 'arrearPeriod', label: 'Period' },
-  { key: 'status', label: 'Status', sortable: true },
+  {
+    key: 'status',
+    label: 'Status',
+    sortable: true,
+    render: (r) => (
+      <div className="flex flex-col items-start gap-0.5">
+        <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'} dot>{r.status}</StatusBadge>
+        {r.status === 'PENDING' && r.waitingFor && (
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Waiting for {r.waitingFor}</span>
+        )}
+        {r.status === 'REJECTED' && r.rejectReason && (
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{r.rejectReason}</span>
+        )}
+      </div>
+    ),
+  },
+  { key: 'addedBy', label: 'Added By', sortable: true, render: (r) => r.addedBy ?? '—' },
+  { key: 'decidedBy', label: 'Approved / Rejected By', render: (r) => (r.status === 'REJECTED' ? r.rejectedBy : r.approvedBy) ?? '—' },
 ];
 
 interface RunOption {
@@ -89,6 +118,7 @@ export default function ManualArrearsPage() {
   const toast = useToast();
   const [rows, setRows] = useState<Row[]>([]);
   const [runs, setRuns] = useState<RunOption[]>([]);
+  const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -118,6 +148,7 @@ export default function ManualArrearsPage() {
       const runsJson = await runsRes.json().catch(() => null);
       if (seq !== fetchSeqRef.current) return;
       setRuns(runsJson?.data ?? []);
+      setCanManage(json.canManage === true);
       const mapped = (json.data ?? []).map((r: Record<string, unknown>) => ({
         ...r,
         employeeCode: ((r.employee as Record<string, unknown>).oldEmployeeCode as string | null) ?? '',
@@ -147,7 +178,8 @@ export default function ManualArrearsPage() {
 
   const handleApprove = async (id: number) => {
     const res = await fetch(`/api/payroll/manual-arrears/${id}/approve`, { method: 'POST' });
-    if (res.ok) fetchData(); else toast.error('Failed to approve');
+    const j = await res.json().catch(() => ({}));
+    if (res.ok) { toast.success(j.message ?? 'Approved'); fetchData(); } else toast.error(j.error ?? 'Failed to approve');
   };
 
   const handleReject = async (values: Record<string, string | number | boolean>) => {
@@ -155,7 +187,8 @@ export default function ManualArrearsPage() {
     const res = await fetch(`/api/payroll/manual-arrears/${rejectId}/reject`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: values.reason }),
     });
-    if (res.ok) { setRejectId(null); fetchData(); } else toast.error('Failed to reject');
+    const j = await res.json().catch(() => ({}));
+    if (res.ok) { setRejectId(null); toast.success(j.message ?? 'Rejected'); fetchData(); } else toast.error(j.error ?? 'Failed to reject');
   };
 
   const editableRuns = runs.filter((r) => r.status === 'DRAFT' || r.status === 'CALCULATED');
@@ -177,7 +210,7 @@ export default function ManualArrearsPage() {
       <PageHeader
         title="Manual Arrears"
         description="Non-revision arrears: allowance, deduction reversal, attendance, incentive, manual."
-        actions={<Button variant="primary" onClick={() => setModalOpen(true)}>Add Arrear</Button>}
+        actions={canManage ? <Button variant="primary" onClick={() => setModalOpen(true)}>Add Arrear</Button> : undefined}
       />
       {loading ? <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</div> : error ? (
         <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--color-danger)', backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
@@ -194,17 +227,15 @@ export default function ManualArrearsPage() {
           emptyMessage={tabs.value ? `No ${tabs.value} manual arrears` : 'No manual arrears'}
           renderRowActions={(row) => (
             <div className="flex gap-2">
-              {row.status === 'PENDING' && (
+              {row.status === 'PENDING' && row.canAct && (
                 <>
                   <Button variant="success" size="xs" onClick={() => handleApprove(row.id)}>Approve</Button>
                   <Button variant="danger" size="xs" onClick={() => setRejectId(row.id)}>Reject</Button>
                 </>
               )}
-              {row.status === 'APPROVED' && (
+              {row.status === 'APPROVED' && canManage && (
                 <Button variant="primary" size="xs" onClick={() => setApplyId(row.id)}>Apply to Run</Button>
               )}
-              {row.status === 'APPLIED' && <span className="text-xs" style={{ color: 'var(--color-success)' }}>Applied</span>}
-              {row.status === 'REJECTED' && <span className="text-xs" style={{ color: 'var(--color-danger)' }}>Rejected</span>}
             </div>
           )}
         />

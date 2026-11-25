@@ -4036,6 +4036,10 @@ model SalaryRevisionRequest {
 
   effectiveFrom DateTime
 
+  // Payroll month the arrear is to be paid in (NULL = not decided), see src/lib/plannedArrear.ts
+  plannedArrearYear  Int?
+  plannedArrearMonth Int?
+
   // DRAFT | SUBMITTED | PENDING_MANAGER | PENDING_HR | APPROVED | REJECTED | HOLD | CANCELLED
   status       String  @default("DRAFT") @db.NVarChar(20)
   holdReason   String? @db.NVarChar(500)
@@ -5408,6 +5412,10 @@ model ManualArrear {
   description         String?   @db.NVarChar(500)
   // PENDING | APPROVED | REJECTED | APPLIED
   status              String    @default("PENDING") @db.NVarChar(20)
+  // Masters > Approval Chain (ARREARS): the approver a pending arrear waits for.
+  approvalStage       Int?
+  // JSON: who added, approved or rejected it, and when (src/lib/manualArrearApproval.ts).
+  approvalHistory     String?   @db.NVarChar(Max)
   approvedByUserId    Int?
   approvedAt          DateTime?
   rejectReason        String?   @db.NVarChar(500)

@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
           jobInfos: { where: { effectiveTo: null }, take: 1, select: { designation: { select: { name: true } } } },
         },
       },
-      salaryRevisionRequest: { select: { id: true, revisionType: true } },
+      salaryRevisionRequest: { select: { id: true, revisionType: true, plannedArrearYear: true, plannedArrearMonth: true } },
       months: { orderBy: [{ year: 'asc' }, { month: 'asc' }] },
     },
     orderBy: { createdAt: 'desc' },

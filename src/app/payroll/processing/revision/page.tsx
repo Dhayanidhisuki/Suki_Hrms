@@ -15,6 +15,7 @@ import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hoo
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 import DateInput from '@/components/ui/DateInput';
+import { ApproveRevisionModal } from '@/components/payroll/ApproveRevisionModal';
 
 interface EmployeeOption {
   id: number;
@@ -583,7 +584,8 @@ export default function SalaryRevisionPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
-  const [confirm, setConfirm] = useState<{ row: RevisionRow; action: 'approve' | 'cancel' | 'release-hold' } | null>(null);
+  const [confirm, setConfirm] = useState<{ row: RevisionRow; action: 'cancel' | 'release-hold' } | null>(null);
+  const [approveRow, setApproveRow] = useState<RevisionRow | null>(null);
   const [reasonModal, setReasonModal] = useState<{ row: RevisionRow; action: 'reject' | 'hold' } | null>(null);
 
   // One fetch; the status pills filter locally (replaces the status select + re-fetch).
@@ -687,7 +689,7 @@ export default function SalaryRevisionPage() {
           )}
           {PENDING_REVISION_STATUSES.includes(r.status) && (
             <>
-              <Button size="xs" variant="ghost" style={{ color: 'var(--color-success)' }} onClick={() => setConfirm({ row: r, action: 'approve' })}>
+              <Button size="xs" variant="ghost" style={{ color: 'var(--color-success)' }} onClick={() => setApproveRow(r)}>
                 Approve
               </Button>
               <Button size="xs" variant="ghost" style={{ color: 'var(--color-danger)' }} onClick={() => setReasonModal({ row: r, action: 'reject' })}>
@@ -746,23 +748,38 @@ export default function SalaryRevisionPage() {
 
       <ConfirmDialog
         isOpen={!!confirm}
-        title={
-          confirm?.action === 'approve' ? 'Approve Revision' : confirm?.action === 'release-hold' ? 'Release Hold' : 'Cancel Revision'
-        }
+        title={confirm?.action === 'release-hold' ? 'Release Hold' : 'Cancel Revision'}
         message={
-          confirm?.action === 'approve'
-            ? 'This will version the employee\'s salary and, if retroactive, generate an arrear. Continue?'
-            : confirm?.action === 'release-hold'
-              ? 'This revision will return to Submitted status.'
-              : 'This revision request will be cancelled. This cannot be undone.'
+          confirm?.action === 'release-hold'
+            ? 'This revision will return to Submitted status.'
+            : 'This revision request will be cancelled. This cannot be undone.'
         }
-        confirmLabel={confirm?.action === 'approve' ? 'Approve' : confirm?.action === 'release-hold' ? 'Release' : 'Cancel Revision'}
+        confirmLabel={confirm?.action === 'release-hold' ? 'Release' : 'Cancel Revision'}
         onClose={() => setConfirm(null)}
         onConfirm={() => {
           if (!confirm) return;
           const path = confirm.action;
           callAction(confirm.row.id, path).catch((e) => toast.error(e.message));
           setConfirm(null);
+        }}
+      />
+
+      <ApproveRevisionModal
+        revision={approveRow && {
+          id: approveRow.id,
+          employeeLabel: `${approveRow.employee.oldEmployeeCode ? `${approveRow.employee.oldEmployeeCode} — ` : ''}${approveRow.employee.firstName} ${approveRow.employee.lastName}`,
+          currentGross: approveRow.currentGross,
+          revisedGross: approveRow.revisedGross,
+          effectiveFrom: approveRow.effectiveFrom,
+        }}
+        onClose={() => setApproveRow(null)}
+        onApprove={async (id, plannedArrear) => {
+          try {
+            await callAction(id, 'approve', plannedArrear === undefined ? undefined : { plannedArrear });
+            setApproveRow(null);
+          } catch (e) {
+            toast.error(e instanceof Error ? e.message : 'Failed to approve');
+          }
         }}
       />
 

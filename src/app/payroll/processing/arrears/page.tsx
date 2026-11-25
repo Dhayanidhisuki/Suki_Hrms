@@ -14,11 +14,12 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
+import { PlannedMonthSelect, plannedMonthLabel, type PlannedMonth } from '@/components/payroll/PlannedMonthSelect';
 
 interface ArrearRow {
   id: number;
   employee: { id: number; oldEmployeeCode: string | null; firstName: string; lastName: string };
-  salaryRevisionRequest?: { id: number; revisionType: string | null } | null;
+  salaryRevisionRequest?: { id: number; revisionType: string | null; plannedArrearYear: number | null; plannedArrearMonth: number | null } | null;
   oldGross: string;
   revisedGross: string;
   arrearFromYear: number;
@@ -54,6 +55,11 @@ function monthLabel(year: number, month: number) {
   return `${MONTH_NAMES[month]} ${year}`;
 }
 
+const plannedOf = (r: ArrearRow): PlannedMonth | null => {
+  const q = r.salaryRevisionRequest;
+  return q?.plannedArrearYear != null && q.plannedArrearMonth != null ? { year: q.plannedArrearYear, month: q.plannedArrearMonth } : null;
+};
+
 // Arrear lifecycle: CALCULATED (generated/recalculated) -> APPLIED (pushed into a payroll run).
 const ARREAR_STATUSES = ['CALCULATED', 'APPLIED'];
 const getArrearStatus = (r: ArrearRow) => r.status;
@@ -64,14 +70,18 @@ function ApplyModal({
   onClose,
   onApply,
   runs,
+  planned,
 }: {
   isOpen: boolean;
   onClose: () => void;
   onApply: (payrollRunId: number) => Promise<void>;
   runs: RunOption[];
+  planned: PlannedMonth | null;
 }) {
   const toast = useToast();
-  const editableRuns = runs.filter((r) => r.status === 'DRAFT' || r.status === 'CALCULATED');
+  const editableRuns = runs.filter(
+    (r) => (r.status === 'DRAFT' || r.status === 'CALCULATED') && (!planned || (r.year === planned.year && r.month === planned.month)),
+  );
   const [runId, setRunId] = useState<number | ''>('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -114,7 +124,11 @@ function ApplyModal({
     >
       <div className="pb-4">
         {editableRuns.length === 0 ? (
-          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No editable payroll run exists yet — create one on Salary Processing first.</p>
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+            {planned
+              ? `This arrear is planned for ${plannedMonthLabel(planned)}, which has no open payroll run. Create it on Salary Processing, or change the planned month.`
+              : 'No editable payroll run exists yet — create one on Salary Processing first.'}
+          </p>
         ) : (
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Target Payroll Run <span className="text-red-500">*</span></label>
@@ -126,6 +140,47 @@ function ApplyModal({
             />
           </div>
         )}
+      </div>
+    </OverlayModal>
+  );
+}
+
+function PlannedMonthModal({ row, onClose, onSave }: { row: ArrearRow; onClose: () => void; onSave: (p: PlannedMonth | null) => Promise<void> }) {
+  const toast = useToast();
+  const [planned, setPlanned] = useState<PlannedMonth | null>(plannedOf(row));
+  const [saving, setSaving] = useState(false);
+  return (
+    <OverlayModal
+      open
+      title="Planned Arrear Month"
+      onClose={onClose}
+      size="md"
+      footer={
+        <div className="flex w-full justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            loading={saving}
+            onClick={async () => {
+              setSaving(true);
+              try {
+                await onSave(planned);
+                onClose();
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Failed');
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            Save
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-1.5 pb-4">
+        <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Pay the arrear in</label>
+        <PlannedMonthSelect value={planned} onChange={setPlanned} />
       </div>
     </OverlayModal>
   );
@@ -176,6 +231,7 @@ export default function SalaryArrearPage() {
   const [error, setError] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [applyRow, setApplyRow] = useState<ArrearRow | null>(null);
+  const [planRow, setPlanRow] = useState<ArrearRow | null>(null);
 
   const tabs = useStatusTabs(records, getArrearStatus, { statuses: ARREAR_STATUSES });
   const dir = useEmployeeDirectory();
@@ -232,6 +288,19 @@ export default function SalaryArrearPage() {
     { key: 'pfArrearTotal', label: 'PF Arrear' },
     { key: 'esiArrearTotal', label: 'ESI Arrear' },
     { key: 'netArrearTotal', label: 'Net Arrear', className: 'font-medium' },
+    {
+      key: 'plannedMonth',
+      label: 'Planned Month',
+      render: (r) => {
+        const p = plannedOf(r);
+        if (r.status === 'APPLIED') return p ? plannedMonthLabel(p) : '—';
+        return (
+          <Button size="xs" variant="ghost" style={{ color: 'var(--primary)' }} onClick={() => setPlanRow(r)} title="Change the planned month">
+            {p ? plannedMonthLabel(p) : 'Set month'}
+          </Button>
+        );
+      },
+    },
     {
       key: 'status',
       label: 'Status',
@@ -290,10 +359,28 @@ export default function SalaryArrearPage() {
 
       <MonthDetailModal arrearId={detailId} onClose={() => setDetailId(null)} />
 
+      {planRow && (
+        <PlannedMonthModal
+          row={planRow}
+          onClose={() => setPlanRow(null)}
+          onSave={async (plannedArrear) => {
+            const res = await fetch(`/api/payroll/arrears/${planRow.id}/planned-month`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ plannedArrear }),
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(json.error ?? 'Could not save the planned month');
+            await fetchData();
+          }}
+        />
+      )}
+
       <ApplyModal
         isOpen={!!applyRow}
         onClose={() => setApplyRow(null)}
         runs={runs}
+        planned={applyRow ? plannedOf(applyRow) : null}
         onApply={async (payrollRunId) => {
           if (!applyRow) return;
           const res = await fetch(`/api/payroll/arrears/${applyRow.id}/apply`, {

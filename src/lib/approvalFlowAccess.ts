@@ -64,6 +64,7 @@ const PENDING: Record<string, { model: string; where: Record<string, unknown>; u
   SHIFT_CHANGE: [{ model: 'shiftChangeRequest', where: { status: 'pending' } }],
   BENEFIT_REQUEST: [{ model: 'benefitRequest', where: { status: 'PENDING' } }],
   LOAN: [{ model: 'loan', where: { status: 'pending' } }],
+  ARREARS: [{ model: 'manualArrear', where: { status: 'PENDING' } }],
   SALARY_REVISION: [{ model: 'salaryRevisionRequest', where: { status: { in: ['PENDING_MANAGER', 'PENDING_HR', 'PENDING_ADMIN', 'PENDING_APPROVER', 'HOLD'] } } }],
   OTHER_INCENTIVE: [{ model: 'doubleMachineIncentive', where: { status: { in: ['submitted', 'hold'] } } }],
   PERFORMANCE_INCENTIVE: [{ model: 'pmsIncentive', where: { status: 'pending_admin' } }],
@@ -91,7 +92,7 @@ const PENDING: Record<string, { model: string; where: Record<string, unknown>; u
   KPI_REVISION: [{ model: 'kpiRevision', where: { status: 'pending' }, unscoped: true }],
 };
 
-/** Whether a flow's pending requests are counted (Confirmation, Arrears, Document Verification aren't request queues). */
+/** Whether a flow's pending requests are counted (Confirmation, Document Verification aren't request queues). */
 export const pendingTracked = (code: string) => code in PENDING;
 
 type Counter = { count: (args: { where: Record<string, unknown> }) => Promise<number> };

@@ -10,12 +10,25 @@
 
 import { prisma } from './prisma';
 import { checkPayrollRunEditable } from './payrollGuard';
+import { periodLabel, plannedPeriod } from './plannedArrear';
 
 export async function applyArrearToPayroll(salaryArrearId: number, payrollRunId: number) {
-  const arrear = await prisma.salaryArrear.findUniqueOrThrow({ where: { id: salaryArrearId } });
+  const arrear = await prisma.salaryArrear.findUniqueOrThrow({
+    where: { id: salaryArrearId },
+    include: { salaryRevisionRequest: { select: { plannedArrearYear: true, plannedArrearMonth: true } } },
+  });
 
   if (arrear.status === 'APPLIED') {
     throw new Error('This arrear has already been applied to payroll.');
+  }
+
+  // Paid in the month management planned, unless the plan is changed first.
+  const planned = plannedPeriod(arrear.salaryRevisionRequest);
+  if (planned) {
+    const run = await prisma.payrollRun.findUnique({ where: { id: payrollRunId }, select: { year: true, month: true } });
+    if (run && (run.year !== planned.year || run.month !== planned.month)) {
+      throw new Error(`This arrear is planned for ${periodLabel(planned)} — change the planned month to pay it in ${periodLabel(run)}.`);
+    }
   }
 
   const guardErr = await checkPayrollRunEditable(payrollRunId);

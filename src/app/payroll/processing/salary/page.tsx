@@ -284,6 +284,20 @@ export default function PayrollSalaryPage() {
     fetchRun();
   }, [fetchRun]);
 
+  // Arrears planned for this month (or an earlier one) that nobody applied yet.
+  const [plannedArrears, setPlannedArrears] = useState<{ count: number; total: number }>({ count: 0, total: 0 });
+  useEffect(() => {
+    let stale = false;
+    fetch(`/api/payroll/arrears/planned?year=${year}&month=${month}`)
+      .then((r) => (r.ok ? r.json() : { count: 0, total: 0 }))
+      .then((json) => { if (!stale) setPlannedArrears(json); })
+      .catch(() => {});
+    return () => { stale = true; };
+  }, [year, month, run]);
+  const plannedArrearsNote = plannedArrears.count > 0
+    ? ` ${plannedArrears.count} planned arrear(s) of ₹${plannedArrears.total.toLocaleString('en-IN')} are not applied yet and will not be paid in this run.`
+    : '';
+
   const runAction = async (url: string, method: string, body?: Record<string, unknown>) => {
     setBusy(true);
     try {
@@ -698,6 +712,13 @@ export default function PayrollSalaryPage() {
         }
       />
 
+      {run && canEdit && plannedArrears.count > 0 && (
+        <Alert tone="warning">
+          {plannedArrears.count} arrear(s) planned for {monthName(month)} {year} or earlier, ₹{plannedArrears.total.toLocaleString('en-IN')}, are not applied yet.{' '}
+          <Link href="/payroll/processing/arrears" className="font-semibold underline">Open Arrears</Link>
+        </Alert>
+      )}
+
       {/* Pipeline + actions */}
       {run && (
         <SectionCard>
@@ -757,7 +778,7 @@ export default function PayrollSalaryPage() {
                   <span className="mx-1 h-5 w-px" style={{ backgroundColor: 'var(--border-main)' }} aria-hidden />
                   <Button variant="success" size="sm" loading={busy} onClick={() => setConfirm({
                     title: 'Run Auto Payroll',
-                    message: `Calculate every employee in the ${monthName(run.month)} ${run.year} run from attendance and approve it. Employees on hold stay held. Then select the employees to pay — or Process all pending — to send them to Reports as a batch.`,
+                    message: `Calculate every employee in the ${monthName(run.month)} ${run.year} run from attendance and approve it. Employees on hold stay held. Then select the employees to pay — or Process all pending — to send them to Reports as a batch.${run.status === 'DRAFT' || run.status === 'CALCULATED' ? plannedArrearsNote : ''}`,
                     confirmLabel: 'Run Auto Payroll',
                     run: handleAutoPayroll,
                   })}>
@@ -801,7 +822,7 @@ export default function PayrollSalaryPage() {
                   <span className="mx-1 h-5 w-px" style={{ backgroundColor: 'var(--border-main)' }} aria-hidden />
                   <Button variant="success" size="sm" disabled={busy} onClick={() => setConfirm({
                     title: 'Approve Payroll Run',
-                    message: `Approve the ${monthName(run.month)} ${run.year} run? The pay figures are finalised — you can still lock the run afterwards.`,
+                    message: `Approve the ${monthName(run.month)} ${run.year} run? The pay figures are finalised — you can still lock the run afterwards.${plannedArrearsNote}`,
                     confirmLabel: 'Approve',
                     run: () => runAction(`/api/payroll/runs/${run.id}/approve`, 'POST'),
                   })}>
