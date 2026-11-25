@@ -26,7 +26,7 @@ const SCOPE_TYPES: { value: ScopeType; label: string; hint: string }[] = [
   { value: 'SUB_DEPARTMENT', label: 'Sub-Department', hint: 'Employees of the listed sub-departments' },
   { value: 'COST_CENTRE', label: 'Cost Centre', hint: 'Employees booked to the listed cost centres' },
   { value: 'REPORTING_TREE', label: 'Reporting Tree', hint: "The user's own direct reportees, or their whole downward tree" },
-  { value: 'EMPLOYEE_LIST', label: 'Employee List', hint: 'Only the listed employee codes' },
+  { value: 'EMPLOYEE_LIST', label: 'Employee List', hint: 'Only the listed employees' },
 ];
 
 const NEEDS_VALUES = new Set<ScopeType>(['UNIT', 'SITE', 'DEPARTMENT', 'SUB_DEPARTMENT', 'COST_CENTRE', 'EMPLOYEE_LIST']);

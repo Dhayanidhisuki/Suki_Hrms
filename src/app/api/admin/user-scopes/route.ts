@@ -12,6 +12,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { userScopeSchema } from '@/lib/validations/employee-master';
 import { audit } from '@/lib/platform/audit/service';
+import { empId } from '@/lib/employeeId';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'admin.users.view');
@@ -31,10 +32,18 @@ export async function GET(request: NextRequest) {
     : [];
   const userById = new Map(users.map((u) => [u.id, u]));
 
+  const valuesOf = (r: (typeof rows)[number]) => (r.scopeValues ? r.scopeValues.split(',').map((s) => s.trim()).filter(Boolean) : []);
+  // An employee list stores Reference IDs; people are shown by Emp ID.
+  const listed = rows.filter((r) => r.scopeType === 'EMPLOYEE_LIST').flatMap(valuesOf);
+  const people = listed.length
+    ? await prisma.employee.findMany({ where: { companyId: scope.companyId, employeeCode: { in: listed } }, select: { employeeCode: true, oldEmployeeCode: true } })
+    : [];
+  const empIdOf = new Map(people.map((e) => [e.employeeCode, empId(e)]));
+
   return NextResponse.json({
     data: rows.map((r) => ({
       ...r,
-      scopeValues: r.scopeValues ? r.scopeValues.split(',').map((s) => s.trim()).filter(Boolean) : [],
+      scopeValues: r.scopeType === 'EMPLOYEE_LIST' ? valuesOf(r).map((c) => empIdOf.get(c) ?? c) : valuesOf(r),
       user: userById.get(r.userId) ?? null,
     })),
   });
