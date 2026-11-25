@@ -68,6 +68,12 @@ export async function getEmpIdPolicy(companyId: number, db: Db = prisma): Promis
   return { auto: row.empIdAuto && row.empIdPrefix !== null, ...series, saved: row.empIdPrefix !== null, nextEmpId: formatEmpId(series.prefix, series.width, n) };
 }
 
+/** What a series that is not saved yet would give next. */
+export async function previewEmpId(companyId: number, series: { prefix: string; width: number; next: number }): Promise<string> {
+  const s = { ...series, prefix: series.prefix.toUpperCase() };
+  return formatEmpId(s.prefix, s.width, firstFree(s, (await usedEmpIds(companyId, prisma)).used));
+}
+
 /**
  * The next Emp ID, or null when the company types its own. Call inside the
  * transaction that creates the employee, so the number is used only on commit.

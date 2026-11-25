@@ -1,6 +1,7 @@
 /**
  * GET /api/masters/employee-code-policy — the company's Emp ID numbering
  *     (empId) and the Reference ID series kept in the background.
+ *     With ?prefix=&width=&next=, only the Emp ID those would give next.
  * PUT /api/masters/employee-code-policy — { empId: { auto, prefix, width, next } },
  *     or the Reference ID prefix / width / nextSequence (BRD 01 §7).
  */
@@ -10,7 +11,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { employeeCodePolicySchema, empIdPolicySchema } from '@/lib/validations/employee-master';
 import { getOrCreateCodePolicy, peekNextEmployeeCode, updateCodePolicy } from '@/lib/employee/codePolicy';
-import { getEmpIdPolicy, saveEmpIdPolicy } from '@/lib/employee/empIdPolicy';
+import { getEmpIdPolicy, previewEmpId, saveEmpIdPolicy } from '@/lib/employee/empIdPolicy';
 import { audit } from '@/lib/platform/audit/service';
 import { safeErrorMessage } from '@/lib/safeError';
 
@@ -19,6 +20,14 @@ export async function GET(request: NextRequest) {
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+
+  // ?prefix=&width=&next= — what those values would give, for the page while they are edited.
+  const sp = request.nextUrl.searchParams;
+  if (sp.has('next')) {
+    const series = empIdPolicySchema.safeParse({ auto: true, prefix: sp.get('prefix') ?? '', width: Number(sp.get('width')), next: Number(sp.get('next')) });
+    if (!series.success) return NextResponse.json({ error: series.error.issues[0]?.message ?? 'Validation failed' }, { status: 400 });
+    return NextResponse.json({ nextEmpId: await previewEmpId(scope.companyId, series.data) });
+  }
 
   const policy = await getOrCreateCodePolicy(scope.companyId);
   const nextCode = await peekNextEmployeeCode(scope.companyId);

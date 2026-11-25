@@ -30,7 +30,6 @@ interface Policy {
 
 type Form = { auto: boolean; prefix: string; width: number | string; next: number | string };
 
-const format = (prefix: string, width: number, n: number) => `${prefix.toUpperCase()}${String(n).padStart(width, '0')}`;
 const formOf = (p: EmpIdPolicy): Form => ({ auto: p.auto, prefix: p.prefix, width: p.width, next: p.next });
 
 export default function EmployeeIdConfigPage() {
@@ -60,23 +59,37 @@ export default function EmployeeIdConfigPage() {
     void fetchPolicy();
   }, [fetchPolicy]);
 
-  if (!saved) {
-    return <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</p>;
-  }
-
-  const current = saved.empId;
   const prefix = form.prefix.trim().toUpperCase();
   const width = Number(form.width);
   const next = Number(form.next);
   const errors: Record<string, string> = {};
   if (!/^([A-Z0-9 /-]*[A-Z/-])?$/.test(prefix) || prefix.length > 10) errors.prefix = 'Up to 10 letters or digits, not ending in a digit (e.g. E)';
   if (!Number.isInteger(width) || width < 1 || width > 8) errors.width = 'Between 1 and 8';
-  if (!Number.isInteger(next) || next < 1) errors.next = 'A whole number, 1 or more';
+  if (!Number.isInteger(next) || next < 1 || next > 99_999_999) errors.next = 'A whole number, 1 or more';
   const valid = Object.keys(errors).length === 0;
+
+  // The server knows which numbers are in use, so it answers for edited values too.
+  const query = valid ? new URLSearchParams({ prefix, width: String(width), next: String(next) }).toString() : null;
+  const [preview, setPreview] = useState<{ query: string; id: string } | null>(null);
+  useEffect(() => {
+    if (!query || !form.auto) return;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => {
+      fetch(`/api/masters/employee-code-policy?${query}`, { signal: ctl.signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j: { nextEmpId?: string } | null) => { if (j?.nextEmpId) setPreview({ query, id: j.nextEmpId }); })
+        .catch(() => {});
+    }, 250);
+    return () => { clearTimeout(timer); ctl.abort(); };
+  }, [query, form.auto]);
+
+  if (!saved) {
+    return <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</p>;
+  }
+
+  const current = saved.empId;
   const dirty = !current.saved || form.auto !== current.auto || prefix !== current.prefix.toUpperCase() || width !== current.width || next !== current.next;
-  // Saved values: the server has skipped the numbers in use. Edited ones are checked on save.
-  const asSaved = prefix === current.prefix.toUpperCase() && width === current.width && next === current.next;
-  const first = asSaved ? current.nextEmpId : valid ? format(prefix, width, next) : '—';
+  const first = preview && preview.query === query ? preview.id : '…';
 
   const save = async () => {
     setSaving(true);
@@ -134,7 +147,7 @@ export default function EmployeeIdConfigPage() {
         <div className="rounded-xl border p-6" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
           <h2 className="mb-1 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Next employee gets</h2>
           <p className="font-mono text-2xl font-semibold" style={{ color: form.auto && valid ? 'var(--primary)' : 'var(--text-muted)' }}>
-            {form.auto ? first : 'Typed by HR'}
+            {!form.auto ? 'Typed by HR' : valid ? first : '—'}
           </p>
           {form.auto && dirty && valid && (
             <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>
