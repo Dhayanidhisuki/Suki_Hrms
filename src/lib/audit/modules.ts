@@ -39,7 +39,7 @@ export const AUDIT_MODULES: ReadonlyArray<{ key: AuditModuleKey; label: string; 
   { key: 'visitor', label: 'Visitor & Gate', match: /^(Visitor.*|GateNumberRegister|GNR.*|GateLocation)$/ },
   {
     key: 'admin', label: 'Admin & Access',
-    match: /^(User|Role|Permission|RolePermission|UserScope|Company|CompanyModule|MailSettings|WhatsAppConfig|UtilitySettings|DocumentTemplateFile|Announcement)$/,
+    match: /^(User|Role|Permission|RolePermission|RolePageAccess|UserScope|Company|CompanyModule|MailSettings|WhatsAppConfig|UtilitySettings|DocumentTemplateFile|Announcement)$/,
   },
   {
     key: 'approvals', label: 'Approvals & Workflow',
