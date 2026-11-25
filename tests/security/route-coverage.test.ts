@@ -36,6 +36,8 @@ const CHECK = new RegExp([
   'scopedRequest\\(', 'scopedReadRequest\\(', 'scopedDocType\\(', 'scopedReadDocType\\(', 'requirePersonAccess\\(',
   // src/lib/essSelf.ts — getCompanyId + resolveOwnEmployeeId; 403 when there is no linked employee.
   'ownEmployee\\(',
+  // src/lib/manualArrearApproval.ts: only the arrear's current approver (canActOnStage), never whoever added it.
+  'decideManualArrear\\(',
 ].join('|'));
 
 const PUBLIC_PREFIXES = ['/api/auth/login', '/api/auth/logout', '/api/auth/forgot-password', '/api/auth/reset-password',
