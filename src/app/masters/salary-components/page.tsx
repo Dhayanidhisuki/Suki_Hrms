@@ -12,7 +12,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, type Column, type FieldDef, KPICard, KPIGrid, useToast, InlineSelect, type InlineSelectOption } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, type Column, type FieldDef, KPICard, KPIGrid, StatusPillTabs, useToast, InlineSelect, type InlineSelectOption } from '@/components/ui';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 
@@ -206,6 +206,8 @@ export default function SalaryComponentsPage() {
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [codeSortDir, setCodeSortDir] = useState<'asc' | 'desc'>('asc');
+  const [tierFilter, setTierFilter] = useState<'ALL' | GrossTier>('ALL');
+  const [typeFilter, setTypeFilter] = useState<'ALL' | 'earning' | 'deduction' | 'employer_contribution'>('ALL');
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -507,10 +509,45 @@ export default function SalaryComponentsPage() {
       </KPIGrid>
 
       <DataTable
+        variant="card"
+        clientPaging
         columns={columns}
-        data={[...records].sort((a, b) => (codeSortDir === 'asc' ? a.code.localeCompare(b.code) : b.code.localeCompare(a.code)))}
+        data={[...records]
+          .filter((r) => (tierFilter === 'ALL' || r.grossTier === tierFilter) && (typeFilter === 'ALL' || r.type === typeFilter))
+          .sort((a, b) => (codeSortDir === 'asc' ? a.code.localeCompare(b.code) : b.code.localeCompare(a.code)))}
         loading={loading}
-        emptyMessage="No salary components yet."
+        emptyMessage="No salary components match."
+        searchPlaceholder="Search code or name..."
+        statusFilterKey="isActive"
+        filtersLead
+        filters={
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPillTabs
+              idPrefix="tier"
+              value={tierFilter}
+              onChange={setTierFilter}
+              items={[
+                { value: 'ALL', label: 'All', count: records.length },
+                { value: 'FIXED', label: 'Fixed', count: records.filter((r) => r.grossTier === 'FIXED').length },
+                { value: 'ADDITIONAL', label: 'Additional', count: records.filter((r) => r.grossTier === 'ADDITIONAL').length },
+                { value: 'NON_PAYROLL', label: 'Non-Payroll', count: records.filter((r) => r.grossTier === 'NON_PAYROLL').length },
+                { value: 'PAYROLL_HIDDEN', label: 'Payroll-Hidden', count: records.filter((r) => r.grossTier === 'PAYROLL_HIDDEN').length },
+              ]}
+            />
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}
+              aria-label="Filter by type"
+              className="rounded-lg border px-2 py-1.5 text-sm"
+              style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)', background: 'var(--bg-card)' }}
+            >
+              <option value="ALL">All types</option>
+              <option value="earning">Earning</option>
+              <option value="deduction">Deduction</option>
+              <option value="employer_contribution">Employer contribution</option>
+            </select>
+          </div>
+        }
       />
 
       <FormModal
