@@ -8,6 +8,9 @@
  *   - status must be FINALIZED or FROZEN
  *   - status must not already be READY_FOR_PAYROLL
  *
+ * A summary that was not frozen gets its blank past days filled first (LOP, or
+ * weekly off / holiday), as Freeze does.
+ *
  * Body: { remarks?: string }
  */
 
@@ -16,6 +19,12 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { checkDesk } from '@/lib/monthClose/server';
+import { getPayrollMonthLock } from '@/lib/attendanceFreeze';
+import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { fillBlankDays, findBlankDays } from '@/lib/blankDays';
+import { dayBefore } from '@/lib/employedDays';
+import { salaryCycle } from '@/lib/salaryCycle';
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 
 export async function POST(
   request: NextRequest,
@@ -52,6 +61,19 @@ export async function POST(
       { error: 'Summary is already marked READY_FOR_PAYROLL' },
       { status: 409 }
     );
+  }
+
+  if (summary.status === 'FINALIZED') {
+    const { employeeId, year, month } = summary;
+    const payrollLock = await getPayrollMonthLock(scope.companyId, year, month);
+    if (!payrollLock?.all && !payrollLock?.lines.has(employeeId)) {
+      const cycle = salaryCycle(year, month, await cycleRuleForCompany(scope.companyId));
+      const lastOver = dayBefore(new Date());
+      for (const e of await findBlankDays(scope.companyId, cycle, [employeeId], () => lastOver)) {
+        await fillBlankDays(e.employeeId, e.days, userId || null, 'system_freeze');
+      }
+      await refreshMonthlySummary(employeeId, year, month);
+    }
   }
 
   const updated = await prisma.monthlyAttendanceSummary.update({

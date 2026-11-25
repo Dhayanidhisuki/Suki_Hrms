@@ -25,9 +25,9 @@ import { getCompanyId } from '@/lib/companyScope';
 import { checkDesk } from '@/lib/monthClose/server';
 import { checkMonthNotFrozen, getPayrollMonthLock, LOCKED_SUMMARY_STATUSES } from '@/lib/attendanceFreeze';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
-import { buildWeeklyOffResolver, buildHolidayLookup } from '@/lib/weeklyOff';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
-import { cycleDates, salaryCycle } from '@/lib/salaryCycle';
+import { classifyBlankDays, fillBlankDays } from '@/lib/blankDays';
+import { salaryCycle } from '@/lib/salaryCycle';
 import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 
 export async function POST(request: NextRequest) {
@@ -88,8 +88,8 @@ export async function POST(request: NextRequest) {
 
   // Attendance cut-off (2026-11-19): management can finalise the month up to
   // a date (e.g. today, to process salary before month end). Only days up to
-  // it are filled in and counted; later days get no row, so they are neither
-  // LOP nor absent — payable, as payroll counts days in month − absent − LOP.
+  // it are filled in and counted; later days get no row here, so they are neither
+  // LOP nor absent (Freeze fills those that are over by then) — payable, as payroll counts days in month − absent − LOP.
   // Default: today (IST) for the running month, the last day otherwise.
   const istTodayIso = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
   const upToRaw = typeof body?.upTo === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.upTo) ? body.upTo : null;
@@ -105,9 +105,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: `Attendance can be finalised up to today at most (${istTodayIso})` }, { status: 400 });
   }
   const cutoff = new Date(`${upToIso}T00:00:00.000Z`);
-
-  // Declared Holidays and the Yearly Leave Calendar both count.
-  const holidayDates = await buildHolidayLookup(scope.companyId, monthStart, new Date(monthEnd.getTime() - 1));
 
   const employees = await prisma.employee.findMany({
     where: {
@@ -192,45 +189,17 @@ export async function POST(request: NextRequest) {
   }
 
   // Phase 2 — auto-generate attendance rows for missing days via the history
-  // helper so every insert has a proper audit trail. weeklyOff is resolved
-  // once for every employee up front (two queries total) rather than per
-  // employee per day, which is what made this route N+1 before.
-  const weeklyOff = await buildWeeklyOffResolver(scope.companyId, employees.map((e) => e.id));
-  for (const emp of employees) {
-    const existingDates = new Set(emp.dailyAttendances.map((d) => d.date.toISOString().slice(0, 10)));
-    const joinDate = emp.jobInfos[0]?.joinDate ? new Date(emp.jobInfos[0].joinDate) : null;
-    const exitDate = emp.exitInterview?.exitDate ? new Date(emp.exitInterview.exitDate) : null;
-
-    for (const dateStr of cycleDates(cycle)) {
-      if (dateStr > upToIso) break;
-      const date = new Date(`${dateStr}T00:00:00.000Z`);
-
-      // Skip dates before joining or after exit (not employed)
-      if (joinDate && date < joinDate) continue;
-      if (exitDate && date > exitDate) continue;
-
-      // Skip dates that already have attendance records
-      if (existingDates.has(dateStr)) continue;
-
-      // Determine the correct status for the missing day
-      const isWeeklyOff = weeklyOff.isWeeklyOff(emp.id, date);
-      let status: string;
-      if (isWeeklyOff) {
-        status = 'WeeklyOff';
-      } else if (holidayDates.has(dateStr)) {
-        status = 'Holiday';
-      } else {
-        status = 'LOP';
-      }
-
-      await upsertDailyAttendanceWithHistory(
-        prisma,
-        emp.id,
-        date,
-        { status, source: 'SYSTEM_AUTO' },
-        { userId: userId || null, changedBySource: 'system_finalize' }
-      );
-    }
+  // helper so every insert has a proper audit trail. Days before joining or
+  // after exit are skipped (employedDays.ts): no row, and not paid. Declared
+  // Holidays and the Yearly Leave Calendar both count.
+  const blank = await classifyBlankDays(
+    scope.companyId,
+    cycle,
+    employees.map((e) => ({ id: e.id, joinDate: e.jobInfos[0]?.joinDate, exitDate: e.exitInterview?.exitDate, rows: e.dailyAttendances })),
+    () => upToIso,
+  );
+  for (const [employeeId, days] of blank) {
+    await fillBlankDays(employeeId, days, userId || null, 'system_finalize');
   }
 
   // Phase 3 — rollup the counts and set the finalized metadata.

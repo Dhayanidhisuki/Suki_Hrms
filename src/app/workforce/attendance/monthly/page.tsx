@@ -55,6 +55,13 @@ interface DayRecord {
   shiftMasterId?: number | null;
 }
 
+/** What Freeze will do (its preview): past days with no record become LOP. */
+interface FreezePreview {
+  freezing: number;
+  lopDays: number;
+  employees: { employeeId: number; empId: string; name: string; dates: string[] }[];
+}
+
 type PeriodStatus = 'OPEN' | 'FINALIZED' | 'FROZEN' | 'READY_FOR_PAYROLL';
 
 interface EmployeeMonth {
@@ -323,6 +330,7 @@ export default function MonthlyAttendancePage() {
   /** "Attendance up to" in the Finalise dialog — today for the running month, else the last day. */
   const [finaliseUpTo, setFinaliseUpTo] = useState('');
   const [reopenModalOpen, setReopenModalOpen] = useState(false);
+  const [freezePreview, setFreezePreview] = useState<FreezePreview | null>(null);
   const [pushOpen, setPushOpen] = useState(false);
   const router = useRouter();
 
@@ -694,6 +702,24 @@ export default function MonthlyAttendancePage() {
     }
   };
 
+  const openFreeze = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch('/api/workforce/attendance/monthly/freeze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ year, month, preview: true }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Could not check the month');
+      setFreezePreview(json);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not check the month');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const runAction = async (url: string, body: Record<string, unknown>, successMsg: string) => {
     setBusy(true);
     try {
@@ -1024,7 +1050,7 @@ export default function MonthlyAttendancePage() {
               </Button>
             )}
             {monthStatus === 'FINALIZED' && (
-              <Button variant="danger" disabled={busy} onClick={() => runAction('/api/workforce/attendance/monthly/freeze', { year, month }, 'Frozen')}>
+              <Button variant="danger" disabled={busy} onClick={() => void openFreeze()}>
                 Freeze month
               </Button>
             )}
@@ -1586,7 +1612,7 @@ export default function MonthlyAttendancePage() {
               />
             </div>
             <p className="mt-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Present, absent, LOP, leave, weekly off and holiday are counted up to this date. Later days are left empty — not LOP — and are paid as working days.
+              Present, absent, LOP, leave, weekly off and holiday are counted up to this date. Later days are left empty. Those already over when the month is frozen become LOP; days still to come are paid.
             </p>
           </div>
           <div className="flex justify-end gap-2">
@@ -1626,6 +1652,43 @@ export default function MonthlyAttendancePage() {
             )}
             <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Salary Processing opens next.</p>
           </div>
+        }
+      />
+      <ConfirmDialog
+        isOpen={!!freezePreview}
+        title={`Freeze ${monthLabel}`}
+        confirmLabel={busy ? 'Freezing…' : 'Freeze month'}
+        onClose={() => { if (!busy) setFreezePreview(null); }}
+        onConfirm={() => {
+          if (busy) return;
+          void runAction('/api/workforce/attendance/monthly/freeze', { year, month }, 'Frozen').then(() => setFreezePreview(null));
+        }}
+        message={
+          freezePreview && (
+            <div className="space-y-2 text-sm" style={{ color: 'var(--text-primary)' }}>
+              <p>
+                Attendance of <strong>{freezePreview.freezing}</strong> employee{freezePreview.freezing === 1 ? '' : 's'} will be locked.
+              </p>
+              {freezePreview.lopDays > 0 ? (
+                <>
+                  <p style={{ color: 'var(--color-warning)' }}>
+                    <strong>{freezePreview.lopDays}</strong> past working day{freezePreview.lopDays === 1 ? '' : 's'} with no record will become LOP and not be paid:
+                  </p>
+                  <ul className="max-h-48 space-y-1 overflow-y-auto rounded-lg border p-2 text-xs" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                    {freezePreview.employees.map((e) => (
+                      <li key={e.employeeId}>
+                        <span className="font-medium">{e.empId} · {e.name}</span>
+                        <span style={{ color: 'var(--text-secondary)' }}> — {e.dates.length} day{e.dates.length === 1 ? '' : 's'}: {e.dates.map(dayMonth).join(', ')}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <p style={{ color: 'var(--text-secondary)' }}>Every past working day has a record.</p>
+              )}
+              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Days before joining or after exit are not paid.</p>
+            </div>
+          )
         }
       />
       <FormModal

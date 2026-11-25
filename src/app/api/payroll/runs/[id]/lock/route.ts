@@ -19,6 +19,11 @@ import { capturePayslipFacts } from '@/lib/payroll/payslip-facts';
 import { markLapsedLeavePayPaid } from '@/lib/lapsedLeavePay';
 import { safeErrorMessage } from '@/lib/safeError';
 import { notify } from '@/lib/platform/notification/service';
+import { findBlankDays } from '@/lib/blankDays';
+import { dayBefore } from '@/lib/employedDays';
+import { payStage } from '@/lib/payroll/payStage';
+import { salaryCycle } from '@/lib/salaryCycle';
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 
 export async function POST(
   request: NextRequest,
@@ -40,6 +45,9 @@ export async function POST(
   if (run.status !== 'APPROVED') {
     return NextResponse.json({ error: `Cannot lock a run that is ${run.status} — approve it first` }, { status: 409 });
   }
+
+  const blankErr = await blankWorkingDays(scope.companyId, run);
+  if (blankErr) return NextResponse.json({ error: blankErr }, { status: 409 });
 
   // Locking payroll IS the attendance hard lock (client rule 2026-09-07:
   // "attendance must not be editable after payroll is processed"). Freeze
@@ -90,6 +98,34 @@ export async function POST(
   void notifyPayslipsPublished(scope.companyId, runId, run.year, run.month);
 
   return NextResponse.json({ ...updated, attendanceFrozen: frozen.count, lapsedLeavePayPaid: lapsePaid, payslips, payslipError });
+}
+
+/**
+ * Why the run cannot be locked: an employee in it is paid for working days that
+ * were over when their attendance was frozen and have no record. Held and
+ * already credited employees are left out — they cannot be corrected here.
+ */
+async function blankWorkingDays(companyId: number, run: { id: number; year: number; month: number }): Promise<string | null> {
+  const lines = await prisma.payrollLine.findMany({
+    where: { payrollRunId: run.id },
+    select: { employeeId: true, status: true, payStatus: true },
+  });
+  const open = lines.filter((l) => ['PENDING', 'IN_PROGRESS'].includes(payStage(l))).map((l) => l.employeeId);
+  if (open.length === 0) return null;
+
+  const summaries = await prisma.monthlyAttendanceSummary.findMany({
+    where: { year: run.year, month: run.month, employee: { companyId } },
+    select: { employeeId: true, frozenAt: true, readyForPayrollAt: true },
+  });
+  const frozenAt = new Map(summaries.map((s) => [s.employeeId, s.frozenAt ?? s.readyForPayrollAt]));
+  const now = new Date();
+  const cycle = salaryCycle(run.year, run.month, await cycleRuleForCompany(companyId));
+  const blank = (await findBlankDays(companyId, cycle, open, (id) => dayBefore(frozenAt.get(id) ?? now))).filter((e) => e.lop > 0);
+  if (blank.length === 0) return null;
+
+  const named = blank.slice(0, 5).map((e) => `${e.empId} ${e.name} (${e.lop})`).join(', ');
+  const more = blank.length > 5 ? ` and ${blank.length - 5} more` : '';
+  return `Cannot lock: ${blank.length} employee(s) have working days with no attendance — ${named}${more}. Put them on hold, reopen the month in Monthly Attendance, then finalise, freeze and push again.`;
 }
 
 async function notifyPayslipsPublished(companyId: number, runId: number, year: number, month: number) {

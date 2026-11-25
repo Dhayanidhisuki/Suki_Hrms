@@ -46,9 +46,10 @@
  */
 
 import { prisma } from './prisma';
-import { cycleMonthOf, cyclesBetween, salaryCycle } from './salaryCycle';
+import { cycleDates, cycleMonthOf, cyclesBetween, salaryCycle } from './salaryCycle';
 import { cycleRuleForEmployee } from './salaryCycleDb';
 import { checkMonthNotFrozen, getAttendanceLock } from './attendanceFreeze';
+import { employmentSpan, unpaidOutsideDays } from './employedDays';
 import { upsertDailyAttendanceWithHistory, isProtectedFromDeviceOverwrite, recordLeaveConflict } from './attendanceHistory';
 import { notifyLeaveConflict, type LeaveConflictNotice } from './ess/notifyRequest';
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from './weeklyOff';
@@ -765,7 +766,17 @@ export async function refreshMonthlySummary(employeeId: number, year: number, mo
   const totalAbsentDays = absentDays + halfDays * 0.5;
   // Add permission excess LOP days to the total LOP count.
   const totalLopDays = lopDays + permissionLopDays;
-  const payableDays = Math.max(0, cycle.days - totalAbsentDays - totalLopDays);
+  // Days before joining or after exit are not paid, weekly offs and holidays included.
+  const employment = await prisma.employee.findUnique({
+    where: { id: employeeId },
+    select: {
+      jobInfos: { where: { effectiveTo: null }, take: 1, select: { joinDate: true } },
+      exitInterview: { select: { exitDate: true } },
+    },
+  });
+  const span = employmentSpan({ joinDate: employment?.jobInfos[0]?.joinDate, exitDate: employment?.exitInterview?.exitDate }, days);
+  const outsideDays = unpaidOutsideDays(cycleDates(cycle), span, days);
+  const payableDays = Math.max(0, cycle.days - outsideDays - totalAbsentDays - totalLopDays);
 
   const counts = {
     totalWorkingDays: cycle.divisor,

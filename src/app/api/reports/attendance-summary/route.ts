@@ -187,7 +187,8 @@ export async function GET(request: NextRequest) {
 
   const payableToDateOf = (s: (typeof summaries)[number]) => {
     const notPayable = Number(s.absentDays) + Number(s.lopDays);
-    return Math.max(0, daysElapsed - notPayable);
+    // Never above the month's payable days, which leave out days before joining / after exit.
+    return Math.max(0, Math.min(Number(s.payableDays), daysElapsed - notPayable));
   };
 
   // ?late=afterGrace: late-in after the shift grace, summed from the days (the
