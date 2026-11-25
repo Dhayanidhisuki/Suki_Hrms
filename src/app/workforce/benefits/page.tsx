@@ -8,7 +8,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import PetrolClaimsQueue from '@/components/benefits/PetrolClaimsQueue';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
-import { empId, EMP_ID_LABEL, REFERENCE_ID_LABEL } from '@/lib/employeeId';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface BenefitEmployee {
   id: number;
@@ -375,7 +375,6 @@ export default function BenefitsOverviewPage() {
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
                     <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
-                    <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>{REFERENCE_ID_LABEL}</th>
                     <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Name</th>
                   </tr>
                 </thead>
@@ -383,7 +382,6 @@ export default function BenefitsOverviewPage() {
                   {selectedBenefit.employees.map((e, i) => (
                     <tr key={e.id} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
                       <td className="px-2 py-1.5" style={{ color: 'var(--text-primary)' }}>{e.oldEmployeeCode ?? '—'}</td>
-                      <td className="px-2 py-1.5" style={{ color: 'var(--text-secondary)' }}>{e.employeeCode}</td>
                       <td className="px-2 py-1.5" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
                     </tr>
                   ))}

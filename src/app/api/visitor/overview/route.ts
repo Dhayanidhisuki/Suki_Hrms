@@ -14,6 +14,7 @@ import { prisma } from '@/lib/prisma';
 import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { getCompanyId } from '@/lib/companyScope';
 import { gateNameMap } from '@/lib/visitor-gate';
+import { empId } from '@/lib/employeeId';
 
 type Period = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'all';
 
@@ -107,7 +108,7 @@ export async function GET(request: NextRequest) {
     purpose: p.purposeValue,
     noOfPersons: p.noOfPersons,
     host: `${p.personToMeet.firstName} ${p.personToMeet.lastName}`.trim(),
-    hostCode: p.personToMeet.oldEmployeeCode ?? p.personToMeet.employeeCode,
+    hostCode: empId(p.personToMeet),
     gateId: p.gateId,
     gateName: p.gateId ? gateNames.get(p.gateId) ?? null : null,
     visitDate: p.visitDate,

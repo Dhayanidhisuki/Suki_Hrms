@@ -10,7 +10,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
-import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
     const incDiff = curInc - prevInc;
     return {
       id: l.employeeId ?? i,
-      employeeCode: l.employee.oldEmployeeCode ?? l.employee.employeeCode,
+      employeeCode: empId(l.employee),
       employeeName: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
       department: l.employee.jobInfos[0]?.department?.name ?? null,
       designation: l.employee.jobInfos[0]?.designation?.name ?? null,
@@ -92,7 +92,7 @@ export async function GET(request: NextRequest) {
     .filter((l) => !curIds.has(l.employeeId))
     .map((l, i) => ({
       id: l.employeeId ?? i,
-      employeeCode: l.employee.oldEmployeeCode ?? l.employee.employeeCode,
+      employeeCode: empId(l.employee),
       employeeName: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
       department: l.employee.jobInfos[0]?.department?.name ?? null,
       designation: l.employee.jobInfos[0]?.designation?.name ?? null,

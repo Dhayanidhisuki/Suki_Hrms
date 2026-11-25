@@ -111,7 +111,7 @@ function BulkAdhocContent() {
 
   const templateWorkbook = () => {
     const wb = XLSX.utils.book_new();
-    const sheet = XLSX.utils.aoa_to_sheet([TEMPLATE_COLUMNS, ['EMP001', 'DOUBLE_MACHINE', '500']]);
+    const sheet = XLSX.utils.aoa_to_sheet([TEMPLATE_COLUMNS, ['E001', 'DOUBLE_MACHINE', '500']]);
     sheet['!cols'] = TEMPLATE_COLUMNS.map(() => ({ wch: 22 }));
     XLSX.utils.book_append_sheet(wb, sheet, 'Ad-hoc Lines');
 

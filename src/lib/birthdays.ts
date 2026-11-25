@@ -9,6 +9,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
+import { empId } from '@/lib/employeeId';
 
 export interface BirthdayPerson {
   id: number;
@@ -43,7 +44,7 @@ export async function birthdaysOn(companyId: number, iso: string): Promise<Birth
   const rows = await prisma.employee.findMany({
     where: { companyId, deletedAt: null, isActive: true, personalDetails: { is: { dateOfBirth: { not: null } } } },
     select: {
-      id: true, employeeCode: true, firstName: true, lastName: true, officeEmail: true, profilePhotoPath: true,
+      id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true, officeEmail: true, profilePhotoPath: true,
       personalDetails: { select: { dateOfBirth: true } },
       jobInfos: {
         where: { effectiveTo: null },
@@ -57,7 +58,7 @@ export async function birthdaysOn(companyId: number, iso: string): Promise<Birth
     .filter((e) => e.personalDetails?.dateOfBirth && isBirthdayOn(new Date(e.personalDetails.dateOfBirth), iso))
     .map((e) => ({
       id: e.id,
-      code: e.employeeCode,
+      code: empId(e),
       name: [e.firstName, e.lastName].filter(Boolean).join(' ').trim(),
       firstName: e.firstName,
       designation: e.jobInfos[0]?.designation?.name ?? null,

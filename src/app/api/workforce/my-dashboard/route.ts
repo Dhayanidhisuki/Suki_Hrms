@@ -18,6 +18,7 @@ import { effectivePermissionHours } from '@/lib/permissionUsage';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId, listAllReports } from '@/lib/reportingManager';
 import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
+import { empId } from '@/lib/employeeId';
 
 const TWO_STAGE_PENDING = ['pending_manager', 'pending_hr'];
 
@@ -73,7 +74,7 @@ export async function GET(request: NextRequest) {
       // requests route to. Name only — no contact details, since this is a
       // read-only label, not a directory entry.
       reportingManager: {
-        select: { firstName: true, middleName: true, lastName: true, employeeCode: true },
+        select: { firstName: true, middleName: true, lastName: true, employeeCode: true, oldEmployeeCode: true },
       },
       personalDetails: { select: { personalEmail: true } },
       contactDetails: { select: { presentMobile: true, permanentMobile: true } },
@@ -310,7 +311,7 @@ export async function GET(request: NextRequest) {
               .filter(Boolean)
               .join(' ')
           : null,
-        reportingManagerCode: employee.reportingManager?.employeeCode ?? null,
+        reportingManagerCode: employee.reportingManager ? empId(employee.reportingManager) : null,
       },
       today: today ? { ...today, lateMinutes: lateShown(own(today)) } : today,
       month: {

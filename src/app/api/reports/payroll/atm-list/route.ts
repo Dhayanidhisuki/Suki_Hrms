@@ -9,7 +9,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { arrangeTable, screenTablesFrom } from '@/lib/reportExportOrder';
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
       const bank = l.employee.bankDetail;
       return {
         id: l.employeeId ?? i,
-        employeeCode: l.employee.oldEmployeeCode ?? l.employee.employeeCode,
+        employeeCode: empId(l.employee),
         employeeName: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
         accountNumber: bank?.accountNumber ?? null,
         ifscCode: bank?.ifscCode ?? null,

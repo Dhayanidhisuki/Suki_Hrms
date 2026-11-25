@@ -11,6 +11,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { arrangeSheet, screenTablesFrom } from '@/lib/reportExportOrder';
+import { empId } from '@/lib/employeeId';
 
 const PAYABLE = ['OK', 'PROCESSED', 'PAID'];
 
@@ -44,7 +45,7 @@ export async function GET(request: NextRequest) {
     g.count += 1;
     g.gross += Number(l.grossEarnings);
     g.employees.push({
-      code: l.employee.oldEmployeeCode ?? l.employee.employeeCode,
+      code: empId(l.employee),
       name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
       gross: Number(l.grossEarnings),
     });

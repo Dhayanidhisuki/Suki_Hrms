@@ -38,11 +38,11 @@ export function fmtText(v: unknown): string {
   return s || DASH;
 }
 
-/** "Kumar R (E012)" — name plus the Emp ID (falling back to the Reference ID). */
+/** "Kumar R (E012)" — name plus the Emp ID. */
 export function fmtPerson(p: { firstName?: string | null; lastName?: string | null; employeeCode?: string | null; oldEmployeeCode?: string | null } | null | undefined): string {
   if (!p) return DASH;
   const name = [p.firstName, p.lastName].filter(Boolean).join(' ').trim();
-  const code = p.oldEmployeeCode?.trim() || p.employeeCode?.trim() || '';
+  const code = p.oldEmployeeCode === undefined ? p.employeeCode?.trim() || '' : p.oldEmployeeCode?.trim() || '';
   if (!name && !code) return DASH;
   return code ? `${name} (${code})`.trim() : name;
 }

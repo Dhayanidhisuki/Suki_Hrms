@@ -31,6 +31,7 @@ import {
   type LeaveApprovalTarget,
   type BulkLeaveResult,
 } from '@/lib/leave/finalizeApproval';
+import { empId } from '@/lib/employeeId';
 
 const bodySchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, 'At least one ID required'),
@@ -54,7 +55,7 @@ export async function POST(request: NextRequest) {
     where: { id: { in: ids }, employee: { companyId: scope.companyId, deletedAt: null } },
     include: {
       leaveMaster: { select: { code: true, isPaid: true, countSandwichedNonWorking: true } },
-      employee: { select: { employeeCode: true } },
+      employee: { select: { employeeCode: true, oldEmployeeCode: true } },
     },
   });
   if (records.length === 0) {
@@ -78,7 +79,7 @@ export async function POST(request: NextRequest) {
   // the same employee must be evaluated in order or both could pass a check
   // the pair then overdraws.
   for (const record of records) {
-    const base = { id: record.id, employeeCode: record.employee.employeeCode };
+    const base = { id: record.id, employeeCode: empId(record.employee) };
     try {
       // Security audit 2026-11-07 (A4): no self-approval.
       if (await isCallersOwnEmployee(request, record.employeeId)) {

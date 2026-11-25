@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { empId } from '@/lib/employeeId';
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -72,7 +73,7 @@ export async function GET(request: NextRequest) {
         tot.net += Number(m.netArrear);
         lines.push([
           sl,
-          `"${a.employee.oldEmployeeCode ?? a.employee.employeeCode}"`,
+          `"${empId(a.employee)}"`,
           `"${`${a.employee.firstName} ${a.employee.lastName}`.trim()}"`,
           `"${a.employee.jobInfos[0]?.designation?.name ?? ''}"`,
           `"${MONTH_SHORT[m.month - 1]}/${m.year}"`,

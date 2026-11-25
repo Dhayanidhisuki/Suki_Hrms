@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { getCompanyId } from '@/lib/companyScope';
+import { empId } from '@/lib/employeeId';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkVisitorPermission(request, 'view');
@@ -42,7 +43,7 @@ export async function GET(request: NextRequest) {
     data: rows.map((e) => ({
       id: e.id,
       name: `${e.firstName} ${e.lastName}`.trim(),
-      code: e.oldEmployeeCode ?? e.employeeCode,
+      code: empId(e),
       department: e.jobInfos[0]?.department?.name ?? null,
     })),
   });

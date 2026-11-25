@@ -66,7 +66,7 @@ function JoiningInner({ selectedCandidate }: { selectedCandidate: string }) {
     let live = true;
     fetch('/api/masters/employee-code-policy')
       .then((r) => (r.ok ? r.json() : null))
-      .then((j: { nextCode?: string } | null) => { if (live) setNextCode(j?.nextCode ?? null); })
+      .then((j: { empId?: { auto: boolean; nextEmpId: string } } | null) => { if (live) setNextCode(j?.empId?.auto ? j.empId.nextEmpId : null); })
       .catch(() => { if (live) setNextCode(null); });
     return () => { live = false; };
   }, [pushOpen]);
@@ -351,11 +351,11 @@ function JoiningInner({ selectedCandidate }: { selectedCandidate: string }) {
             </div>
             <div className="space-y-4 p-5">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                This creates the employee record from this candidate. The employee code continues Employee Master&apos;s series — the next number after the last code{nextCode ? <> (<strong style={{ color: 'var(--text-primary)' }}>{nextCode}</strong>)</> : ''} — unless you enter one. The new employee is mailed their Employee ID and the HRMS link.
+                This creates the employee record from this candidate. {nextCode ? <>The Emp ID is the next one (<strong style={{ color: 'var(--text-primary)' }}>{nextCode}</strong>) unless you enter another.</> : 'Enter the Emp ID, or leave it blank to add it later.'} The new employee is mailed their Employee ID and the HRMS link.
               </p>
               <div>
-                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Employee code (leave blank for auto)</label>
-                <input className={inputClass} style={inputStyle} value={employeeCode} onChange={(e) => setEmployeeCode(e.target.value)} placeholder={nextCode ?? 'Auto-generated'} />
+                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Emp ID{nextCode ? ' (leave blank for the next one)' : ''}</label>
+                <input className={inputClass} style={inputStyle} value={employeeCode} onChange={(e) => setEmployeeCode(e.target.value)} placeholder={nextCode ?? ''} />
               </div>
             </div>
             <div className="flex justify-end gap-2 px-5 py-4 border-t" style={{ borderColor: 'var(--border-main)' }}>

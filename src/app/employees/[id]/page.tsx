@@ -29,7 +29,7 @@ import { SectionCard, DetailGrid, EditButton, SectionIcon } from '@/components/e
 import EmployeeAttendanceSites from '@/components/employees/EmployeeAttendanceSites';
 import KycRevealPanel from '@/components/employees/KycRevealPanel';
 import { formatDate } from '@/lib/format-date';
-import { EMP_ID_LABEL, REFERENCE_ID_LABEL, empId } from '@/lib/employeeId';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 import {
   buildBasicFields,
   buildPersonalFields,
@@ -2553,7 +2553,6 @@ export default function EmployeeProfilePage() {
               <span
                 className="rounded-md px-2 py-0.5 text-xs font-medium"
                 style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
-                title={`${REFERENCE_ID_LABEL} ${header.employeeCode}`}
               >
                 {EMP_ID_LABEL} {empId(header) || '—'}
               </span>

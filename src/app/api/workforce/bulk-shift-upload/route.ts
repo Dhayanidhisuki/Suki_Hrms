@@ -1,7 +1,7 @@
 /**
  * POST /api/workforce/bulk-shift-upload
  *   — upload a CSV/Excel file with bulk shift assignments.
- *   Expected columns: employeeCode, date (YYYY-MM-DD), shiftCode
+ *   Expected columns: Emp ID, date (YYYY-MM-DD), shiftCode
  *   Creates ShiftAssignmentOverride records for each row.
  *
  * Body: FormData with "file" field (CSV or XLSX)
@@ -16,7 +16,8 @@ import { getAttendanceLock } from '@/lib/attendanceFreeze';
 import { safeErrorMessage } from '@/lib/safeError';
 
 interface BulkRow {
-  employeeCode: string;
+  'Emp ID'?: string;
+  employeeCode?: string;
   date: string | number | Date;
   shiftCode: string;
 }
@@ -54,7 +55,7 @@ export async function POST(request: NextRequest) {
   const formData = await request.formData();
   const file = formData.get('file');
   if (!file || !(file instanceof File)) {
-    return NextResponse.json({ error: 'No file uploaded. Send a CSV or XLSX file with columns: employeeCode, date, shiftCode' }, { status: 400 });
+    return NextResponse.json({ error: 'No file uploaded. Send a CSV or XLSX file with columns: Emp ID, date, shiftCode' }, { status: 400 });
   }
 
   const buffer = await file.arrayBuffer();
@@ -77,9 +78,11 @@ export async function POST(request: NextRequest) {
   // Preload all employees for this company
   const employees = await prisma.employee.findMany({
     where: { companyId: scope.companyId, isActive: true },
-    select: { id: true, employeeCode: true },
+    select: { id: true, employeeCode: true, oldEmployeeCode: true },
   });
+  // By Emp ID; files made before 25 Nov 2026 carry the Reference ID in an employeeCode column.
   const empMap = new Map(employees.map((e) => [e.employeeCode.toUpperCase(), e.id]));
+  for (const e of employees) if (e.oldEmployeeCode?.trim()) empMap.set(e.oldEmployeeCode.trim().toUpperCase(), e.id);
 
   const results: { row: number; employeeCode: string; date: string; shiftCode: string; status: 'ok' | 'error'; message?: string }[] = [];
   let created = 0;
@@ -89,7 +92,7 @@ export async function POST(request: NextRequest) {
     const row = rows[i];
     const rowNum = i + 2; // Excel row (1-based + header)
 
-    const employeeCode = String(row.employeeCode ?? '').trim();
+    const employeeCode = String(row['Emp ID'] ?? row.employeeCode ?? '').trim();
     const rawDate = row.date;
     const shiftCode = String(row.shiftCode ?? '').trim();
 

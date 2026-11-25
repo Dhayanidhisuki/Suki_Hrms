@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
+import { empId } from '@/lib/employeeId';
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -74,7 +75,7 @@ export async function GET(request: NextRequest) {
     const first = empDays.values().next().value;
     return {
       id: e.id,
-      employeeCode: e.oldEmployeeCode ?? e.employeeCode,
+      employeeCode: empId(e),
       employeeName: `${e.firstName} ${e.lastName}`.trim(),
       department: e.jobInfos[0]?.department?.name ?? null,
       designation: e.jobInfos[0]?.designation?.name ?? null,

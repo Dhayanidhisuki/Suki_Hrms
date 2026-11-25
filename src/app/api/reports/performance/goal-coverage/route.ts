@@ -18,7 +18,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { employeeCodeSearch } from '@/lib/employeeId';
+import { employeeCodeSearch, empId } from '@/lib/employeeId';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveActor } from '@/lib/performance/access';
 import { safeErrorMessage } from '@/lib/safeError';
@@ -163,7 +163,7 @@ export async function GET(request: NextRequest) {
 
       return {
         employeeId: e.id,
-        employeeCode: e.oldEmployeeCode ?? e.employeeCode,
+        employeeCode: empId(e),
         employeeName: `${e.firstName} ${e.lastName}`.trim(),
         designation: job?.designation?.name ?? null,
         department: job?.department?.name ?? null,

@@ -12,6 +12,7 @@
 
 import { NextResponse } from 'next/server';
 import { prisma } from './prisma';
+import { empId } from './employeeId';
 import { loadChain } from './approvalChainEngine';
 import { APPROVAL_FLOWS, approvalPageFor, essPagesFor, hrPermissionFor } from './approvalFlows';
 
@@ -154,11 +155,11 @@ export async function pendingItems(companyId: number, code: string, limit = 200)
   const candidateIds = [...new Set(raw.map((r) => r.candidateId).filter((x): x is number => typeof x === 'number'))];
   const [employees, candidates] = await Promise.all([
     employeeIds.length
-      ? prisma.employee.findMany({ where: { id: { in: employeeIds } }, select: { id: true, employeeCode: true, firstName: true, lastName: true } })
+      ? prisma.employee.findMany({ where: { id: { in: employeeIds } }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } })
       : [],
     candidateIds.length ? prisma.candidate.findMany({ where: { id: { in: candidateIds } }, select: { id: true, firstName: true, lastName: true } }) : [],
   ]);
-  const empName = new Map(employees.map((e) => [e.id, `${e.employeeCode} — ${e.firstName} ${e.lastName ?? ''}`.trim()]));
+  const empName = new Map(employees.map((e) => [e.id, `${empId(e)} — ${e.firstName} ${e.lastName ?? ''}`.trim()]));
   const candName = new Map(candidates.map((c) => [c.id, `${c.firstName} ${c.lastName}`.trim()]));
 
   return raw.slice(0, limit).map((r) => {

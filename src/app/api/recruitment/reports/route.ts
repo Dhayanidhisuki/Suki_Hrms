@@ -182,7 +182,7 @@ async function interviewerPerformanceReport(own: Own) {
     include: {
       schedule: {
         include: {
-          interviewer: { select: { firstName: true, lastName: true, employeeCode: true } },
+          interviewer: { select: { firstName: true, lastName: true, employeeCode: true, oldEmployeeCode: true } },
           candidate: { select: { firstName: true, lastName: true, applicationNo: true } },
         },
       },

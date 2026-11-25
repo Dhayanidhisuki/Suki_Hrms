@@ -24,9 +24,9 @@ describe('ESS read-only tab formatters', () => {
     expect(fmtText(6)).toBe('6');
   });
 
-  it('shows a person with the Emp ID, falling back to the Reference ID', () => {
+  it('shows a person with the Emp ID, never the Reference ID', () => {
     expect(fmtPerson({ firstName: 'Asha', lastName: 'K', employeeCode: 'EMP001', oldEmployeeCode: 'E12' })).toBe('Asha K (E12)');
-    expect(fmtPerson({ firstName: 'Asha', lastName: 'K', employeeCode: 'EMP001', oldEmployeeCode: null })).toBe('Asha K (EMP001)');
+    expect(fmtPerson({ firstName: 'Asha', lastName: 'K', employeeCode: 'EMP001', oldEmployeeCode: null })).toBe('Asha K');
     expect(fmtPerson(null)).toBe(DASH);
   });
 

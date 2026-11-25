@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
+import { empId } from '@/lib/employeeId';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'employee.view');
@@ -56,7 +57,7 @@ export async function GET(request: NextRequest) {
     employee: {
       id: employee.id,
       name: `${employee.firstName} ${employee.lastName}`.trim(),
-      employeeCode: employee.oldEmployeeCode ?? employee.employeeCode,
+      employeeCode: empId(employee),
       department: employee.jobInfos[0]?.department?.name ?? null,
       designation: employee.jobInfos[0]?.designation?.name ?? null,
       joinDate: employee.jobInfos[0]?.joinDate?.toISOString().slice(0, 10) ?? null,

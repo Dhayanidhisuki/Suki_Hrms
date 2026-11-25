@@ -6,6 +6,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { empIdTakenMessage } from '@/lib/employee/empIdPolicy';
 import { checkEmployeePermission } from '@/lib/rbac-employee';
 import { basicDetailsSchema } from '@/lib/validations/employee';
 import { logActivity } from '@/lib/activity-log';
@@ -144,11 +145,18 @@ export async function PUT(
     }
   }
 
-  const codeConflict = await prisma.employee.findFirst({
-    where: { companyId: data.companyId, employeeCode: data.employeeCode, NOT: { id: employeeId } },
-  });
-  if (codeConflict) {
-    return NextResponse.json({ error: 'Employee code already exists in this company' }, { status: 409 });
+  if (data.employeeCode) {
+    const codeConflict = await prisma.employee.findFirst({
+      where: { companyId: data.companyId, employeeCode: data.employeeCode, NOT: { id: employeeId } },
+    });
+    if (codeConflict) {
+      return NextResponse.json({ error: 'Employee code already exists in this company' }, { status: 409 });
+    }
+  }
+  const currentEmpId = (await prisma.employee.findUnique({ where: { id: employeeId }, select: { oldEmployeeCode: true } }))?.oldEmployeeCode?.trim() || null;
+  if (data.oldEmployeeCode && data.oldEmployeeCode.toUpperCase() !== currentEmpId?.toUpperCase()) {
+    const taken = await empIdTakenMessage(data.companyId, data.oldEmployeeCode, employeeId);
+    if (taken) return NextResponse.json({ error: taken }, { status: 409 });
   }
 
   try {

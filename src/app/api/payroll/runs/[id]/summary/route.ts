@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { empId } from '@/lib/employeeId';
 
 export async function GET(
   request: NextRequest,
@@ -178,7 +179,7 @@ export async function GET(
     pendingLines: lines
       .filter((l) => !PAYABLE.has(l.status) && l.status !== 'HOLD')
       .map((l) => ({
-        employeeCode: l.employee.oldEmployeeCode?.trim() || l.employee.employeeCode || '',
+        employeeCode: empId(l.employee),
         name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
         status: l.status,
       })),
@@ -201,7 +202,7 @@ export async function GET(
       ...data,
     })),
     holdReasons: holdLines.map((l) => ({
-      employeeCode: l.employee.oldEmployeeCode?.trim() || l.employee.employeeCode || '',
+      employeeCode: empId(l.employee),
       name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
       holdReason: l.holdReason,
     })),

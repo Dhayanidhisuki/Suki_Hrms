@@ -11,7 +11,7 @@
 import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { loadPaidOtDayKeys } from '@/lib/payroll/paidOtDays';
@@ -107,7 +107,7 @@ export async function GET(request: NextRequest) {
     const otHours = dayCells.reduce((s, c) => s + (c.otHours ?? 0), 0);
     return {
       id: e.id,
-      employeeCode: e.oldEmployeeCode ?? e.employeeCode,
+      employeeCode: empId(e),
       employeeName: `${e.firstName} ${e.lastName}`.trim(),
       department: e.jobInfos[0]?.department?.name ?? null,
       dayCells,

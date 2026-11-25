@@ -16,6 +16,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { confirmEnrollment, rejectEnrollment } from '@/lib/faceEnrollment';
 import { ENROLL_POSES } from '@/lib/faceScoring';
+import { empId } from '@/lib/employeeId';
 
 const poseOrder = (p: string) => { const i = (ENROLL_POSES as readonly string[]).indexOf(p); return i < 0 ? 99 : i; };
 
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const [emp, punches] = await Promise.all([
     prisma.employee.findUnique({
       where: { id: enr.employeeId },
-      select: { id: true, employeeCode: true, firstName: true, lastName: true, faceConsentAt: true, profilePhoto: true, profilePhotoMime: true },
+      select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true, faceConsentAt: true, profilePhoto: true, profilePhotoMime: true },
     }),
     prisma.attendanceSourceDay.findMany({
       where: { employeeId: enr.employeeId, source: 'hrms', inPhoto: { not: null } },
@@ -61,7 +62,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     samples: [...enr.samples].sort((a, b) => poseOrder(a.pose) - poseOrder(b.pose)),
     employee: emp ? {
       id: emp.id,
-      code: emp.employeeCode,
+      code: empId(emp),
       name: `${emp.firstName} ${emp.lastName ?? ''}`.trim(),
       consented: !!emp.faceConsentAt,
       profilePhoto: emp.profilePhoto ? `data:${emp.profilePhotoMime ?? 'image/jpeg'};base64,${Buffer.from(emp.profilePhoto).toString('base64')}` : null,

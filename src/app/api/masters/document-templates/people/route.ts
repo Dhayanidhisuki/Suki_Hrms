@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requirePersonAccess, scopedRequest } from '@/lib/doc-templates/route-scope';
+import { empId } from '@/lib/employeeId';
 
 export async function GET(request: NextRequest) {
   const s = await scopedRequest(request);
@@ -47,7 +48,7 @@ export async function GET(request: NextRequest) {
     employees: employees.map((e) => ({
       id: e.id,
       name: `${e.firstName} ${e.lastName ?? ''}`.trim(),
-      code: e.oldEmployeeCode?.trim() || e.employeeCode,
+      code: empId(e),
       designation: e.jobInfos[0]?.designation?.name ?? '',
     })),
     candidates: candidates.map((c) => ({

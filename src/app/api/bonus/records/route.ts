@@ -11,6 +11,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { calculateBonusSchema } from '@/lib/validations/bonus';
 import { calculateBonusRecords } from '@/lib/bonusCalculation';
+import { empId } from '@/lib/employeeId';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'payroll.bonus.view');
@@ -98,7 +99,7 @@ export async function GET(request: NextRequest) {
       out.push([
         i + 1,
         r.employee.isActive ? 'ACTIVE' : 'INACTIVE',
-        `"${r.employee.oldEmployeeCode ?? r.employee.employeeCode}"`,
+        `"${empId(r.employee)}"`,
         `"${`${r.employee.firstName} ${r.employee.lastName}`.trim()}"`,
         r.doj ? r.doj.toISOString().slice(0, 10).split('-').reverse().join('/') : '',
         `"${job?.department?.name ?? ''}"`,

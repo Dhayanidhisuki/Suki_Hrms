@@ -13,6 +13,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
 import { istWallClock } from '@/lib/attendancePunch';
+import { empId } from '@/lib/employeeId';
 
 const TYPES = ['summary', 'birthday', 'kyc'] as const;
 type ReportType = (typeof TYPES)[number];
@@ -50,7 +51,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         const r = e.kyc;
         return {
           id: e.id,
-          employeeCode: e.oldEmployeeCode ?? e.employeeCode,
+          employeeCode: empId(e),
           employeeName: `${e.firstName} ${e.lastName}`.trim(),
           employeeStatus: e.status,
           hasPf: !!r?.pfNumber,
@@ -113,7 +114,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         }
         return {
           id: e.id,
-          employeeCode: e.oldEmployeeCode ?? e.employeeCode,
+          employeeCode: empId(e),
           employeeName: `${e.firstName} ${e.lastName}`.trim(),
           department: jobByEmp.get(e.id)?.department?.name ?? null,
           dateOfBirth: dob.toISOString().slice(0, 10),
@@ -131,8 +132,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       const job = jobByEmp.get(e.id);
       return {
         id: e.id,
-        employeeCode: e.oldEmployeeCode ?? e.employeeCode,
-        referenceCode: e.employeeCode,
+        employeeCode: empId(e),
         employeeName: `${e.firstName} ${e.lastName}`.trim(),
         department: job?.department?.name ?? null,
         designation: job?.designation?.name ?? null,

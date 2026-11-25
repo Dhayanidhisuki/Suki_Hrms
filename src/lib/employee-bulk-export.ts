@@ -7,8 +7,7 @@
  * written the way the import parses them: names for masters, YYYY-MM-DD
  * dates, Yes/No booleans, the manager's Device ID for reporting managers.
  *
- * Every sheet also gets two trailing read-only columns — Reference ID and
- * Employee Name — so rows on the repeatable sheets are readable, and an
+ * Every sheet also gets a trailing read-only column, Employee Name — so rows on the repeatable sheets are readable, and an
  * employee without a Device ID is still identifiable. The import keys rows by
  * header name, so these extra columns are ignored on re-upload.
  *
@@ -38,7 +37,7 @@ type Cell = string | number | null | undefined;
 type Row<C extends readonly string[]> = Partial<Record<C[number], Cell>>;
 type Decimalish = { toString(): string } | null | undefined;
 
-const EXTRA_COLUMNS = ['Reference ID', 'Employee Name'] as const;
+const EXTRA_COLUMNS = ['Employee Name'] as const;
 
 // ── value formatters (inverse of the import's str/num/bool/toIsoDate) ───────
 
@@ -174,7 +173,7 @@ class SheetBuilder<C extends readonly string[]> {
   add(e: ExportEmployee, row: Row<C>) {
     const values = this.columns.map((c) => (row as Record<string, Cell>)[c] ?? '');
     values[0] = e.oldEmployeeCode ?? ''; // Device ID (Biometric) is always column 0
-    this.rows.push([...values, e.employeeCode, `${e.firstName} ${e.lastName}`.trim()]);
+    this.rows.push([...values, `${e.firstName} ${e.lastName}`.trim()]);
   }
 
   addTo(wb: ExcelJS.Workbook, name: string) {
@@ -420,7 +419,7 @@ function infoRows(count: number, meta: ExportMeta): Cell[][] {
     ['How to use this file'],
     ['', 'Sheets and column headers match the Bulk Upload template exactly — edit and upload it back on the Bulk Upload Employees page.'],
     ['', `Rows are matched across sheets by "${DEVICE_ID_COL}". Employees without one are exported with it blank.`],
-    ['', 'Reference ID and Employee Name (last two columns of every sheet) are for reading only and are ignored on upload.'],
+    ['', 'Employee Name (last column of every sheet) is for reading only and is ignored on upload.'],
     ['', 'Assets lists only currently allocated assets; Benefits lists only active benefits.'],
     ...(meta.kycFull ? [] : [['', 'Masked PAN / Aadhaar will fail validation on re-upload — clear those two columns before uploading.']]),
   ];

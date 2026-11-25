@@ -1,20 +1,22 @@
 /**
- * The two identifiers every employee carries, and how the UI names them.
+ * The two identifiers every employee carries.
  *
  *  - Emp ID       — Employee.oldEmployeeCode: the company's own code, the same
  *                   value enrolled on the biometric device (E002, E049, …).
  *                   Biometric sync, app-attendance sync and Bulk Upload all
- *                   match on it. This is what people know an employee by.
+ *                   match on it. This is what people know an employee by, and
+ *                   the only one shown. Numbered by Masters > Employee ID
+ *                   (src/lib/employee/empIdPolicy.ts) or typed by HR.
  *  - Reference ID — Employee.employeeCode: the system-generated code
- *                   (EMP001, EMP002, …) from the company's code policy. Always
- *                   present; shown only where a second, internal key helps.
+ *                   (EMP001, EMP002, …). Always present, kept in the database
+ *                   and created in the background; never shown (2026-11-25).
  *
- * Screens and exports label the first "Emp ID" and the second "Reference ID",
- * and searches match either.
+ * Searches still match either.
  */
 
 export const EMP_ID_LABEL = 'Emp ID';
-export const REFERENCE_ID_LABEL = 'Reference ID';
+/** Shown for an employee who has no Emp ID. ASCII: it also reaches file names and response headers. */
+export const NO_EMP_ID = '-';
 
 export interface EmployeeCodes {
   employeeCode?: string | null;
@@ -22,13 +24,14 @@ export interface EmployeeCodes {
 }
 
 /**
- * The Emp ID to display: the biometric code, or the Reference ID for the rare
- * employee who has none yet (e.g. a new joiner not enrolled on a device), so
- * the cell is never blank.
+ * The Emp ID to display, NO_EMP_ID when the employee has none. A row that does
+ * not carry oldEmployeeCode at all (undefined) already has its Emp ID mapped
+ * into employeeCode by the API.
  */
 export function empId(e: EmployeeCodes | null | undefined): string {
   if (!e) return '';
-  return e.oldEmployeeCode?.trim() || e.employeeCode?.trim() || '';
+  if (e.oldEmployeeCode === undefined) return e.employeeCode?.trim() || '';
+  return e.oldEmployeeCode?.trim() || NO_EMP_ID;
 }
 
 /** Prisma `where` fragment matching a search term against either code. */

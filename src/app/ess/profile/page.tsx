@@ -19,7 +19,7 @@ import { STATE_OPTIONS, districtOptions, districtsOf } from '@/lib/indiaRegions'
 import {
   AssetsTab, BenefitsTab, EmergencyExtras, JobEmploymentTab, KraTab, MoreGate, PersonalHrFlags, ProjectsTab, SalaryTab, TrainingTab, useMoreProfile,
 } from '@/components/ess/ProfileReadOnlyTabs';
-import { empId, EMP_ID_LABEL, REFERENCE_ID_LABEL } from '@/lib/employeeId';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface ContactDetails {
   permanentAddressLine1: string;
@@ -442,7 +442,6 @@ export default function EssProfilePage() {
             <SectionCard title="Basic Details">
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                 <Field label={EMP_ID_LABEL} value={empId(profile)} />
-                <Field label={REFERENCE_ID_LABEL} value={profile.employeeCode} />
                 <Field label="Name" value={[profile.firstName, profile.lastName].filter(Boolean).join(' ')} />
                 <Field label="Father's Name" value={profile.fatherName} />
                 <Field label="Status" value={profile.status} />

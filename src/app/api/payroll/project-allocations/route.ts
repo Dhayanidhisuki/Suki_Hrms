@@ -17,6 +17,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { audit } from '@/lib/platform/audit/service';
+import { empId } from '@/lib/employeeId';
 
 const ALLOCATION_CATEGORIES = ['PRODUCTION', 'FAI'] as const;
 
@@ -87,7 +88,7 @@ export async function GET(request: NextRequest) {
     if (Math.abs(totalPct - 100) <= 0.01) allocated += 1;
     return {
       employeeId: e.id,
-      employeeCode: e.oldEmployeeCode ?? e.employeeCode,
+      employeeCode: empId(e),
       name: `${e.firstName} ${e.lastName}`.trim(),
       department: e.jobInfos[0]?.department?.name ?? null,
       totalPct: Math.round(totalPct * 100) / 100,

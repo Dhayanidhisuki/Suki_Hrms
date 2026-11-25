@@ -12,6 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
+import { empId } from '@/lib/employeeId';
 
 type CelebrationType = 'BIRTHDAY' | 'ANNIVERSARY';
 
@@ -47,7 +48,7 @@ export async function GET(request: NextRequest) {
     where: { companyId: scope.companyId, deletedAt: null, isActive: true },
     select: {
       id: true,
-      employeeCode: true,
+      employeeCode: true, oldEmployeeCode: true,
       firstName: true,
       lastName: true,
       personalDetails: { select: { dateOfBirth: true } },
@@ -72,7 +73,7 @@ export async function GET(request: NextRequest) {
     if (dob) {
       const occurrence = nextOccurrence(new Date(dob), now);
       if (occurrence <= horizon) {
-        data.push({ employeeId: e.id, employeeCode: e.employeeCode, name, type: 'BIRTHDAY', date: occurrence.toISOString(), years: null });
+        data.push({ employeeId: e.id, employeeCode: empId(e), name, type: 'BIRTHDAY', date: occurrence.toISOString(), years: null });
       }
     }
 
@@ -84,7 +85,7 @@ export async function GET(request: NextRequest) {
         // A join-date occurrence landing in the join year itself (years===0)
         // isn't an anniversary yet — skip it.
         if (years > 0) {
-          data.push({ employeeId: e.id, employeeCode: e.employeeCode, name, type: 'ANNIVERSARY', date: occurrence.toISOString(), years });
+          data.push({ employeeId: e.id, employeeCode: empId(e), name, type: 'ANNIVERSARY', date: occurrence.toISOString(), years });
         }
       }
     }

@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
 
   const scopeParam = request.nextUrl.searchParams.get('scope') ?? 'mine';
   const include = {
-    employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true, reportingManagerId: true } },
+    employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true, reportingManagerId: true } },
   };
 
   if (scopeParam === 'mine') {

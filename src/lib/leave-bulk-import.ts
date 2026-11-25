@@ -36,7 +36,7 @@ export const LEAVE_COLUMNS = [
 export type LeaveColumn = (typeof LEAVE_COLUMNS)[number];
 
 const EXAMPLE_ROW = [
-  'EMP001', 'CL', '2026-08-03', '2026-08-05', 'No', '', 'Family function', '9840000000', '',
+  'E001', 'CL', '2026-08-03', '2026-08-05', 'No', '', 'Family function', '9840000000', '',
 ];
 
 /** One row as it came off the sheet, before any database lookup. */

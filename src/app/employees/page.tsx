@@ -29,7 +29,7 @@ import {
 } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import EmployeeAvatar from '@/components/employees/EmployeeAvatar';
-import { EMP_ID_LABEL, REFERENCE_ID_LABEL, empId } from '@/lib/employeeId';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import { displayName } from '@/lib/displayName';
@@ -97,7 +97,7 @@ const STATUS_TONE: Record<string, BadgeTone> = {
 /** Sort fields exposed as clickable column headers — must match the API's
  * allowlist in GET /api/employees (department/designation/unit excluded,
  * see that route's comment for why). */
-type SortKey = 'oldEmployeeCode' | 'employeeCode' | 'name' | 'status';
+type SortKey = 'oldEmployeeCode' | 'name' | 'status';
 
 /** A deactivated, terminated or resigned employee cannot be a reporting manager, so they are not shown as one. */
 function activeManager(m: { isActive?: boolean; status?: string } | null): boolean {
@@ -291,8 +291,7 @@ function EmployeeListPageInner() {
   };
 
   const columns: Column<EmployeeListItem>[] = [
-    // Emp ID (the company's biometric code) leads; the system-generated
-    // Reference ID (EMP001, EMP002, …) follows.
+    // Emp ID (the company's own code) leads.
     {
       key: 'oldEmployeeCode',
       label: EMP_ID_LABEL,
@@ -301,7 +300,6 @@ function EmployeeListPageInner() {
       sortable: true,
       render: (row) => empId(row) || '—',
     },
-    { key: 'employeeCode', label: REFERENCE_ID_LABEL, sortable: true },
     {
       key: 'name',
       label: 'Name',

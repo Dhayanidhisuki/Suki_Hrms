@@ -28,7 +28,7 @@ interface TimeOfficeRow {
   employeeId: number;
   employeeCode: string;
   oldEmployeeCode: string | null;
-  /** Display Emp ID (biometric code, falling back to the Reference ID) — derived on load. */
+  /** Display Emp ID  — derived on load. */
   empId?: string;
   name: string;
   totalWorkingDays: number;

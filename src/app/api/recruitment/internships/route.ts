@@ -36,7 +36,7 @@ async function allocateInternId(): Promise<string> {
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true } },
   department: { select: { id: true, name: true } },
-  mentor: { select: { id: true, firstName: true, lastName: true, employeeCode: true } },
+  mentor: { select: { id: true, firstName: true, lastName: true, employeeCode: true, oldEmployeeCode: true } },
   policy: { select: { id: true, policyName: true } },
 } as const;
 

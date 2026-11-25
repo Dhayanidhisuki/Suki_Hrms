@@ -16,6 +16,7 @@ import { prisma } from '@/lib/prisma';
 import { checkEmployeePermission } from '@/lib/rbac-employee';
 import { ctcSchema } from '@/lib/validations/employee';
 import { logActivity } from '@/lib/activity-log';
+import { empId } from '@/lib/employeeId';
 
 const M = (v: unknown) => Number(v ?? 0);
 
@@ -92,7 +93,7 @@ export async function GET(
     'Annexure - I  CTC Break Up',
     `Financial Year - ${fy} to ${fy + 1}`,
     `"Name:","${(employee ? `${employee.firstName} ${employee.lastName}`.trim() : '')}"`,
-    `"Emp ID","${employee?.oldEmployeeCode ?? employee?.employeeCode ?? ''}"`,
+    `"Emp ID","${empId(employee)}"`,
     `"Designation:","${employee?.jobInfos[0]?.designation?.name ?? ''}","","","D.O.J","${employee?.jobInfos[0]?.joinDate ? fmtD(employee.jobInfos[0].joinDate) : ''}"`,
     `"Department:","${employee?.jobInfos[0]?.department?.name ?? ''}"`,
     `Effective From,"${fmtD(ctc.effectiveFrom)}"${ctc.effectiveTo ? `,"","Effective To","${fmtD(ctc.effectiveTo)}"` : ''}`,
@@ -113,7 +114,7 @@ export async function GET(
     `For ${company?.name ?? 'the Company'},`,
   ];
 
-  const code = employee?.employeeCode ?? String(employeeId);
+  const code = employee ? empId(employee) : String(employeeId);
   return new NextResponse(lines.join('\n'), {
     headers: {
       'Content-Type': 'text/csv',

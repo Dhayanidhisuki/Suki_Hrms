@@ -39,7 +39,7 @@ async function employeeNames(ids: number[]) {
     where: { id: { in: [...new Set(ids)] } },
     select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true },
   });
-  const map = new Map(emps.map((e) => [e.id, `${[e.firstName, e.lastName].filter(Boolean).join(' ')} (${e.oldEmployeeCode ?? e.employeeCode})`]));
+  const map = new Map(emps.map((e) => [e.id, `${[e.firstName, e.lastName].filter(Boolean).join(' ')} (${empId(e)})`]));
   return (id: number) => map.get(id) ?? `#${id}`;
 }
 
@@ -170,7 +170,7 @@ export async function GET(request: NextRequest) {
 
     case 'certification': {
       const data = await prisma.trainingCertificate.findMany({ where: { companyId, deletedAt: null }, orderBy: { issueDate: 'desc' } });
-      const emps = await prisma.employee.findMany({ where: { id: { in: data.map((d) => d.employeeId) } }, select: { id: true, employeeCode: true, firstName: true, lastName: true } });
+      const emps = await prisma.employee.findMany({ where: { id: { in: data.map((d) => d.employeeId) } }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } });
       const empMap = new Map(emps.map((e) => [e.id, e]));
       const today = istWallClock(new Date()).toISOString().slice(0, 10);
       columns = ['Certificate #', 'Employee', 'Issued', 'Expires', 'Status'];
@@ -289,7 +289,7 @@ export async function GET(request: NextRequest) {
         where: { companyId, deletedAt: null },
         orderBy: { createdAt: 'desc' },
       });
-      const emps = await prisma.employee.findMany({ where: { id: { in: data.map((d) => d.employeeId) } }, select: { id: true, employeeCode: true, firstName: true, lastName: true } });
+      const emps = await prisma.employee.findMany({ where: { id: { in: data.map((d) => d.employeeId) } }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } });
       const comps = await prisma.competency.findMany({ where: { id: { in: data.map((d) => d.competencyId).filter((x): x is number => x != null) } }, select: { id: true, name: true } });
       const empMap = new Map(emps.map((e) => [e.id, e]));
       const compMap = new Map(comps.map((c) => [c.id, c.name]));
@@ -310,7 +310,7 @@ export async function GET(request: NextRequest) {
         where: { companyId, deletedAt: null },
         include: { trainingSchedule: { select: { id: true, title: true, scheduledDate: true, status: true, trainingProgram: { select: { name: true } } } } },
       });
-      const emps = await prisma.employee.findMany({ where: { id: { in: noms.map((n) => n.employeeId) } }, select: { id: true, employeeCode: true, firstName: true, lastName: true } });
+      const emps = await prisma.employee.findMany({ where: { id: { in: noms.map((n) => n.employeeId) } }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } });
       const empMap = new Map(emps.map((e) => [e.id, e]));
       columns = ['Employee', 'Program', 'Schedule', 'Date', 'Nomination Status', 'Schedule Status'];
       const filtered = noms.filter((n) => {

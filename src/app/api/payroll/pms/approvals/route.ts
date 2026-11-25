@@ -12,6 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { displayName } from '@/lib/displayName';
+import { empId } from '@/lib/employeeId';
 
 // Waiting for the Admin: HR has sent it for approval.
 const PENDING = ['pending_admin'];
@@ -56,7 +57,7 @@ export async function GET(request: NextRequest) {
     month: r.month,
     financialYear: r.financialYear,
     status: r.status,
-    employeeCode: r.employee.oldEmployeeCode?.trim() || r.employee.employeeCode,
+    employeeCode: empId(r.employee),
     employeeName: displayName(r.employee),
     department: r.employee.jobInfos[0]?.department?.name ?? null,
     companyPercent: Number(r.companyPercent),

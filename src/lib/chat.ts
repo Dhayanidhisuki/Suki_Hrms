@@ -16,6 +16,7 @@ import { prisma } from '@/lib/prisma';
 import { hasAnyPermission, hasAnyPermissionInModule } from '@/lib/rbac';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { createInAppRow } from '@/lib/platform/notification/inapp';
+import { empId } from '@/lib/employeeId';
 
 export interface ChatActor {
   userId: number;
@@ -117,7 +118,7 @@ export async function describeUsers(companyId: number, userIds: number[]): Promi
       userId: u.id,
       employeeId: e?.id ?? null,
       name: e ? `${e.firstName} ${e.lastName}`.trim() : (u.email ?? `User ${u.id}`).split('@')[0],
-      code: e ? (e.oldEmployeeCode ?? e.employeeCode) : null,
+      code: e ? (empId(e)) : null,
       department: e?.jobInfos[0]?.department?.name ?? null,
       isHr: u.roleId ? hrByRole.get(u.roleId) ?? false : false,
     });

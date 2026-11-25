@@ -8,6 +8,7 @@ import { PDFDocument } from 'pdf-lib';
 import { stampDeterministicMetadata } from '@/lib/pdf-metadata';
 import { INK, M, PAGE, drawLetterhead, drawSignature, prepareChrome, wrapToWidth } from '@/lib/letter-template';
 import { loadCompanyProfile } from '@/lib/company-profile';
+import { empId } from '@/lib/employeeId';
 
 export interface ConfirmationLetterData {
   companyName: string;
@@ -104,7 +105,7 @@ export async function archiveConfirmationLetter(employeeId: number, actor: impor
   });
 
   // The code people know them by: the old (legacy) code when set, else the system code.
-  const displayCode = employee.oldEmployeeCode?.trim() || employee.employeeCode;
+  const displayCode = empId(employee);
   const profile = await loadCompanyProfile(employee.companyId);
   const pdfBytes = await generateConfirmationLetterPdf({
     companyId: employee.companyId,

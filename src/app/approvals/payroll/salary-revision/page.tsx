@@ -42,7 +42,7 @@ const canDecide = (r: SalaryRevision) => PENDING_STATUSES.includes(r.status);
 // Revision Type and Month (of the effective date) come from the row.
 const revisionOrg = (dir: EmployeeDirectory, r: SalaryRevision) => {
   if (r.employee.id) return dir.byId.get(r.employee.id);
-  const code = r.employee.oldEmployeeCode ?? r.employee.employeeCode;
+  const code = empId(r.employee);
   return code ? dir.byCode.get(code) : undefined;
 };
 const REVISION_FILTERS: FilterDef<SalaryRevision>[] = [

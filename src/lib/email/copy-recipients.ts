@@ -6,6 +6,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
+import { empId } from '@/lib/employeeId';
 
 export const parseIds = (v: string | null | undefined): number[] =>
   [...new Set((v ?? '').split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0))];
@@ -23,7 +24,7 @@ export async function copyEmployees(companyId: number, ids: number[]): Promise<C
   const rows = await prisma.employee.findMany({
     where: { id: { in: ids }, companyId, deletedAt: null },
     select: {
-      id: true, firstName: true, lastName: true, employeeCode: true,
+      id: true, firstName: true, lastName: true, employeeCode: true, oldEmployeeCode: true,
       user: { select: { email: true } },
       jobInfos: { orderBy: { id: 'desc' }, take: 1, select: { officialEmail: true } },
     },
@@ -35,7 +36,7 @@ export async function copyEmployees(companyId: number, ids: number[]): Promise<C
     .map((e) => ({
       id: e.id,
       name: `${e.firstName} ${e.lastName ?? ''}`.trim(),
-      code: e.employeeCode,
+      code: empId(e),
       email: e.jobInfos[0]?.officialEmail?.trim() || e.user?.email?.trim() || null,
     }));
 }

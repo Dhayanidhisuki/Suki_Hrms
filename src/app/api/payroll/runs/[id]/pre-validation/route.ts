@@ -11,6 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { empId } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { validatePayrollLine, determineLineStatus, type ValidationResult } from '@/lib/payrollValidation';
@@ -39,7 +40,7 @@ export async function GET(
   const lines = await prisma.payrollLine.findMany({
     where: { payrollRunId: runId },
     include: {
-      employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+      employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
       components: { include: { salaryComponent: { select: { code: true, type: true } } } },
     },
   });
@@ -87,7 +88,7 @@ export async function GET(
     const results = validatePayrollLine(
       {
         employeeId: line.employeeId,
-        employeeCode: line.employee.employeeCode,
+        employeeCode: empId(line.employee),
         grossEarnings: Number(line.grossEarnings),
         totalDeductions: Number(line.pfEmployee) + Number(line.esiEmployee) + Number(line.professionalTax) + Number(line.tds) + Number(line.otherDeductionsTotal),
         netSalary: Number(line.netSalary),
@@ -127,7 +128,7 @@ export async function GET(
     if (results.length > 0) {
       issues.push({
         employeeId: line.employeeId,
-        employeeCode: line.employee.employeeCode,
+        employeeCode: empId(line.employee),
         name: `${line.employee.firstName} ${line.employee.lastName}`.trim(),
         results,
         status,

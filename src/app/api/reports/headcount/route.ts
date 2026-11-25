@@ -196,7 +196,7 @@ export async function GET(request: NextRequest) {
   const employees = await prisma.employee.findMany({
     where,
     select: {
-      id: true, employeeCode: true, firstName: true, lastName: true,
+      id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
       personalDetails: { select: { gender: true } },
       jobInfos: {
         where: { effectiveTo: null },

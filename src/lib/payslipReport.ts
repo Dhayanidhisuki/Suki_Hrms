@@ -10,6 +10,7 @@ import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 import { prisma } from '@/lib/prisma';
 import { revisionForMonth } from '@/lib/payroll/revisionForMonth';
 import { parseLeaveBalanceFacts, payslipFactsFor, payslipLeaveBalances } from '@/lib/payroll/payslip-facts';
+import { empId } from '@/lib/employeeId';
 
 export interface PayslipLine { name: string; amount: number; code?: string; actual?: number | null }
 
@@ -81,7 +82,7 @@ function fmtDay(d: Date) {
 }
 
 function displayCode(emp: { employeeCode: string; oldEmployeeCode: string | null }) {
-  return emp.oldEmployeeCode?.trim() || emp.employeeCode;
+  return empId(emp);
 }
 
 // List for the Payslip Report table — every active employee for the period,
@@ -227,7 +228,7 @@ export async function getPayslipData(companyId: number, year: number, month: num
   if (!employee) return null;
 
   const jobInfo = employee.jobInfos[0];
-  const displayCode = employee.oldEmployeeCode?.trim() || employee.employeeCode;
+  const displayCode = empId(employee);
 
   // Same construction as the already-trusted PayrollDetailDialog
   // (src/components/payroll/PayrollDetailDialog.tsx — the "Salary Details"

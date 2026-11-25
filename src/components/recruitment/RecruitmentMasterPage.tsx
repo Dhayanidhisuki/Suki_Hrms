@@ -74,7 +74,7 @@ const LOADERS: Record<LookupKey, () => Promise<FieldOption[]>> = {
   employee: async () =>
     rows(await fetchJson('/api/employees?limit=500')).map((r) => ({
       value: Number(r.id),
-      label: `${r.oldEmployeeCode || r.employeeCode || ''} ${r.firstName ?? ''} ${r.lastName ?? ''}`.trim(),
+      label: `${r.oldEmployeeCode || ''} ${r.firstName ?? ''} ${r.lastName ?? ''}`.trim(),
     })),
   // Keyed by statusCode (not id) — SLA Config matches a candidate's current status by code.
   recruitmentStatus: async () =>

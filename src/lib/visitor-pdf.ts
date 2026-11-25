@@ -12,6 +12,7 @@ import { fillDocumentTemplate } from '@/lib/document-template-fill';
 import { pdfSafe, wrapToWidth } from '@/lib/letter-template';
 import { loadFormView } from '@/lib/doc-templates/templates';
 import type { FormSettings } from '@/lib/doc-templates/form-settings';
+import { empId } from '@/lib/employeeId';
 
 type PassWithIncludes = VisitorGatePass & {
   company: Pick<Company, 'name'>;
@@ -52,7 +53,7 @@ async function embedQrPng(doc: PDFDocument, token: string, size: number): Promis
 /** Pass data keyed by document-template field source, plus the QR image. */
 async function passTemplateData(pass: PassWithIncludes) {
   const host = `${pass.personToMeet?.firstName ?? ''} ${pass.personToMeet?.lastName ?? ''}`.trim();
-  const hostCode = pass.personToMeet?.oldEmployeeCode ?? pass.personToMeet?.employeeCode ?? '';
+  const hostCode = empId(pass.personToMeet);
   const qr = await QRCode.toBuffer(pass.qrToken, { width: 360, margin: 1 });
   return {
     values: {
@@ -247,7 +248,7 @@ export async function generateGatePassPdf(pass: PassWithIncludes, opts: { settin
   const field = (label: string, value: string, opts?: { size?: number; bold?: boolean }) => {
     if (v.shows(label)) write(`${v.label(label)}: ${value}`, opts);
   };
-  const hostCode = pass.personToMeet?.oldEmployeeCode?.trim() || pass.personToMeet?.employeeCode || '';
+  const hostCode = empId(pass.personToMeet);
 
   write(pass.company?.name ?? '', { size: 16, bold: true });
   write(v.title('GATE PASS'), { size: 14, bold: true });

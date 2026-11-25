@@ -14,6 +14,7 @@ import { logActivity } from '@/lib/activity-log';
 import { calculateProbationEndDate } from '@/lib/employee-form-fields';
 import { randomUUID } from 'crypto';
 import { allocateEmployeeCode } from '@/lib/employee/codePolicy';
+import { allocateEmpId, empIdTakenMessage } from '@/lib/employee/empIdPolicy';
 import { creationChain, initialiseLifecycle } from '@/lib/employee/lifecycle';
 import { recordReportingChange, resolveNoticePeriod } from '@/lib/employee/resolveJob';
 import { scopeContextFromHeaders, visibleEmployeeWhere } from '@/lib/employee/scope';
@@ -21,6 +22,7 @@ import { audit } from '@/lib/platform/audit/service';
 import { emitPlatformEvent } from '@/lib/platform/events';
 import { safeErrorMessage } from '@/lib/safeError';
 import { shiftJobWhere } from '@/lib/dashboardOrgFilter';
+import { empId } from '@/lib/employeeId';
 
 /**
  * Sort allowlist for the Employees list (UI-redesign scope exception —
@@ -203,9 +205,15 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  if (data.oldEmployeeCode) {
+    const taken = await empIdTakenMessage(data.companyId, data.oldEmployeeCode);
+    if (taken) return NextResponse.json({ error: taken }, { status: 409 });
+  }
+
   try {
     const employee = await prisma.$transaction(async (tx) => {
       const employeeCode = await allocateEmployeeCode(data.companyId, tx);
+      const newEmpId = data.oldEmployeeCode ?? (await allocateEmpId(data.companyId, tx));
       // §19: offer value not carried by the manual form → grade default, else policy.
       const notice = await resolveNoticePeriod(data.companyId, data.gradeId ?? null, null, tx);
       const created = await tx.employee.create({
@@ -217,7 +225,7 @@ export async function POST(request: NextRequest) {
           lastName: data.lastName,
           fatherName: data.fatherName ?? null,
           employeeCode,
-          oldEmployeeCode: data.oldEmployeeCode,
+          oldEmployeeCode: newEmpId,
           officeEmail: data.officeEmail,
           status: data.status,
           personUid: randomUUID(),
@@ -278,7 +286,7 @@ export async function POST(request: NextRequest) {
         activityType: 'created',
         module: 'basic',
         performedByUserId,
-        newValue: { employeeCode: created.employeeCode, firstName: created.firstName, lastName: created.lastName },
+        newValue: { employeeCode: empId(created), firstName: created.firstName, lastName: created.lastName },
       });
 
       // §8.2 rules 1–5 in the creating transaction; §17 dated reporting line.
@@ -306,10 +314,10 @@ export async function POST(request: NextRequest) {
           companyId: data.companyId,
           entityType: 'Employee',
           entityId: created.id,
-          entityRef: created.employeeCode,
+          entityRef: empId(created),
           action: 'CREATE',
           actor,
-          after: { employeeCode: created.employeeCode, firstName: created.firstName, lastName: created.lastName, lifecycleState },
+          after: { employeeCode: empId(created), firstName: created.firstName, lastName: created.lastName, lifecycleState },
         },
         tx
       );
@@ -323,7 +331,7 @@ export async function POST(request: NextRequest) {
       sourceEntityId: employee.id,
       subjectEmpId: employee.id,
       linkPath: `/employees/${employee.id}`,
-      data: { Employee: { code: employee.employeeCode, source: 'MANUAL' } },
+      data: { Employee: { code: empId(employee), source: 'MANUAL' } },
     });
 
     return NextResponse.json(employee, { status: 201 });

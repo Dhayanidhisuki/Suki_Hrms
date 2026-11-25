@@ -6342,6 +6342,12 @@ model EmployeeCodePolicy {
   prefix       String   @default("EMP") @db.NVarChar(5)
   width        Int      @default(3)
   nextSequence Int      @default(1)
+  // Emp ID (Employee.oldEmployeeCode) numbering — lib/employee/empIdPolicy.ts.
+  // empIdPrefix NULL = never set up.
+  empIdAuto    Boolean  @default(false)
+  empIdPrefix  String?  @db.NVarChar(10)
+  empIdWidth   Int      @default(3)
+  empIdNext    Int      @default(1)
   updatedAt    DateTime @updatedAt
 
   @@map("EmployeeCodePolicy")

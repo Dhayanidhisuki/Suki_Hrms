@@ -16,6 +16,7 @@
 
 import { prisma } from '@/lib/prisma';
 import type { PlatformEventContext } from '../contracts';
+import { empId } from '@/lib/employeeId';
 
 export type EmployeeInfo = {
   id: number;
@@ -62,7 +63,7 @@ export async function loadEmployeeInfo(
     where: { id: { in: unique }, companyId, deletedAt: null },
     select: {
       id: true,
-      employeeCode: true,
+      employeeCode: true, oldEmployeeCode: true,
       firstName: true,
       lastName: true,
       status: true,
@@ -91,7 +92,7 @@ export async function loadEmployeeInfo(
     const email = firstValid(job?.officialEmail, r.user?.email, personal);
     out.set(r.id, {
       id: r.id,
-      code: r.employeeCode,
+      code: empId(r),
       firstName: r.firstName,
       lastName: r.lastName,
       fullName: [r.firstName, r.lastName].filter(Boolean).join(' '),

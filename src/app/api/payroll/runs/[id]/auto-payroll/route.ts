@@ -18,6 +18,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { checkDesk } from '@/lib/monthClose/server';
 import { capturePayslipFacts } from '@/lib/payroll/payslip-facts';
 import { calculatePayrollRun } from '@/lib/payrollCalculation';
+import { empId } from '@/lib/employeeId';
 
 export async function POST(
   request: NextRequest,
@@ -74,7 +75,7 @@ export async function POST(
       employeeId: true,
       employee: {
         select: {
-          employeeCode: true,
+          employeeCode: true, oldEmployeeCode: true,
           firstName: true,
           lastName: true,
           officeEmail: true,
@@ -101,7 +102,7 @@ export async function POST(
       const personalEmail = l.employee.personalDetails?.personalEmail ?? null;
       const notificationEmail = officeEmail ?? personalEmail ?? null;
       return {
-        employeeCode: l.employee.employeeCode,
+        employeeCode: empId(l.employee),
         name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
         officeEmail,
         personalEmail,
@@ -120,7 +121,7 @@ export async function POST(
     pending: pendingCount,
     processedEmployees,
     holdEmployees: holdLines.map((l) => ({
-      employeeCode: l.employee.employeeCode,
+      employeeCode: empId(l.employee),
       name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
     })),
   });

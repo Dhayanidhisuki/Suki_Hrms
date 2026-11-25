@@ -81,7 +81,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     for (const l of fyLines) {
       if (!PAYABLE.includes(l.status)) continue;
       const e = byEmp.get(l.employeeId) ?? {
-        code: l.employee.oldEmployeeCode ?? l.employee.employeeCode,
+        code: empId(l.employee),
         name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
         gross: 0, pfE: 0, pfEr: 0, esiE: 0, esiEr: 0, tdsQ: [0, 0, 0, 0],
       };
@@ -312,7 +312,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         reason: isPf
           ? `${missing.length} employee(s) had PF deducted but have no UAN — they are left out of the ECR file. Add the UAN in Employee → KYC, then download the ECR again.`
           : `${missing.length} employee(s) had ESI deducted but have no ESIC IP number — they are left out of the MC file. Add the IP number in Employee → KYC, then download the MC file again.`,
-        employees: missing.map((l) => `${l.employee.oldEmployeeCode ?? l.employee.employeeCode} ${l.employee.firstName} ${l.employee.lastName ?? ''}`.trim()),
+        employees: missing.map((l) => `${empId(l.employee)} ${l.employee.firstName} ${l.employee.lastName ?? ''}`.trim()),
       };
     }
   }

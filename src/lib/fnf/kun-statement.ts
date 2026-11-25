@@ -8,6 +8,7 @@ import { fnfInclude } from '@/lib/fnf/include';
 import { loadCompanyProfile } from '@/lib/company-profile';
 import { PUBLISHED_RUN_STATUSES } from '@/lib/payslipReport';
 import { getDocBrand } from '@/lib/doc-templates/branding';
+import { empId } from '@/lib/employeeId';
 
 /** The company's document logo as a data: URL for the on-screen statement, '' when it has none. */
 async function brandLogoDataUrl(companyId: number): Promise<string> {
@@ -301,7 +302,7 @@ export async function loadKunFnfStatement(settlementId: number): Promise<KunFnfS
     companyId: s.companyId,
     title: `Full & Final Settlement_${fy.start}-${fy.end}`,
     employeeName: `${s.employee.firstName} ${s.employee.lastName}`.trim().toUpperCase(),
-    employeeCode: s.employee.oldEmployeeCode?.trim() || s.employee.employeeCode,
+    employeeCode: empId(s.employee),
     designation: job?.designation?.name ?? '',
     department: job?.department?.name ?? '',
     fnfDate: formatKunDate(s.settlementDate ?? s.updatedAt),

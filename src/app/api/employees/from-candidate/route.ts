@@ -24,6 +24,8 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { fromCandidateSchema, type FromCandidatePayload } from '@/lib/validations/employee-master';
 import { allocateEmployeeCode } from '@/lib/employee/codePolicy';
+import { allocateEmpId } from '@/lib/employee/empIdPolicy';
+import { empId } from '@/lib/employeeId';
 import { creationChain, initialiseLifecycle, transition, emitTransitionEvent, TransitionError, type TransitionResult } from '@/lib/employee/lifecycle';
 import { recordReportingChange, resolveNoticePeriod, utcDay, addDays } from '@/lib/employee/resolveJob';
 import { calculateProbationEndDate } from '@/lib/employee-form-fields';
@@ -161,7 +163,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // §9.3 rules 4 & 7 — repeat call returns the existing code, no side effects.
   const prior = await prisma.jobInfo.findFirst({
     where: { changeReference: offerRef(p.offerNo), employee: { companyId, deletedAt: null } },
-    select: { employee: { select: { id: true, employeeCode: true, lifecycleState: true, personUid: true } } },
+    select: { employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, lifecycleState: true, personUid: true } } },
   });
   if (prior) {
     const e = prior.employee;
@@ -214,7 +216,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const separated = existing.lifecycleState === 'SEPARATED' || (!existing.lifecycleState && (existing.status === 'terminated' || existing.status === 'resigned'));
     if (!separated) {
       return NextResponse.json(
-        { error: `This person is already employed under employee code ${existing.oldEmployeeCode ?? existing.employeeCode}`, employeeCode: existing.oldEmployeeCode ?? existing.employeeCode },
+        { error: `This person is already employed under Emp ID ${empId(existing)}`, employeeCode: existing.oldEmployeeCode ?? existing.employeeCode },
         { status: 409 }
       );
     }
@@ -223,7 +225,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         {
           error: 'rehire-candidate',
           message: 'A separated employee matches this person — resend with confirmRehire=true to reinstate their original code',
-          rehireCandidate: { employeeId: existing.id, employeeCode: existing.oldEmployeeCode ?? existing.employeeCode, name: `${existing.firstName} ${existing.lastName}` },
+          rehireCandidate: { employeeId: existing.id, employeeCode: empId(existing), name: `${existing.firstName} ${existing.lastName}` },
         },
         { status: 409 }
       );
@@ -272,7 +274,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
               },
             },
           },
-          select: { id: true, employeeCode: true, lifecycleState: true, personUid: true },
+          select: { id: true, employeeCode: true, oldEmployeeCode: true, lifecycleState: true, personUid: true },
         });
 
         await recordReportingChange(
@@ -284,7 +286,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             companyId,
             entityType: 'Employee',
             entityId: existing.id,
-            entityRef: employee.employeeCode,
+            entityRef: empId(employee),
             action: 'REHIRE',
             actor,
             after: { offerNo: p.offerNo, sourceApplicationNo: p.sourceApplicationNo, jobInfoId: job.id, annualCtc: p.annualCtc, continuityOfService: p.continuityOfService ?? false },
@@ -302,7 +304,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         sourceEntityId: rehired.id,
         subjectEmpId: rehired.id,
         linkPath: `/employees/${rehired.id}`,
-        data: { Employee: { code: rehired.employeeCode, offerNo: p.offerNo } },
+        data: { Employee: { code: empId(rehired), offerNo: p.offerNo } },
       });
       return NextResponse.json({ ...rehired, rehired: true }, { status: 200 });
     } catch (err) {
@@ -318,6 +320,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         data: {
           companyId,
           employeeCode,
+          oldEmployeeCode: await allocateEmpId(companyId, tx),
           firstName: p.firstName,
           middleName: p.middleName ?? null,
           lastName: p.lastName,
@@ -329,7 +332,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           kyc: { create: { panNumberEnc: encryptField(p.pan), aadhaarNumberEnc: encryptField(p.aadhaar), verificationStatus: 'pending' } },
           jobInfos: { create: [{ ...jobRow, changeReason: 'JOINING' }] },
         },
-        select: { id: true, employeeCode: true, personUid: true },
+        select: { id: true, employeeCode: true, oldEmployeeCode: true, personUid: true },
       });
 
       const lifecycleState = await initialiseLifecycle(
@@ -348,7 +351,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           companyId,
           entityType: 'Employee',
           entityId: employee.id,
-          entityRef: employee.employeeCode,
+          entityRef: empId(employee),
           action: 'CREATE',
           actor,
           after: { employeeCode: employee.employeeCode, lifecycleState, offerNo: p.offerNo, sourceApplicationNo: p.sourceApplicationNo, annualCtc: p.annualCtc },
@@ -364,7 +367,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       sourceEntityId: created.id,
       subjectEmpId: created.id,
       linkPath: `/employees/${created.id}`,
-      data: { Employee: { code: created.employeeCode, source: 'RECRUITMENT', offerNo: p.offerNo } },
+      data: { Employee: { code: empId(created), source: 'RECRUITMENT', offerNo: p.offerNo } },
     });
     return NextResponse.json({ employeeId: created.id, employeeCode: created.employeeCode, lifecycleState: created.lifecycleState, personUid: created.personUid }, { status: 201 });
   } catch (err) {

@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { empId } from '@/lib/employeeId';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest) {
   const rows = await prisma.dailyAttendance.findMany({
     where,
     include: {
-      employee: { select: { employeeCode: true, firstName: true, lastName: true } },
+      employee: { select: { employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
       shiftMaster: { select: { code: true, name: true } },
     },
     orderBy: [{ employeeId: 'asc' }, { date: 'asc' }],
@@ -47,7 +48,7 @@ export async function GET(request: NextRequest) {
 
   // Build CSV.
   const headers = [
-    'Employee Code', 'Employee Name', 'Date', 'Shift', 'Status',
+    'Emp ID', 'Employee Name', 'Date', 'Shift', 'Status',
     'In Time', 'Out Time', 'Working Minutes', 'OT Minutes', 'Late Minutes',
     'Early Out Minutes', 'Is Holiday Worked', 'Is Weekly Off Worked',
   ];
@@ -59,7 +60,7 @@ export async function GET(request: NextRequest) {
     const inTime = r.inTime ? r.inTime.toTimeString().split(' ')[0] : '';
     const outTime = r.outTime ? r.outTime.toTimeString().split(' ')[0] : '';
     const values = [
-      r.employee.employeeCode,
+      empId(r.employee),
       `"${empName}"`,
       dateStr,
       r.shiftMaster?.code ?? '',

@@ -19,6 +19,7 @@ import { prisma } from './prisma';
 import { distanceMeters } from './haversine';
 import { nameStops } from './stopNames';
 import { fromIstWallClock, istWallClock, loadEffectiveIn, loadEffectiveOut, utcMidnight } from './attendancePunch';
+import { empId } from '@/lib/employeeId';
 
 export const PING_INTERVAL_SECONDS = 5 * 60;
 /** Positions less accurate than this are kept on the map but not used for distance. */
@@ -111,7 +112,7 @@ export async function dayRoute(companyId: number, employeeId: number, date: Date
     prisma.employee.findFirst({
       where: { id: employeeId, companyId },
       select: {
-        id: true, employeeCode: true, firstName: true, lastName: true, profilePhotoPath: true, locationTrackingEnabled: true, locationConsentAt: true,
+        id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true, profilePhotoPath: true, locationTrackingEnabled: true, locationConsentAt: true,
         jobInfos: { where: { effectiveTo: null }, take: 1, select: { department: { select: { name: true } }, designation: { select: { name: true } } } },
       },
     }),
@@ -192,7 +193,7 @@ export async function dayRoute(companyId: number, employeeId: number, date: Date
   );
   return {
     employee: {
-      id: employee.id, code: employee.employeeCode, name: `${employee.firstName} ${employee.lastName ?? ''}`.trim(),
+      id: employee.id, code: empId(employee), name: `${employee.firstName} ${employee.lastName ?? ''}`.trim(),
       department: job?.department?.name ?? null, designation: job?.designation?.name ?? null, photo: employee.profilePhotoPath,
       trackingEnabled: employee.locationTrackingEnabled, consentAt: employee.locationConsentAt?.toISOString() ?? null,
     },

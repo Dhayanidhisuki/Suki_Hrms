@@ -60,6 +60,7 @@ import { dayStatus, type DayStatusBucket } from '@/lib/attendanceDayStatus';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId } from '@/lib/employeeId';
 
 interface MonthPoint {
   year: number;
@@ -477,7 +478,7 @@ export default function CompanyOverviewDashboard({
       const status: RowStatus = exceptions >= 3 ? 'Attention' : otHours >= 5 ? 'High OT' : exceptions === 0 && earlyOut <= 1 ? 'Excellent' : 'Normal';
       return {
         id: e.employeeId,
-        code: e.oldEmployeeCode ?? e.employeeCode,
+        code: empId(e),
         refCode: e.employeeCode,
         name: e.name,
         designation: e.designation,

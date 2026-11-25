@@ -11,7 +11,9 @@ import { afterConversion, openingFullMessage } from '@/lib/recruitment/candidate
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { pushToEmployeeSchema } from '@/lib/validations/recruitment';
-import { allocateEmployeeCode, noteManualCode } from '@/lib/employee/codePolicy';
+import { allocateEmployeeCode } from '@/lib/employee/codePolicy';
+import { allocateEmpId, empIdTakenMessage } from '@/lib/employee/empIdPolicy';
+import { empId } from '@/lib/employeeId';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 import { recruitmentRole } from '@/lib/recruitment/access';
 import { CAN } from '@/lib/recruitment/access-rules';
@@ -85,14 +87,12 @@ export async function POST(request: NextRequest) {
     if (accepted) joining.offerLetter = accepted;
   }
 
-  // A typed code must be free. Otherwise the code is the next in the company's series,
+  // A typed Emp ID must be free. Otherwise it is the next one of Masters > Employee ID,
   // allocated inside the transaction below so it is consumed only if the employee is created.
-  const manualCode = parsed.data.employeeCode?.trim() || null;
-  if (manualCode) {
-    const existing = await prisma.employee.findFirst({ where: { employeeCode: manualCode, companyId } });
-    if (existing) {
-      return NextResponse.json({ error: `Employee code ${manualCode} already exists` }, { status: 400 });
-    }
+  const typedEmpId = parsed.data.employeeCode?.trim() || null;
+  if (typedEmpId) {
+    const taken = await empIdTakenMessage(companyId, typedEmpId);
+    if (taken) return NextResponse.json({ error: taken }, { status: 400 });
   }
 
   // JobInfo.employeeTypeId is required but nothing in the recruitment flow
@@ -122,12 +122,13 @@ export async function POST(request: NextRequest) {
 
   // Create Employee record with mapped fields
   const employee = await prisma.$transaction(async (tx) => {
-    const employeeCode = manualCode ?? (await allocateEmployeeCode(companyId, tx));
-    if (manualCode) await noteManualCode(companyId, manualCode, tx);
+    const employeeCode = await allocateEmployeeCode(companyId, tx);
+    const oldEmployeeCode = typedEmpId ?? (await allocateEmpId(companyId, tx));
     const emp = await tx.employee.create({
       data: {
         companyId,
         employeeCode,
+        oldEmployeeCode,
         title: candidate.title,
         firstName: candidate.firstName,
         lastName: candidate.lastName,
@@ -246,7 +247,7 @@ export async function POST(request: NextRequest) {
     await tx.candidateActivityLog.create({
       data: {
         candidateId: candidate.id,
-        action: `Converted to Employee — ${employeeCode}`,
+        action: `Converted to Employee — ${empId(emp)}`,
         remarks: `Employee ID: ${emp.id}. ${jobInfoNotes.join('; ')}.`,
       },
     });
@@ -264,7 +265,7 @@ export async function POST(request: NextRequest) {
 
   // End of the pipeline — the candidate is now an employee record.
   await setCandidateStatus(candidate.id, 'EMPLOYEE_CREATED', {
-    action: `Employee created — ${employee.employeeCode}`,
+    action: `Employee created — ${empId(employee)}`,
     remarks: `Employee ID ${employee.id}`,
   });
 
@@ -286,7 +287,7 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({
     message: 'Candidate converted to employee',
     employeeId: employee.id,
-    employeeCode: employee.employeeCode,
+    employeeCode: empId(employee),
     employee,
     email,
   }, { status: 201 });

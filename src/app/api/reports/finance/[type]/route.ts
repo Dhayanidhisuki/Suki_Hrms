@@ -15,7 +15,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
-import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 import { arrangeTable, screenTablesFrom, type ArrangeOptions, type ScreenTable } from '@/lib/reportExportOrder';
 
 const TYPES = ['cost-centre', 'general-ledger', 'salary-overhead', 'salary-to-bank', 'unpaid-salary-ot'] as const;
@@ -83,7 +83,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       const bank = l.employee.bankDetail;
       return {
         id: i,
-        employeeCode: l.employee.oldEmployeeCode ?? l.employee.employeeCode,
+        employeeCode: empId(l.employee),
         employeeName: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
         bankName: bank?.bankName ?? null,
         accountNumber: bank?.accountNumber ?? null,
@@ -102,7 +102,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (rt === 'unpaid-salary-ot') {
     const rows = lines.filter((l) => !PAYABLE.includes(l.status)).map((l, i) => ({
       id: i,
-      employeeCode: l.employee.oldEmployeeCode ?? l.employee.employeeCode,
+      employeeCode: empId(l.employee),
       employeeName: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
       department: l.employee.jobInfos[0]?.department?.name ?? null,
       status: l.status,

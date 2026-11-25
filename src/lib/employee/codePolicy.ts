@@ -19,7 +19,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 
-type Db = Prisma.TransactionClient | typeof prisma;
+export type Db = Prisma.TransactionClient | typeof prisma;
 
 export type CodePolicy = { prefix: string; width: number; nextSequence: number };
 
@@ -85,7 +85,7 @@ export async function getOrCreateCodePolicy(companyId: number, db: Db = prisma):
   return db.employeeCodePolicy.create({ data: { companyId, ...derived } });
 }
 
-async function lockPolicyRow(companyId: number, db: Db): Promise<void> {
+export async function lockPolicyRow(companyId: number, db: Db): Promise<void> {
   // Only meaningful inside a transaction; harmless outside one. HOLDLOCK
   // also blocks a concurrent first-use insert for the same company.
   try {

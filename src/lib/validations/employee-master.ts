@@ -74,6 +74,14 @@ export const employeeCodePolicySchema = z.object({
   nextSequence: z.number().int().min(1).optional(),
 });
 
+/** Emp ID numbering. The prefix may be blank (numbers only) but must not end in a digit. */
+export const empIdPolicySchema = z.object({
+  auto: z.boolean(),
+  prefix: z.string().trim().max(10).regex(/^([A-Za-z0-9 /-]*[A-Za-z/-])?$/, 'Letters, digits, space, - or /, not ending in a digit'),
+  width: z.number().int().min(1).max(8),
+  next: z.number().int().min(1).max(99_999_999),
+});
+
 // ─── §8 Lifecycle ────────────────────────────────────────────────────────────
 
 export const LIFECYCLE_STATES = [

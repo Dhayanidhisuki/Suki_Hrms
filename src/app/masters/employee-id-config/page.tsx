@@ -1,42 +1,44 @@
 /**
- * Reference ID numbering — the company's EmployeeCodePolicy.
+ * Employee ID — how each new employee's Emp ID is numbered
+ * (src/lib/employee/empIdPolicy.ts). Off = HR types it.
  *
- * Every new employee gets an automatic Reference ID `<prefix><number>`
- * (e.g. DEMO037) from this policy — Add Employee and Bulk Upload allocate it
- * on save. The company-issued "Emp ID (Biometric)" on the employee form is a
- * separate, typed-in field and is not set here.
- *
- * API: GET/PUT /api/masters/employee-code-policy (prefix, width, nextSequence).
- * The next number can only move forward — a number is never reused.
+ * API: GET/PUT /api/masters/employee-code-policy, its `empId` part. The
+ * Reference ID kept beside it is created in the background and never shown.
  */
 
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
 import { Hash, Info } from 'lucide-react';
-import { Field, useToast, type FieldDef } from '@/components/ui';
+import { Checkbox, Field, useToast, type FieldDef } from '@/components/ui';
 import { useMastersPermissions } from '@/hooks/useMastersPermissions';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
-interface Policy {
+interface EmpIdPolicy {
+  auto: boolean;
   prefix: string;
   width: number;
-  nextSequence: number;
-  nextCode: string;
+  next: number;
+  saved: boolean;
+  nextEmpId: string;
+}
+
+interface Policy {
+  empId: EmpIdPolicy;
   updatedAt?: string;
 }
 
-type Form = { prefix: string; width: number | string; nextSequence: number | string };
+type Form = { auto: boolean; prefix: string; width: number | string; next: number | string };
 
 const format = (prefix: string, width: number, n: number) => `${prefix.toUpperCase()}${String(n).padStart(width, '0')}`;
+const formOf = (p: EmpIdPolicy): Form => ({ auto: p.auto, prefix: p.prefix, width: p.width, next: p.next });
 
 export default function EmployeeIdConfigPage() {
   const toast = useToast();
   const { masters } = useMastersPermissions();
   const canEdit = masters?.org ?? false;
   const [saved, setSaved] = useState<Policy | null>(null);
-  const [form, setForm] = useState<Form>({ prefix: '', width: 3, nextSequence: 1 });
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
+  const [form, setForm] = useState<Form>({ auto: false, prefix: '', width: 3, next: 1 });
   const [saving, setSaving] = useState(false);
 
   const fetchPolicy = useCallback(
@@ -48,50 +50,47 @@ export default function EmployeeIdConfigPage() {
         })
         .then((p) => {
           setSaved(p);
-          setForm({ prefix: p.prefix, width: p.width, nextSequence: p.nextSequence });
-          setErrors({});
+          setForm(formOf(p.empId));
         })
-        .catch(() => toast.error('Failed to load the employee ID settings'))
-        .finally(() => setLoading(false)),
+        .catch(() => toast.error('Failed to load the employee ID settings')),
     [toast]
   );
-  const load = () => void fetchPolicy();
 
   useEffect(() => {
     void fetchPolicy();
   }, [fetchPolicy]);
 
+  if (!saved) {
+    return <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</p>;
+  }
+
+  const current = saved.empId;
+  const prefix = form.prefix.trim().toUpperCase();
   const width = Number(form.width);
-  const next = Number(form.nextSequence);
-  const validate = (): Record<string, string> => {
-    const e: Record<string, string> = {};
-    if (!/^[A-Za-z]{1,5}$/.test(form.prefix.trim())) e.prefix = '1–5 letters only (e.g. EMP)';
-    if (!Number.isInteger(width) || width < 1 || width > 8) e.width = 'Between 1 and 8';
-    if (!Number.isInteger(next) || next < 1) e.nextSequence = 'A whole number, 1 or more';
-    else if (saved && next < saved.nextSequence) e.nextSequence = `Cannot go below ${saved.nextSequence} — numbers are never reused`;
-    return e;
-  };
-  const liveErrors = validate();
-  const valid = Object.keys(liveErrors).length === 0;
-  const preview = valid ? [0, 1, 2].map((i) => format(form.prefix.trim(), width, next + i)) : [];
-  const dirty = !!saved && (form.prefix.trim().toUpperCase() !== saved.prefix || width !== saved.width || next !== saved.nextSequence);
+  const next = Number(form.next);
+  const errors: Record<string, string> = {};
+  if (!/^([A-Z0-9 /-]*[A-Z/-])?$/.test(prefix) || prefix.length > 10) errors.prefix = 'Up to 10 letters or digits, not ending in a digit (e.g. E)';
+  if (!Number.isInteger(width) || width < 1 || width > 8) errors.width = 'Between 1 and 8';
+  if (!Number.isInteger(next) || next < 1) errors.next = 'A whole number, 1 or more';
+  const valid = Object.keys(errors).length === 0;
+  const dirty = !current.saved || form.auto !== current.auto || prefix !== current.prefix.toUpperCase() || width !== current.width || next !== current.next;
+  // Saved values: the server has skipped the numbers in use. Edited ones are checked on save.
+  const asSaved = prefix === current.prefix.toUpperCase() && width === current.width && next === current.next;
+  const first = asSaved ? current.nextEmpId : valid ? format(prefix, width, next) : '—';
 
   const save = async () => {
-    const e = validate();
-    setErrors(e);
-    if (Object.keys(e).length) return;
     setSaving(true);
     try {
       const res = await fetch('/api/masters/employee-code-policy', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prefix: form.prefix.trim(), width, nextSequence: next }),
+        body: JSON.stringify({ empId: { auto: form.auto, prefix, width, next } }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.error ?? 'Save failed');
       setSaved(body);
-      setForm({ prefix: body.prefix, width: body.width, nextSequence: body.nextSequence });
-      toast.success(`Saved — the next employee will get ${body.nextCode}`);
+      setForm(formOf(body.empId));
+      toast.success(body.empId.auto ? `Saved — the next employee will get ${body.empId.nextEmpId}` : 'Saved — HR types the Emp ID');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Save failed');
     } finally {
@@ -100,14 +99,10 @@ export default function EmployeeIdConfigPage() {
   };
 
   const fields: FieldDef[] = [
-    { name: 'prefix', label: 'Prefix', type: 'text', required: true, maxLength: 5, placeholder: 'e.g. EMP', helpText: 'Letters only, saved in capitals', disabled: !canEdit },
+    { name: 'prefix', label: 'Prefix', type: 'text', maxLength: 10, placeholder: 'e.g. E', helpText: 'Saved in capitals. Blank = numbers only', disabled: !canEdit },
     { name: 'width', label: 'Number of digits', type: 'number', required: true, min: 1, max: 8, helpText: 'Zero-padded — 3 gives 001, 4 gives 0001', disabled: !canEdit },
-    { name: 'nextSequence', label: 'Next number', type: 'number', required: true, min: saved?.nextSequence ?? 1, helpText: 'Can be moved forward, never back', disabled: !canEdit },
+    { name: 'next', label: 'Next number', type: 'number', required: true, min: 1, helpText: 'Numbers already used are skipped', disabled: !canEdit },
   ];
-
-  if (loading && !saved) {
-    return <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</p>;
-  }
 
   return (
     <div className="space-y-6">
@@ -115,24 +110,22 @@ export default function EmployeeIdConfigPage() {
         <span className="[&_svg]:h-6 [&_svg]:w-6" style={{ color: 'var(--primary)' }}><Hash /></span>
         <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>Employee ID</h1>
       </div>
-      <p className="-mt-3 text-sm" style={{ color: 'var(--text-muted)' }}>
-        How each new employee&apos;s automatic Reference ID is numbered. Add Employee and Bulk Upload assign it on save.
-      </p>
+      <p className="-mt-3 text-sm" style={{ color: 'var(--text-muted)' }}>How each new employee&apos;s {EMP_ID_LABEL} is numbered.</p>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="rounded-xl border p-6 lg:col-span-2" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-          <h2 className="mb-4 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Reference ID format</h2>
+          <label className="mb-5 flex items-center gap-2.5 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+            <Checkbox checked={form.auto} disabled={!canEdit} onChange={(checked) => setForm((f) => ({ ...f, auto: checked }))} />
+            Give new employees an {EMP_ID_LABEL} automatically
+          </label>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {fields.map((f) => (
               <Field
                 key={f.name}
                 def={f}
-                value={form[f.name as keyof Form]}
+                value={form[f.name as 'prefix' | 'width' | 'next']}
                 error={errors[f.name]}
-                onChange={(v) => {
-                  setForm((prev) => ({ ...prev, [f.name]: f.name === 'prefix' ? String(v).toUpperCase() : v }));
-                  setErrors((prev) => ({ ...prev, [f.name]: '' }));
-                }}
+                onChange={(v) => setForm((prev) => ({ ...prev, [f.name]: f.name === 'prefix' ? String(v).toUpperCase() : v }))}
               />
             ))}
           </div>
@@ -140,39 +133,33 @@ export default function EmployeeIdConfigPage() {
 
         <div className="rounded-xl border p-6" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
           <h2 className="mb-1 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Next employee gets</h2>
-          <p className="font-mono text-2xl font-semibold" style={{ color: valid ? 'var(--primary)' : 'var(--text-muted)' }}>
-            {valid ? preview[0] : '—'}
+          <p className="font-mono text-2xl font-semibold" style={{ color: form.auto && valid ? 'var(--primary)' : 'var(--text-muted)' }}>
+            {form.auto ? first : 'Typed by HR'}
           </p>
-          {valid && (
-            <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>then {preview[1]}, {preview[2]} …</p>
+          {form.auto && dirty && valid && (
+            <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+              {current.auto ? `Currently ${current.nextEmpId} — applies after you save.` : 'Applies after you save.'}
+            </p>
           )}
-          {dirty && valid && saved && (
-            <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>Currently {saved.nextCode} — applies after you save.</p>
-          )}
-          {!valid && <p className="mt-1 text-xs" style={{ color: 'var(--color-danger)' }}>{Object.values(liveErrors)[0]}</p>}
         </div>
       </div>
 
       <div className="flex items-start gap-2.5 rounded-xl border p-4 text-xs" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
         <Info className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--primary)' }} />
         <div className="space-y-1">
-          <p>Changes apply only to employees added from now on — existing Reference IDs stay as they are.</p>
-          <p>
-            The <strong>Emp ID (Biometric)</strong> on the employee form is the company&apos;s own number (used for biometric
-            punch matching, payslips and letters). It is typed in per employee and is not set here.
-          </p>
-          <p>Employees created from Recruitment use their own REF0001… series.</p>
+          <p>Used on Add Employee and when a candidate is converted from Recruitment. HR can type another {EMP_ID_LABEL}. Bulk Upload takes it from the file.</p>
+          <p>Biometric punches match on the {EMP_ID_LABEL}, so enrol the person on the device with the same one. Existing {EMP_ID_LABEL}s stay as they are.</p>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-          {saved?.updatedAt ? `Last updated: ${new Date(saved.updatedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}` : ''}
+          {saved.updatedAt ? `Last updated: ${new Date(saved.updatedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}` : ''}
         </p>
         {canEdit && (
           <div className="flex gap-3">
             <button
-              onClick={load}
+              onClick={() => setForm(formOf(current))}
               disabled={saving || !dirty}
               className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50"
               style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
@@ -181,7 +168,7 @@ export default function EmployeeIdConfigPage() {
             </button>
             <button
               onClick={() => void save()}
-              disabled={saving || !dirty}
+              disabled={saving || !dirty || !valid}
               className="rounded-lg px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
               style={{ backgroundColor: 'var(--primary)' }}
             >

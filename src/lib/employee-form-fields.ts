@@ -100,11 +100,8 @@ export interface EmployeeRef {
 }
 
 /**
- * Reporting-manager options are searchable by either the company-issued
- * Employee Code (`oldEmployeeCode` — manually entered, may be blank) or the
- * system-generated Reference Code (`employeeCode` — always present) — both
- * are folded into the option label so a native <select>'s browser typeahead
- * can jump to either.
+ * Reporting-manager options carry the Emp ID in the label, so typing it finds
+ * the person.
  */
 export async function fetchEmployeeRefs(excludeId?: number, activeOnly = false): Promise<EmployeeRef[]> {
   const res = await fetch('/api/employees?limit=500');
@@ -126,7 +123,7 @@ export async function fetchEmployeeRefs(excludeId?: number, activeOnly = false):
 
 export function toReportingManagerOptions(list: EmployeeRef[]) {
   return list.map((e) => ({
-    label: `${e.firstName} ${e.lastName}${e.oldEmployeeCode ? ` — ${e.oldEmployeeCode}` : ''} (Reference ID: ${e.employeeCode})`,
+    label: `${e.firstName} ${e.lastName}${e.oldEmployeeCode ? ` — ${e.oldEmployeeCode}` : ''}`,
     value: e.id,
   }));
 }
@@ -178,17 +175,10 @@ export function buildBasicFields(
     { name: 'officeEmail', label: 'Office Email ID', type: 'email', helpText: 'Used for salary processed / payslip notifications. Falls back to personal email if empty.' },
     { name: 'issuedMobileNumber', label: 'Official Mobile No', type: 'text', maxLength: 20, helpText: 'Company-issued mobile number, if any.' },
     {
-      name: 'employeeCode',
-      label: 'Reference ID',
-      type: 'text',
-      disabled: true,
-      helpText: 'Assigned automatically in sequence (e.g. EMP003) — not editable',
-    },
-    {
       name: 'oldEmployeeCode',
       label: 'Emp ID (Biometric)',
       type: 'text',
-      helpText: 'The ID on the biometric device. Suggested as the next number when adding; use Import from Biometric above if this person is already enrolled.',
+      helpText: 'The company’s own ID, the same as on the biometric device. Filled automatically when Masters > Employee ID numbers it; type another to change it.',
     },
     { name: 'companyId', label: 'Company', type: 'select', required: true, options: toOptions(opts.companies) },
     { name: 'unitId', label: 'Unit / Branch / Site', type: 'select', options: toOptions(opts.units) },

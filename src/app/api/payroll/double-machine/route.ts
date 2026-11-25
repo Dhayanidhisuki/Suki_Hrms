@@ -15,6 +15,7 @@ import { logActivity } from '@/lib/activity-log';
 import { displayName } from '@/lib/displayName';
 import { checkPeriodEditable } from '@/lib/payrollGuard';
 import { amountsChanged, RESET_TO_PROCESS } from '@/lib/payroll/doubleMachineWorkflow';
+import { empId } from '@/lib/employeeId';
 
 const STATUS_FILTER: Record<string, string[]> = {
   draft: ['draft'],
@@ -43,7 +44,7 @@ function employeeSelect() {
 }
 
 function displayCode(emp: { employeeCode: string; oldEmployeeCode: string | null }) {
-  return emp.oldEmployeeCode?.trim() || emp.employeeCode;
+  return empId(emp);
 }
 
 export async function GET(request: NextRequest) {

@@ -22,6 +22,7 @@ import { decideChainReject } from '@/lib/approvalChainEngine';
 import { isCallersOwnEmployee, SELF_APPROVAL_MESSAGE } from '@/lib/selfApproval';
 import type { BulkLeaveResult } from '@/lib/leave/finalizeApproval';
 import { safeErrorMessage } from '@/lib/safeError';
+import { empId } from '@/lib/employeeId';
 
 const bodySchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, 'At least one ID required'),
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest) {
 
   const records = await prisma.leaveApplication.findMany({
     where: { id: { in: ids }, employee: { companyId: scope.companyId, deletedAt: null } },
-    include: { employee: { select: { employeeCode: true } } },
+    include: { employee: { select: { employeeCode: true, oldEmployeeCode: true } } },
   });
   if (records.length === 0) {
     return NextResponse.json({ error: 'No matching leave applications found' }, { status: 404 });
@@ -63,7 +64,7 @@ export async function POST(request: NextRequest) {
   let skipped = 0;
 
   for (const record of records) {
-    const base = { id: record.id, employeeCode: record.employee.employeeCode };
+    const base = { id: record.id, employeeCode: empId(record.employee) };
     try {
       // Security audit 2026-11-07 (A4): no self-approval.
       if (await isCallersOwnEmployee(request, record.employeeId)) {

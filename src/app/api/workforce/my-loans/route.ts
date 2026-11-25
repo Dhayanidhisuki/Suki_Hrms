@@ -102,11 +102,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'You already have an open request/loan of this type' }, { status: 409 });
   }
 
-  const employee = await prisma.employee.findFirst({ where: { id: ownEmployeeId }, select: { employeeCode: true } });
+  const employee = await prisma.employee.findFirst({ where: { id: ownEmployeeId }, select: { oldEmployeeCode: true } });
   const disbursementDate = new Date();
   const schedule = generateInstallmentSchedule(principal, 0, tenureMonths, disbursementDate);
   const installmentAmount = schedule[0]?.totalAmount ?? Number((principal / tenureMonths).toFixed(2));
-  const code = `LN-${employee?.employeeCode ?? ownEmployeeId}-${Date.now().toString(36).toUpperCase()}`;
+  const code = `LN-${employee?.oldEmployeeCode?.trim() || ownEmployeeId}-${Date.now().toString(36).toUpperCase()}`;
 
   // Masters > Approval Chain: with Loan approvers set, start at Approver 1.
   const chain = await chainStart(scope.companyId, 'LOAN', ownEmployeeId);

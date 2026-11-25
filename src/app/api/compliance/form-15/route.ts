@@ -18,6 +18,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
+import { empId } from '@/lib/employeeId';
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
       year,
       data: balances.map((b) => ({
         id: b.id,
-        employeeCode: b.employee.oldEmployeeCode ?? b.employee.employeeCode,
+        employeeCode: empId(b.employee),
         employeeName: `${b.employee.firstName} ${b.employee.lastName}`.trim(),
         leaveType: b.leaveMaster ? `${b.leaveMaster.name} (${b.leaveMaster.code})` : null,
         opening: Number(b.openingBalance),
@@ -113,7 +114,7 @@ export async function GET(request: NextRequest) {
     }
     for (const b of BUCKETS) cells[b].end = cells[b].begin + cells[b].earned - cells[b].availed;
     return {
-      employeeCode: e.oldEmployeeCode ?? e.employeeCode,
+      employeeCode: empId(e),
       employeeName: `${e.firstName} ${e.lastName}`.trim(),
       department: e.jobInfos[0]?.department?.name ?? null,
       designation: e.jobInfos[0]?.designation?.name ?? null,
@@ -150,7 +151,7 @@ export async function GET(request: NextRequest) {
     const statutory = Number(l.pfEmployee) + Number(l.esiEmployee) + Number(l.lwfAmount);
     const totalDed = statutory + Number(l.professionalTax) + Number(l.tds) + Number(l.otherDeductionsTotal);
     return {
-      employeeCode: l.employee.oldEmployeeCode ?? l.employee.employeeCode,
+      employeeCode: empId(l.employee),
       employeeName: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
       daysWorked: Number(l.payableDays),
       basic: w.basic, da: w.da, hra: w.hra, otherAllowance: w.other,

@@ -11,7 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
@@ -108,7 +108,7 @@ export async function GET(request: NextRequest) {
     const job = rev.employee.jobInfos.find((j) => j.effectiveTo === null) ?? rev.employee.jobInfos.at(-1);
     return {
       employeeId: rev.employeeId,
-      employeeCode: rev.employee.oldEmployeeCode ?? rev.employee.employeeCode,
+      employeeCode: empId(rev.employee),
       employeeName: `${rev.employee.firstName} ${rev.employee.lastName}`.trim(),
       doj: rev.employee.jobInfos[0]?.joinDate?.toISOString().slice(0, 10) ?? null,
       department: job?.department?.name ?? null,

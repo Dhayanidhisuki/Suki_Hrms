@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     }
     const balance = await prisma.compOffBalance.findUnique({
       where: { employeeId: Number(employeeId) },
-      include: { employee: { select: { employeeCode: true, firstName: true, lastName: true } } },
+      include: { employee: { select: { employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } } },
     });
     return NextResponse.json(balance ?? {
       employeeId: Number(employeeId),
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
 
   const balances = await prisma.compOffBalance.findMany({
     where: { employee: { companyId: scope.companyId, deletedAt: null } },
-    include: { employee: { select: { employeeCode: true, firstName: true, lastName: true } } },
+    include: { employee: { select: { employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } } },
     orderBy: { employee: { employeeCode: 'asc' } },
   });
 

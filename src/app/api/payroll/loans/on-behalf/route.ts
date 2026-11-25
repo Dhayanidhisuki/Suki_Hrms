@@ -29,6 +29,7 @@ import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { generateInstallmentSchedule } from '@/lib/loanCalculation';
 import { chainStart } from '@/lib/approvalChainEngine';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
+import { empId } from '@/lib/employeeId';
 
 const schema = z.object({
   employeeId: z.coerce.number().int().positive(),
@@ -108,7 +109,7 @@ export async function GET(request: NextRequest) {
         tenureMonths: l.tenureMonths,
         createdAt: l.createdAt,
         rejectionReason: l.rejectionReason,
-        employee: `${l.employee.oldEmployeeCode ?? l.employee.employeeCode} — ${l.employee.firstName} ${l.employee.lastName}`.trim(),
+        employee: `${empId(l.employee)} — ${l.employee.firstName} ${l.employee.lastName}`.trim(),
         loanType: l.loanType.name,
         raisedBy,
       })),
@@ -130,7 +131,7 @@ export async function GET(request: NextRequest) {
   ]);
   return NextResponse.json({
     canApproveNow: isHr,
-    employees: employees.map((e) => ({ id: e.id, label: `${e.oldEmployeeCode ?? e.employeeCode} — ${e.firstName} ${e.lastName}`.trim() })),
+    employees: employees.map((e) => ({ id: e.id, label: `${empId(e)} — ${e.firstName} ${e.lastName}`.trim() })),
     loanTypes,
   });
 }

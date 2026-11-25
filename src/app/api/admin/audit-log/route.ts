@@ -20,6 +20,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { audit } from '@/lib/platform/audit/service';
 import { AUDIT_MODULES, HIDDEN_BY_DEFAULT, entityTypesFor, moduleOf, type AuditModuleKey } from '@/lib/audit/modules';
 import { safeErrorMessage } from '@/lib/safeError';
+import { empId } from '@/lib/employeeId';
 
 const ALL_ENTITY_TYPES = [...Object.values(Prisma.ModelName), 'Auth'];
 
@@ -104,7 +105,7 @@ export async function GET(request: NextRequest) {
           ? {
               email: u.email,
               name: u.employee ? `${u.employee.firstName} ${u.employee.lastName}`.trim() : null,
-              code: u.employee ? u.employee.oldEmployeeCode?.trim() || u.employee.employeeCode : null,
+              code: u.employee ? empId(u.employee) : null,
             }
           : null,
       };

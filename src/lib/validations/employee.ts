@@ -69,8 +69,10 @@ export const basicDetailsSchema = z.object({
   // Optional for now (DB column is NOT NULL, so blank is stored as '').
   lastName: z.string().max(100).nullish().transform((v) => (v ?? '').trim()),
   fatherName: z.string().max(100).optional().nullable(),
-  employeeCode: z.string().min(1).max(20),
-  oldEmployeeCode: z.string().max(20).optional().nullable(),
+  // Reference ID: created by the system and never edited; older callers may still send it.
+  employeeCode: z.string().min(1).max(20).optional(),
+  // Emp ID. Trimmed; blank = none.
+  oldEmployeeCode: z.preprocess((v) => (typeof v === 'string' ? v.trim() || null : v), z.string().max(20).nullish()),
   officeEmail: z.string().email().max(100).optional().nullable(),
   // Official (company-issued) mobile — saved to PersonalDetails.issuedMobileNumber. '' = cleared.
   issuedMobileNumber: z.preprocess((v) => (v === '' ? null : v), z.string().regex(phoneRegex).max(20).nullish()),

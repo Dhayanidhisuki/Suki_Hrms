@@ -18,6 +18,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { brandPlainSheet } from '@/lib/reportBranding';
 import { generatedByFor, loadReportBrand } from '@/lib/reportBrandingServer';
+import { empId } from '@/lib/employeeId';
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -182,7 +183,7 @@ export async function GET(request: NextRequest) {
 
   const hasCanteen = lineRows.some((l) => l.components.some((c) => /canteen/i.test(c.name)));
   const info: [string, string | null][] = [
-    ['Employee current details', `${employee.firstName} ${employee.lastName}`.trim() + ` (${employee.oldEmployeeCode ?? employee.employeeCode})`],
+    ['Employee current details', `${employee.firstName} ${employee.lastName}`.trim() + ` (${empId(employee)})`],
     ['Date of Birth', employee.personalDetails?.dateOfBirth?.toISOString().slice(0, 10) ?? null],
     ['Date of joining', joinDate?.toISOString().slice(0, 10) ?? null],
     ['Salary Calc From', firstRun ? `${firstRun.year}-${String(firstRun.month).padStart(2, '0')}-01` : null],
@@ -452,7 +453,7 @@ export async function GET(request: NextRequest) {
     s7.addRow(['Year', 'Leave Name', 'Previous Balance', 'Allotted', 'Availed', 'Encashed', 'Lapsed', 'Adjusted', 'Cl. Balance']);
     for (const l of leaveSummary) s7.addRow([l.year, l.leave, l.opening, l.allotted, l.availed, l.encashed, l.lapsed, l.adjusted, l.closing]);
 
-    const code = employee.oldEmployeeCode ?? employee.employeeCode;
+    const code = empId(employee);
     // Company letterhead (client logo left, Suki logo right) and signature
     // footer on every sheet. A brand that can't be read never stops the file.
     const brand = await loadReportBrand(scope.companyId, await generatedByFor(request.headers, scope.companyId)).catch(() => null);

@@ -1,6 +1,6 @@
 /**
  * Bulk Shift Upload — admin uploads a CSV/Excel file to create shift
- * assignment overrides in bulk. Expected columns: employeeCode, date, shiftCode
+ * assignment overrides in bulk. Expected columns: Emp ID, date, shiftCode
  *
  * UI pass (2026-09): 3-step layout (template → upload → results), drag-and-drop
  * zone, result KPIs and an errors-first result table. Endpoint unchanged.
@@ -49,9 +49,9 @@ const templateBlob = async () => {
     .catch(() => [] as string[]);
   const wb = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([
-    ['employeeCode', 'date', 'shiftCode'],
-    ['RC027', '2026-07-20', shifts[0] ?? 'GENERAL'],
-    ['RC028', '2026-07-20', shifts[1] ?? shifts[0] ?? 'MORNING'],
+    ['Emp ID', 'date', 'shiftCode'],
+    ['E027', '2026-07-20', shifts[0] ?? 'GENERAL'],
+    ['E028', '2026-07-20', shifts[1] ?? shifts[0] ?? 'MORNING'],
   ]);
   sheet['!cols'] = [{ wch: 16 }, { wch: 14 }, { wch: 18 }];
   XLSX.utils.book_append_sheet(wb, sheet, 'Shifts');
@@ -184,7 +184,7 @@ export default function BulkShiftUploadPage() {
               </thead>
               <tbody style={{ color: 'var(--text-primary)' }}>
                 {[
-                  ['employeeCode', 'RC027', "Active employee's Reference ID (system code, not the Emp ID)"],
+                  ['Emp ID', 'E027', "Active employee's Emp ID"],
                   ['date', '2026-07-20', 'YYYY-MM-DD (Excel dates also accepted)'],
                   ['shiftCode', 'GENERAL', 'Code from Shift Master (drop-down in the template)'],
                 ].map(([col, ex, hint]) => (

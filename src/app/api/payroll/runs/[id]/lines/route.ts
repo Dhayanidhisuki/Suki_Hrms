@@ -14,6 +14,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { calculatePayrollRun } from '@/lib/payrollCalculation';
 import { z } from 'zod';
+import { empId } from '@/lib/employeeId';
 
 const bodySchema = z.object({ employeeId: z.number().int().positive() });
 
@@ -71,7 +72,7 @@ export async function POST(
   await calculatePayrollRun(runId);
 
   return NextResponse.json({
-    message: `${employee.oldEmployeeCode?.trim() || employee.employeeCode} added to run`,
+    message: `${empId(employee)} added to run`,
     lineId: line.id,
   });
 }

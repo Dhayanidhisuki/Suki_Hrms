@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
+import { empId } from '@/lib/employeeId';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest) {
       ...(q ? { OR: [{ firstName: { contains: q } }, { lastName: { contains: q } }, { employeeCode: { contains: q } }] } : {}),
     },
     select: {
-      id: true, firstName: true, lastName: true, employeeCode: true,
+      id: true, firstName: true, lastName: true, employeeCode: true, oldEmployeeCode: true,
       user: { select: { email: true } },
       jobInfos: { orderBy: { id: 'desc' }, take: 1, select: { officialEmail: true, designation: { select: { name: true } } } },
     },
@@ -42,7 +43,7 @@ export async function GET(request: NextRequest) {
     data: rows.map((e) => ({
       id: e.id,
       name: `${e.firstName} ${e.lastName ?? ''}`.trim(),
-      code: e.employeeCode,
+      code: empId(e),
       designation: e.jobInfos[0]?.designation?.name ?? null,
       email: e.jobInfos[0]?.officialEmail?.trim() || e.user?.email?.trim() || null,
     })),

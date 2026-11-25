@@ -23,6 +23,7 @@ import { cleanEmailText } from './email-layout';
 import { recruitmentCodeForEvent } from '@/lib/email/mail-catalog';
 import { resolveCopy } from '@/lib/email/copy-recipients';
 import { appBaseUrl } from '@/lib/appBaseUrl';
+import { empId } from '@/lib/employeeId';
 
 /* ---------------------------------------------------------------- events */
 
@@ -81,8 +82,8 @@ export async function buildVars(candidateId: number, extra: Record<string, strin
     InterviewMode: '', JoinLink: '', Venue: '', ModeNote: '', JDNote: '',
     InternId: '', InternshipPeriod: '', MentorName: '',
     JoiningDate: '', OfferNo: '', OfferValidUntil: '', DocumentList: '',
-    // Once converted: the Emp ID the company uses (its own code if set, else the system code) and the HRMS address.
-    EmployeeId: c?.convertedEmployee ? (c.convertedEmployee.oldEmployeeCode || c.convertedEmployee.employeeCode) : '',
+    // Once converted: the Emp ID and the HRMS address.
+    EmployeeId: empId(c?.convertedEmployee),
     HrmsLink: appBaseUrl() ?? '',
     CompanyName: brand.companyName,
     HRContact: brand.replyTo ?? '',

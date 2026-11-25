@@ -12,7 +12,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { decryptField } from '@/lib/crypto';
@@ -66,7 +66,7 @@ export async function GET(request: NextRequest) {
   }>();
   for (const l of lines) {
     const e = byEmp.get(l.employeeId) ?? {
-      code: l.employee.oldEmployeeCode ?? l.employee.employeeCode,
+      code: empId(l.employee),
       name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
       panEnc: l.employee.kyc?.panNumberEnc ?? null,
       gross: { Q1: 0, Q2: 0, Q3: 0, Q4: 0 },

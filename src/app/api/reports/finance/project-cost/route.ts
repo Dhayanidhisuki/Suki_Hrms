@@ -18,7 +18,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
 import { arrangeTable, screenTablesFrom, type ArrangeOptions, type ScreenTable } from '@/lib/reportExportOrder';
-import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 
 const PAYABLE = ['OK', 'PROCESSED', 'PAID'];
 const VIEWS = ['employee', 'headcount', 'cost'] as const;
@@ -92,7 +92,7 @@ export async function GET(request: NextRequest) {
     const dept = e.jobInfos[0]?.department?.name ?? '— Unassigned —';
     const base = {
       employeeId: l.employeeId,
-      code: e.oldEmployeeCode ?? e.employeeCode,
+      code: empId(e),
       name: `${e.firstName} ${e.lastName}`.trim(),
       dept, gross,
     };

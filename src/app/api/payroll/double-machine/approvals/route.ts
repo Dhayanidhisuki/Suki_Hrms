@@ -14,6 +14,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { displayName } from '@/lib/displayName';
 import { approverConflict } from '@/lib/payroll/doubleMachineWorkflow';
+import { empId } from '@/lib/employeeId';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'payroll.dm.approve');
@@ -76,7 +77,7 @@ export async function GET(request: NextRequest) {
       year: r.year,
       month: r.month,
       status: r.status,
-      employeeCode: r.employee.oldEmployeeCode?.trim() || r.employee.employeeCode,
+      employeeCode: empId(r.employee),
       employeeName: displayName(r.employee),
       department: r.employee.jobInfos[0]?.department?.name ?? null,
       ...amounts,

@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { LETTER_TYPES, type LetterFields } from './generate-letter';
 import { employeeLetterSources, formatAadhaar, oneLineAddress } from './employee-letter-sources';
 import type { MatchContext } from '@/lib/doc-templates/content';
+import { empId } from '@/lib/employeeId';
 
 export const letterInputSchema = z.object({
   letterType: z.enum(LETTER_TYPES),
@@ -80,7 +81,7 @@ export async function buildLetterFields(
     if (!emp) return { ok: false, status: 404, error: 'Employee not found' };
     personName = `${emp.firstName} ${emp.lastName}`.trim();
     // The code people know them by: the old (legacy) code when set, else the system code.
-    employeeCode = emp.oldEmployeeCode?.trim() || emp.employeeCode;
+    employeeCode = empId(emp);
     const job = emp.jobInfos[0];
     match = job
       ? { designationId: job.designationId, gradeId: job.gradeId, departmentId: job.departmentId, employeeTypeId: job.employeeTypeId, unitId: job.unitId }

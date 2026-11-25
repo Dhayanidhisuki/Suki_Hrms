@@ -28,6 +28,7 @@ import { resolveEmployeeShiftConfig, resolveDailyShift } from '@/lib/biometricCo
 import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime, graceFor, lateShownMinutes } from '@/lib/attendanceCalc';
 import { effectivePermissionHours } from '@/lib/permissionUsage';
 import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
+import { empId } from '@/lib/employeeId';
 
 const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -46,7 +47,7 @@ function wallClock(d: Date): string {
 function managerLabel(m: { firstName: string; lastName: string; employeeCode: string; oldEmployeeCode: string | null } | null): string | null {
   if (!m) return null;
   const name = `${m.firstName} ${m.lastName}`.trim();
-  const code = m.oldEmployeeCode?.trim() || m.employeeCode;
+  const code = empId(m);
   return code ? `${name} (${code})` : name;
 }
 
@@ -373,7 +374,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     employee: {
       id: employee.id,
-      employeeCode: employee.oldEmployeeCode?.trim() || employee.employeeCode,
+      employeeCode: empId(employee),
       name: `${employee.firstName} ${employee.lastName}`.trim(),
       department: job?.department?.name ?? null,
       subDepartment: job?.subDepartment?.name ?? null,

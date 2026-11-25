@@ -16,6 +16,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { safeErrorMessage } from '@/lib/safeError';
+import { empId } from '@/lib/employeeId';
 
 export async function GET(request: NextRequest) {
   try {
@@ -84,7 +85,7 @@ export async function GET(request: NextRequest) {
       return {
         settlementId: r.id,
         employeeId: r.employeeId,
-        employeeCode: r.employee.oldEmployeeCode ?? r.employee.employeeCode,
+        employeeCode: empId(r.employee),
         employeeName: `${r.employee.firstName} ${r.employee.lastName}`.trim(),
         designation: job?.designation?.name ?? null,
         department: job?.department?.name ?? null,

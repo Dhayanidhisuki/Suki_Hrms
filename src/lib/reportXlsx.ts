@@ -59,7 +59,7 @@ export interface RowMatch {
   keep: Set<string>;
 }
 
-/** The identifiers a report row may carry (Emp ID and Reference ID both). */
+/** The identifiers a report row may carry. */
 const CODE_KEYS = ['employeeCode', 'oldEmployeeCode', 'code', 'empCode', 'empId', 'employeeId'] as const;
 
 function codesOf(rows: readonly unknown[]): Set<string> {

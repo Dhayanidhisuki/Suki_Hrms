@@ -41,6 +41,7 @@
 import { prisma } from '@/lib/prisma';
 import { revisionForMonth } from '@/lib/payroll/revisionForMonth';
 import { displayName } from '@/lib/displayName';
+import { empId } from '@/lib/employeeId';
 
 const MONTH_ABBR = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -227,7 +228,7 @@ export async function computeSalaryRegister(
     return {
       employeeId: emp.id,
       slNo: i + 1,
-      employeeCode: emp.oldEmployeeCode ?? emp.employeeCode,
+      employeeCode: empId(emp),
       employeeName: displayName(emp),
       monthYearLabel,
       department: jobInfo?.department?.name ?? null,

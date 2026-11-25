@@ -12,6 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { isOnDuty, todayIst } from '@/lib/locationTracking';
+import { empId } from '@/lib/employeeId';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.tracking.view');
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
     orderBy: [{ firstName: 'asc' }],
     take: all ? 200 : 500,
     select: {
-      id: true, employeeCode: true, firstName: true, lastName: true, locationTrackingEnabled: true, locationConsentAt: true,
+      id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true, locationTrackingEnabled: true, locationConsentAt: true,
       jobInfos: { where: { effectiveTo: null }, take: 1, select: { department: { select: { name: true } }, designation: { select: { name: true } } } },
     },
   });
@@ -62,7 +63,7 @@ export async function GET(request: NextRequest) {
       const last = lastByEmp.get(e.id);
       return {
         id: e.id,
-        code: e.employeeCode,
+        code: empId(e),
         name: `${e.firstName} ${e.lastName ?? ''}`.trim(),
         department: e.jobInfos[0]?.department?.name ?? null,
         designation: e.jobInfos[0]?.designation?.name ?? null,

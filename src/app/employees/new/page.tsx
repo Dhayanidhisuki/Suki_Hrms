@@ -44,7 +44,7 @@ const WIZARD_STEPS: { key: string; label: string; short: string; fieldNames: str
     key: 'basic',
     label: 'Basic Details',
     short: 'Basic',
-    fieldNames: ['title', 'firstName', 'lastName', 'fatherName', 'employeeCode', 'oldEmployeeCode', 'companyId', 'unitId'],
+    fieldNames: ['title', 'firstName', 'lastName', 'fatherName', 'oldEmployeeCode', 'companyId', 'unitId'],
   },
   {
     key: 'organization',
@@ -74,7 +74,7 @@ const WIZARD_STEPS: { key: string; label: string; short: string; fieldNames: str
 
 /** Values the form starts with — anything beyond these counts as "entered". */
 // Pre-filled by the form itself, not typed by the user — never "unsaved changes".
-const DEFAULT_KEYS = new Set(['status', 'companyId', 'employeeCode']);
+const DEFAULT_KEYS = new Set(['status', 'companyId']);
 
 export default function NewEmployeePage() {
   const router = useRouter();
@@ -82,6 +82,7 @@ export default function NewEmployeePage() {
   const [values, setValues] = useState<Record<string, string | number | boolean | undefined>>({
     status: 'active',
   });
+  const suggestedEmpId = useRef<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -150,31 +151,14 @@ export default function NewEmployeePage() {
       }
     });
 
-    // Preview the Reference ID this employee will get (e.g. EMP003). Display
-    // only — the server always allocates the real code on save, so if someone
-    // else is added first this one simply takes the next number.
+    // Masters > Employee ID: fill in the next Emp ID. Only while the box is still
+    // empty — one imported from the device, or typed by hand, always wins.
     fetch('/api/masters/employee-code-policy')
       .then((r) => (r.ok ? r.json() : null))
-      .then((json: { nextCode?: string } | null) => {
-        if (json?.nextCode) setValues((v) => ({ ...v, employeeCode: json.nextCode }));
-      })
-      .catch(() => {});
-
-    // Suggest the next Emp ID (Biometric): the highest existing E-number + 1, counting inactive
-    // employees too so an old ID is never reused. Only fills the box while it is still empty — an
-    // ID imported from the device, or one typed by hand, always wins.
-    fetch('/api/employees?limit=2000')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json: { data?: Array<{ oldEmployeeCode?: string | null }> } | null) => {
-        let max = 0;
-        for (const e of json?.data ?? []) {
-          const m = /^E(\d+)$/i.exec((e.oldEmployeeCode ?? '').trim());
-          if (m) max = Math.max(max, Number(m[1]));
-        }
-        if (max > 0) {
-          const next = 'E' + String(max + 1).padStart(3, '0');
-          setValues((v) => (v.oldEmployeeCode ? v : { ...v, oldEmployeeCode: next }));
-        }
+      .then((json: { empId?: { auto: boolean; nextEmpId: string } } | null) => {
+        if (!json?.empId?.auto) return;
+        suggestedEmpId.current = json.empId.nextEmpId;
+        setValues((v) => (v.oldEmployeeCode ? v : { ...v, oldEmployeeCode: json.empId!.nextEmpId }));
       })
       .catch(() => {});
 
@@ -366,7 +350,9 @@ export default function NewEmployeePage() {
     setSubmitting(true);
 
     try {
-      const payload = { ...values, benefitRateIds: selectedBenefitIds };
+      // The suggested Emp ID is left to the server, which allocates the next free one.
+      const untouched = suggestedEmpId.current !== null && values.oldEmployeeCode === suggestedEmpId.current;
+      const payload = { ...values, oldEmployeeCode: untouched ? undefined : values.oldEmployeeCode, benefitRateIds: selectedBenefitIds };
       const res = await fetch('/api/employees', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

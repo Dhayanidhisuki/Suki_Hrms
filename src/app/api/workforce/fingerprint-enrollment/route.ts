@@ -14,6 +14,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
+import { empId } from '@/lib/employeeId';
 
 type View = 'check' | 'requests' | 'enrolled';
 const VIEWS: readonly View[] = ['check', 'requests', 'enrolled'];
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest) {
         updateAllowedUntil: true, updateRequestedAt: true, updateRequestNote: true,
         employee: {
           select: {
-            id: true, employeeCode: true, firstName: true, lastName: true,
+            id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
             jobInfos: { where: { effectiveTo: null }, take: 1, select: { department: { select: { name: true } }, designation: { select: { name: true } } } },
             faceEnrollments: { where: { status: 'approved' }, take: 1, select: { id: true } },
             _count: { select: { fingerprintEnrollments: { where: { status: 'replaced' } } } },
@@ -64,7 +65,7 @@ export async function GET(request: NextRequest) {
   const data = rows.map((r) => ({
     id: r.id,
     employeeId: r.employee.id,
-    code: r.employee.employeeCode,
+    code: empId(r.employee),
     name: `${r.employee.firstName} ${r.employee.lastName ?? ''}`.trim(),
     department: r.employee.jobInfos[0]?.department?.name ?? null,
     designation: r.employee.jobInfos[0]?.designation?.name ?? null,

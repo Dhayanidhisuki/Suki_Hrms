@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { loadCompanyProfile } from '@/lib/company-profile';
 import { generateBankLetterPdf } from '@/lib/payroll/bank-letter-pdf';
 import { MISSING_BANK, MONTH_NAMES, bankKey, buildMailValues, rupees, type MailValues } from '@/lib/payroll/bank-mail';
+import { empId } from '@/lib/employeeId';
 
 export const PAYABLE = ['OK', 'PROCESSED', 'PAID'];
 
@@ -47,7 +48,7 @@ export async function loadRunBankRows(runId: number): Promise<{ rows: BankRow[];
     if (!branches.get(bank) && l.employee.bankDetail?.branchName) branches.set(bank, l.employee.bankDetail.branchName);
     g.totalNet += Number(l.netSalary);
     g.employees.push({
-      code: l.employee.oldEmployeeCode ?? l.employee.employeeCode,
+      code: empId(l.employee),
       name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
       account: l.employee.bankDetail?.accountNumber ?? null,
       ifsc: l.employee.bankDetail?.ifscCode ?? null,
@@ -218,7 +219,7 @@ export async function buildBankFile(
     const emp = line.employee;
     const bank = emp.bankDetail!;
     const fieldValues: Record<string, string> = {
-      employeeCode: emp.oldEmployeeCode?.trim() || emp.employeeCode,
+      employeeCode: empId(emp),
       employeeName: `${emp.firstName} ${emp.lastName}`.trim(),
       bankName: bank.bankName ?? '',
       accountNumber: bank.accountNumber ?? '',
@@ -252,7 +253,7 @@ export async function buildBankFile(
     template,
     withBank: withBank.length,
     missingBank: missingBank.map((l) => ({
-      employeeCode: l.employee.oldEmployeeCode?.trim() || l.employee.employeeCode,
+      employeeCode: empId(l.employee),
       name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
     })),
     totalAmount,

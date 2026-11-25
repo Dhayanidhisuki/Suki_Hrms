@@ -1,16 +1,16 @@
 /**
- * GET /api/masters/employee-code-policy — the company's employee-code
- *     policy (prefix / width / nextSequence) plus a preview of the next code.
- *     Created from the existing codes on first read (BRD 01 §7.2).
- * PUT /api/masters/employee-code-policy — HR Admin changes prefix / width;
- *     applies only to codes generated afterwards (§7.3 rule 4).
+ * GET /api/masters/employee-code-policy — the company's Emp ID numbering
+ *     (empId) and the Reference ID series kept in the background.
+ * PUT /api/masters/employee-code-policy — { empId: { auto, prefix, width, next } },
+ *     or the Reference ID prefix / width / nextSequence (BRD 01 §7).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
-import { employeeCodePolicySchema } from '@/lib/validations/employee-master';
+import { employeeCodePolicySchema, empIdPolicySchema } from '@/lib/validations/employee-master';
 import { getOrCreateCodePolicy, peekNextEmployeeCode, updateCodePolicy } from '@/lib/employee/codePolicy';
+import { getEmpIdPolicy, saveEmpIdPolicy } from '@/lib/employee/empIdPolicy';
 import { audit } from '@/lib/platform/audit/service';
 import { safeErrorMessage } from '@/lib/safeError';
 
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
 
   const policy = await getOrCreateCodePolicy(scope.companyId);
   const nextCode = await peekNextEmployeeCode(scope.companyId);
-  return NextResponse.json({ ...policy, nextCode });
+  return NextResponse.json({ ...policy, nextCode, empId: await getEmpIdPolicy(scope.companyId) });
 }
 
 export async function PUT(request: NextRequest) {
@@ -31,7 +31,31 @@ export async function PUT(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 
-  const parsed = employeeCodePolicySchema.partial().safeParse(await request.json().catch(() => null));
+  const body = await request.json().catch(() => null);
+
+  // { empId: … } — the Emp ID numbering (what the Employee ID page saves).
+  if (body && typeof body === 'object' && 'empId' in body) {
+    const emp = empIdPolicySchema.safeParse(body.empId);
+    if (!emp.success) {
+      return NextResponse.json({ error: emp.error.issues[0]?.message ?? 'Validation failed', details: emp.error.flatten() }, { status: 400 });
+    }
+    const was = await getEmpIdPolicy(scope.companyId);
+    await saveEmpIdPolicy(scope.companyId, emp.data);
+    const now = await getEmpIdPolicy(scope.companyId);
+    const policy = await getOrCreateCodePolicy(scope.companyId);
+    await audit({
+      companyId: scope.companyId,
+      entityType: 'EmployeeCodePolicy',
+      entityId: policy.id,
+      action: 'UPDATE',
+      actor: { userId: Number(request.headers.get('x-user-id')) || null },
+      before: { auto: was.auto, prefix: was.prefix, width: was.width, next: was.next },
+      after: { auto: now.auto, prefix: now.prefix, width: now.width, next: now.next },
+    });
+    return NextResponse.json({ ...policy, empId: now });
+  }
+
+  const parsed = employeeCodePolicySchema.partial().safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }

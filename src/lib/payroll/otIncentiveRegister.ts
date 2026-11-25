@@ -61,6 +61,7 @@ import { prisma } from '@/lib/prisma';
 import { revisionForMonth } from '@/lib/payroll/revisionForMonth';
 import { computeEmployeeOtForMonth, type OtPlanLike, type OtIncentiveSlabLike } from '@/lib/payroll/otCalculation';
 import { displayName } from '@/lib/displayName';
+import { empId } from '@/lib/employeeId';
 
 export function daysInMonth(year: number, month: number) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -611,7 +612,7 @@ export async function computeOtIncentiveRegister(
       // Same rule as the Double Machine Incentive module's displayCode() and
       // the manual workbook's "Emp ID" column (17, 173, 216…): the legacy
       // code wins when the employee has one.
-      employeeCode: emp.oldEmployeeCode?.trim() || emp.employeeCode,
+      employeeCode: empId(emp),
       employeeName: displayName(emp),
       monthYearLabel,
       category: jobInfo?.category?.name ?? null,

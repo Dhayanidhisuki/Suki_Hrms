@@ -33,6 +33,7 @@ import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 import PayrollDetailDialog from '@/components/payroll/PayrollDetailDialog';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { PAY_STAGE_LABEL, PAY_STAGE_TONE, countStages, payStage, type BatchSummary, type PayStage } from '@/lib/payroll/payStage';
+import { empId } from '@/lib/employeeId';
 
 interface LineComponent {
   id: number;
@@ -558,7 +559,7 @@ export default function PayrollSalaryPage() {
       render: (r) => (
         <div className="leading-tight">
           <div className="font-medium">{r.employee.firstName} {r.employee.lastName}</div>
-          <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{r.employee.oldEmployeeCode?.trim() || r.employee.employeeCode || ''}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{empId(r.employee)}</div>
         </div>
       ),
     },

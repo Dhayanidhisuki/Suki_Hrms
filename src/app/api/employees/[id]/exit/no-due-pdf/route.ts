@@ -11,6 +11,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 import { loadCompanyProfile } from '@/lib/company-profile';
 import { generateNoDueFormPdf, type NoDueClearanceRow } from '@/lib/fnf/no-due-pdf';
+import { empId } from '@/lib/employeeId';
 
 const CHECKS: Record<string, { department: string; items: string }> = {
   MANAGER: { department: 'Manager / HOD', items: 'Handover of work, files, pending tasks' },
@@ -66,7 +67,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     referenceNo: `ND/${lastDay.getUTCFullYear()}/${String(exit.id).padStart(4, '0')}`,
     date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' }),
     employeeName: `${emp.firstName} ${emp.lastName}`.trim(),
-    employeeCode: emp.oldEmployeeCode ?? emp.employeeCode,
+    employeeCode: empId(emp),
     designation: job?.designation?.name ?? '',
     department: job?.department?.name ?? '',
     joinDate: dmy(job?.joinDate),
@@ -74,7 +75,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     reason: reasonLabel(exit.exitType),
     clearances,
   });
-  const code = (emp.oldEmployeeCode ?? emp.employeeCode).replace(/[^\w-]/g, '');
+  const code = (empId(emp)).replace(/[^\w-]/g, '');
   return new NextResponse(Buffer.from(pdf), {
     headers: {
       'Content-Type': 'application/pdf',
