@@ -27,7 +27,9 @@ import { useRouter } from 'next/navigation';
 import { Button, Checkbox, ConfirmDialog, Field, PageHeader, SectionCard, Stepper, useToast, type FieldDef, type StepDef } from '@/components/ui';
 import {
   buildBasicFields,
+  departmentCostCentreId,
   fetchAllMaster,
+  fetchCostCentres,
   fetchEmployeeRefs,
   applyEmployeeFieldChange,
   type OptionList,
@@ -50,7 +52,7 @@ const WIZARD_STEPS: { key: string; label: string; short: string; fieldNames: str
     key: 'organization',
     label: 'Organization',
     short: 'Org',
-    fieldNames: ['departmentId', 'subDepartmentId', 'designationId', 'employeeTypeId', 'categoryId', 'subCategory', 'gradeId', 'levelId'],
+    fieldNames: ['departmentId', 'subDepartmentId', 'costCentreId', 'designationId', 'employeeTypeId', 'categoryId', 'subCategory', 'gradeId', 'levelId'],
   },
   {
     key: 'role',
@@ -106,6 +108,9 @@ export default function NewEmployeePage() {
   const [grades, setGrades] = useState<OptionList>([]);
   const [levels, setLevels] = useState<OptionList>([]);
   const [units, setUnits] = useState<OptionList>([]);
+  const [costCentres, setCostCentres] = useState<OptionList>([]);
+  // The cost centre the department filled in; one picked by hand is never replaced.
+  const suggestedCostCentre = useRef<number | undefined>(undefined);
   const [shiftMasters, setShiftMasters] = useState<OptionList>([]);
   const [shiftRotationPlans, setShiftRotationPlans] = useState<OptionList>([]);
   const [reportingManagers, setReportingManagers] = useState<EmployeeRef[]>([]);
@@ -130,7 +135,9 @@ export default function NewEmployeePage() {
       fetchAllMaster('shift-rotation-plans'),
       fetchEmployeeRefs(undefined, true),
       fetchAllMaster('sub-categories'),
-    ]).then(([co, dept, subDept, desig, empType, cat, grade, level, unit, shiftM, shiftR, mgrs, subCat]) => {
+      fetchCostCentres(),
+    ]).then(([co, dept, subDept, desig, empType, cat, grade, level, unit, shiftM, shiftR, mgrs, subCat, cc]) => {
+      setCostCentres(cc);
       setCompanies(co);
       setDepartments(dept);
       setSubDepartments(subDept);
@@ -200,10 +207,12 @@ export default function NewEmployeePage() {
           companies, units, departments, subDepartments, designations,
           employeeTypes, categories, subCategories, grades, levels, shiftMasters, shiftRotationPlans,
           reportingManagers,
+          // No cost centres in this company yet: no empty field to puzzle over.
+          costCentres: costCentres.length > 0 ? costCentres : undefined,
         },
         values
       ),
-    [companies, units, departments, subDepartments, designations, employeeTypes, categories, subCategories, grades, levels, shiftMasters, shiftRotationPlans, reportingManagers, values]
+    [companies, units, departments, subDepartments, designations, employeeTypes, categories, subCategories, grades, levels, shiftMasters, shiftRotationPlans, reportingManagers, costCentres, values]
   );
 
   const fieldsByStep: FieldDef[][] = useMemo(
@@ -247,7 +256,10 @@ export default function NewEmployeePage() {
   // Live-recomputes the displayed Probation End Date as Date of Joining /
   // Probation Period change — a no-op for every other field on this tab.
   const handleChange = (name: string, value: string | number | boolean) => {
-    setValues((v) => applyEmployeeFieldChange(v, name, value));
+    const fillCostCentre = name === 'departmentId' && (!values.costCentreId || values.costCentreId === suggestedCostCentre.current);
+    const costCentreId = fillCostCentre ? departmentCostCentreId(costCentres, value) : undefined;
+    if (fillCostCentre) suggestedCostCentre.current = costCentreId;
+    setValues((v) => ({ ...applyEmployeeFieldChange(v, name, value), ...(fillCostCentre ? { costCentreId } : {}) }));
     setErrors((prev) => (prev[name] ? { ...prev, [name]: '' } : prev));
   };
 

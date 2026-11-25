@@ -333,6 +333,7 @@ const DROPDOWN_SOURCE: Record<string, string> = {
   'Category': 'Category',
   'Grade': 'Grade',
   'Level': 'Level',
+  'Cost Centre': 'Cost Centre',
   'Asset Type (see Reference Lists)': 'Asset Type',
 };
 const DROPDOWN_ROWS = 1000;

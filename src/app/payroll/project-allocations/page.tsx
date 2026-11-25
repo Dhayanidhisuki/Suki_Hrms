@@ -11,7 +11,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useConfirm, useToast, type Column } from '@/components/ui';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { usePageSize } from '@/hooks/usePageSize';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
@@ -164,6 +164,7 @@ function AllocationModal({
 
 export default function ProjectAllocationsPage() {
   const toast = useToast();
+  const { confirm } = useConfirm();
   const now = new Date();
   const [year, setYear] = usePersistedState('year', now.getFullYear());
   const [month, setMonth] = usePersistedState('month', now.getMonth() + 1);
@@ -178,6 +179,7 @@ export default function ProjectAllocationsPage() {
   const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 1 });
   const [editing, setEditing] = useState<EmployeeRow | null>(null);
   const [copying, setCopying] = useState(false);
+  const [filling, setFilling] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -224,6 +226,35 @@ export default function ProjectAllocationsPage() {
       toast.error(e instanceof Error ? e.message : 'Copy failed');
     } finally {
       setCopying(false);
+    }
+  };
+
+  const fillFromAssignments = async () => {
+    const ok = await confirm({
+      title: `Fill ${MONTH_NAMES[month]} ${year} from assignments?`,
+      message: 'Uses the project shares in Masters → Cost Centres & Projects. Employees who already have an allocation this month are not changed.',
+      confirmLabel: 'Fill',
+    });
+    if (!ok) return;
+    setFilling(true);
+    try {
+      const res = await fetch('/api/payroll/project-allocations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'from-assignments', year, month }),
+      });
+      const json = (await res.json()) as { filled?: number; keptExisting?: number; below100?: number; error?: string };
+      if (!res.ok) throw new Error(json.error ?? 'Fill failed');
+      const rest = [
+        json.keptExisting ? `${json.keptExisting} already had one` : '',
+        json.below100 ? `${json.below100} skipped, projects below 100%` : '',
+      ].filter(Boolean).join('; ');
+      toast.success(`${json.filled ?? 0} employee(s) filled.${rest ? ` ${rest}.` : ''}`);
+      load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Fill failed');
+    } finally {
+      setFilling(false);
     }
   };
 
@@ -294,13 +325,16 @@ export default function ProjectAllocationsPage() {
           <ResetFiltersButton count={[(search !== ''), (departmentId !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setDepartmentId(''); setPage(1); }} />
         </div>
         )}
+        <Button variant="secondary" onClick={fillFromAssignments} disabled={filling || projects.length === 0}>
+          {filling ? 'Filling…' : 'Fill from assignments'}
+        </Button>
         <Button variant="secondary" onClick={copyPrev} disabled={copying}>
           {copying ? 'Copying…' : `Copy from ${MONTH_NAMES[month === 1 ? 12 : month - 1]} ${month === 1 ? year - 1 : year}`}
         </Button>
       </div>
 
       {projects.length === 0 && !loading && (
-        <Alert tone="warning">No active projects for this company — create them in Masters → Projects first.</Alert>
+        <Alert tone="warning">No active projects for this company — create them in Masters → Cost Centres & Projects first.</Alert>
       )}
       {error && <Alert tone="danger">{error}</Alert>}
 

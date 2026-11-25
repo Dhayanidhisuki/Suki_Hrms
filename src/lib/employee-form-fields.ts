@@ -84,6 +84,25 @@ export function toOptions(list: OptionList) {
   return list.map((o) => ({ label: o.name, value: o.id }));
 }
 
+/** Active cost centres only: what an employee may be given. */
+export async function fetchCostCentres(): Promise<OptionList> {
+  const list = await fetchAllMaster('cost-centres');
+  return list.filter((c) => (c as { isActive?: boolean }).isActive !== false);
+}
+
+/** The cost centre a department's new joiners get — its first one by code, as for a candidate moved to Employee. */
+export function departmentCostCentreId(costCentres: OptionList, departmentId: unknown): number | undefined {
+  const id = Number(departmentId);
+  if (!id) return undefined;
+  return costCentres.find((c) => c.departmentId === id)?.id;
+}
+
+const codedOptions = (list: OptionList) =>
+  list.map((o) => {
+    const code = (o as { code?: string }).code;
+    return { label: code ? `${o.name} (${code})` : o.name, value: o.id };
+  });
+
 export async function fetchAllMaster(path: string): Promise<OptionList> {
   const res = await fetch(`/api/masters/${path}?limit=500`);
   if (!res.ok) return [];
@@ -142,6 +161,8 @@ export interface BasicFieldOptions {
   shiftMasters: OptionList;
   shiftRotationPlans: OptionList;
   reportingManagers: EmployeeRef[];
+  /** Add Employee only. Left out on the profile, where a cost centre changes through a dated job change. */
+  costCentres?: OptionList;
 }
 
 /**
@@ -190,6 +211,15 @@ export function buildBasicFields(
       options: toOptions(subDepartmentsForDepartment(opts.subDepartments, values?.departmentId)),
       helpText: values?.departmentId ? undefined : 'Choose a Department to see only its sub-departments.',
     },
+    ...(opts.costCentres
+      ? [{
+          name: 'costCentreId',
+          label: 'Cost Centre',
+          type: 'select' as const,
+          options: codedOptions(opts.costCentres),
+          helpText: 'Where the salary is booked. Filled from the department when it has one; change it if needed.',
+        }]
+      : []),
     { name: 'designationId', label: 'Designation', type: 'select', required: true, options: toOptions(opts.designations) },
     { name: 'employeeTypeId', label: 'Employee Type', type: 'select', required: true, options: toOptions(opts.employeeTypes) },
     { name: 'categoryId', label: 'Category', type: 'select', options: toOptions(opts.categories) },

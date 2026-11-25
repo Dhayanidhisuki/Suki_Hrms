@@ -46,7 +46,7 @@ import {
 } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import FilePicker from '@/components/ui/FilePicker';
-import { fetchAllMaster, fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields';
+import { fetchAllMaster, fetchCostCentres, fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields';
 import {
   buildTemplateWorkbook,
   templateReferenceColumns,
@@ -124,6 +124,21 @@ async function callApi(url: string, method: 'POST' | 'PUT', body: unknown): Prom
   return { ok: res.ok, data };
 }
 
+/** Error text, or null when the employee is now (or already was) in the cost centre. */
+async function changeCostCentre(employeeId: number, costCentreId: number): Promise<string | null> {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const res = await fetch('/api/masters/cost-structure/assign', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ employeeIds: [employeeId], effectiveFrom: today, costCentreId }),
+  });
+  const json = (await res.json().catch(() => ({}))) as { error?: string; results?: { ok: boolean; message: string | null }[] };
+  if (!res.ok) return json.error ?? 'failed';
+  const result = json.results?.[0];
+  return result?.ok ? null : (result?.message ?? 'failed');
+}
+
 export default function BulkUploadEmployeesPage() {
   const [downloading, setDownloading] = useState(false);
   const [parsing, setParsing] = useState(false);
@@ -157,7 +172,7 @@ export default function BulkUploadEmployeesPage() {
     () => async (): Promise<{ masters: BulkImportMasters; employees: EmployeeRef[] }> => {
       const [
         companies, units, departments, subDepartments, designations, employeeTypes, categories, grades, levels,
-        assetMasters, benefitRates, managers, employees,
+        assetMasters, benefitRates, costCentres, managers, employees,
       ] = await Promise.all([
         fetchAllMaster('companies'),
         fetchAllMaster('units'),
@@ -170,13 +185,14 @@ export default function BulkUploadEmployeesPage() {
         fetchAllMaster('levels'),
         fetchAllMaster('asset-masters'),
         fetchAllMaster('benefit-rates'),
+        fetchCostCentres(),
         fetchEmployeeRefs(undefined, true),
         fetchEmployeeRefs(undefined, false),
       ]);
       // Managers: active employees only. Everyone (inactive too) is needed to know which Device IDs already exist.
       const masters: BulkImportMasters = {
         companies, units, departments, subDepartments, designations, employeeTypes, categories, grades, levels,
-        assetMasters, benefitRates, reportingManagers: managers,
+        assetMasters, benefitRates, costCentres, reportingManagers: managers,
       };
       setMastersCache(masters);
       setAllEmployees(employees);
@@ -340,7 +356,10 @@ export default function BulkUploadEmployeesPage() {
         // ── Basic (create or update) ──
         try {
           if (d.isNewEmployee) {
-            const { ok, data } = await callApi('/api/employees', 'POST', d.basic.payload);
+            const { ok, data } = await callApi('/api/employees', 'POST', {
+              ...d.basic.payload,
+              costCentreId: d.basic.payload?.costCentreId ?? d.basic.payload?.defaultCostCentreId,
+            });
             if (!ok) throw new Error(data.error ?? 'Failed to create employee');
             employeeId = data.id;
             employeeCode = data.employeeCode;
@@ -381,6 +400,11 @@ export default function BulkUploadEmployeesPage() {
         });
 
         const extraErrors = employeeId ? await writeOptionalSheets(employeeId, d) : [];
+        // Existing employee with a cost centre in the sheet: a dated job change from today (nothing when it is already theirs).
+        if (employeeId && !d.isNewEmployee && d.basic.payload?.costCentreId) {
+          const error = await changeCostCentre(employeeId, d.basic.payload.costCentreId);
+          if (error) extraErrors.push(`Cost Centre: ${error}`);
+        }
 
         const allOk = PHASES.every((p) => phase[p] === 'ok') && extraErrors.length === 0;
         const finalState: RowState = allOk ? 'imported' : 'partial';
@@ -537,7 +561,7 @@ export default function BulkUploadEmployeesPage() {
               <li>The 3 sheets marked <strong style={{ color: 'var(--color-danger)' }}>Mandatory</strong> below need one row per employee, or that employee is not imported. CTC and Salary are not part of this upload — enter those afterward from the employee&apos;s own profile page.</li>
               <li>The rest are optional — leave a sheet blank for someone if it does not apply. Several can have more than one row per employee (add as many rows as needed, repeating the Device ID).</li>
               <li>
-                For Company / Department / Designation / Employee Type / Category / Grade / Level / Asset Type, type the
+                For Company / Department / Designation / Employee Type / Category / Grade / Level / Cost Centre / Asset Type, type the
                 name exactly as it appears on the <strong style={{ color: 'var(--text-primary)' }}>Reference Lists</strong>{' '}
                 sheet — copy-paste from there is safest.
               </li>

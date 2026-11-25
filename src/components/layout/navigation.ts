@@ -181,10 +181,7 @@ export const navigation: NavModule[] = [
             { label: "Branch / Unit", href: "/masters/units" },
             { label: "Site Master", short: "Sites", href: "/masters/sites" },
           ] },
-          { label: "Cost Centres & Projects", href: "/masters/cost-centres", ready: true, tabs: [
-            { label: "Cost Centres", href: "/masters/cost-centres" },
-            { label: "Projects", href: "/masters/projects" },
-          ] },
+          { label: "Cost Centres & Projects", href: "/masters/cost-centres", ready: true },
           // Reporting Structure is a real module (org chart, manager approval
           // stages, bulk reassign) — see /masters/reporting-structure.
           { label: "Reporting Structure", short: "Reporting", href: "/masters/reporting-structure", ready: true },
@@ -1097,6 +1094,7 @@ export const navigation: NavModule[] = [
             { label: "Salary to Bank Report", short: "Salary to Bank", href: "/reports/finance/salary-to-bank" },
             { label: "ATM List", href: "/reports/finance/atm-list" },
           ] },
+          { label: "Cost Centre Report", short: "Cost Centre", href: "/reports/finance/cost-centre", ready: true, description: "Payroll headcount, gross and net per cost centre." },
           { label: "Project Cost", href: "/reports/finance/project-cost", ready: true, description: "Salary cost allocated to customer projects (Production / FAI split)." },
           { label: "TDS Report", short: "TDS", href: "/reports/finance/quarterly-tds", ready: true, description: "Employee-wise TDS by financial quarter, and the 24Q quarterly workings.", tabs: [
             { label: "Quarterly TDS Report", short: "Quarterly TDS", href: "/reports/finance/quarterly-tds" },

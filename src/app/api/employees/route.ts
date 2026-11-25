@@ -205,6 +205,14 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  if (data.costCentreId) {
+    const cc = await prisma.costCentre.findFirst({
+      where: { id: data.costCentreId, companyId: data.companyId, deletedAt: null, isActive: true },
+      select: { id: true },
+    });
+    if (!cc) return NextResponse.json({ error: 'Cost centre not found or inactive in this company' }, { status: 400 });
+  }
+
   if (data.oldEmployeeCode) {
     const taken = await empIdTakenMessage(data.companyId, data.oldEmployeeCode);
     if (taken) return NextResponse.json({ error: taken }, { status: 409 });
@@ -245,6 +253,7 @@ export async function POST(request: NextRequest) {
                 gradeId: data.gradeId,
                 levelId: data.levelId,
                 unitId: data.unitId,
+                costCentreId: data.costCentreId ?? null,
                 productionLine: data.productionLine,
                 additionalRole: data.additionalRole,
                 teamGroup: data.teamGroup,

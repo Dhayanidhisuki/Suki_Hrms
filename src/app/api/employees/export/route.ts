@@ -116,6 +116,11 @@ export async function GET(request: NextRequest) {
   ]);
   const kycFull = revealErr === null;
 
+  // JobInfo carries the cost centre id only — resolve the names in one pass.
+  const ccIds = [...new Set(employees.map((e) => e.jobInfos[0]?.costCentreId).filter((v): v is number => v != null))];
+  const costCentres = ccIds.length ? await prisma.costCentre.findMany({ where: { id: { in: ccIds } }, select: { id: true, name: true } }) : [];
+  const costCentreName = new Map(costCentres.map((c) => [c.id, c.name]));
+
   const revealedIds: number[] = [];
   const rows = employees.map((e) => {
     const pan = tryDecryptField(e.kyc?.panNumberEnc);
@@ -123,6 +128,7 @@ export async function GET(request: NextRequest) {
     if (kycFull && (pan || aadhaar)) revealedIds.push(e.id);
     return {
       ...e,
+      costCentreName: costCentreName.get(e.jobInfos[0]?.costCentreId ?? 0) ?? null,
       panNumber: kycFull ? pan : maskValue(pan),
       aadhaarNumber: kycFull ? aadhaar : maskValue(aadhaar),
     };

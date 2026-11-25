@@ -9,6 +9,10 @@
  * POST { action: 'copy', year, month }
  *      Copy-forward: duplicate the previous month's allocations for every
  *      employee who has none in the target month yet.
+ * POST { action: 'from-assignments', year, month }
+ *      Fill the month from Masters > Cost Centres & Projects assignments
+ *      (day-weighted over the salary month) for every employee who has no
+ *      allocation in it yet. Existing allocations are never touched.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -18,6 +22,9 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { audit } from '@/lib/platform/audit/service';
 import { empId } from '@/lib/employeeId';
+import { monthProjectShares } from '@/lib/masters/costStructure';
+import { salaryCycle } from '@/lib/salaryCycle';
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 
 const ALLOCATION_CATEGORIES = ['PRODUCTION', 'FAI'] as const;
 
@@ -162,10 +169,13 @@ export async function POST(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   const body = await request.json().catch(() => null) as { action?: string; year?: number; month?: number } | null;
-  if (body?.action !== 'copy' || !body.year || !body.month) {
-    return NextResponse.json({ error: "Expected { action: 'copy', year, month }" }, { status: 400 });
+  if ((body?.action !== 'copy' && body?.action !== 'from-assignments') || !body.year || !body.month || body.month > 12) {
+    return NextResponse.json({ error: "Expected { action: 'copy' | 'from-assignments', year, month }" }, { status: 400 });
   }
   const { year, month } = body;
+  if (body.action === 'from-assignments') {
+    return fillFromAssignments(scope.companyId, year, month, Number(request.headers.get('x-user-id')) || null);
+  }
   const fromMonth = month === 1 ? 12 : month - 1;
   const fromYear = month === 1 ? year - 1 : year;
 
@@ -195,4 +205,53 @@ export async function POST(request: NextRequest) {
     after: { copiedRows: toInsert.length },
   });
   return NextResponse.json({ copied: toInsert.length, skippedEmployees: skip.size });
+}
+
+async function fillFromAssignments(companyId: number, year: number, month: number, userId: number | null) {
+  const { start, end } = salaryCycle(year, month, await cycleRuleForCompany(companyId));
+  const inMonth = { effectiveFrom: { lte: end }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: start } }], project: { deletedAt: null } };
+  const employees = await prisma.employee.findMany({
+    where: { companyId, deletedAt: null, isActive: true, projectAssignments: { some: inMonth } },
+    select: {
+      id: true,
+      projectAllocations: { where: { year, month }, select: { id: true }, take: 1 },
+      projectAssignments: { where: inMonth, select: { projectId: true, contributionPercent: true, effectiveFrom: true, effectiveTo: true } },
+    },
+  });
+
+  let keptExisting = 0;
+  let below100 = 0;
+  let filled = 0;
+  const toInsert: { employeeId: number; projectId: number; year: number; month: number; percentage: number; category: string }[] = [];
+  for (const e of employees) {
+    if (e.projectAllocations.length > 0) {
+      keptExisting += 1;
+      continue;
+    }
+    const shares = monthProjectShares(
+      e.projectAssignments.map((a) => ({ projectId: a.projectId, percent: Number(a.contributionPercent), from: a.effectiveFrom, to: a.effectiveTo })),
+      start,
+      end
+    );
+    if (!shares) {
+      below100 += 1;
+      continue;
+    }
+    filled += 1;
+    for (const s of shares) toInsert.push({ employeeId: e.id, projectId: s.projectId, year, month, percentage: s.percentage, category: 'PRODUCTION' });
+  }
+
+  if (toInsert.length) {
+    await prisma.employeeProjectAllocation.createMany({ data: toInsert });
+    await audit({
+      companyId,
+      entityType: 'EmployeeProjectAllocation',
+      entityId: 0,
+      entityRef: `assignments → ${year}-${String(month).padStart(2, '0')}`,
+      action: 'CREATE',
+      actor: { userId },
+      after: { employees: filled, rows: toInsert.length, keptExisting, below100 },
+    });
+  }
+  return NextResponse.json({ filled, keptExisting, below100 });
 }

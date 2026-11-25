@@ -364,6 +364,8 @@ export const exitInterviewSchema = z.object({
 // per-tab PUT endpoints.
 
 export const employeeCreateSchema = basicDetailsSchema.extend({
+  // Create only: afterwards a cost centre changes through a dated job change.
+  costCentreId: z.preprocess((v) => (v === '' ? null : v), z.number().int().positive().nullish()),
   personalDetails: personalDetailsSchema.optional(),
   contactDetails: contactDetailsSchema.optional(),
   jobProfile: jobProfileSchema.optional(),

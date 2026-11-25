@@ -78,7 +78,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const TITLES: Record<FinanceReportType, { title: string; description: string }> = {
   'cost-centre': {
     title: 'Cost Centre Report',
-    description: 'Payroll headcount and gross/net grouped by each employee\'s current cost centre.',
+    description: 'Payroll headcount and gross/net grouped by the cost centre each employee was in for that month.',
   },
   'general-ledger': {
     title: 'Payroll General Ledger',

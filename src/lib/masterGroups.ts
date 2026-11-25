@@ -27,6 +27,7 @@ export const MASTER_PATH_TO_GROUP: Record<string, MasterGroup> = {
   '/api/masters/sites': 'org',
   '/api/masters/cost-centres': 'org',
   '/api/masters/projects': 'org',
+  '/api/masters/cost-structure': 'org', // Cost Centres & Projects page: overview + /assign
   '/api/masters/grades': 'org',
   '/api/masters/levels': 'org',
   '/api/masters/reporting-structure': 'org', // includes /reassign

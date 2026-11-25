@@ -3,8 +3,8 @@
  *
  * Finance views over a payroll run — all derived from the run's lines and
  * line-components, no new calculation:
- *   cost-centre   — headcount / gross / net grouped by the employee's
- *                   current cost centre (JobInfo).
+ *   cost-centre   — headcount / gross / net grouped by the cost centre the
+ *                   employee was in at the end of the run's salary month.
  *   general-ledger— salary-component totals (the payroll journal extract:
  *                   earnings + deduction side per component).
  *   salary-overhead— department-wise cost: gross + employer statutory
@@ -16,6 +16,9 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
 import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
+import { costCentreOn } from '@/lib/masters/costStructure';
+import { salaryCycle } from '@/lib/salaryCycle';
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 import { arrangeTable, screenTablesFrom, type ArrangeOptions, type ScreenTable } from '@/lib/reportExportOrder';
 
 const TYPES = ['cost-centre', 'general-ledger', 'salary-overhead', 'salary-to-bank', 'unpaid-salary-ot'] as const;
@@ -67,9 +70,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         select: {
           employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
           bankDetail: { select: { bankName: true, accountNumber: true, ifscCode: true } },
-          jobInfos: { where: { effectiveTo: null }, take: 1, select: {
+          jobInfos: { ...(rt === 'cost-centre' ? {} : { where: { effectiveTo: null }, take: 1 }), select: {
             department: { select: { name: true } },
-            costCentreId: true,
+            costCentreId: true, effectiveFrom: true, effectiveTo: true,
           } },
         },
       },
@@ -120,9 +123,16 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ run: { id: run.id, year: run.year, month: run.month, status: run.status }, rows });
   }
 
-  // JobInfo carries costCentreId scalar only — resolve names in one pass.
-  const ccIds = [...new Set(payable.map((l) => l.employee.jobInfos[0]?.costCentreId).filter((v): v is number => v != null))];
-  const ccs = rt === 'cost-centre' && ccIds.length
+  // The cost centre each employee was in that month, not today's: someone who
+  // moved since must not take their old months' cost with them. JobInfo carries
+  // costCentreId scalar only — resolve names in one pass.
+  const ccOf = new Map<number, number | null>();
+  if (rt === 'cost-centre') {
+    const monthEnd = salaryCycle(run.year, run.month, await cycleRuleForCompany(scope.companyId)).end;
+    for (const l of payable) ccOf.set(l.employeeId, costCentreOn(l.employee.jobInfos, monthEnd));
+  }
+  const ccIds = [...new Set([...ccOf.values()].filter((v): v is number => v != null))];
+  const ccs = ccIds.length
     ? await prisma.costCentre.findMany({ where: { id: { in: ccIds } }, select: { id: true, code: true, name: true } })
     : [];
   const ccById = new Map(ccs.map((c) => [c.id, c]));
@@ -200,7 +210,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }>();
   for (const l of payable) {
     const ji = l.employee.jobInfos[0];
-    const cc = ji?.costCentreId != null ? ccById.get(ji.costCentreId) : undefined;
+    const ccId = ccOf.get(l.employeeId);
+    const cc = ccId != null ? ccById.get(ccId) : undefined;
     const key = rt === 'cost-centre'
       ? (cc ? `${cc.name} (${cc.code})` : '— Unassigned —')
       : (ji?.department?.name ?? '— Unassigned —');

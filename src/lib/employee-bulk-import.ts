@@ -30,7 +30,7 @@
  */
 
 import * as XLSX from 'xlsx';
-import type { OptionList, EmployeeRef } from '@/lib/employee-form-fields';
+import { departmentCostCentreId, type OptionList, type EmployeeRef } from '@/lib/employee-form-fields';
 
 export interface BulkImportMasters {
   companies: OptionList;
@@ -44,6 +44,7 @@ export interface BulkImportMasters {
   levels: OptionList;
   assetMasters: OptionList;
   benefitRates: OptionList; // { id, code, name }
+  costCentres: OptionList; // active ones: { id, code, name, departmentId }
   reportingManagers: EmployeeRef[];
 }
 
@@ -122,6 +123,7 @@ export const BASIC_COLUMNS = [
   'Subcategory',
   'Grade',
   'Level',
+  'Cost Centre',
   'Join Date (YYYY-MM-DD)',
   'Probation Period (Months)',
   'Confirmation Date (YYYY-MM-DD, leave blank if still on probation)',
@@ -134,7 +136,7 @@ type BasicColumn = (typeof BASIC_COLUMNS)[number];
 
 const BASIC_EXAMPLE_ROW = [
   '105', 'Mr', 'Ravi', 'Kumar', 'Suresh Kumar', 'KUN Aerospace Private Limited', 'Main Unit',
-  'Production', '', 'Machine Operator', 'Permanent', 'Workmen', '', '', '',
+  'Production', '', 'Machine Operator', 'Permanent', 'Workmen', '', '', '', '',
   '2025-01-15', '6', '', '', '', 'GENERAL', '',
 ];
 
@@ -316,7 +318,7 @@ export const READ_ME_STEPS: (string | number)[][] = [
   [4, 'Basic, Job Profile and KYC & Statutory are mandatory. Every employee needs one row on each of these three sheets, or they will not be imported.'],
   [5, 'Personal & Contact, Education, Experience, Passport, Dependents, Emergency Contacts, Benefits, Assets and Skills are optional — leave a sheet blank for someone if it does not apply.'],
   [6, 'Education, Experience, Dependents, Emergency Contacts, Benefits, Assets and Skills can each have more than one row per employee — add as many rows as needed, repeating the same Device ID on each.'],
-  [7, 'For Company / Department / Designation / Employee Type / Category / Grade / Level / Asset Type, type the name exactly as it appears on the Reference Lists sheet — copy-paste from there is safest.'],
+  [7, 'For Company / Department / Designation / Employee Type / Category / Grade / Level / Cost Centre / Asset Type, type the name exactly as it appears on the Reference Lists sheet — copy-paste from there is safest.'],
   [8, 'Dates go in YYYY-MM-DD (e.g. 2025-01-15). Yes/No columns take the word "Yes" or "No".'],
   [9, 'Save the file, then upload it on the Bulk Upload Employees page. Nothing is saved to the system yet — you get a report first, sheet by sheet, per employee.'],
   [10, 'Employees marked "Blocked" have not been imported. Click Download Error File — it is this same template with only the blocked/failed people, showing exactly what to fix. Fix those cells and upload it again.'],
@@ -380,6 +382,7 @@ export function templateReferenceColumns(masters: BulkImportMasters): string[][]
     refSheetColumn('Category', masters.categories, (o) => o.name),
     refSheetColumn('Grade', masters.grades, (o) => o.name),
     refSheetColumn('Level', masters.levels, (o) => o.name),
+    refSheetColumn('Cost Centre', masters.costCentres, (o) => o.name),
     refSheetColumn('Asset Type', masters.assetMasters, (o) => o.name),
     refSheetColumn('Benefit Rate Code', masters.benefitRates, (o: OptionList[number]) => `${(o as unknown as { code: string }).code} — ${o.name}`),
     refSheetColumn(
@@ -432,6 +435,10 @@ export interface BasicPayload {
   gradeId?: number;
   levelId?: number;
   unitId?: number;
+  /** Typed in the sheet. */
+  costCentreId?: number;
+  /** The department's, for a new employee whose cell is blank. */
+  defaultCostCentreId?: number;
   additionalRole?: string;
   joinDate: string;
   probationPeriodMonths?: number;
@@ -693,6 +700,13 @@ function parseBasicRow(row: Record<string, unknown>, masters: BulkImportMasters)
   if (gradeName && !byName(masters.grades, gradeName)) errors.push(`Grade "${gradeName}" not found`);
   if (levelName && !byName(masters.levels, levelName)) errors.push(`Level "${levelName}" not found`);
 
+  // By name or code. Blank: a new employee takes the department's, an existing one is left as is.
+  const costCentreText = get('Cost Centre');
+  const costCentreId = costCentreText
+    ? (byName(masters.costCentres, costCentreText) ?? byCode(masters.costCentres, costCentreText))
+    : undefined;
+  if (costCentreText && !costCentreId) errors.push(`Cost Centre "${costCentreText}" not found or inactive`);
+
   let reportingManagerId: number | undefined;
   if (mgrCode) {
     reportingManagerId = masters.reportingManagers.find((e) => e.oldEmployeeCode === mgrCode || e.employeeCode === mgrCode)?.id;
@@ -728,6 +742,8 @@ function parseBasicRow(row: Record<string, unknown>, masters: BulkImportMasters)
     subCategory: get('Subcategory') || undefined,
     gradeId: gradeName ? byName(masters.grades, gradeName) : undefined,
     levelId: levelName ? byName(masters.levels, levelName) : undefined,
+    costCentreId,
+    defaultCostCentreId: costCentreText ? undefined : departmentCostCentreId(masters.costCentres, departmentId),
     additionalRole: get('Additional Role') || undefined,
     // alreadyConfirmed → no probation period sent, so the create chain lands
     // straight on CONFIRMED (see creationChain in lib/employee/lifecycle.ts).

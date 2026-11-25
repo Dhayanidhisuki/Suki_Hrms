@@ -10,12 +10,18 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { costCentreSchema } from '@/lib/validations/employee-master';
 import { audit } from '@/lib/platform/audit/service';
+import { istTodayIso } from '@/lib/birthdays';
 
 type Ctx = { params: Promise<{ id: string }> };
 
 async function heldByEmployees(costCentreId: number): Promise<number> {
   return prisma.jobInfo.count({
-    where: { costCentreId, OR: [{ effectiveTo: null }, { effectiveFrom: { gt: new Date() } }], employee: { deletedAt: null } },
+    // A row that ends later (a move already dated for next month) still holds it today.
+    where: {
+      costCentreId,
+      OR: [{ effectiveTo: null }, { effectiveTo: { gte: new Date(`${istTodayIso()}T00:00:00.000Z`) } }],
+      employee: { deletedAt: null },
+    },
   });
 }
 

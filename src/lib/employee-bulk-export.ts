@@ -62,6 +62,7 @@ export interface ExportEmployee {
   lastName: string;
   fatherName: string | null;
   company: { name: string } | null;
+  costCentreName: string | null;
   reportingManager: ManagerRef | null;
   secondReportingManager: ManagerRef | null;
   jobInfos: Array<{
@@ -220,6 +221,7 @@ export async function buildEmployeeExportWorkbook(employees: ExportEmployee[], m
       Subcategory: job?.subCategory,
       Grade: job?.grade?.name,
       Level: job?.level?.name,
+      'Cost Centre': e.costCentreName,
       'Join Date (YYYY-MM-DD)': date(job?.joinDate),
       'Probation Period (Months)': job?.probationPeriodMonths,
       'Confirmation Date (YYYY-MM-DD, leave blank if still on probation)': date(job?.confirmationDate),
