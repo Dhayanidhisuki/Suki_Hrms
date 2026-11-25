@@ -35,6 +35,7 @@ export const CODE_STYLE: Record<string, CodeStyle> = {
   OD: { label: 'On duty', fill: '#E1F5EE', color: '#085041' },
   WO: { label: 'Weekly off', fill: '#F1EFE8', color: '#5F5E5A' },
   HO: { label: 'Holiday', fill: '#E6F1FB', color: '#0C447C' },
+  H: { label: 'Holiday', fill: '#E6F1FB', color: '#0C447C' },
 };
 
 const WEEKDAY = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];

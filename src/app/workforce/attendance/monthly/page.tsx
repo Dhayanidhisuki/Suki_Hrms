@@ -12,10 +12,10 @@ import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CalendarCheck, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Search, ShieldCheck, TriangleAlert, UserX, Users } from 'lucide-react';
-import { ConfirmDialog, DateInput, FormModal, PersonPhoto, KPICard, OverlayModal, useToast, type FieldDef, PageHeader, Button, PreviewButton, SearchableSelect, Checkbox, EmptyState, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
+import { ConfirmDialog, DateInput, FormModal, PersonPhoto, KPICard, OverlayModal, useToast, type FieldDef, PageHeader, Button, PreviewButton, SearchableSelect, Checkbox, EmptyState, periodStatusTone, toneColors } from '@/components/ui';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
-import { dayStatus, type DayStatusBucket } from '@/lib/attendanceDayStatus';
+import { dayCode, type DayCode, type InMark, type OutMark } from '@/lib/attendanceDayMarks';
 import { saveBlob } from '@/lib/downloadUrl';
 import { cycleDates, cycleLabel, salaryCycle, type CycleRule } from '@/lib/salaryCycle';
 import { attendanceGridFileName, attendanceGridXlsxBlob, type AttendanceGridSheet } from '@/lib/attendanceGrid';
@@ -48,6 +48,10 @@ interface DayRecord {
   permissionMinutes?: number;
   otPayableMinutes?: number;
   metricsManual?: boolean;
+  leaveApplicationId?: number | null;
+  /** Corner flags of a Present day. */
+  inMark?: InMark;
+  outMark?: OutMark;
   shiftMasterId?: number | null;
 }
 
@@ -60,6 +64,8 @@ interface EmployeeMonth {
   name: string;
   /** This employee's weekly-off dates for the month (department setting, else Sunday). */
   weeklyOffDates?: string[];
+  joinDate?: string | null;
+  exitDate?: string | null;
   department?: string | null;
   designation?: string | null;
   employeeType?: string | null;
@@ -110,28 +116,40 @@ const PERIOD_LABEL: Record<PeriodStatus, string> = {
 };
 
 /**
- * Cell look per dayStatus bucket. Tones come from the shared StatusBadge
- * mapping so a status reads the same colour here as on Daily/Overview.
- * Problems (absent, LOP, missing punch) are drawn solid so they stand out;
- * overtime and permission are a present day with a corner mark, not a
- * separate letter.
+ * Cell look per day code (attendanceDayMarks.ts). Days that cost salary —
+ * absent, LOP, missing punch — carry a solid base line so they stand out.
  */
-const CELL: Record<DayStatusBucket, { short: string; label: string; tone: BadgeTone | null; solid?: boolean }> = {
-  present: { short: 'P', label: 'Present', tone: 'success' },
-  overtime: { short: 'P', label: 'Present', tone: 'success' },
-  permission: { short: 'P', label: 'Permission', tone: 'success' },
-  'early-out': { short: 'EO', label: 'Early out', tone: 'warning' },
-  'half-day': { short: 'HD', label: 'Half day', tone: 'warning' },
-  absent: { short: 'A', label: 'Absent', tone: 'danger', solid: true },
-  lop: { short: 'LOP', label: 'Loss of pay', tone: 'danger', solid: true },
-  'missing-punch': { short: 'MP', label: 'Missing punch', tone: 'danger', solid: true },
-  leave: { short: 'L', label: 'Leave', tone: 'neutral' },
-  'weekly-off': { short: 'WO', label: 'Weekly off', tone: null },
-  holiday: { short: 'HO', label: 'Holiday', tone: 'info' },
-  none: { short: '·', label: 'No record', tone: null },
+const CELL: Record<Exclude<DayCode, ''>, { label: string; color: string; solid?: boolean }> = {
+  P: { label: 'Present', color: 'var(--color-success)' },
+  A: { label: 'Absent', color: 'var(--color-danger)', solid: true },
+  LOP: { label: 'Loss of pay', color: '#db2777', solid: true },
+  MP: { label: 'Missing punch', color: '#ea580c', solid: true },
+  HD: { label: 'Half day', color: '#d97706' },
+  L: { label: 'Paid leave', color: '#8b5cf6' },
+  OD: { label: 'On duty', color: '#0d9488' },
+  WO: { label: 'Week off', color: 'var(--text-muted)' },
+  H: { label: 'Holiday', color: 'var(--color-info)' },
 };
 
-const LEGEND: DayStatusBucket[] = ['present', 'early-out', 'half-day', 'absent', 'lop', 'missing-punch', 'leave', 'weekly-off', 'holiday', 'none'];
+const LEGEND: Exclude<DayCode, ''>[] = ['P', 'A', 'LOP', 'MP', 'HD', 'L', 'OD', 'WO', 'H'];
+
+/** Corner flags on a Present day: top left is about coming in, bottom right about going out. */
+const FLAG = {
+  late: { label: 'Late in', color: 'var(--color-danger)' },
+  'late-permission': { label: 'Late in, permission', color: '#f97316' },
+  'early-in': { label: 'Came early', color: '#2563eb' },
+  'early-out': { label: 'Early out', color: 'var(--color-danger)' },
+  'early-permission': { label: 'Early out, permission', color: '#f97316' },
+  ot: { label: 'Overtime', color: '#2563eb' },
+} as const;
+const FLAG_LEGEND: { corner: 'tl' | 'br'; flag: keyof typeof FLAG }[] = [
+  { corner: 'tl', flag: 'late' },
+  { corner: 'tl', flag: 'late-permission' },
+  { corner: 'tl', flag: 'early-in' },
+  { corner: 'br', flag: 'early-out' },
+  { corner: 'br', flag: 'early-permission' },
+  { corner: 'br', flag: 'ot' },
+];
 
 const ISSUE_OPTIONS = [
   { label: 'Has missing punches', value: 'missing-punch' },
@@ -157,18 +175,12 @@ const HOUR_COLS = new Set<string>(['ot', 'perm', 'lom']);
 const EMP_W = 250;
 const DAY_W = 38;
 const TOT_W = 66;
+/** Room for the fold arrow, added to the first totals column (and Verification when folded). */
+const FOLD_W = 24;
 const VER_W = 128;
+/** Remembered per browser: the totals columns are folded away. */
+const TOTALS_HIDDEN_KEY = 'monthly-attendance:totals-hidden';
 const totalRight = (i: number) => VER_W + (TOTAL_COLS.length - 1 - i) * TOT_W;
-
-/**
- * A day declared in the Holiday Master reads as Holiday (HO) unless the
- * employee actually worked it (a punch) or has approved leave / on-duty on it.
- * A stored Absent/LOP/Present-without-punch row on a holiday is not real work.
- */
-function dayBucket(rec: DayRecord, isHoliday: boolean): DayStatusBucket {
-  if (isHoliday && !rec.inTime && !rec.outTime && rec.status !== 'Leave' && rec.status !== 'OnDuty' && rec.status !== 'Permission') return 'holiday';
-  return dayStatus(rec);
-}
 
 /** Wall-clock time stored via setUTCHours — read back in UTC, never the viewer's timezone. */
 function formatTime(iso: string | null): string {
@@ -226,6 +238,13 @@ const weekdayOf = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay();
 const dayMonth = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]?.slice(0, 3) ?? ''}`;
 
 const noSubscribe = () => () => {};
+const readTotalsHidden = () => {
+  try {
+    return localStorage.getItem(TOTALS_HIDDEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
 const localTodayIso = () => new Date().toLocaleDateString('en-CA');
 
 const inputStyle: CSSProperties ={ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' };
@@ -236,6 +255,8 @@ interface Totals {
   lop: number;
   /** LOP rows on days that haven't happened yet (month finalised early) — part of `lop`. */
   lopFuture: number;
+  /** The same for days finalise already filled as absent — part of `absent`. */
+  absentFuture: number;
   leave: number;
   mp: number;
   ot: number;
@@ -393,12 +414,34 @@ export default function MonthlyAttendancePage() {
     setSelected(new Set());
   };
 
+  /** What a day cell shows: its code and, on a Present day, the corner flags. */
+  const cellOf = useCallback(
+    (emp: EmployeeMonth, rec: DayRecord | undefined, d: number) => {
+      const iso = isoAt(d);
+      const dayStart = `${iso}T00:00:00.000Z`;
+      const today = isCurrentMonth && d === todayPos;
+      const code = dayCode(rec, {
+        holiday: holidays.has(iso),
+        // This employee's own weekly off (department setting); Sunday only when the API didn't send one.
+        weeklyOff: emp.weeklyOffDates ? emp.weeklyOffDates.includes(iso) : isSunday(d),
+        past: d <= elapsedDays && !today,
+        today,
+        // Same comparison as finalise: the day against the stored join / exit date.
+        employed: (!emp.joinDate || dayStart >= emp.joinDate) && (!emp.exitDate || dayStart <= emp.exitDate),
+      });
+      const inFlag: InMark = code === 'P' ? rec?.inMark ?? null : null;
+      const outFlag: OutMark | 'ot' = (code === 'P' ? rec?.outMark : null) ?? (rec && otMinutes(rec) > 0 ? 'ot' : null);
+      return { code, inFlag, outFlag };
+    },
+    [isoAt, holidays, isSunday, elapsedDays, isCurrentMonth, todayPos],
+  );
+
   // ── Per-employee derived rows ──────────────────────────────────────────
   const rows = useMemo<MonthRow[]>(() => {
     return data.map((emp) => {
       const byDay = new Map<number, DayRecord>();
       for (const d of emp.days) byDay.set(dates.indexOf(d.date.slice(0, 10)) + 1, d);
-      const t: Totals = { present: 0, absent: 0, lop: 0, lopFuture: 0, leave: 0, mp: 0, ot: 0, perm: 0, lom: 0, noRecord: 0, workingDays: 0 };
+      const t: Totals = { present: 0, absent: 0, absentFuture: 0, lop: 0, lopFuture: 0, leave: 0, mp: 0, ot: 0, perm: 0, lom: 0, noRecord: 0, workingDays: 0 };
       let lastRecordDay = 0;
       for (let d = 1; d <= numDays; d++) {
         const rec = byDay.get(d);
@@ -406,22 +449,22 @@ export default function MonthlyAttendancePage() {
         const wo = emp.weeklyOffDates ? emp.weeklyOffDates.includes(isoAt(d)) : isSunday(d);
         const working = d <= elapsedDays && !wo && !holidays.has(isoAt(d));
         if (working) t.workingDays++;
+        const { code } = cellOf(emp, rec, d);
+        if (code === 'P' || code === 'OD') t.present += 1;
+        else if (code === 'HD') t.present += 0.5;
+        else if (code === 'A') {
+          t.absent++;
+          if (d > elapsedDays) t.absentFuture++;
+        } else if (code === 'LOP') {
+          t.lop++;
+          if (d > elapsedDays) t.lopFuture++;
+        } else if (code === 'L') t.leave++;
+        else if (code === 'MP') t.mp++;
         if (!rec) {
           if (working) t.noRecord++;
           continue;
         }
-        const b = dayBucket(rec, holidays.has(isoAt(d)));
-        const live = isCurrentMonth && d === todayPos && !!rec.inTime && !rec.outTime;
-        if (b !== 'weekly-off' && b !== 'holiday') lastRecordDay = d;
-        if (live || b === 'present' || b === 'overtime' || b === 'early-out' || b === 'permission') t.present += 1;
-        else if (b === 'half-day') t.present += 0.5;
-        else if (b === 'absent') t.absent++;
-        else if (b === 'lop') {
-          t.lop++;
-          if (d > elapsedDays) t.lopFuture++;
-        }
-        else if (b === 'leave') t.leave++;
-        else if (b === 'missing-punch') t.mp++;
+        if (code !== 'WO' && code !== 'H') lastRecordDay = d;
         t.ot += otMinutes(rec);
         t.perm += rec.permissionMinutes ?? 0;
         t.lom += rec.lomMinutes ?? 0;
@@ -431,7 +474,7 @@ export default function MonthlyAttendancePage() {
       else if (lastRecordDay > 0 && lastRecordDay < elapsedDays - 7) flag = `No records since ${dayMonth(isoAt(lastRecordDay + 1))}`;
       return { emp, byDay, t, flag };
     });
-  }, [data, numDays, elapsedDays, isSunday, isCurrentMonth, todayPos, holidays, dates, isoAt]);
+  }, [data, numDays, elapsedDays, isSunday, holidays, dates, isoAt, cellOf]);
 
   const baseFilteredRows = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -500,20 +543,10 @@ export default function MonthlyAttendancePage() {
       tail: [...TOTAL_COLS.map((c) => ({ header: c.label, width: c.key === 'bal' ? 20 : HOUR_COLS.has(c.key) ? 9 : 7.5 })), { header: 'Verified', width: 10 }],
       rows: filteredRows.map(({ emp, byDay, t }) => ({
         lead: [empId(emp), emp.name, emp.department ?? '', emp.designation ?? ''],
-        days: dayList.map((d) => {
-          const rec = byDay.get(d);
-          const iso = isoAt(d);
-          const weeklyOff = emp.weeklyOffDates ? emp.weeklyOffDates.includes(iso) : isSunday(d);
-          let bucket: DayStatusBucket;
-          if (rec) bucket = dayBucket(rec, holidays.has(iso));
-          else if (weeklyOff) bucket = 'weekly-off';
-          else if (holidays.has(iso)) bucket = 'holiday';
-          else bucket = 'none';
-          return bucket === 'none' ? '' : CELL[bucket].short;
-        }),
+        days: dayList.map((d) => cellOf(emp, byDay.get(d), d).code),
         tail: [t.present, t.absent, t.lop, t.leave, t.mp, hm(t.ot), hm(t.perm), hm(t.lom), emp.leaveBalance?.text ?? '', emp.summary?.verifiedAt ? 'Yes' : 'No'],
       })),
-      legend: ['P', 'EO', 'HD', 'A', 'LOP', 'MP', 'L', 'WO', 'HO'],
+      legend: LEGEND,
     };
   };
   const [exporting, setExporting] = useState(false);
@@ -559,8 +592,9 @@ export default function MonthlyAttendancePage() {
       lop: sum('lop') - sum('lopFuture'),
       lopEmployees: count((t) => t.lop - t.lopFuture > 0),
       lopFuture: sum('lopFuture'),
-      absent: sum('absent'),
-      absentEmployees: count((t) => t.absent > 0),
+      absent: sum('absent') - sum('absentFuture'),
+      absentEmployees: count((t) => t.absent - t.absentFuture > 0),
+      absentFuture: sum('absentFuture'),
       leave: sum('leave'),
       leaveEmployees: count((t) => t.leave > 0),
       ot: sum('ot'),
@@ -755,8 +789,8 @@ export default function MonthlyAttendancePage() {
         const holiday = holidays.has(iso);
         const rec = row.byDay.get(d);
         if (rec) {
-          const b = dayBucket(rec, holiday);
-          return b !== 'weekly-off' && b !== 'holiday';
+          const { code } = cellOf(row.emp, rec, d);
+          return code !== 'WO' && code !== 'H';
         }
         const weeklyOff = row.emp.weeklyOffDates ? row.emp.weeklyOffDates.includes(iso) : isSunday(d);
         return !weeklyOff && !holiday;
@@ -830,16 +864,16 @@ export default function MonthlyAttendancePage() {
   const checks = [
     {
       ok: stats.mp === 0,
-      text: stats.mp ? `${stats.mp} missing punch${stats.mp === 1 ? '' : 'es'} across ${stats.mpEmployees} employee${stats.mpEmployees === 1 ? '' : 's'} — any without punches become Loss of pay` : 'No missing punches',
+      text: stats.mp ? `${stats.mp} missing punch${stats.mp === 1 ? '' : 'es'} across ${stats.mpEmployees} employee${stats.mpEmployees === 1 ? '' : 's'} — any left are not paid` : 'No missing punches',
     },
     {
       ok: stats.noRecordDays === 0,
       text: stats.noRecordDays
-        ? `About ${stats.noRecordDays} working day${stats.noRecordDays === 1 ? '' : 's'} with no record will be marked Loss of pay`
+        ? `About ${stats.noRecordDays} working day${stats.noRecordDays === 1 ? '' : 's'} with no punch will be marked absent (not paid)`
         : 'Every past working day has a record',
     },
     ...(remainingDays > 0
-      ? [{ ok: false, text: `${MONTHS[month - 1]} isn't over — the remaining ${remainingDays} working day${remainingDays === 1 ? '' : 's'} will be marked Loss of pay too` }]
+      ? [{ ok: false, text: `${MONTHS[month - 1]} isn't over — the remaining ${remainingDays} working day${remainingDays === 1 ? '' : 's'} will be marked absent (not paid) too` }]
       : []),
     {
       ok: stats.withSummary > 0 && stats.verified === stats.employees,
@@ -852,11 +886,10 @@ export default function MonthlyAttendancePage() {
 
   const optionList = (opts: MasterOption[]) => opts.map((o) => ({ label: o.name, value: o.name }));
 
-  const cellVisual = (bucket: DayStatusBucket, muted: boolean): { bg: string; fg: string; solid: boolean } => {
-    const c = CELL[bucket];
-    if (muted || !c.tone) return { bg: bucket === 'none' ? 'transparent' : 'var(--bg-subtle)', fg: 'var(--text-muted)', solid: false };
-    const fg = toneColors(c.tone).fg;
-    return { bg: `color-mix(in srgb, ${fg} ${c.solid ? 17 : 10}%, transparent)`, fg, solid: !!c.solid };
+  const cellVisual = (code: DayCode): { bg: string; fg: string; solid: boolean } => {
+    if (!code) return { bg: 'transparent', fg: 'var(--text-muted)', solid: false };
+    const c = CELL[code];
+    return { bg: code === 'WO' ? 'var(--bg-subtle)' : `color-mix(in srgb, ${c.color} ${c.solid ? 17 : 10}%, transparent)`, fg: c.color, solid: !!c.solid };
   };
 
   // Pin the right-hand columns only when the grid is wide enough to still
@@ -870,10 +903,37 @@ export default function MonthlyAttendancePage() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // The arrow beside the totals folds them away (more days visible) and back.
+  const savedTotalsHidden = useSyncExternalStore(noSubscribe, readTotalsHidden, () => false);
+  const [totalsChoice, setTotalsChoice] = useState<boolean | null>(null);
+  const totalsHidden = totalsChoice ?? savedTotalsHidden;
+  const toggleTotals = () => {
+    setTotalsChoice(!totalsHidden);
+    try {
+      localStorage.setItem(TOTALS_HIDDEN_KEY, totalsHidden ? '0' : '1');
+    } catch {
+      /* private mode — the choice just isn't remembered */
+    }
+  };
+  const totalCols = totalsHidden ? [] : TOTAL_COLS;
+  const gridColSpan = numDays + totalCols.length + 2;
+  const totalsToggle = (
+    <button
+      type="button"
+      onClick={toggleTotals}
+      aria-expanded={!totalsHidden}
+      aria-label={totalsHidden ? 'Show the totals columns' : 'Hide the totals columns'}
+      title={totalsHidden ? 'Show the totals' : 'Hide the totals'}
+      className="absolute top-1/2 grid h-[22px] w-[22px] -translate-y-1/2 place-items-center rounded-full border shadow-sm transition-colors hover:!bg-[var(--bg-hover)]"
+      style={{ left: 5, borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--primary)' }}
+    >
+      {totalsHidden ? <ChevronLeft size={15} strokeWidth={2.5} aria-hidden /> : <ChevronRight size={15} strokeWidth={2.5} aria-hidden />}
+    </button>
+  );
   const pinVerification = gridWidth >= EMP_W + VER_W + 8 * DAY_W;
-  const pinTotals = pinVerification && gridWidth >= EMP_W + VER_W + TOTAL_COLS.length * TOT_W + 10 * DAY_W;
+  const pinTotals = pinVerification && gridWidth >= EMP_W + VER_W + TOTAL_COLS.length * TOT_W + FOLD_W + 10 * DAY_W;
   const totalCell = (i: number): CSSProperties => (pinTotals ? totalCellBase(i) : { ...totalCellBase(i), position: 'static', boxShadow: undefined });
-  const verCell: CSSProperties = { minWidth: VER_W, width: VER_W, ...(pinVerification ? { position: 'sticky', right: 0 } : {}) };
+  const verCell: CSSProperties = { minWidth: VER_W, width: VER_W, ...(pinVerification ? { position: 'sticky', right: 0, ...(totalsHidden ? { boxShadow: PIN_SHADOW } : {}) } : {}) };
 
   const stickyEmp: CSSProperties ={ position: 'sticky', left: 0, minWidth: EMP_W, maxWidth: EMP_W, boxShadow: '8px 0 10px -8px rgba(0,0,0,.18)' };
 
@@ -1020,7 +1080,7 @@ export default function MonthlyAttendancePage() {
                 : 'No working days yet'
             }
             wrapFooter
-            title="Days present (P, EO, permission; half day = ½) out of all working days so far — weekly offs and holidays are not counted."
+            title="Days present (P and on duty; half day = ½) out of all working days so far — weekly offs and holidays are not counted."
           />
           <KPICard
             label="Paid leave"
@@ -1046,7 +1106,7 @@ export default function MonthlyAttendancePage() {
                 : 'No loss of pay'
             }
             wrapFooter
-            title="Days deducted from salary: approved unpaid leave, or working days with no punch and no leave when the month was finalised. Counts days up to today only."
+            title="Approved unpaid leave, or a day HR set to Loss of pay: deducted from salary. Days with no punch and no approved leave count as Absent. Counts days up to today only."
             action={stats.lop ? { label: issueFilter === 'lop' ? 'Show all' : 'Show them', onClick: () => setIssueFilter(issueFilter === 'lop' ? '' : 'lop') } : undefined}
           />
           <KPICard
@@ -1056,9 +1116,13 @@ export default function MonthlyAttendancePage() {
             suffix="days"
             tone={stats.absent ? 'danger' : 'success'}
             icon={<UserX />}
-            subtitle={stats.absent ? `${plural(stats.absentEmployees, 'employee')} · become LOP at finalise` : 'No absences'}
+            subtitle={
+              stats.absent || stats.absentFuture
+                ? `${stats.absent ? `${plural(stats.absentEmployees, 'employee')} · not paid` : 'None so far'}${stats.absentFuture ? ` · +${stats.absentFuture} future days already marked` : ''}`
+                : 'No absences'
+            }
             wrapFooter
-            title="Absent with no leave applied. Approve a leave to change it; otherwise finalising turns it into Loss of pay."
+            title="No punch data and no approved leave. Approve a leave to change it; otherwise the day is not paid. Counts days up to today only."
             action={stats.absent ? { label: issueFilter === 'absent' ? 'Show all' : 'Show them', onClick: () => setIssueFilter(issueFilter === 'absent' ? '' : 'absent') } : undefined}
           />
           <KPICard
@@ -1070,7 +1134,7 @@ export default function MonthlyAttendancePage() {
             highlight={stats.mp > 0}
             subtitle={stats.mp ? `${plural(stats.mpEmployees, 'employee')} · fix before finalising` : 'None this month'}
             wrapFooter
-            title="Only an in or only an out punch was recorded. Correct them — a day with no punches at all becomes Loss of pay at finalise."
+            title="Only an in or only an out punch was recorded. Correct them — a day with no punches at all counts as Absent."
             action={stats.mp ? { label: issueFilter === 'missing-punch' ? 'Show all' : 'Show them', onClick: () => setIssueFilter(issueFilter === 'missing-punch' ? '' : 'missing-punch') } : undefined}
           />
           <KPICard
@@ -1147,31 +1211,31 @@ export default function MonthlyAttendancePage() {
       <div className="overflow-hidden rounded-2xl border shadow-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
         <div className="flex flex-wrap gap-x-4 gap-y-1.5 border-b px-4 py-2.5 text-xs" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
           {LEGEND.map((b) => {
-            const v = cellVisual(b, false);
+            const v = cellVisual(b);
             return (
               <span key={b} className="inline-flex items-center gap-1.5">
                 <span
                   className="inline-grid h-[22px] w-7 place-items-center rounded-[3px] text-[10px] font-semibold"
-                  style={{ backgroundColor: v.bg, color: v.fg, boxShadow: v.solid ? `inset 0 -3px 0 ${v.fg}` : b === 'none' ? 'inset 0 0 0 1px var(--border-main)' : undefined }}
+                  style={{ backgroundColor: v.bg, color: v.fg, boxShadow: v.solid ? `inset 0 -3px 0 ${v.fg}` : undefined }}
                 >
-                  {CELL[b].short}
+                  {b}
                 </span>
                 {CELL[b].label}
               </span>
             );
           })}
-          <span className="inline-flex items-center gap-1.5">
-            <span className="relative inline-block h-[22px] w-7 overflow-hidden rounded-[3px]" style={{ backgroundColor: 'var(--bg-subtle)' }}>
-              <OtMark />
+          {FLAG_LEGEND.map(({ corner, flag }) => (
+            <span key={flag} className="inline-flex items-center gap-1.5">
+              <span
+                className="relative inline-grid h-[22px] w-7 place-items-center overflow-hidden rounded-[3px] text-[10px] font-semibold"
+                style={{ backgroundColor: cellVisual('P').bg, color: cellVisual('P').fg }}
+              >
+                P
+                <CornerFlag corner={corner} color={FLAG[flag].color} />
+              </span>
+              {FLAG[flag].label}
             </span>
-            Overtime
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="relative inline-block h-[22px] w-7 overflow-hidden rounded-[3px]" style={{ backgroundColor: 'var(--bg-subtle)' }}>
-              <PermissionMark />
-            </span>
-            Permission
-          </span>
+          ))}
         </div>
 
         <div ref={gridRef} className="max-h-[calc(100vh-150px)] overflow-auto">
@@ -1214,16 +1278,18 @@ export default function MonthlyAttendancePage() {
                     </th>
                   );
                 })}
-                {TOTAL_COLS.map((c, i) => (
+                {totalCols.map((c, i) => (
                   <th
                     key={c.key}
                     className="border-b px-2 text-right font-medium"
                     style={{ ...headCell, ...totalCellBase(i), top: 0, zIndex: 4, ...(pinTotals ? {} : { right: "auto", boxShadow: undefined }) }}
                   >
+                    {i === 0 && totalsToggle}
                     {c.label}
                   </th>
                 ))}
-                <th className="border-b border-l px-3 text-left font-medium" style={{ ...headCell, position: "sticky", top: 0, zIndex: 4, minWidth: VER_W, width: VER_W, right: pinVerification ? 0 : "auto" }}>
+                <th className="border-b border-l px-3 text-left font-medium" style={{ ...headCell, position: "sticky", top: 0, zIndex: 4, minWidth: VER_W, width: VER_W, right: pinVerification ? 0 : "auto", boxShadow: totalsHidden && pinVerification ? PIN_SHADOW : undefined, ...(totalsHidden ? { paddingLeft: FOLD_W + 10 } : {}) }}>
+                  {totalsHidden && totalsToggle}
                   Verification
                 </th>
               </tr>
@@ -1231,19 +1297,19 @@ export default function MonthlyAttendancePage() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={numDays + TOTAL_COLS.length + 2} className="px-4 py-10 text-center" style={{ color: 'var(--text-secondary)' }}>
+                  <td colSpan={gridColSpan} className="px-4 py-10 text-center" style={{ color: 'var(--text-secondary)' }}>
                     Loading…
                   </td>
                 </tr>
               ) : data.length === 0 ? (
                 <tr>
-                  <td colSpan={numDays + TOTAL_COLS.length + 2}>
+                  <td colSpan={gridColSpan}>
                     <EmptyState title={`No attendance data for ${monthLabel}`} description="Nothing has been recorded yet for this period." />
                   </td>
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={numDays + TOTAL_COLS.length + 2}>
+                  <td colSpan={gridColSpan}>
                     <EmptyState title="No employees match these filters" description="Try a different search or clear the filters." />
                   </td>
                 </tr>
@@ -1291,20 +1357,12 @@ export default function MonthlyAttendancePage() {
                       </td>
                       {dayList.map((d) => {
                         const rec = byDay.get(d);
-                        const future = d > elapsedDays;
-                        const sunday = emp.weeklyOffDates ? emp.weeklyOffDates.includes(isoAt(d)) : isSunday(d);
-                        let bucket: DayStatusBucket;
-                        let muted = false;
-                        if (rec) { bucket = dayBucket(rec, holidays.has(isoAt(d))); muted = bucket === 'holiday'; }
-                        else if (sunday) { bucket = 'weekly-off'; muted = true; }
-                        else if (holidays.has(isoAt(d))) { bucket = 'holiday'; muted = true; }
-                        else bucket = 'none';
+                        const { code, inFlag, outFlag } = cellOf(emp, rec, d);
                         const live = !!rec && isCurrentMonth && d === todayPos && !!rec.inTime && !rec.outTime;
-                        const v = cellVisual(bucket, muted);
+                        const v = cellVisual(code);
                         const ot = rec ? otMinutes(rec) : 0;
-                        const perm = bucket === 'permission';
-                        // Future days stay empty — except weekly offs and holidays, which are already known.
-                        const blank = !rec && future && bucket === 'none';
+                        // Days still to come, and days outside employment, stay empty.
+                        const blank = !rec && !code && !(isCurrentMonth && d === todayPos);
                         return (
                           <td key={d} className="border-b border-r p-0" style={{ borderColor: 'var(--border-main)', minWidth: DAY_W, width: DAY_W }}>
                             {blank ? (
@@ -1317,14 +1375,14 @@ export default function MonthlyAttendancePage() {
                                   pickingDays || e.ctrlKey || e.metaKey ? toggleDay(emp.employeeId, d) : openPop(emp.employeeId, d, e.currentTarget)
                                 }
                                 aria-pressed={daySel.has(`${emp.employeeId}|${d}`) || undefined}
-                                aria-label={`${dayMonth(isoAt(d))}: ${live ? 'At work' : CELL[bucket].label}${ot ? `, overtime ${hm(ot)}` : ''}`}
+                                aria-label={`${dayMonth(isoAt(d))}: ${live ? 'At work' : code ? CELL[code].label : 'No record yet'}${inFlag ? `, ${FLAG[inFlag].label}` : ''}${outFlag ? `, ${FLAG[outFlag].label}${outFlag === 'ot' ? ` ${hm(ot)}` : ''}` : ''}`}
                                 className="relative grid h-10 w-full place-items-center text-[11px] font-semibold tracking-wide transition-[filter,box-shadow] hover:saturate-150"
                                 style={{
                                   // Own layer at 0 so a cell never paints over the pinned columns (z 2+).
                                   zIndex: 0,
                                   backgroundColor: live ? 'transparent' : v.bg,
                                   color: v.fg,
-                                  fontWeight: v.solid ? 700 : bucket === 'none' || muted ? 400 : 600,
+                                  fontWeight: v.solid ? 700 : !rec ? 400 : 600,
                                   boxShadow: daySel.has(`${emp.employeeId}|${d}`)
                                     ? 'inset 0 0 0 2.5px var(--text-primary)'
                                     : live
@@ -1336,15 +1394,15 @@ export default function MonthlyAttendancePage() {
                                         : undefined,
                                 }}
                               >
-                                {live ? 'P' : CELL[bucket].short}
-                                {ot > 0 && <OtMark />}
-                                {perm && <PermissionMark />}
+                                {code || '·'}
+                                {inFlag && <CornerFlag corner="tl" color={FLAG[inFlag].color} />}
+                                {outFlag && <CornerFlag corner="br" color={FLAG[outFlag].color} />}
                               </button>
                             )}
                           </td>
                         );
                       })}
-                      {TOTAL_COLS.map((c, i) => {
+                      {totalCols.map((c, i) => {
                         const raw = c.key === 'bal' ? emp.leaveBalance?.total ?? 0 : t[c.key];
                         const shown = c.key === 'bal' ? (emp.leaveBalance ? raw : '—') : HOUR_COLS.has(c.key) ? (raw ? hm(raw) : 0) : raw;
                         const alarm = raw > 0 && (c.key === 'absent' || c.key === 'lop' || c.key === 'mp' || c.key === 'lom');
@@ -1414,7 +1472,7 @@ export default function MonthlyAttendancePage() {
           <p className="mb-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
             {new Date(`${isoAt(pop.day)}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}
           </p>
-          <PopBody rec={popRec} isSunday={isSunday(pop.day)} isHoliday={holidays.has(isoAt(pop.day))} future={pop.day > elapsedDays} live={!!popRec && isCurrentMonth && pop.day === todayPos && !!popRec.inTime && !popRec.outTime} />
+          <PopBody rec={popRec} cell={cellOf(popRow.emp, popRec, pop.day)} live={!!popRec && isCurrentMonth && pop.day === todayPos && !!popRec.inTime && !popRec.outTime} />
           <Link
             href={`/workforce/attendance/daily?date=${isoAt(pop.day)}&employeeId=${popRow.emp.employeeId}`}
             className="inline-flex rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--bg-hover)]"
@@ -1587,60 +1645,65 @@ export default function MonthlyAttendancePage() {
 
 const headCell: CSSProperties = { backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-secondary)', height: 46 };
 
+/** Edge shadow on the first pinned right-hand column. */
+const PIN_SHADOW = '-8px 0 10px -8px rgba(0,0,0,.25)';
+
 function totalCellBase(i: number): CSSProperties {
+  const w = i === 0 ? TOT_W + FOLD_W : TOT_W;
   return {
     position: 'sticky',
     right: totalRight(i),
-    minWidth: TOT_W,
-    maxWidth: TOT_W,
-    width: TOT_W,
+    minWidth: w,
+    maxWidth: w,
+    width: w,
     whiteSpace: 'nowrap',
-    ...(i === 0 ? { borderLeft: '1px solid var(--border-main)', boxShadow: '-8px 0 10px -8px rgba(0,0,0,.25)' } : {}),
+    ...(i === 0 ? { borderLeft: '1px solid var(--border-main)', boxShadow: PIN_SHADOW } : {}),
   };
 }
 
-function OtMark() {
+function CornerFlag({ corner, color }: { corner: 'tl' | 'br'; color: string }) {
+  const side = `11px solid ${color}`;
   return (
     <i
-      className="absolute right-0 top-0 h-0 w-0"
-      style={{ borderTop: '8px solid var(--color-info)', borderLeft: '8px solid transparent' }}
+      className={`absolute h-0 w-0 ${corner === 'tl' ? 'left-0 top-0' : 'bottom-0 right-0'}`}
+      style={corner === 'tl' ? { borderTop: side, borderRight: '11px solid transparent' } : { borderBottom: side, borderLeft: '11px solid transparent' }}
       aria-hidden
     />
   );
 }
 
-function PermissionMark() {
-  return (
-    <i
-      className="absolute bottom-0 left-0 h-0 w-0"
-      style={{ borderBottom: '8px solid var(--color-warning)', borderRight: '8px solid transparent' }}
-      aria-hidden
-    />
-  );
-}
-
-function PopBody({ rec, isSunday, isHoliday, future, live }: { rec: DayRecord | undefined; isSunday: boolean; isHoliday: boolean; future: boolean; live: boolean }) {
+function PopBody({ rec, cell, live }: { rec: DayRecord | undefined; cell: { code: DayCode; inFlag: InMark; outFlag: OutMark | 'ot' }; live: boolean }) {
   if (!rec) {
-    const msg = isSunday
-      ? 'Weekly off.'
-      : isHoliday
-        ? 'Holiday.'
-        : future
-          ? 'This day hasn’t happened yet.'
-          : 'No punches or leave found for this day. Finalising marks it Loss of pay.';
+    const msg =
+      cell.code === 'WO'
+        ? 'Week off.'
+        : cell.code === 'H'
+          ? 'Holiday.'
+          : cell.code === 'A'
+            ? 'Absent: no punches or approved leave for this day. Not paid once the month is finalised.'
+            : 'No punches for this day.';
     return <p className="mb-3" style={{ color: 'var(--text-secondary)' }}>{msg}</p>;
   }
-  const bucket = dayBucket(rec, isHoliday);
-  const c = CELL[bucket];
-  const fg = c.tone ? toneColors(c.tone).fg : 'var(--text-muted)';
+  const fg = cell.code ? CELL[cell.code].color : 'var(--text-muted)';
+  const flags = [cell.inFlag, cell.outFlag].filter((f): f is NonNullable<typeof f> => f !== null);
   const ot = otMinutes(rec);
   const hasPunch = !!(rec.inTime || rec.outTime);
   return (
     <>
       <div className="mb-2 inline-flex items-center gap-1.5 font-semibold" style={{ color: fg }}>
         <span className="h-2 w-2 rounded-full" style={{ backgroundColor: fg }} aria-hidden />
-        {live ? 'At work' : c.label}
+        {live ? 'At work' : cell.code ? CELL[cell.code].label : 'No record'}
       </div>
+      {flags.length > 0 && (
+        <p className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
+          {flags.map((f) => (
+            <span key={f} className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2" style={{ backgroundColor: FLAG[f].color }} aria-hidden />
+              {FLAG[f].label}
+            </span>
+          ))}
+        </p>
+      )}
       {hasPunch ? (
         <dl className="mb-3 grid grid-cols-[auto_1fr] gap-x-3.5 gap-y-1">
           <Row k="In" v={formatTime(rec.inTime)} />

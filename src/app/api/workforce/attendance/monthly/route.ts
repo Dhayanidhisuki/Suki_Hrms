@@ -12,11 +12,14 @@
  * (Sunday when none is set), whether or not a day row exists for them.
  * Each day carries `permissionMinutes` and `lomMinutes` (LOM as payroll will
  * take it), and each employee `leaveBalance` (null without workforce.leave.view).
+ * Employees also carry `joinDate` / `exitDate`, and each day `inMark` / `outMark`:
+ * the corner flags of a Present day (attendanceDayMarks.ts).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { loadLateAfterGrace } from '@/lib/lateGrace';
+import { loadDayMarks } from '@/lib/attendanceDayMarksDb';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { buildHolidayLookup, buildWeeklyOffResolver } from '@/lib/weeklyOff';
@@ -81,11 +84,13 @@ export async function GET(request: NextRequest) {
         where: { year, month },
         take: 1,
       },
+      exitInterview: { select: { exitDate: true } },
       jobInfos: {
         where: { effectiveTo: null },
         take: 1,
         orderBy: { effectiveFrom: 'desc' },
         select: {
+          joinDate: true,
           department: { select: { name: true } },
           designation: { select: { name: true } },
           employeeType: { select: { name: true } },
@@ -134,6 +139,8 @@ export async function GET(request: NextRequest) {
     canSeeLeave ? loadLeaveBalances(ids, new Date(monthEnd.getTime() - 1).getUTCFullYear()) : Promise.resolve(new Map<number, never>()),
   ]);
   const shiftById = new Map(shifts.map((s) => [s.id, s]));
+  // Corner flags of a Present day.
+  const marksFor = await loadDayMarks(scope.companyId, employees.flatMap((e) => e.dailyAttendances), monthStart, monthEnd);
 
   const data = employees.map((e) => {
     const summary = e.monthlyAttendance[0] ?? null;
@@ -144,6 +151,8 @@ export async function GET(request: NextRequest) {
       oldEmployeeCode: e.oldEmployeeCode,
       name: `${e.firstName} ${e.lastName}`.trim(),
       weeklyOffDates: monthDates.filter((iso) => weeklyOff.isWeeklyOff(e.id, new Date(`${iso}T00:00:00.000Z`))),
+      joinDate: job?.joinDate?.toISOString() ?? null,
+      exitDate: e.exitInterview?.exitDate?.toISOString() ?? null,
       department: job?.department?.name ?? null,
       designation: job?.designation?.name ?? null,
       employeeType: job?.employeeType?.name ?? null,
@@ -152,9 +161,12 @@ export async function GET(request: NextRequest) {
       days: e.dailyAttendances.map(({ inLatitude, inLongitude, outLatitude, outLongitude, ...d }) => {
         void inLatitude; void inLongitude; void outLatitude; void outLongitude;
         const permissionMinutes = excusedMinutesFor(permission, e.id, d.date);
+        const marks = marksFor(d);
         return {
           ...d,
           lateMinutes: lateShown(d),
+          inMark: marks.in,
+          outMark: marks.out,
           permissionMinutes,
           lomMinutes: dayLomMinutes(d, (d.shiftMasterId && shiftById.get(d.shiftMasterId)) || null, lomConfig, permissionMinutes),
         };
