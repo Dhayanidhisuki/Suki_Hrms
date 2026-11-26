@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { usePageSize } from '@/hooks/usePageSize';
-import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusPillTabs } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusPillTabs, RowIconButton } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -281,9 +281,9 @@ export default function TrainingNeedsPage() {
       render: (row) =>
         row.status === 'SUBMITTED' || row.status === 'DRAFT' || row.status === 'PENDING' ? (
           <div className="flex gap-1.5">
-            <Button size="xs" variant="success" onClick={() => handleApprove(row.id, 'APPROVE')}>Approve</Button>
+            <RowIconButton kind="approve" onClick={() => handleApprove(row.id, 'APPROVE')} />
             <Button size="xs" variant="secondary" onClick={() => handleApprove(row.id, 'RETURN')} style={{ color: 'var(--color-warning)' }}>Return</Button>
-            <Button size="xs" variant="danger" onClick={() => handleApprove(row.id, 'REJECT')}>Reject</Button>
+            <RowIconButton kind="reject" onClick={() => handleApprove(row.id, 'REJECT')} />
           </div>
         ) : row.status === 'RETURNED' ? (
           <Button size="xs" variant="primary" onClick={() => handleApprove(row.id, 'RESUBMIT')}>Resubmit</Button>

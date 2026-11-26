@@ -24,8 +24,7 @@ import {
   StatusBadge,
   StatusFilterTabs,
   useToast,
-  type BadgeTone,
-} from '@/components/ui';
+  type BadgeTone, RowIconButton } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
 import Icon from '@/components/layout/NavIcons';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
@@ -956,24 +955,8 @@ export default function DoubleMachineIncentivePage() {
                       </td>
                       <td className="px-3 py-1.5 align-top whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            onClick={() => openEdit(row)}
-                            disabled={busy || periodLocked}
-                            style={{ color: 'var(--primary)' }}
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            onClick={() => setDeleteTarget(row)}
-                            disabled={busy || periodLocked}
-                            style={{ color: 'var(--color-danger)' }}
-                          >
-                            Delete
-                          </Button>
+                          <RowIconButton kind="edit" onClick={() => openEdit(row)} disabled={busy || periodLocked} />
+                          <RowIconButton kind="delete" onClick={() => setDeleteTarget(row)} disabled={busy || periodLocked} />
                         </div>
                       </td>
                     </tr>

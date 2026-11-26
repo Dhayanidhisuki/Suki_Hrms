@@ -9,9 +9,11 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldOption } from '@/components/ui';
+import Link from 'next/link';
+import { Alert, DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldOption } from '@/components/ui';
 import { codeField } from '@/components/ui/codeField';
 import { usePageSize } from '@/hooks/usePageSize';
+import { findBenefitDeductionOverlaps, type BenefitDeductionOverlap, type OverlapRate } from '@/lib/benefitDeductionOverlap';
 
 interface BenefitComponent {
   id: number;
@@ -52,6 +54,11 @@ export default function BenefitRatesPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [companyOptions, setCompanyOptions] = useState<FieldOption[]>([]);
   const [salaryComponentOptions, setSalaryComponentOptions] = useState<FieldOption[]>([]);
+  /** Salary component id → type, to tell a deduction benefit (Canteen) from an earning one (Petrol). */
+  const [componentTypes, setComponentTypes] = useState<Map<number, string>>(new Map());
+  /** Every benefit (not just this table page) and every Deduction Rate, for the double-deduction check. */
+  const [allBenefits, setAllBenefits] = useState<BenefitComponent[]>([]);
+  const [deductionRates, setDeductionRates] = useState<OverlapRate[]>([]);
 
   useEffect(() => {
     fetch('/api/masters/companies?limit=100')
@@ -59,9 +66,15 @@ export default function BenefitRatesPage() {
       .then((json: { data: { id: number; name: string }[] }) => setCompanyOptions(json.data.map((c) => ({ label: c.name, value: c.id }))));
     fetch('/api/masters/salary-components?limit=500')
       .then((r) => r.json())
-      .then((json: { data: { id: number; code: string; name: string; type: string }[] }) =>
-        setSalaryComponentOptions(json.data.filter((c) => c.type === 'earning' || c.type === 'deduction').map((c) => ({ label: `${c.name} (${c.code})`, value: c.id })))
-      );
+      .then((json: { data: { id: number; code: string; name: string; type: string }[] }) => {
+        setSalaryComponentOptions(json.data.filter((c) => c.type === 'earning' || c.type === 'deduction').map((c) => ({ label: `${c.name} (${c.code})`, value: c.id })));
+        setComponentTypes(new Map(json.data.map((c) => [c.id, c.type])));
+      });
+    // A failure here only hides the warning; the page itself still works.
+    fetch('/api/masters/deduction-rates?limit=500')
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((json: { data: OverlapRate[] }) => setDeductionRates(json.data))
+      .catch(() => setDeductionRates([]));
   }, []);
 
   const fields: FieldDef[] = [
@@ -100,6 +113,9 @@ export default function BenefitRatesPage() {
       const json: ApiResponse = await res.json();
       setRecords(json.data);
       setPagination(json.pagination);
+      // All benefits for the overlap check, refreshed with every save / delete.
+      const all = await fetch('/api/masters/benefit-rates?limit=500').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      setAllBenefits((all as ApiResponse | null)?.data ?? json.data);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -107,8 +123,21 @@ export default function BenefitRatesPage() {
     }
   }, [page, pager.limit, toast]);
 
+  const overlaps: BenefitDeductionOverlap[] = findBenefitDeductionOverlaps(
+    allBenefits.map((b) => ({
+      id: b.id,
+      name: b.name,
+      isActive: b.isActive,
+      salaryComponentCode: b.salaryComponent?.code ?? null,
+      deductsFromPay: b.salaryComponentId != null && componentTypes.get(b.salaryComponentId) === 'deduction',
+    })),
+    deductionRates,
+  );
+  const overlapsByBenefit = new Map<number, BenefitDeductionOverlap[]>();
+  for (const o of overlaps) overlapsByBenefit.set(o.benefit.id, [...(overlapsByBenefit.get(o.benefit.id) ?? []), o]);
+
   useEffect(() => {
-    fetchData();
+    void Promise.resolve().then(fetchData);
   }, [fetchData]);
 
   const handleAdd = () => {
@@ -160,7 +189,26 @@ export default function BenefitRatesPage() {
   const columns: Column<BenefitComponent>[] = [
     { key: 'company', label: 'Company', render: (row) => row.company?.name ?? '—' },
     { key: 'code', label: 'Code', className: 'font-medium' },
-    { key: 'name', label: 'Benefit Name' },
+    {
+      key: 'name',
+      label: 'Benefit Name',
+      render: (row) => {
+        const clash = overlapsByBenefit.get(row.id);
+        if (!clash) return row.name;
+        return (
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            {row.name}
+            <span
+              className="rounded-full px-2 py-0.5 text-[11px] font-semibold"
+              style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning)' }}
+              title={`Also deducted as Deduction Rate ${clash.map((c) => `"${c.rate.name}" (${c.rate.code})`).join(', ')}. Enrolled employees are charged twice.`}
+            >
+              ⚠ Also a Deduction Rate
+            </span>
+          </span>
+        );
+      },
+    },
     { key: 'employeeType', label: 'Applies To', render: (row) => row.employeeType?.name ?? 'All employee types' },
     {
       key: 'calcMode',
@@ -229,6 +277,30 @@ export default function BenefitRatesPage() {
           + Add Component
         </button>
       </div>
+
+      {overlaps.length > 0 && (
+        <Alert tone="warning">
+          <p className="font-semibold">
+            Possible double deduction: {overlaps.length === 1 ? 'this charge is' : 'these charges are'} set up twice
+          </p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {overlaps.map((o) => (
+              <li key={`${o.benefit.id}-${o.rate.id}`}>
+                Benefit <b>{o.benefit.name}</b> and Deduction Rate <b>{o.rate.name}</b> ({o.rate.code})
+                {o.reason === 'same-component' ? ' use the same payslip line.' : ' look like the same charge.'}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1" style={{ color: 'var(--text-secondary)' }}>
+            Payroll applies both: the Deduction Rate to every employee, the benefit to its enrolled employees. Keep only one,
+            by turning off the benefit here or the rate in{' '}
+            <Link href="/masters/deduction-rates" className="font-medium underline" style={{ color: 'var(--primary)' }}>
+              Masters › Deduction Rates
+            </Link>
+            .
+          </p>
+        </Alert>
+      )}
 
       <DataTable columns={columns} data={records} pagination={pagination} loading={loading} onPageChange={setPage} pageSize={pager.pageSize} onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }} onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)} />
 

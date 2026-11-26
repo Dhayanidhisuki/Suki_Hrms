@@ -11,8 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Button, DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, type Column, useConfirm,
-} from '@/components/ui';
+  Alert, DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, type Column, useConfirm, RowIconButton } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId } from '@/lib/employeeId';
@@ -145,8 +144,8 @@ export default function KpiRevisionsPage() {
         emptyMessage="No KPI revision requests. Managers request them from Goal Assignment → View → Revise target."
         renderRowActions={(r) => r.status === 'pending' ? (
           <div className="flex gap-1.5">
-            <Button variant="primary" size="sm" disabled={busyId === r.id} onClick={() => void approve(r)}>Approve</Button>
-            <Button variant="danger" size="sm" disabled={busyId === r.id} onClick={() => setRejecting(r)}>Reject</Button>
+            <RowIconButton kind="approve" onClick={() => void approve(r)} disabled={busyId === r.id} />
+            <RowIconButton kind="reject" onClick={() => setRejecting(r)} disabled={busyId === r.id} />
           </div>
         ) : null}
       />

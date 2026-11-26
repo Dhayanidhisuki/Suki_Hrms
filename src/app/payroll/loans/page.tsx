@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { DataTable, FormModal, PageHeader, Button, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, Button, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column, type FieldDef, RowIconButton } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -272,8 +272,8 @@ export default function LoansPage() {
             <div className="flex gap-2">
               {row.status === 'pending' && (
                 <>
-                  <Button variant="success" size="xs" onClick={() => handleApprove(row.id)}>Approve</Button>
-                  <Button variant="danger" size="xs" onClick={() => setRejectId(row.id)}>Reject</Button>
+                  <RowIconButton kind="approve" onClick={() => handleApprove(row.id)} />
+                  <RowIconButton kind="reject" onClick={() => setRejectId(row.id)} />
                 </>
               )}
               {row.status === 'approved' && (

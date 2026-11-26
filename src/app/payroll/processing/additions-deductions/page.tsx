@@ -11,7 +11,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { DataTable, PageHeader, SectionCard, StatusBadge, statusTone, SearchableSelect, ConfirmDialog, Button, useToast, type Column } from '@/components/ui';
+import { DataTable, PageHeader, SectionCard, StatusBadge, statusTone, SearchableSelect, ConfirmDialog, Button, useToast, type Column, RowIconButton } from '@/components/ui';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
@@ -278,14 +278,7 @@ function AdditionsDeductionsContent() {
                           </div>
                         </div>
                         {isEditable && (
-                          <Button
-                            variant="danger"
-                            size="xs"
-                            onClick={() => setDeleteTarget({ lineId: selectedLine.id, row: c })}
-                            disabled={busy}
-                          >
-                            Remove
-                          </Button>
+                          <RowIconButton kind="delete" label="Remove" onClick={() => setDeleteTarget({ lineId: selectedLine.id, row: c })} disabled={busy} />
                         )}
                       </div>
                     ))}

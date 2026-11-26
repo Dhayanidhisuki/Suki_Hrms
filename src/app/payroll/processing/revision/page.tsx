@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Alert, Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, RowIconButton } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -689,12 +689,8 @@ export default function SalaryRevisionPage() {
           )}
           {PENDING_REVISION_STATUSES.includes(r.status) && (
             <>
-              <Button size="xs" variant="ghost" style={{ color: 'var(--color-success)' }} onClick={() => setApproveRow(r)}>
-                Approve
-              </Button>
-              <Button size="xs" variant="ghost" style={{ color: 'var(--color-danger)' }} onClick={() => setReasonModal({ row: r, action: 'reject' })}>
-                Reject
-              </Button>
+              <RowIconButton kind="approve" onClick={() => setApproveRow(r)} />
+              <RowIconButton kind="reject" onClick={() => setReasonModal({ row: r, action: 'reject' })} />
               <Button size="xs" variant="ghost" style={{ color: 'var(--color-warning)' }} onClick={() => setReasonModal({ row: r, action: 'hold' })}>
                 Hold
               </Button>

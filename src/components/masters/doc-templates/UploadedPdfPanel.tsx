@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Eye, Upload } from 'lucide-react';
-import { Alert, Button, OverlayModal, Spinner, StatusBadge, useConfirm, useToast } from '@/components/ui';
+import { Alert, Button, OverlayModal, Spinner, StatusBadge, useConfirm, useToast, RowIconButton } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
 import TemplateLayoutEditor from '@/components/admin/TemplateLayoutEditor';
 import TemplateFieldsEditor from '@/components/admin/TemplateFieldsEditor';
@@ -185,7 +185,7 @@ export default function UploadedPdfPanel({ docType, isLetter, templatePublished,
                 ) : (
                   <>
                     <Button size="xs" variant="ghost" onClick={() => void setActive(v, true)}>Activate</Button>
-                    <Button size="xs" variant="ghost" onClick={() => void remove(v)}>Delete</Button>
+                    <RowIconButton kind="delete" label="Delete version" onClick={() => void remove(v)} />
                   </>
                 )}
               </div>

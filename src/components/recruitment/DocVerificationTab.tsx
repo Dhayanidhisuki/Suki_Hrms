@@ -15,6 +15,7 @@ import FileActions from './FileActions';
 import ActionChip from './ActionChip';
 import DateInput from '@/components/ui/DateInput';
 
+import RowIconButton from '@/components/ui/RowIconButton';
 interface ChecklistRow {
   documentTypeId: number;
   documentName: string;
@@ -283,9 +284,9 @@ function DocVerificationInner({ selectedCandidate }: { selectedCandidate: string
             loading={loading}
             emptyMessage="No documents uploaded yet."
             renderRowActions={can.work ? (row) => (
-              <div className="flex flex-wrap gap-1">
-                {row.status !== 'Verified' && row.storagePath && <ActionChip tone="success" onClick={() => void setStatus(row.id, 'Verified').catch((e) => toast.error(e.message))}>Verify</ActionChip>}
-                {row.status !== 'Rejected' && <ActionChip tone="danger" onClick={() => setReasonFor({ doc: row, status: 'Rejected' })}>Reject</ActionChip>}
+              <div className="flex flex-wrap items-center gap-1">
+                {row.status !== 'Verified' && row.storagePath && <RowIconButton kind="approve" label="Verify" onClick={() => void setStatus(row.id, 'Verified').catch((e) => toast.error(e.message))} />}
+                {row.status !== 'Rejected' && <RowIconButton kind="reject" onClick={() => setReasonFor({ doc: row, status: 'Rejected' })} />}
                 {row.status !== 'Re-upload Required' && <ActionChip tone="warning" onClick={() => setReasonFor({ doc: row, status: 'Re-upload Required' })}>Ask Re-upload</ActionChip>}
               </div>
             ) : undefined}

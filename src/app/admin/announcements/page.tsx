@@ -26,8 +26,7 @@ import {
   useConfirm,
   useToast,
   type BadgeTone,
-  type Column,
-} from '@/components/ui';
+  type Column, RowIconButton } from '@/components/ui';
 import { Paperclip, X } from 'lucide-react';
 import { Pin } from 'lucide-react';
 import { AnnouncementBadge, CategoryIcon } from '@/components/ess/AnnouncementBadge';
@@ -700,16 +699,7 @@ export default function AdminAnnouncementsPage() {
           <>
             {a.status === 'DRAFT' && (
               <>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => void startEdit(a)}
-                  className="hover:underline"
-                  style={{ color: 'var(--color-info)' }}
-                >
-                  Edit
-                </Button>
+                <RowIconButton kind="edit" onClick={() => void startEdit(a)} disabled={busy} />
                 <Button
                   size="xs"
                   variant="ghost"
@@ -732,7 +722,10 @@ export default function AdminAnnouncementsPage() {
             >
               Clone
             </Button>
-            {a.status !== 'ARCHIVED' && (
+            {a.status === 'DRAFT' && (
+              <RowIconButton kind="delete" disabled={busy} onClick={() => void remove(a)} />
+            )}
+            {a.status !== 'ARCHIVED' && a.status !== 'DRAFT' && (
               <Button
                 size="xs"
                 variant="ghost"
@@ -741,7 +734,7 @@ export default function AdminAnnouncementsPage() {
                 className="hover:underline"
                 style={{ color: 'var(--color-danger)' }}
               >
-                {a.status === 'DRAFT' ? 'Delete' : 'Archive'}
+                Archive
               </Button>
             )}
           </>

@@ -22,13 +22,17 @@ import {
   PreviewButton,
   SearchableSelect,
   SectionCard,
+  StatusBadge,
+  statusTone,
+  CodePill,
   useToast,
+  type BadgeTone,
   type Column,
   type FieldDef,
   type FieldValue,
 } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
-import Icon from '@/components/layout/NavIcons';
+import Icon, { type IconName } from '@/components/layout/NavIcons';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import { formatDate } from '@/lib/format-date';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
@@ -448,6 +452,12 @@ export default function JdMasterPage() {
             setViewing(null);
             setSnapshot(null);
           }}
+          onEdit={() => {
+            const row = viewing;
+            setViewing(null);
+            setSnapshot(null);
+            openEdit(row);
+          }}
           onDelete={() => setDeleteRow(viewing)}
         />
       )}
@@ -719,6 +729,92 @@ function JdForm({
   );
 }
 
+const JD_STATUS_TONE: Record<string, BadgeTone> = { Active: 'success', Draft: 'warning', Archived: 'neutral' };
+
+/**
+ * Turns the plain-text description into blocks: a line ending in ":" becomes
+ * a small heading, "-" / "*" / "•" / "1." lines become list items, anything
+ * else is a paragraph. Purely presentational — the stored text is untouched.
+ */
+type DescBlock = { kind: 'heading'; text: string } | { kind: 'list'; items: string[] } | { kind: 'para'; text: string };
+function parseDescription(text: string): DescBlock[] {
+  const blocks: DescBlock[] = [];
+  for (const raw of (text ?? '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const bullet = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
+    if (bullet) {
+      const last = blocks[blocks.length - 1];
+      if (last?.kind === 'list') last.items.push(bullet[1]);
+      else blocks.push({ kind: 'list', items: [bullet[1]] });
+    } else if (line.endsWith(':') && line.length <= 60) {
+      blocks.push({ kind: 'heading', text: line.slice(0, -1) });
+    } else {
+      blocks.push({ kind: 'para', text: line });
+    }
+  }
+  return blocks;
+}
+
+function DescriptionBody({ text }: { text: string }) {
+  const blocks = parseDescription(text);
+  if (blocks.length === 0) return <p style={{ color: 'var(--text-muted)' }}>No description.</p>;
+  return (
+    <div className="space-y-3 text-sm leading-relaxed" style={{ color: 'var(--text-primary)' }}>
+      {blocks.map((b, i) =>
+        b.kind === 'heading' ? (
+          <h4 key={i} className="pt-1 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
+            {b.text}
+          </h4>
+        ) : b.kind === 'list' ? (
+          <ul key={i} className="space-y-1.5">
+            {b.items.map((it, j) => (
+              <li key={j} className="flex gap-2">
+                <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: 'var(--primary)' }} />
+                <span>{it}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p key={i}>{b.text}</p>
+        )
+      )}
+    </div>
+  );
+}
+
+function Fact({ icon, label, value }: { icon: IconName; label: string; value?: string | null }) {
+  return (
+    <div className="flex min-w-0 items-start gap-3 rounded-xl border px-3 py-2.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
+        <Icon name={icon} size={16} />
+      </span>
+      <div className="min-w-0">
+        <div className="text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+          {label}
+        </div>
+        <div className="truncate text-sm font-semibold" style={{ color: value ? 'var(--text-primary)' : 'var(--text-muted)' }} title={value ?? undefined}>
+          {value || '—'}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DrawerSection({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="rounded-2xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+          {title}
+        </h3>
+        {right}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 function ViewDrawer({
   record,
   tab,
@@ -726,6 +822,7 @@ function ViewDrawer({
   onTab,
   onSnapshot,
   onClose,
+  onEdit,
   onDelete,
 }: {
   record: JobDescriptionRow;
@@ -734,6 +831,7 @@ function ViewDrawer({
   onTab: (t: 'details' | 'versions') => void;
   onSnapshot: (v: JdVersion | null) => void;
   onClose: () => void;
+  onEdit: () => void;
   onDelete: () => void;
 }) {
   const shown = snapshot
@@ -751,141 +849,232 @@ function ViewDrawer({
       };
 
   const postingCount = record.jobPostings?.length ?? 0;
+  const versionCount = record.versions?.length ?? 0;
+  const experience = experienceLabel(
+    snapshot?.minExperienceYears ?? record.minExperienceYears,
+    snapshot?.maxExperienceYears ?? record.maxExperienceYears
+  );
+  const salary = snapshot?.salaryPackage ?? record.salaryPackage;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-sm" onClick={onClose}>
       <aside
-        className="h-full w-full max-w-3xl overflow-y-auto shadow-2xl"
-        style={{ backgroundColor: 'var(--bg-card)', borderLeft: '1px solid var(--border-main)' }}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Job description ${record.jdCode}`}
+        className="flex h-full w-full max-w-3xl flex-col shadow-2xl"
+        style={{ backgroundColor: 'var(--bg-page, var(--bg-subtle))', borderLeft: '1px solid var(--border-main)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: 'var(--border-main)' }}>
-          <div>
-            <h2 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
-              {record.jdCode}
-            </h2>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              {record.department?.name} · {record.designation?.name}
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="leading-none hover:opacity-70" style={{ color: 'var(--text-muted)' }} aria-label="Close">
-            <Icon name="close" size={18} />
-          </button>
-        </div>
-        <div className="flex gap-2 px-5 pt-3">
-          {(['details', 'versions'] as const).map((t) => (
+        {/* Header */}
+        <div className="border-b px-5 pb-0 pt-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
+                <Icon name="recruitment" size={20} />
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <CodePill value={record.jdCode} />
+                  <StatusBadge tone={JD_STATUS_TONE[record.status] ?? 'neutral'} dot>
+                    {record.status}
+                  </StatusBadge>
+                </div>
+                <h2 className="mt-1 text-lg font-bold leading-snug" style={{ color: 'var(--text-primary)' }}>
+                  {shown.title}
+                </h2>
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  {record.department?.name}
+                  {record.subDepartment ? ` › ${record.subDepartment.name}` : ''} · {record.designation?.name}
+                </p>
+                {record.tags?.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {record.tags.map((t) => (
+                      <StatusBadge key={t} tone="accent">
+                        #{t}
+                      </StatusBadge>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
             <button
-              key={t}
               type="button"
-              onClick={() => {
-                onTab(t);
-                if (t === 'details') onSnapshot(null);
-              }}
-              className="rounded-lg px-3 py-1.5 text-xs font-semibold transition"
-              style={
-                tab === t
-                  ? { backgroundColor: 'var(--primary)', color: 'var(--primary-foreground, #fff)' }
-                  : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }
-              }
+              onClick={onClose}
+              className="rounded-lg p-1.5 leading-none transition hover:bg-[var(--bg-hover)]"
+              style={{ color: 'var(--text-muted)' }}
+              aria-label="Close"
             >
-              {t === 'versions' ? 'Version History' : 'Details'}
+              <Icon name="close" size={18} />
             </button>
-          ))}
-        </div>
-        {tab === 'details' ? (
-          <div className="space-y-3 px-5 py-4 text-sm">
-            {snapshot && (
-              <div
-                className="rounded-xl px-3 py-2 text-xs"
-                style={{
-                  backgroundColor: 'var(--color-info-bg)',
-                  color: 'var(--color-info-text, var(--color-info))',
-                  border: '1px solid color-mix(in srgb, var(--color-info) 35%, transparent)',
-                }}
-              >
-                Viewing the snapshot saved on {formatDate(snapshot.editedAt)}. Switch to Details to see the current version.
-              </div>
-            )}
-            <Row label="JD Code" value={record.jdCode} />
-            <Row label="Department" value={record.department?.name} />
-            <Row label="Sub-department" value={record.subDepartment?.name ?? '—'} />
-            <Row label="Designation" value={record.designation?.name} />
-            <Row label="Title" value={shown.title} />
-            <JdDocumentPreview url={shown.jdFileUrl} ext={shown.jdFileExt} />
-            <div>
-              <div className="mb-1 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-                Description
-              </div>
-              <p className="whitespace-pre-wrap" style={{ color: 'var(--text-primary)' }}>
-                {shown.description}
-              </p>
-            </div>
-            <Row
-              label="Experience required"
-              value={experienceLabel(
-                snapshot?.minExperienceYears ?? record.minExperienceYears,
-                snapshot?.maxExperienceYears ?? record.maxExperienceYears
-              )}
-            />
-            <Row label="Salary package" value={snapshot?.salaryPackage ?? record.salaryPackage} />
-            <Row label="Created By" value={record.createdBy?.email ?? '—'} />
-            <Row label="Created Date" value={formatDate(record.createdAt)} />
-            <div>
-              <div className="mb-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-                Used in {postingCount} job posting{postingCount === 1 ? '' : 's'}
-              </div>
-              {postingCount === 0 ? (
-                <p style={{ color: 'var(--text-muted)' }}>Not attached to any job posting yet.</p>
-              ) : (
-                <ul className="space-y-1">
-                  {record.jobPostings!.map((p) => (
-                    <li key={p.id}>
-                      <Link href={`/recruitment/job-postings`} className="hover:underline" style={{ color: 'var(--primary)' }}>
-                        {p.title}
-                      </Link>
-                      <span className="ml-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-                        {p.status} · {formatDate(p.createdAt)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-            <div className="pt-2">
-              <Button variant="danger" size="sm" onClick={onDelete} leftIcon={<Icon name="delete" size={14} />}>
-                Delete
-              </Button>
-            </div>
           </div>
-        ) : (
-          <div className="space-y-2 px-5 py-4">
-            {(record.versions?.length ?? 0) === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                No previous versions yet. Snapshots are saved on every edit.
-              </p>
-            ) : (
-              record.versions!.map((v) => (
+
+          {/* Tabs */}
+          <div className="mt-4 flex gap-5" role="tablist">
+            {(['details', 'versions'] as const).map((t) => {
+              const active = tab === t;
+              return (
                 <button
-                  key={v.id}
+                  key={t}
                   type="button"
+                  role="tab"
+                  aria-selected={active}
                   onClick={() => {
-                    onSnapshot(v);
-                    onTab('details');
+                    onTab(t);
+                    if (t === 'details') onSnapshot(null);
                   }}
-                  className="w-full rounded-xl border px-3 py-2 text-left text-sm transition hover:bg-[var(--bg-hover)]"
-                  style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+                  className="-mb-px inline-flex items-center gap-1.5 border-b-2 pb-2.5 text-sm font-semibold transition"
+                  style={{ borderColor: active ? 'var(--primary)' : 'transparent', color: active ? 'var(--primary)' : 'var(--text-secondary)' }}
                 >
-                  <div className="font-medium" style={{ color: 'var(--text-primary)' }}>
-                    {v.title}
-                  </div>
-                  <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                    {v.editedBy?.email ?? 'Unknown'} · {formatDate(v.editedAt)}
-                  </div>
+                  {t === 'versions' ? 'Version History' : 'Details'}
+                  {t === 'versions' && (
+                    <span className="rounded-full px-1.5 text-[11px]" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}>
+                      {versionCount}
+                    </span>
+                  )}
                 </button>
-              ))
-            )}
+              );
+            })}
           </div>
-        )}
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto px-5 py-4">
+          {tab === 'details' ? (
+            <div className="space-y-4">
+              {snapshot && (
+                <div
+                  className="flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-xs"
+                  style={{
+                    backgroundColor: 'var(--color-info-bg)',
+                    color: 'var(--color-info-text, var(--color-info))',
+                    border: '1px solid color-mix(in srgb, var(--color-info) 35%, transparent)',
+                  }}
+                >
+                  <span>Viewing the snapshot saved on {formatDate(snapshot.editedAt)}.</span>
+                  <button type="button" className="font-semibold hover:underline" onClick={() => onSnapshot(null)}>
+                    Back to current
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <Fact icon="department" label="Department" value={record.department?.name} />
+                <Fact icon="tree" label="Sub-department" value={record.subDepartment?.name} />
+                <Fact icon="profile" label="Designation" value={record.designation?.name} />
+                <Fact icon="clock" label="Experience" value={experience === '—' ? null : experience} />
+                <Fact icon="currency" label="Salary package" value={salary} />
+                <Fact icon="recruitment" label="Job postings" value={`${postingCount} linked`} />
+              </div>
+
+              <DrawerSection title="Job description">
+                <DescriptionBody text={shown.description} />
+              </DrawerSection>
+
+              <DrawerSection title="JD document">
+                <JdDocumentPreview url={shown.jdFileUrl} ext={shown.jdFileExt} />
+              </DrawerSection>
+
+              <DrawerSection title={`Used in ${postingCount} job posting${postingCount === 1 ? '' : 's'}`}>
+                {postingCount === 0 ? (
+                  <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+                    Not attached to any job posting yet.
+                  </p>
+                ) : (
+                  <ul className="divide-y text-sm" style={{ borderColor: 'var(--border-main)' }}>
+                    {record.jobPostings!.map((p) => (
+                      <li key={p.id} className="flex items-center justify-between gap-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+                        <Link href={`/recruitment/job-postings`} className="truncate font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+                          {p.title}
+                        </Link>
+                        <span className="flex shrink-0 items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                          <StatusBadge tone={statusTone(p.status)}>{p.status}</StatusBadge>
+                          {formatDate(p.createdAt)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </DrawerSection>
+
+              <div className="flex flex-wrap gap-x-6 gap-y-1 px-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                <span>
+                  Created by <strong style={{ color: 'var(--text-secondary)' }}>{record.createdBy?.email ?? '—'}</strong>
+                </span>
+                <span>
+                  on <strong style={{ color: 'var(--text-secondary)' }}>{formatDate(record.createdAt)}</strong>
+                </span>
+                {record.updatedAt && record.updatedAt !== record.createdAt && (
+                  <span>
+                    Last updated <strong style={{ color: 'var(--text-secondary)' }}>{formatDate(record.updatedAt)}</strong>
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : versionCount === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-12 text-center" style={{ borderColor: 'var(--border-main)' }}>
+              <span className="mb-3 flex h-10 w-10 items-center justify-center rounded-full" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}>
+                <Icon name="clock" size={18} />
+              </span>
+              <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                No previous versions yet
+              </p>
+              <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                A snapshot is saved every time this JD is edited.
+              </p>
+            </div>
+          ) : (
+            <ol className="relative space-y-3 border-l pl-5" style={{ borderColor: 'var(--border-main)' }}>
+              {record.versions!.map((v) => (
+                <li key={v.id} className="relative">
+                  <span className="absolute -left-[26px] top-3 h-2.5 w-2.5 rounded-full border-2" style={{ borderColor: 'var(--primary)', backgroundColor: 'var(--bg-card)' }} />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSnapshot(v);
+                      onTab('details');
+                    }}
+                    className="w-full rounded-xl border px-3 py-2.5 text-left text-sm transition hover:bg-[var(--bg-hover)]"
+                    style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-medium" style={{ color: 'var(--text-primary)' }}>
+                        {v.title}
+                      </span>
+                      <span className="shrink-0 text-xs font-semibold" style={{ color: 'var(--primary)' }}>
+                        View
+                      </span>
+                    </div>
+                    <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                      {v.editedBy?.email ?? 'Unknown'} · {formatDate(v.editedAt)}
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+
+        {/* Footer actions */}
+        <div className="flex items-center justify-between gap-2 border-t px-5 py-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+          <Button variant="danger" size="sm" onClick={onDelete} leftIcon={<Icon name="delete" size={14} />}>
+            Delete
+          </Button>
+          <div className="flex gap-2">
+            <Button variant="secondary" size="sm" onClick={onClose}>
+              Close
+            </Button>
+            <Button size="sm" onClick={onEdit} leftIcon={<Icon name="edit" size={14} />}>
+              Edit
+            </Button>
+          </div>
+        </div>
       </aside>
     </div>
   );
@@ -894,11 +1083,9 @@ function ViewDrawer({
 function JdDocumentPreview({ url, ext }: { url: string | null; ext?: string | null }) {
   if (!url) {
     return (
-      <div>
-        <div className="mb-1 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-          JD document
-        </div>
-        <p style={{ color: 'var(--text-muted)' }}>No file attached</p>
+      <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-muted)' }}>
+        <Icon name="attachment" size={16} />
+        No file attached
       </div>
     );
   }
@@ -906,10 +1093,7 @@ function JdDocumentPreview({ url, ext }: { url: string | null; ext?: string | nu
   const src = kind === '.docx' || kind === '.doc' ? `${url}?preview=1` : url;
   return (
     <div>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-          JD document
-        </div>
+      <div className="mb-2 flex items-center justify-end gap-2">
         <a href={url} className="inline-flex items-center gap-1 text-xs font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
           <Icon name="document" size={14} />
           Download
@@ -957,17 +1141,6 @@ function PreviewFrame({ src, downloadUrl }: { src: string; downloadUrl: string }
           Download
         </a>
       </p>
-    </div>
-  );
-}
-
-function Row({ label, value }: { label: string; value?: string | null }) {
-  return (
-    <div>
-      <div className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-        {label}
-      </div>
-      <div style={{ color: 'var(--text-primary)' }}>{value || '—'}</div>
     </div>
   );
 }

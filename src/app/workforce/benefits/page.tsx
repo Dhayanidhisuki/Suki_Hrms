@@ -3,7 +3,7 @@
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Users, Layers, ListChecks } from 'lucide-react';
-import { KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, EmptyState, OverlayModal, useToast } from '@/components/ui';
+import { KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, EmptyState, OverlayModal, useToast, RowIconButton } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import PetrolClaimsQueue from '@/components/benefits/PetrolClaimsQueue';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
@@ -289,22 +289,8 @@ export default function BenefitsOverviewPage() {
                       <td className="px-3 py-2 text-right whitespace-nowrap">
                         {e.status === 'PENDING' && (
                           <>
-                            <button
-                              onClick={() => petrolAction(e, 'APPROVED')}
-                              disabled={actingId === e.id}
-                              className="mr-2 text-xs font-medium disabled:opacity-50"
-                              style={{ color: 'var(--color-success, #16a34a)' }}
-                            >
-                              Approve
-                            </button>
-                            <button
-                              onClick={() => { setRejectingEntry(e); setRejectReason(''); }}
-                              disabled={actingId === e.id}
-                              className="text-xs font-medium disabled:opacity-50"
-                              style={{ color: 'var(--color-danger)' }}
-                            >
-                              Reject
-                            </button>
+                            <RowIconButton kind="approve" onClick={() => petrolAction(e, 'APPROVED')} disabled={actingId === e.id} />
+                            <RowIconButton kind="reject" onClick={() => { setRejectingEntry(e); setRejectReason(''); }} disabled={actingId === e.id} />
                           </>
                         )}
                       </td>

@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, PageHeader, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, useToast, type Column, type FieldDef, RowIconButton } from '@/components/ui';
 import { formatMonthKey, monthKey, useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { empId } from '@/lib/employeeId';
 import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
@@ -206,13 +206,7 @@ export default function ConfirmationApprovalPage() {
             >
               Recommend
             </button>
-            <button
-              onClick={() => setApproveId(row.id)}
-              className="text-xs font-medium hover:underline"
-              style={{ color: 'var(--color-success)' }}
-            >
-              Approve
-            </button>
+            <RowIconButton kind="approve" onClick={() => setApproveId(row.id)} />
           </>
         )}
       />

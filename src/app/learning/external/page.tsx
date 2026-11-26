@@ -6,7 +6,7 @@
  */
 
 import { useState, useEffect } from 'react';
-import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, PreviewButton, SearchableSelect, StatusBadge, StatusFilterTabs } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, PreviewButton, SearchableSelect, StatusBadge, StatusFilterTabs, RowIconButton } from '@/components/ui';
 import type { BadgeTone, ButtonVariant, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
@@ -466,7 +466,7 @@ export default function ExternalTrainingsPage() {
                       />
                     </td>
                     <td className="py-2 text-right">
-                      <Button size="xs" variant="ghost" onClick={() => void removeParticipant(p.id)} style={{ color: 'var(--color-danger)' }}>Remove</Button>
+                      <RowIconButton kind="delete" label="Remove participant" onClick={() => void removeParticipant(p.id)} />
                     </td>
                   </tr>
                 ))}

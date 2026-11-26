@@ -7,7 +7,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Checkbox, ConfirmDialog, DataTable, PeriodFilter, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
+import { Button, Checkbox, ConfirmDialog, DataTable, PeriodFilter, SectionCard, StatusBadge, useToast, type Column, RowIconButton } from '@/components/ui';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
@@ -310,9 +310,7 @@ export default function MonthlyLomSection({ onChanged }: { onChanged: () => void
         }
         renderRowActions={(r) =>
           canAct(r) && changed(r) ? (
-            <Button variant="success" size="sm" disabled={saving || Boolean(problemOf(r))} onClick={() => setConfirm([r])}>
-              Approve
-            </Button>
+            <RowIconButton kind="approve" onClick={() => setConfirm([r])} disabled={saving || Boolean(problemOf(r))} />
           ) : null
         }
       />

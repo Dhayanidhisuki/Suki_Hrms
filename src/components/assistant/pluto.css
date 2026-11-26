@@ -25,6 +25,27 @@
   87%, 89% { transform: scaleY(0.08); }
   95%, 97% { transform: scaleY(0.08); }
 }
+/* Rotate reactions (AssistantRobot.tsx): the whole ball turns one full
+   circle round its own centre — a little wind-up the other way, the turn,
+   a small overshoot, settle. roll = clockwise, roll-back = anticlockwise. */
+.assistant-launcher__robot--roll .assistant-launcher__ball {
+  animation: pluto-roll 1.5s cubic-bezier(0.45, 0, 0.3, 1) both;
+}
+.assistant-launcher__robot--roll-back .assistant-launcher__ball {
+  animation: pluto-roll-back 1.5s cubic-bezier(0.45, 0, 0.3, 1) both;
+}
+@keyframes pluto-roll {
+  0% { transform: rotate(0deg); }
+  15% { transform: rotate(-24deg); }
+  80% { transform: rotate(376deg); }
+  100% { transform: rotate(360deg); }
+}
+@keyframes pluto-roll-back {
+  0% { transform: rotate(0deg); }
+  15% { transform: rotate(24deg); }
+  80% { transform: rotate(-376deg); }
+  100% { transform: rotate(-360deg); }
+}
 /* Chat open: Pluto sits behind an open book (PlutoBook.tsx) and reads. Busy =
    looking something up or reading an answer: pages turn faster and the ball
    looks from line to line. Transforms only, so nothing repaints per frame. */

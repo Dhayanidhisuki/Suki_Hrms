@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, StatusFilterTabs, type Column, type FieldDef, type FieldOption } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, useToast, StatusFilterTabs, type Column, type FieldDef, type FieldOption, RowIconButton } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { fetchEmployeeRefs, toReportingManagerOptions } from '@/lib/employee-form-fields';
@@ -158,20 +158,12 @@ export default function VisitorApprovalRulesPage() {
         emptyMessage={tabs.value ? `No ${tabs.value} rules` : "No approval rules — passes route to the host by default."}
         renderRowActions={(row) => (
           <span className="inline-flex items-center gap-1">
-            <button
-              onClick={() => {
+            <RowIconButton kind="edit" onClick={() => {
                 setEditingId(row.id);
                 setInitialValues({ visitorTypeValue: row.visitorTypeValue ?? '', departmentId: row.departmentId ?? '', hostEmployeeId: row.hostEmployeeId ?? '', approverEmpId: row.approverEmpId, isActive: row.isActive });
                 setModalOpen(true);
-              }}
-              className="rounded-md px-2 py-1 text-xs font-medium"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              Edit
-            </button>
-            <button onClick={() => setDeleteId(row.id)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-danger)' }}>
-              Delete
-            </button>
+              }} />
+            <RowIconButton kind="delete" onClick={() => setDeleteId(row.id)} />
           </span>
         )}
       />

@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, StatusFilterTabs, type Column, type FieldDef, type FieldOption } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, useToast, StatusFilterTabs, type Column, type FieldDef, type FieldOption, RowIconButton } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { fetchEmployeeRefs, toReportingManagerOptions } from '@/lib/employee-form-fields';
@@ -145,20 +145,12 @@ export default function GNRRoutingPage() {
         emptyMessage={tabs.value ? `No ${tabs.value} routing rules` : "No routing rules — inward notifications go only to the GNR creator/contact."}
         renderRowActions={(row) => (
           <span className="inline-flex items-center gap-1">
-            <button
-              onClick={() => {
+            <RowIconButton kind="edit" onClick={() => {
                 setEditingId(row.id);
                 setInitialValues({ movementType: row.movementType, notifyEmpId: row.notifyEmpId, isActive: row.isActive });
                 setModalOpen(true);
-              }}
-              className="rounded-md px-2 py-1 text-xs font-medium"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              Edit
-            </button>
-            <button onClick={() => setDeleteId(row.id)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-danger)' }}>
-              Delete
-            </button>
+              }} />
+            <RowIconButton kind="delete" onClick={() => setDeleteId(row.id)} />
           </span>
         )}
       />

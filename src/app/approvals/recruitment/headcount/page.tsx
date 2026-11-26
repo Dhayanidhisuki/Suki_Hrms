@@ -9,7 +9,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ConfirmDialog, DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { ConfirmDialog, DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, useToast, type Column, RowIconButton } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
 
@@ -125,12 +125,8 @@ export default function HeadcountExtensionApprovalPage() {
         renderRowActions={(row) =>
           statusOf(row) === 'Pending' ? (
             <>
-              <button onClick={() => setApproving(row)} className="mr-3 text-xs font-medium hover:underline" style={{ color: 'var(--color-success)' }}>
-                Approve
-              </button>
-              <button onClick={() => setRejecting(row)} className="text-xs font-medium hover:underline" style={{ color: 'var(--color-danger)' }}>
-                Reject
-              </button>
+              <RowIconButton kind="approve" onClick={() => setApproving(row)} />
+              <RowIconButton kind="reject" onClick={() => setRejecting(row)} />
             </>
           ) : null
         }

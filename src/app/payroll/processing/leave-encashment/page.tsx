@@ -11,8 +11,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Button, ConfirmDialog, DataTable, FormModal, PageHeader, SearchableSelect,
   SectionCard, Spinner, StatusBadge, StatusPillTabs, statusTone, useToast,
-  type Column,
-} from '@/components/ui';
+  type Column, RowIconButton } from '@/components/ui';
 import { fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { formatDate } from '@/lib/format-date';
@@ -144,8 +143,8 @@ export default function LeaveEncashmentProcessingPage() {
         <div className="flex gap-2">
           {r.status === 'SUBMITTED' && (
             <>
-              <Button size="sm" variant="primary" onClick={() => setApproveTarget(r)}>Approve</Button>
-              <Button size="sm" variant="danger" onClick={() => setRejectTarget(r)}>Reject</Button>
+              <RowIconButton kind="approve" onClick={() => setApproveTarget(r)} />
+              <RowIconButton kind="reject" onClick={() => setRejectTarget(r)} />
             </>
           )}
           {r.status === 'APPROVED' && (

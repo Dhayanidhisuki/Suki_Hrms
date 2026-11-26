@@ -12,7 +12,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } fro
 import * as XLSX from 'xlsx';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
-import { Alert, Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, useToast, type BadgeTone, type Column, RowIconButton } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
 import Icon from '@/components/layout/NavIcons';
 import { buildPmsTemplateWorkbook, parsePmsWorkbookRows, monthName, type PmsImportRow } from '@/lib/pms-bulk-import';
@@ -847,31 +847,15 @@ export default function PerformanceIncentivePage() {
           onToggleAll={() => toggleSelectAll()}
           renderRowActions={(row) => (
             <span className="inline-flex items-center gap-1.5">
-              <Button
-                size="xs"
-                variant="ghost"
-                style={{ color: 'var(--primary)' }}
-                disabled={bulkBusy || !canEditRow(row)}
-                onClick={() => openEdit(row)}
-              >
-                Edit
-              </Button>
-              <Button
-                size="xs"
-                variant="ghost"
-                style={{ color: 'var(--color-danger)' }}
-                disabled={bulkBusy || !canEditRow(row)}
-                onClick={() =>
+              <RowIconButton kind="edit" onClick={() => openEdit(row)} disabled={bulkBusy || !canEditRow(row)} />
+              <RowIconButton kind="delete" onClick={() =>
                   setConfirm({
                     title: 'Delete incentive record?',
                     message: `Delete the incentive record for ${row.employeeName} (${row.employeeCode}) — ${monthName(row.month)} ${row.year}?`,
                     confirmLabel: 'Delete',
                     run: () => deleteRecord(row),
                   })
-                }
-              >
-                Delete
-              </Button>
+                } disabled={bulkBusy || !canEditRow(row)} />
             </span>
           )}
           filters={

@@ -24,8 +24,7 @@ import {
   useToast,
   PreviewButton,
   type Column,
-  type FieldDef,
-} from '@/components/ui';
+  type FieldDef, RowIconButton } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import ConfirmationActionDialog, { type ConfirmationTarget } from '@/components/employees/ConfirmationActionDialog';
 import { formatDateNumeric, formatMonthYear } from '@/lib/format-date';
@@ -291,9 +290,7 @@ export default function ConfirmationPendingPage() {
       label: 'Actions',
       render: (row) => (
         <div className="flex gap-2 whitespace-nowrap">
-          <Button variant="success" size="xs" onClick={() => setApproveTarget(row)}>
-            Approve
-          </Button>
+          <RowIconButton kind="approve" onClick={() => setApproveTarget(row)} />
           <Button
             variant="secondary"
             size="xs"
@@ -302,9 +299,7 @@ export default function ConfirmationPendingPage() {
           >
             Extend
           </Button>
-          <Button variant="danger" size="xs" onClick={() => setRejectTarget(row)}>
-            Reject
-          </Button>
+          <RowIconButton kind="reject" onClick={() => setRejectTarget(row)} />
         </div>
       ),
     },

@@ -4,7 +4,7 @@ import { Pencil, Trash2 } from 'lucide-react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { usePageSize } from '@/hooks/usePageSize';
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useToast, PreviewButton, RowAction, StatusFilterTabs, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { useToast, PreviewButton, RowAction, StatusFilterTabs, ExportExcelButton, xlsxPreviewSource, RowIconButton } from '@/components/ui';
 import type { Cell } from '@/lib/reportXlsx';
 import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -390,7 +390,7 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
               </RowAction>
             )}
             {['GNR_CREATED', 'AWAITING_AUTHORIZATION', 'AUTHORIZED'].includes(row.status) && (
-              <button onClick={() => performAction(row.id, 'reject', { reason: 'Rejected' })} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-danger)' }}>Reject</button>
+              <RowIconButton kind="reject" onClick={() => performAction(row.id, 'reject', { reason: 'Rejected' })} />
             )}
             {!['INWARD_RECORDED', 'OUTWARD_RECORDED', 'COMPLETED', 'CANCELLED', 'REJECTED'].includes(row.status) && (
               <RowAction label="Delete" tone="danger" onClick={() => setDeleteId(row.id)}>

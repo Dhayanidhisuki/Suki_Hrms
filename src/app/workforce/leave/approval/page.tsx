@@ -11,7 +11,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, Button, Checkbox, useToast, type Column, type FieldDef, type BadgeTone } from '@/components/ui';
+import { DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, Button, Checkbox, useToast, type Column, type FieldDef, type BadgeTone, RowIconButton } from '@/components/ui';
 import type { BulkLeaveResult } from '@/lib/leave/finalizeApproval';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { workedOnColumns } from '@/lib/compOffLeave';
@@ -259,8 +259,8 @@ export default function LeaveApprovalPage() {
           emptyMessage={dropdowns.activeCount > 0 ? 'No leave applications match these filters.' : tabs.value ? `No leave applications ${STAGE_LABELS[tabs.value as keyof typeof STAGE_LABELS]?.toLowerCase() ?? tabs.value}.` : 'No pending leave applications.'}
           renderRowActions={(row) => (
             <div className="inline-flex items-center gap-1.5">
-              <Button variant="success" size="xs" onClick={() => setApproveId(row.id)}>Approve</Button>
-              <Button variant="danger" size="xs" onClick={() => setRejectId(row.id)}>Reject</Button>
+              <RowIconButton kind="approve" onClick={() => setApproveId(row.id)} />
+              <RowIconButton kind="reject" onClick={() => setRejectId(row.id)} />
             </div>
           )}
         />

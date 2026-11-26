@@ -741,7 +741,7 @@ export default function PayrollSalaryPage() {
               {canEdit && (
                 <Button size="sm" disabled={busy} onClick={() => setConfirm({
                   title: 'Apply Canteen & Petrol Rates',
-                  message: `Recompute canteen and petrol deduction amounts across all lines in the ${monthName(run.month)} ${run.year} run.`,
+                  message: `Add canteen and petrol to any payslip in the ${monthName(run.month)} ${run.year} run that doesn't have them yet. Payslips that already have them are not changed.`,
                   confirmLabel: 'Apply Rates',
                   run: () => runAction(`/api/payroll/runs/${run.id}/apply-benefit-rates`, 'POST'),
                 })}>

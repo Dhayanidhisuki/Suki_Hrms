@@ -9,9 +9,10 @@
  * in one call. Canteen-type (deduction) rates are prorated by
  * payableDays/totalWorkingDays (BRD: "prorated based on absence"); earning
  * rates (e.g. Petrol Allowance) are applied in full — the BRD gave no
- * proration rule for those. Skips a component already applied ad-hoc to a
- * line this run (idempotent — safe to click again after adding a new rate
- * without double-crediting employees already done).
+ * proration rule for those. Skips a component the line already has — added
+ * by Calculate (isAdhoc: false) or by hand / an earlier click (isAdhoc: true)
+ * — so it only fills in what is missing and never charges a benefit twice
+ * (idempotent — safe to click again after adding a new rate).
  * Benefit components without a linked salary component are ignored by payroll.
  */
 
@@ -67,7 +68,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           employeeBenefits: { where: { isActive: true }, select: { benefitRateId: true } },
         },
       },
-      components: { where: { isAdhoc: true }, select: { salaryComponentId: true } },
+      // Every line already on the payslip, not only hand-entered ones: Calculate
+      // auto-applies these benefits too, and looking at ad-hoc rows alone added
+      // the same benefit a second time after a calculation.
+      components: { select: { salaryComponentId: true } },
     },
   });
 

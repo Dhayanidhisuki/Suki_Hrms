@@ -12,9 +12,228 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, type Column, type FieldDef, KPICard, KPIGrid, StatusPillTabs, useToast, InlineSelect, type InlineSelectOption } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, type Column, type FieldDef, KPICard, KPIGrid, StatusPillTabs, useToast, InlineSelect, RowIconButton, type InlineSelectOption } from '@/components/ui';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
+import PageTour, { type TourStep } from '@/components/tour/PageTour';
+
+/** Pluto's tutorial for this page (PageTour). Targets are the data-tour markers below. */
+const TOUR_STEPS: TourStep[] = [
+  {
+    emoji: '👋',
+    title: 'Hi, I’m Pluto!',
+    body: (
+      <>
+        Let me show you how <b>Salary Components</b> work. It’s quick. You can turn me off for this page at any time.
+      </>
+    ),
+  },
+  {
+    target: 'add',
+    emoji: '➕',
+    title: 'Add a component',
+    body: (
+      <>
+        Create an <b>earning</b> (Basic, HRA), a <b>deduction</b> (Canteen, Loan) or an <b>employer contribution</b>. Leave Code
+        blank and a code is made for you.
+      </>
+    ),
+  },
+  {
+    target: 'kpis',
+    emoji: '📊',
+    title: 'Your catalog at a glance',
+    body: (
+      <>
+        The total, then how many <b>earnings</b>, <b>deductions</b> and <b>employer contributions</b> you have. Click{' '}
+        <b>Show only these</b> on a card to list just that type.
+      </>
+    ),
+  },
+  {
+    target: 'tier-filter',
+    emoji: '🏷️',
+    title: 'Gross tiers',
+    body: (
+      <>
+        <b>Fixed</b>: part of fixed gross (Basic, HRA). <b>Additional</b>: paid on top. <b>Non-Payroll</b>: shown in CTC only,
+        never paid. <b>Payroll-Hidden</b>: paid or deducted, but hidden from Salary Details.
+      </>
+    ),
+  },
+  {
+    target: 'type-filter',
+    emoji: '🔎',
+    title: 'Filter by type',
+    body: <>Show only earnings, deductions or employer contributions.</>,
+  },
+  {
+    target: 'tier-cell',
+    emoji: '✏️',
+    title: 'Change a tier in the row',
+    body: <>Pick a new tier right here. It saves straight away, with no form to open.</>,
+  },
+  {
+    target: 'pct-cell',
+    emoji: '💯',
+    title: '% of Gross or default ₹',
+    body: (
+      <>
+        For a <b>Fixed earning</b>, type its % of gross (e.g. Basic 40). For others, the default ₹ is pre-filled on each
+        employee’s salary and can be changed there.
+      </>
+    ),
+  },
+  {
+    target: 'row-actions',
+    emoji: '🛠️',
+    title: 'Activate, edit, delete',
+    body: (
+      <>
+        The eye turns a component on or off. <b>Edit</b> changes it. System components (BASIC, PF, ESI…) keep Code and Type
+        locked, because payroll finds them by code.
+      </>
+    ),
+  },
+  {
+    target: 'tour-switch',
+    emoji: '🔕',
+    title: 'Turn me off anytime',
+    body: (
+      <>
+        This <b>Tutorial</b> switch turns this page’s tutorial off or on. <b>Replay</b> plays it again.
+      </>
+    ),
+  },
+  {
+    emoji: '🎉',
+    title: 'You’re all set!',
+    body: (
+      <>
+        That’s Salary Components. Click <b>+ Add Component</b> and I’ll walk you through the form too. Tip: link a component
+        to a <b>Benefit Component</b> so canteen or petrol shows on the payslip.
+      </>
+    ),
+  },
+];
+
+/** Pluto's tutorial for the Add / Edit form. Follows the page's Tutorial switch. */
+const field = (name: string) => `[data-field="${name}"]`;
+const FORM_TOUR_STEPS: TourStep[] = [
+  {
+    emoji: '📝',
+    title: 'Let’s fill this in together',
+    body: <>I’ll explain every box. Only <b>Name</b> and <b>Type</b> are a must.</>,
+  },
+  {
+    selector: field('code'),
+    emoji: '🔤',
+    title: 'Code',
+    body: (
+      <>
+        Leave it blank and a code is made for you (EARN-5, DED-3…). Names like <b>Basic</b> or <b>PF</b> get the code payroll
+        looks for (BASIC, PF).
+      </>
+    ),
+  },
+  {
+    selector: field('name'),
+    emoji: '🏷️',
+    title: 'Name',
+    body: <>The name printed on the payslip, e.g. Special Allowance.</>,
+  },
+  {
+    selector: field('type'),
+    emoji: '⚖️',
+    title: 'Type',
+    body: (
+      <>
+        <b>Earning</b> adds to pay. <b>Deduction</b> takes from pay. <b>Employer Contribution</b> is the company’s cost and is
+        not part of the employee’s pay.
+      </>
+    ),
+  },
+  {
+    selector: field('includeInGratuity'),
+    emoji: '🎁',
+    title: 'Include in Gratuity',
+    body: <>Tick it if this component counts in the salary used to work out gratuity.</>,
+  },
+  {
+    selector: field('includeInEsi'),
+    emoji: '🏥',
+    title: 'Include in ESI',
+    body: <>Tick it if this counts toward the ESI wage that payroll calculates ESI on.</>,
+  },
+  {
+    selector: field('includeInPf'),
+    emoji: '🏦',
+    title: 'Include in PF',
+    body: <>Tick it if this counts toward the PF wage that payroll calculates PF on.</>,
+  },
+  {
+    selector: field('fnfPayable'),
+    emoji: '👋',
+    title: 'Include in F&F',
+    body: <>When an employee leaves: off means this earning is left out of the Full & Final salary.</>,
+  },
+  {
+    selector: field('fnfProration'),
+    emoji: '📅',
+    title: 'F&F proration',
+    body: (
+      <>
+        How much is paid in Full & Final: <b>Pro-rata</b> by days worked, the <b>Full month</b>, or <b>Exclude</b> it.
+      </>
+    ),
+  },
+  {
+    selector: field('fnfTaxable'),
+    emoji: '🧾',
+    title: 'F&F taxable',
+    body: <>Tick it if this amount is taxed in the Full & Final settlement.</>,
+  },
+  {
+    selector: field('glCode'),
+    emoji: '📒',
+    title: 'GL Code and GL Name',
+    body: (
+      <>
+        The accounts ledger this component posts to in the Finance JV. Leave blank to use the company’s default salary
+        expense ledger.
+      </>
+    ),
+  },
+  {
+    selector: field('grossTier'),
+    emoji: '🧩',
+    title: 'Gross Tier',
+    body: (
+      <>
+        <b>Fixed</b>: part of fixed gross. <b>Additional</b>: paid on top. <b>Non-Payroll</b>: CTC only, never paid.{' '}
+        <b>Payroll-Hidden</b>: paid or deducted, but hidden from Salary Details.
+      </>
+    ),
+  },
+  {
+    selector: field('percentOfGross'),
+    emoji: '💯',
+    title: 'Percentage of Gross',
+    body: <>For a Fixed earning: its share of gross, e.g. Basic 40. Leave blank to type an amount for each employee.</>,
+  },
+  {
+    selector: field('defaultAmount'),
+    emoji: '💰',
+    title: 'Default Amount',
+    body: <>A suggested ₹ per month, filled in when this is added to an employee’s salary. HR can change it per employee.</>,
+  },
+  {
+    selector: '[data-form-action="submit"]',
+    emoji: '🎉',
+    title: 'Save it',
+    body: <>Click here to save. <b>Cancel</b> or ✕ closes without saving.</>,
+  },
+];
 
 interface SalaryComponentRow {
   id: number;
@@ -178,6 +397,13 @@ function buildFields(isEditing: boolean, isSystem: boolean): FieldDef[] {
 }
 
 type GrossTier = 'FIXED' | 'ADDITIONAL' | 'NON_PAYROLL' | 'PAYROLL_HIDDEN';
+
+/** One KPI card per component type; clicking one filters the table to that type. */
+const TYPE_CARDS = [
+  { type: 'earning', label: 'Earnings', note: 'Added to pay', tone: 'success' },
+  { type: 'deduction', label: 'Deductions', note: 'Taken from pay', tone: 'warning' },
+  { type: 'employer_contribution', label: 'Employer Contributions', note: 'Company cost', tone: 'accent' },
+] as const;
 
 /** Tier labels and the hints that used to live on the raw <select>'s title. */
 const GROSS_TIER_OPTIONS: readonly InlineSelectOption<GrossTier>[] = [
@@ -391,7 +617,7 @@ export default function SalaryComponentsPage() {
       key: 'grossTier',
       label: 'Tier',
       render: (r) => (
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2" data-tour="tier-cell">
           <InlineSelect
             value={r.grossTier as GrossTier}
             options={GROSS_TIER_OPTIONS}
@@ -417,8 +643,9 @@ export default function SalaryComponentsPage() {
     {
       key: 'percentOfGross',
       label: '% of Gross / Default ₹',
-      render: (r) =>
-        r.type === 'earning' && r.grossTier === 'FIXED' ? (
+      render: (r) => (
+        <span data-tour="pct-cell" className="inline-block">
+        {r.type === 'earning' && r.grossTier === 'FIXED' ? (
           <input
             key={`${r.id}-${r.percentOfGross ?? ''}`}
             type="number"
@@ -441,7 +668,9 @@ export default function SalaryComponentsPage() {
           </span>
         ) : (
           <span style={{ color: 'var(--text-muted)' }}>—</span>
-        ),
+        )}
+        </span>
+      ),
     },
     {
       key: 'isActive',
@@ -460,11 +689,12 @@ export default function SalaryComponentsPage() {
       label: 'Actions',
       className: 'text-right',
       render: (r) => (
-          <div className="flex items-center gap-3 justify-end">
+          <div className="flex items-center gap-1 justify-end" data-tour="row-actions">
             <button
               onClick={() => toggleActive(r)}
               title={r.isActive ? 'Deactivate' : 'Activate'}
-              className="hover:opacity-70"
+              aria-label={r.isActive ? 'Deactivate' : 'Activate'}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
               style={{ color: r.isActive ? 'var(--primary)' : 'var(--text-muted)' }}
             >
               {r.isActive ? (
@@ -479,12 +709,8 @@ export default function SalaryComponentsPage() {
                 </svg>
               )}
             </button>
-            <button onClick={() => handleEdit(r)} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
-              Edit
-            </button>
-            <button onClick={() => setDeleteId(r.id)} className="text-xs font-medium hover:underline text-red-500">
-              Delete
-            </button>
+            <RowIconButton kind="edit" label="Edit Salary Component" onClick={() => handleEdit(r)} />
+            <RowIconButton kind="delete" label="Delete Salary Component" onClick={() => setDeleteId(r.id)} />
           </div>
         ),
     },
@@ -496,20 +722,46 @@ export default function SalaryComponentsPage() {
         <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
           Salary Components
         </h1>
-        <button
-          onClick={handleAdd}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--primary)' }}
-        >
-          + Add Component
-        </button>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <PageTour tourId="masters.salary-components" steps={TOUR_STEPS} ready={!loading} />
+          <button
+            onClick={handleAdd}
+            data-tour="add"
+            className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
+            style={{ backgroundColor: 'var(--primary)' }}
+          >
+            + Add Component
+          </button>
+        </div>
       </div>
 
       {/* KPI Cards */}
-      <KPIGrid columns={2}>
-        <KPICard label="Total Components" value={stats.total} tone="info" />
-        <KPICard label="Active" value={stats.active ?? 0} tone="success" />
-      </KPIGrid>
+      <div data-tour="kpis">
+        <KPIGrid columns={4}>
+          <KPICard
+            label="Total Components"
+            value={records.length || stats.total}
+            tone="info"
+            subtitle={`${records.filter((r) => r.isActive).length} active · ${records.filter((r) => !r.isActive).length} inactive`}
+            action={typeFilter !== 'ALL' ? { label: 'Show all', onClick: () => setTypeFilter('ALL') } : undefined}
+          />
+          {TYPE_CARDS.map((card) => {
+            const ofType = records.filter((r) => r.type === card.type);
+            const showing = typeFilter === card.type;
+            return (
+              <KPICard
+                key={card.type}
+                label={card.label}
+                value={ofType.length}
+                tone={card.tone}
+                highlight={showing}
+                subtitle={`${card.note} · ${ofType.filter((r) => r.isActive).length} active`}
+                action={{ label: showing ? 'Show all' : 'Show only these', onClick: () => setTypeFilter(showing ? 'ALL' : card.type) }}
+              />
+            );
+          })}
+        </KPIGrid>
+      </div>
 
       <DataTable
         variant="card"
@@ -525,6 +777,7 @@ export default function SalaryComponentsPage() {
         filtersLead
         filters={
           <div className="flex flex-wrap items-center gap-2">
+            <span data-tour="tier-filter" className="inline-flex">
             <StatusPillTabs
               idPrefix="tier"
               value={tierFilter}
@@ -537,7 +790,9 @@ export default function SalaryComponentsPage() {
                 { value: 'PAYROLL_HIDDEN', label: 'Payroll-Hidden', count: records.filter((r) => r.grossTier === 'PAYROLL_HIDDEN').length },
               ]}
             />
+            </span>
             <select
+              data-tour="type-filter"
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}
               aria-label="Filter by type"
@@ -562,7 +817,15 @@ export default function SalaryComponentsPage() {
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
         layout="two-column"
-      />
+      >
+        {/* Plays the first time the form opens; the page's Tutorial switch turns it off too. */}
+        <PageTour
+          tourId="masters.salary-components.form"
+          onOffId="masters.salary-components"
+          steps={FORM_TOUR_STEPS}
+          variant="replay-link"
+        />
+      </FormModal>
 
       <ConfirmDialog
         title="Delete Salary Component"

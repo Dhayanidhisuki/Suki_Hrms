@@ -7,7 +7,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
-import { Button, ConfirmDialog, DataTable, FormModal, PageHeader, StatusBadge, Spinner, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { ConfirmDialog, DataTable, FormModal, PageHeader, StatusBadge, Spinner, useToast, type BadgeTone, type Column, type FieldDef, RowIconButton } from '@/components/ui';
 
 interface VisitorPass {
   id: number;
@@ -169,22 +169,8 @@ export default function VisitorApprovalPage() {
             emptyMessage="No pending visitor pass approvals."
             renderRowActions={(pass) => (
               <>
-                <Button
-                  size="xs"
-                  variant="success"
-                  onClick={() => setApprovePass(pass)}
-                  disabled={approving}
-                >
-                  Approve
-                </Button>
-                <Button
-                  size="xs"
-                  variant="danger"
-                  onClick={() => setRejectPass(pass)}
-                  disabled={rejecting}
-                >
-                  Reject
-                </Button>
+                <RowIconButton kind="approve" onClick={() => setApprovePass(pass)} disabled={approving} />
+                <RowIconButton kind="reject" onClick={() => setRejectPass(pass)} disabled={rejecting} />
               </>
             )}
           />

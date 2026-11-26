@@ -94,3 +94,5 @@ export { ReportMultiLineChart } from './ReportCharts';
 export { RowAction } from './DataTable';
 export { Highlight, ValueChip, CodePill, PersonCell, PersonPhoto, FlagChip, chipColor } from './TableCells';
 export { RichTables, useRichTables } from './RichTables';
+export { default as RowIconButton } from './RowIconButton';
+export type { RowIconKind } from './RowIconButton';

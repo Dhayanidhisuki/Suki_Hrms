@@ -12,7 +12,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import Link from 'next/link';
-import { Button, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, useToast } from '@/components/ui';
+import { Button, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, useToast, RowIconButton } from '@/components/ui';
 import { APPROVAL_FLOWS, approvalPageFor, type ApprovalFlowDef } from '@/lib/approvalFlows';
 import type { PendingItem } from '@/lib/approvalFlowAccess';
 
@@ -407,9 +407,7 @@ export default function ApprovalChainConfigPage() {
                             </button>
                           </td>
                           <td className={`${cell} text-right`}>
-                            <Button size="xs" variant="secondary" onClick={() => openEdit(f)}>
-                              Edit
-                            </Button>
+                            <RowIconButton kind="edit" onClick={() => openEdit(f)} />
                           </td>
                         </tr>
                         {openPending === f.code && (

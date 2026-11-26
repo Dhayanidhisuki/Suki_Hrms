@@ -13,6 +13,7 @@ import { useRecruitmentAccess } from './useRecruitmentAccess';
 import FileActions from './FileActions';
 import DateInput from '@/components/ui/DateInput';
 
+import RowIconButton from '@/components/ui/RowIconButton';
 interface ChecklistItem {
   id: number;
   status: string;
@@ -252,9 +253,9 @@ function JoiningInner({ selectedCandidate }: { selectedCandidate: string }) {
                         )}
                         {can.work && !can.skipApprovals && j.approvalStatus === 'Pending' && (
                           <>
-                            <ActionChip tone="success" onClick={() => void approveJoining(j.id, 'Approved')}>Approve</ActionChip>
+                            <RowIconButton kind="approve" label="Approve joining" onClick={() => void approveJoining(j.id, 'Approved')} />
                             <ActionChip tone="warning" onClick={() => void approveJoining(j.id, 'Hold')}>Hold</ActionChip>
-                            <ActionChip tone="danger" onClick={() => void approveJoining(j.id, 'Rejected')}>Reject</ActionChip>
+                            <RowIconButton kind="reject" label="Reject joining" onClick={() => void approveJoining(j.id, 'Rejected')} />
                           </>
                         )}
                         {can.work && j.approvalStatus === 'Approved' && !j.candidate.convertedEmployeeId && (

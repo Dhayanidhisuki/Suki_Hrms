@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { Alert, Button, Checkbox, ConfirmDialog, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, Tabs, statusTone, useToast, type TabDef } from '@/components/ui';
+import { Alert, Button, Checkbox, ConfirmDialog, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, Tabs, statusTone, useToast, type TabDef, RowIconButton } from '@/components/ui';
 import EmployeeAvatarUpload from '@/components/employees/EmployeeAvatarUpload';
 import { FormSection, RecordsSection, essSend, type FieldSpec } from '@/components/ess/SelfEditForm';
 import ProfileDocumentsPanel from '@/components/ess/ProfileDocumentsPanel';
@@ -684,20 +684,11 @@ export default function EssProfilePage() {
                       <td className="px-3 py-2 tabular-nums" style={{ color: 'var(--text-secondary)' }}>{c.mobile ?? '—'}</td>
                       <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>{c.isPrimary ? 'Yes' : ''}</td>
                       <td className="px-3 py-2 text-right">
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          onClick={() => {
+                        <RowIconButton kind="edit" label="Edit contact" onClick={() => {
                             setEditingId(c.id);
                             setNewContact({ contactName: c.contactName, relationship: c.relationship, mobile: c.mobile ?? '', isPrimary: c.isPrimary });
-                          }}
-                          disabled={saving}
-                        >
-                          Edit
-                        </Button>
-                        <Button variant="ghost" size="xs" onClick={() => setDeleteContact(c)} disabled={saving} style={{ color: 'var(--color-danger)' }}>
-                          Remove
-                        </Button>
+                          }} disabled={saving} />
+                        <RowIconButton kind="delete" label="Remove contact" onClick={() => setDeleteContact(c)} disabled={saving} />
                       </td>
                     </tr>
                   ))}

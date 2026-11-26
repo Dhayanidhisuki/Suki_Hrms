@@ -13,6 +13,7 @@ import { StatusBadge, useToast, useConfirm, RowAction } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import FileActions from './FileActions';
 
+import RowIconButton from '@/components/ui/RowIconButton';
 interface DocTypeOption { id: number; docCode: string; docName: string; mandatory: boolean; }
 interface OtherDocRow {
   id: number;
@@ -210,8 +211,8 @@ export default function OtherDocumentsTab({ candidateId: selectedCandidate }: { 
                 </StatusBadge>
                 {d.verificationStatus === 'Pending' && (
                   <>
-                    <button onClick={() => updateStatus(d.id, 'Verified')} className="text-xs font-medium hover:underline" style={{ color: 'var(--color-success)' }}>Verify</button>
-                    <button onClick={() => updateStatus(d.id, 'Rejected')} className="text-xs font-medium hover:underline" style={{ color: 'var(--color-danger)' }}>Reject</button>
+                    <RowIconButton kind="approve" label="Verify" onClick={() => updateStatus(d.id, 'Verified')} />
+                    <RowIconButton kind="reject" onClick={() => updateStatus(d.id, 'Rejected')} />
                   </>
                 )}
                 <RowAction label="Delete" tone="danger" onClick={() => deleteDoc(d.id)}>

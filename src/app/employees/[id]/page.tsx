@@ -11,7 +11,7 @@
 import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Button, Checkbox, Field, DataTable, FormModal, ConfirmDialog, StatusBadge, Tabs, useToast, SearchableSelect, OverlayModal, PreviewButton, type BadgeTone, type FieldDef, type Column } from '@/components/ui';
+import { Button, Checkbox, Field, DataTable, FormModal, ConfirmDialog, StatusBadge, Tabs, useToast, SearchableSelect, OverlayModal, PreviewButton, type BadgeTone, type FieldDef, type Column, RowIconButton } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import RepeatableListTab from '@/components/employees/RepeatableListTab';
@@ -777,9 +777,7 @@ function EmployeeCtcComponentsSection({ employeeId, onChange }: { employeeId: st
                 <td className="py-1.5" style={{ color: 'var(--text-primary)' }}>{r.salaryComponent.name}</td>
                 <td className="py-1.5" style={{ color: 'var(--text-primary)' }}>{r.amount}</td>
                 <td className="py-1.5 text-right">
-                  <button onClick={() => setRemoveRow(r)} className="text-xs font-medium hover:underline" style={{ color: 'var(--color-danger)' }}>
-                    Remove
-                  </button>
+                  <RowIconButton kind="delete" label="Remove" onClick={() => setRemoveRow(r)} />
                 </td>
               </tr>
             ))}
@@ -1572,17 +1570,10 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
                             ) : (
                               <>
                                 {!o.excluded && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
+                                  <RowIconButton kind="edit" label="Edit deduction" onClick={() => {
                                       setEditingDeductionCode(o.code);
                                       setEditingDeductionAmount(String(o.amount));
-                                    }}
-                                    className="text-xs font-medium hover:underline mr-2"
-                                    style={{ color: 'var(--primary)' }}
-                                  >
-                                    Edit
-                                  </button>
+                                    }} />
                                 )}
                                 <button
                                   type="button"

@@ -7,7 +7,7 @@
  */
 
 import { useState, useEffect, useMemo } from 'react';
-import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, PreviewButton, StatusBadge, StatusFilterTabs } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, PreviewButton, StatusBadge, StatusFilterTabs, RowIconButton } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
@@ -109,7 +109,7 @@ export default function IdpPage() {
       key: 'actions', label: 'Approval',
       render: (r) => r.approvedByUserId
         ? <span className="text-xs" style={{ color: 'var(--color-success)' }}>Approved</span>
-        : <Button size="xs" variant="success" onClick={() => approve(r.id)}>Approve</Button>,
+        : <RowIconButton kind="approve" onClick={() => approve(r.id)} />,
     },
   ];
 

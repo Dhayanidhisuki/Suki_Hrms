@@ -8,7 +8,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, DataTable, FormModal, SectionCard, StatusFilterTabs, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, RowIconButton, SectionCard, StatusFilterTabs, useToast, type Column, type FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -120,9 +120,9 @@ export default function OtConversionApprovals() {
       key: 'actions',
       label: '',
       render: (r) => r.status === 'pending' ? (
-        <div className="flex gap-2">
-          <Button size="sm" variant="primary" loading={busyId === r.id} onClick={() => approve(r.id)}>Approve</Button>
-          <Button size="sm" variant="secondary" disabled={busyId === r.id} onClick={() => setRejectId(r.id)}>Reject</Button>
+        <div className="flex gap-1">
+          <RowIconButton kind="approve" disabled={busyId === r.id} onClick={() => approve(r.id)} />
+          <RowIconButton kind="reject" disabled={busyId === r.id} onClick={() => setRejectId(r.id)} />
         </div>
       ) : null,
     },

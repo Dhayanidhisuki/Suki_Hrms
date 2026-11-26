@@ -11,7 +11,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
-import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, Tabs, Button, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, Tabs, Button, useToast, type Column, type FieldDef, RowIconButton } from '@/components/ui';
 
 interface FilteredEmployee {
   id: number;
@@ -234,8 +234,8 @@ function MispunchInner() {
             <div className="flex gap-2">
               {((row.status === 'pending_manager' && scope === 'manager') || (row.status === 'pending_hr' && scope === 'hr')) && (
                 <>
-                  <Button variant="success" size="xs" onClick={() => handleApprove(row.id)}>Approve</Button>
-                  <Button variant="danger" size="xs" onClick={() => setRejectId(row.id)}>Reject</Button>
+                  <RowIconButton kind="approve" onClick={() => handleApprove(row.id)} />
+                  <RowIconButton kind="reject" onClick={() => setRejectId(row.id)} />
                 </>
               )}
             </div>

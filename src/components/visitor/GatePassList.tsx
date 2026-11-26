@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { usePageSize } from '@/hooks/usePageSize';
-import { useToast, PreviewButton, StatusFilterTabs, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { useToast, PreviewButton, StatusFilterTabs, ExportExcelButton, xlsxPreviewSource, RowIconButton } from '@/components/ui';
 import type { Cell } from '@/lib/reportXlsx';
 import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -564,9 +564,9 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
             )}
             {(row.status === 'DRAFT' || row.status === 'RETURNED') && (
               <>
-                <button onClick={() => handleEdit(row)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Edit</button>
+                <RowIconButton kind="edit" onClick={() => handleEdit(row)} />
                 <button onClick={() => performAction(row.id, 'submit')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>{row.status === 'RETURNED' ? 'Resubmit' : 'Submit'}</button>
-                <button onClick={() => setDeleteId(row.id)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-danger)' }}>Delete</button>
+                <RowIconButton kind="delete" onClick={() => setDeleteId(row.id)} />
               </>
             )}
             {row.qrExtensionPending && (
@@ -590,9 +590,9 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
             )}
             {row.status === 'PENDING_APPROVAL' && (
               <>
-                <button onClick={() => setApproveRow(row)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>Approve</button>
+                <RowIconButton kind="approve" onClick={() => setApproveRow(row)} />
                 <button onClick={() => setReturnId(row.id)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-warning, var(--text-muted))' }}>Return</button>
-                <button onClick={() => performAction(row.id, 'reject', { reason: 'Rejected' })} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-danger)' }}>Reject</button>
+                <RowIconButton kind="reject" onClick={() => performAction(row.id, 'reject', { reason: 'Rejected' })} />
               </>
             )}
             {row.status === 'APPROVED' && (

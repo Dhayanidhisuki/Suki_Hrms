@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Alert, Button, DataTable, ConfirmDialog, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, ConfirmDialog, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column, RowIconButton } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -350,12 +350,8 @@ export default function GratuityPage() {
           )}
           {r.status === 'CALCULATED' && (
             <>
-              <Button size="xs" variant="ghost" style={{ color: 'var(--color-success)' }} onClick={() => setConfirm({ row: r, action: 'approve' })}>
-                Approve
-              </Button>
-              <Button size="xs" variant="ghost" style={{ color: 'var(--color-danger)' }} onClick={() => setReasonModal({ row: r, action: 'reject' })}>
-                Reject
-              </Button>
+              <RowIconButton kind="approve" onClick={() => setConfirm({ row: r, action: 'approve' })} />
+              <RowIconButton kind="reject" onClick={() => setReasonModal({ row: r, action: 'reject' })} />
               <Button size="xs" variant="ghost" style={{ color: 'var(--color-warning)' }} onClick={() => setReasonModal({ row: r, action: 'hold' })}>
                 Hold
               </Button>

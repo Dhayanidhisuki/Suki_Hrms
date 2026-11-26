@@ -16,6 +16,7 @@ import LetterPdfActions from './LetterPdfActions';
 import ActionChip from './ActionChip';
 import DateInput from '@/components/ui/DateInput';
 
+import RowIconButton from '@/components/ui/RowIconButton';
 const OFFER_BADGE_TONES: Record<string, BadgeTone> = {
   Draft: 'info', 'Pending Offer': 'warning', Generated: 'info', Sent: 'warning',
   Accepted: 'success', Rejected: 'danger', Expired: 'danger', Closed: 'neutral', Negotiating: 'warning',
@@ -263,9 +264,9 @@ export default function OfferLetterTab() {
           )}
           {row.status === 'Sent' && (
             <>
-              <ActionChip tone="success" onClick={() => void updateStatus(row.id, 'Accepted')}>Accept</ActionChip>
+              <RowIconButton kind="approve" label="Mark accepted" onClick={() => void updateStatus(row.id, 'Accepted')} />
               <ActionChip tone="warning" onClick={() => void updateStatus(row.id, 'Negotiating')}>Negotiating</ActionChip>
-              <ActionChip tone="danger" onClick={() => void updateStatus(row.id, 'Rejected')}>Reject</ActionChip>
+              <RowIconButton kind="reject" label="Mark rejected" onClick={() => void updateStatus(row.id, 'Rejected')} />
             </>
           )}
           {(row.status === 'Negotiating' || row.status === 'Rejected' || row.status === 'Expired') && (

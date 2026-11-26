@@ -12,8 +12,9 @@ interface ApprovalActionsProps {
 }
 
 /**
- * The row-action pair for an approval queue: a square reject icon button
- * next to a solid "Approve" pill. Shared so every approval table (Leave, OT,
+ * The row-action pair for an approval queue: a square reject (X) icon button
+ * next to a solid square approve (check) icon button. `approveLabel` is the
+ * tooltip / screen-reader name. Shared so every approval table (Leave, OT,
  * Comp-Off, …) looks the same instead of each page hand-rolling its own
  * Button pair.
  */
@@ -29,17 +30,18 @@ export default function ApprovalActions({ onApprove, onReject, approving, reject
         className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
         style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}
       >
-        <Icon name="close" size={15} strokeWidth={2.5} />
+        <Icon name="close" size={16} strokeWidth={2.5} />
       </button>
       <button
         type="button"
         onClick={onApprove}
         disabled={disabled || approving}
-        className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+        title={approveLabel}
+        aria-label={approveLabel}
+        className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
         style={{ backgroundColor: 'var(--color-success)' }}
       >
-        <Icon name="check" size={14} strokeWidth={2.5} />
-        {approveLabel}
+        <Icon name="check" size={16} strokeWidth={2.5} />
       </button>
     </div>
   );

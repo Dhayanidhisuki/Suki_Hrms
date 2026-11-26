@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 230" width="1500" height="230">
+  <!-- Emblem: red loop, KUN, jet -->
+  <path d="M 372 38 C 215 -2 24 28 22 108 C 20 176 118 206 238 196" fill="none" stroke="#d6232a" stroke-width="5" stroke-linecap="round"/>
+  <path d="M 372 38 C 232 8 52 36 40 108 C 34 164 122 192 232 184" fill="none" stroke="#d6232a" stroke-width="2.2" stroke-linecap="round"/>
+  <text x="92" y="112" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-weight="800" font-size="104" letter-spacing="3" fill="#2a1b8c">KUN</text>
+  <!-- jet: swept delta-wing airliner, nose up-right -->
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.55" stop-color="#d9dbe0"/>
+      <stop offset="1" stop-color="#9ea2ab"/>
+    </linearGradient>
+    <linearGradient id="wing" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#eceef1"/>
+      <stop offset="1" stop-color="#8d919b"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(82 112) scale(0.84) rotate(-5 150 45)" stroke="#16161f" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <!-- far wing (behind body) -->
+    <path d="M 205 36 L 96 6 L 128 38 Z" fill="#c4c7ce"/>
+    <!-- tail fin -->
+    <path d="M 40 40 L 22 6 L 58 10 L 92 38 Z" fill="url(#body)"/>
+    <!-- fuselage with long drooped nose -->
+    <path d="M 14 38 L 120 33 L 232 28 C 262 26 286 28 312 38 C 286 40 262 44 232 46 L 120 50 L 14 46 Z" fill="url(#body)"/>
+    <!-- near delta wing -->
+    <path d="M 240 44 L 52 88 L 66 80 L 140 52 Z" fill="url(#wing)"/>
+    <path d="M 240 44 L 52 88" fill="none"/>
+    <!-- cockpit and body detail -->
+    <path d="M 268 33 L 292 36" fill="none" stroke-width="1.8"/>
+    <path d="M 20 42 L 230 38" fill="none" stroke-width="1.2" stroke="#4a4d58"/>
+    <path d="M 150 50 L 118 66" fill="none" stroke-width="1.2" stroke="#4a4d58"/>
+  </g>
+  <path d="M 90 192 C 170 186 290 176 360 150" fill="none" stroke="#d6232a" stroke-width="2.4" stroke-linecap="round" opacity="0"/>
+
+  <!-- Company name -->
+  <text x="400" y="96" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-weight="800" font-size="78" fill="#2a1b8c" textLength="1085" lengthAdjust="spacingAndGlyphs">KUN AEROSPACE PVT. LTD.</text>
+  <path d="M 400 118 C 720 104 1060 116 1486 100 L 1486 104 C 1060 124 720 120 400 123 Z" fill="#d6232a"/>
+  <!-- Tagline -->
+  <text x="918" y="172" font-family="Snell Roundhand, Zapfino, Brush Script MT, Apple Chancery, Georgia, serif" font-style="italic" font-weight="600" font-size="58" fill="#111111">Precision Matters…</text>
+</svg>

@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, ConfirmDialog, PageHeader, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { DataTable, ConfirmDialog, PageHeader, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column, RowIconButton } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
@@ -141,14 +141,7 @@ export default function SalaryProcessingApprovalPage() {
         loading={loading}
         emptyMessage={f.activeCount > 0 ? 'No payroll runs match the filters.' : tabs.value ? `No ${RUN_TAB_LABELS[tabs.value as keyof typeof RUN_TAB_LABELS] ?? tabs.value} payroll runs.` : 'No payroll runs.'}
         renderRowActions={(row) => PENDING_APPROVAL.includes(row.status) ? (
-          <button
-            onClick={() => setApproveId(row.id)}
-            disabled={approving}
-            className="text-xs font-medium hover:underline disabled:opacity-50"
-            style={{ color: 'var(--color-success)' }}
-          >
-            Approve
-          </button>
+          <RowIconButton kind="approve" onClick={() => setApproveId(row.id)} disabled={approving} />
         ) : null}
       />
       </div>

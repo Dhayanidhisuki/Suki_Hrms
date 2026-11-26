@@ -12,7 +12,7 @@ import { usePersistedState } from '@/hooks/usePersistedState';
 import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Icon from '@/components/layout/NavIcons';
-import { FormModal, PageHeader, StatusBadge, statusTone, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, OverlayModal, useToast, type FieldDef } from '@/components/ui';
+import { FormModal, PageHeader, StatusBadge, statusTone, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, OverlayModal, useToast, type FieldDef, RowIconButton } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -269,8 +269,8 @@ function CompOffRequestInner() {
                   <StatusBadge tone={statusTone(req.status)} size="sm" dot>{req.status}</StatusBadge>
                   {isHr && req.status === 'pending' && (
                     <>
-                      <Button variant="success" size="xs" onClick={() => handleApprove(req.id)}>Approve</Button>
-                      <Button variant="danger" size="xs" onClick={() => setRejectId(req.id)}>Reject</Button>
+                      <RowIconButton kind="approve" onClick={() => handleApprove(req.id)} />
+                      <RowIconButton kind="reject" onClick={() => setRejectId(req.id)} />
                     </>
                   )}
                 </div>

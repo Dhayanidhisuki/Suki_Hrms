@@ -15,7 +15,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import {
   DataTable, FormModal, PageHeader, Alert, StatusBadge, SectionCard, Tabs, Button, Checkbox, EmptyState, KPICard, KPIGrid, PreviewButton, useToast,
-  type Column, type FieldDef } from '@/components/ui';
+  type Column, type FieldDef, RowIconButton } from '@/components/ui';
 import { exportBlob, exportToPDF } from '@/lib/export-utils';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
@@ -873,7 +873,7 @@ function YearlyLeaveCalendarTab() {
                           <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{e.leaveTypeMaster.name}</div>
                         </div>
                       </div>
-                      <Button variant="ghost" size="xs" onClick={() => handleDeleteEntry(e.id)} style={{ color: 'var(--color-danger)' }}>Delete</Button>
+                      <RowIconButton kind="delete" label="Delete leave day" onClick={() => handleDeleteEntry(e.id)} />
                     </li>
                   );
                 })}

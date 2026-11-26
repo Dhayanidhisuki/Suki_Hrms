@@ -19,8 +19,7 @@ import {
   SectionCard,
   Spinner,
   useToast,
-  type Column,
-} from '@/components/ui';
+  type Column, RowIconButton } from '@/components/ui';
 import type { WaitingFlow } from '@/lib/waitingManager';
 import { fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields';
 import { formatDate } from '@/lib/format-date';
@@ -152,9 +151,9 @@ function LifecycleApprovalPageInner({ requestTypeCode, title, description }: {
       key: 'actions', label: '',
       render: (r) => (
         <div className="flex gap-2">
-          <Button size="sm" variant="primary" onClick={(e) => { e.stopPropagation(); setApproveTarget(r); }}>Approve</Button>
+          <RowIconButton kind="approve" onClick={(e) => { e.stopPropagation(); setApproveTarget(r); }} />
           <Button size="sm" variant="secondary" onClick={(e) => { e.stopPropagation(); setReturnTarget(r); }}>Return</Button>
-          <Button size="sm" variant="danger" onClick={(e) => { e.stopPropagation(); setRejectTarget(r); }}>Reject</Button>
+          <RowIconButton kind="reject" onClick={(e) => { e.stopPropagation(); setRejectTarget(r); }} />
         </div>
       ),
     },

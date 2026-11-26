@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { saveError, Alert, Button, Checkbox, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, PreviewButton, StatusBadge, StatusPillTabs } from '@/components/ui';
+import { saveError, Alert, Button, Checkbox, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, PreviewButton, StatusBadge, StatusPillTabs, RowIconButton } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { exportCsv } from '@/lib/exportCsv';
@@ -166,9 +166,9 @@ export default function NominationsPage() {
       render: (row) =>
         row.status === 'PENDING' || row.status === 'NOMINATED' ? (
           <div className="flex gap-1">
-            <Button size="xs" variant="success" onClick={() => handleApprove(row.id, 'APPROVE')}>Approve</Button>
+            <RowIconButton kind="approve" onClick={() => handleApprove(row.id, 'APPROVE')} />
             <Button size="xs" variant="secondary" onClick={() => handleApprove(row.id, 'RETURN')}>Return</Button>
-            <Button size="xs" variant="danger" onClick={() => handleApprove(row.id, 'REJECT')}>Reject</Button>
+            <RowIconButton kind="reject" onClick={() => handleApprove(row.id, 'REJECT')} />
           </div>
         ) : row.status === 'RETURNED' ? (
           <Button size="xs" variant="primary" onClick={() => handleApprove(row.id, 'RESUBMIT')}>Resubmit</Button>

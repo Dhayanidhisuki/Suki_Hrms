@@ -8,7 +8,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, Button, Checkbox, ConfirmDialog, SectionCard, useToast } from '@/components/ui';
+import { Alert, Button, Checkbox, ConfirmDialog, SectionCard, useToast, RowIconButton } from '@/components/ui';
 import DateInput from '@/components/ui/DateInput';
 
 export interface FieldSpec {
@@ -341,8 +341,8 @@ export function RecordsSection({ kind, title, singular, fields, columns, rows, e
                 ))}
                 {editable && (
                   <td className="px-3 py-2 text-right whitespace-nowrap">
-                    <Button variant="ghost" size="xs" onClick={() => open(row)}>Edit</Button>
-                    <Button variant="ghost" size="xs" onClick={() => setRemoving(row)} style={{ color: 'var(--color-danger)' }}>Remove</Button>
+                    <RowIconButton kind="edit" onClick={() => open(row)} />
+                    <RowIconButton kind="delete" label="Remove" onClick={() => setRemoving(row)} />
                   </td>
                 )}
               </tr>

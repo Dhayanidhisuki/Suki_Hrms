@@ -312,6 +312,7 @@ export default function FormModal({
               .map((f) => (
                 <div
                   key={f.name}
+                  data-field={f.name}
                   ref={(el) => {
                     fieldRefs.current[f.name] = el;
                   }}
@@ -351,6 +352,7 @@ export default function FormModal({
             </button>
             <button
               type="submit"
+              data-form-action="submit"
               disabled={submitting}
               className="form-btn-save cursor-pointer disabled:opacity-50"
             >

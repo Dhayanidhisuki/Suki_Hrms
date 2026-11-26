@@ -11,7 +11,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useConfirm, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useConfirm, useToast, type Column, RowIconButton } from '@/components/ui';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { usePageSize } from '@/hooks/usePageSize';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
@@ -281,7 +281,7 @@ export default function ProjectAllocationsPage() {
     {
       key: 'actions',
       label: '',
-      render: (r) => <Button variant="secondary" size="sm" onClick={() => setEditing(r)}>Edit</Button>,
+      render: (r) => <RowIconButton kind="edit" onClick={() => setEditing(r)} />,
     },
   ];
 

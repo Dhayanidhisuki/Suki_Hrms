@@ -17,7 +17,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Factory, Laptop, Plus, Trash2, Wrench } from 'lucide-react';
 import RolePackEditor, { emptyPack, type EditorPack } from '@/components/performance/RolePackEditor';
 import {
-  Alert, Button, Checkbox, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, useConfirm,
+  Alert, Button, Checkbox, PageHeader, RowIconButton, SearchableSelect, SectionCard, Spinner, StatusBadge, useConfirm,
 } from '@/components/ui';
 
 type Industry = 'MANUFACTURING' | 'IT';
@@ -278,8 +278,8 @@ export default function PerformanceLibraryPage() {
                   <Button variant="ghost" size="sm" onClick={() => setExpanded(isOpen ? null : p.key)}>{isOpen ? 'Hide' : 'Preview'}</Button>
                   {p.custom ? (
                     <>
-                      <Button variant="ghost" size="sm" onClick={() => setEditingPack(toEditor(p, false))}>Edit</Button>
-                      <Button variant="ghost" size="sm" onClick={() => void deletePack(p)}>Remove</Button>
+                      <RowIconButton kind="edit" label="Edit pack" onClick={() => setEditingPack(toEditor(p, false))} />
+                      <RowIconButton kind="delete" label="Remove pack" onClick={() => void deletePack(p)} />
                     </>
                   ) : (
                     <Button variant="ghost" size="sm" title="Make an editable copy in your company's packs" onClick={() => setEditingPack(toEditor(p, true))}>Copy</Button>

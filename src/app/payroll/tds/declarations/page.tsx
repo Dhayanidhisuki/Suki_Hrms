@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Alert, Button, DataTable, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column, RowIconButton } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -159,12 +159,8 @@ export default function TdsDeclarationsPage() {
           <div className="flex items-center gap-2">
             {row.status === 'pending_hr' && (
               <>
-                <Button variant="success" size="xs" onClick={() => handleApprove(row.id)}>
-                  Approve
-                </Button>
-                <Button variant="danger" size="xs" onClick={() => { setRejectId(row.id); setRejectReason(''); }}>
-                  Reject
-                </Button>
+                <RowIconButton kind="approve" onClick={() => handleApprove(row.id)} />
+                <RowIconButton kind="reject" onClick={() => { setRejectId(row.id); setRejectReason(''); }} />
               </>
             )}
             {row.proofs.length > 0 && (

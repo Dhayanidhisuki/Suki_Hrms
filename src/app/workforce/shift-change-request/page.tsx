@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, SectionCard, Button, KPICard, KPIGrid, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, SectionCard, Button, KPICard, KPIGrid, useToast, type Column, type FieldDef, RowIconButton } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
@@ -272,8 +272,8 @@ export default function ShiftChangeRequestPage() {
           renderRowActions={(row) => (
             row.status === 'pending' ? (
               <div className="inline-flex items-center gap-1.5">
-                <Button variant="success" size="xs" onClick={() => handleApprove(row.id)}>Approve</Button>
-                <Button variant="danger" size="xs" onClick={() => setRejectId(row.id)}>Reject</Button>
+                <RowIconButton kind="approve" onClick={() => handleApprove(row.id)} />
+                <RowIconButton kind="reject" onClick={() => setRejectId(row.id)} />
               </div>
             ) : null
           )}

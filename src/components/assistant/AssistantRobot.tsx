@@ -27,8 +27,15 @@ const ALERT: Segment = [181, 270];
 const THINK: Segment = [271, 390];
 const JUMP: Segment = [391, 479];
 
-/** A reaction = one motion from the file + the emojis that float up with it. */
-type Reaction = { seg: Segment; emojis: string[] };
+/**
+ * A reaction = one motion from the file + the emojis that float up with it.
+ * `spin` turns the whole ball a full circle (pluto.css) while the file idles
+ * underneath — the file has no rotate of its own.
+ */
+type Spin = 'roll' | 'roll-back';
+type Reaction = { seg: Segment | Segment[]; emojis: string[]; spin?: Spin };
+/** 1.5 s of idle (three loops) — as long as a spin takes. */
+const SPIN_SEG: Segment[] = [IDLE, IDLE, IDLE];
 const REACTIONS: Reaction[] = [
   { seg: YES, emojis: ['👋', '✨', '🤖', '😊'] },
   { seg: YES, emojis: ['👍', '✅', '💯', '🙌'] },
@@ -44,6 +51,8 @@ const REACTIONS: Reaction[] = [
   { seg: THINK, emojis: ['📊', '🔍', '🧠', '📈'] },
   { seg: THINK, emojis: ['☕', '😴', '💤', '🌙'] },
   { seg: NO, emojis: ['🙈', '😅', '🤷', '💫'] },
+  { seg: SPIN_SEG, spin: 'roll', emojis: ['🌀', '💫', '✨', '😄'] },
+  { seg: SPIN_SEG, spin: 'roll-back', emojis: ['🔄', '⭐', '🎡', '😎'] },
 ];
 const HOVER: Reaction = { seg: JUMP, emojis: ['👋', '😄', '💬', '✨'] };
 /**
@@ -77,6 +86,7 @@ export default function AssistantRobot({ className, excited, reading = false, bu
   const anim = useRef<AnimationItem | null>(null);
   const still = useRef(false);
   const [emojis, setEmojis] = useState<string[] | null>(null);
+  const [spin, setSpin] = useState<Spin | null>(null);
   /** Rolled into the corner, half behind the screen edge (globals.css). */
   const [hidden, setHidden] = useState(false);
   const idleCount = useRef(0);
@@ -123,6 +133,7 @@ export default function AssistantRobot({ className, excited, reading = false, bu
         }
         if (idleCount.current < REACT_AT) {
           setEmojis(null); // back to idle — no-op unless a reaction just ended
+          setSpin(null);
           idleCount.current += 1;
           if (idleCount.current === HIDE_AT) setHidden(true);
           if (idleCount.current === SHOW_AT) setHidden(false);
@@ -134,6 +145,7 @@ export default function AssistantRobot({ className, excited, reading = false, bu
         if (i === last) i = (i + 1) % REACTIONS.length;
         last = i;
         setEmojis(REACTIONS[i].emojis);
+        setSpin(REACTIONS[i].spin ?? null);
         item.playSegments(REACTIONS[i].seg, true);
       });
     });
@@ -150,6 +162,7 @@ export default function AssistantRobot({ className, excited, reading = false, bu
     readingNow.current = reading;
     if (!reading || still.current) return;
     idleCount.current = 0;
+    setSpin(null);
     anim.current?.playSegments(IDLE, true);
   }, [reading]);
 
@@ -158,6 +171,7 @@ export default function AssistantRobot({ className, excited, reading = false, bu
     if (!excited || readingNow.current || still.current || !anim.current) return;
     idleCount.current = 0;
     setHidden(false);
+    setSpin(null);
     setEmojis(HOVER.emojis);
     anim.current.playSegments(HOVER.seg, true);
   }, [excited]);
@@ -167,7 +181,7 @@ export default function AssistantRobot({ className, excited, reading = false, bu
     : hidden
       ? ' assistant-launcher__robot--hidden'
       : emojis
-        ? ''
+        ? spin ? ` assistant-launcher__robot--${spin}` : ''
         : ' assistant-launcher__robot--idle';
 
   return (

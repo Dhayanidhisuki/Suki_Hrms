@@ -12,8 +12,8 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { Check, X, Trash2, Unlock, Lock, Smartphone } from 'lucide-react';
-import { Button, EmptyState, MasterSearchInput, SectionCard, Spinner, StatusBadge, Tabs, useConfirm, useToast } from '@/components/ui';
+import { X, Trash2, Unlock, Lock, Smartphone } from 'lucide-react';
+import { Button, EmptyState, MasterSearchInput, RowIconButton, SectionCard, Spinner, StatusBadge, Tabs, useConfirm, useToast } from '@/components/ui';
 import { UPDATE_ALLOW_DAYS } from '@/lib/faceScoring';
 
 type View = 'check' | 'requests' | 'enrolled';
@@ -145,8 +145,8 @@ export default function FingerprintEnrollmentPanel() {
                   {view === 'check' && (
                     <>
                       <StatusBadge tone={r.isUpdate ? 'info' : 'neutral'} size="xs">{r.isUpdate ? 'Change' : 'First setup'}</StatusBadge>
-                      <Button variant="secondary" size="sm" disabled={busy === r.id} onClick={() => void decide(r, 'reject')}><X className="mr-1 h-3.5 w-3.5" /> Reject</Button>
-                      <Button size="sm" disabled={busy === r.id} onClick={() => void decide(r, 'confirm')}><Check className="mr-1 h-3.5 w-3.5" /> Looks right</Button>
+                      <RowIconButton kind="reject" disabled={busy === r.id} onClick={() => void decide(r, 'reject')} />
+                      <RowIconButton kind="approve" label="Looks right" disabled={busy === r.id} onClick={() => void decide(r, 'confirm')} />
                     </>
                   )}
                   {view === 'requests' && (
