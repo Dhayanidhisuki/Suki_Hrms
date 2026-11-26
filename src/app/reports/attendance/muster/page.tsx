@@ -134,7 +134,7 @@ export default function MusterReportPage() {
       const codes = dayList.map((d) => {
         const iso = dates[d - 1];
         const rec = byDay.get(d);
-        const weeklyOff = emp.weeklyOffDates ? emp.weeklyOffDates.includes(iso) : new Date(`${iso}T00:00:00Z`).getUTCDay() === 0;
+        const weeklyOff = !!emp.weeklyOffDates?.includes(iso);
         const code = musterCode(rec, cellBucket(rec, { holiday: holidays.has(iso), weeklyOff }));
         if (code === 'P') t.present += 1;
         else if (code === 'OD') { t.present += 1; t.od += 1; }

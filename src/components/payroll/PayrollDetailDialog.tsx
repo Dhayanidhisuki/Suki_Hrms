@@ -112,7 +112,7 @@ export default function PayrollDetailDialog({ runId, lineId, onClose }: PayrollD
         // worked flags are what put it back in the total.
         const holidaySet = new Set<string>((attJson.holidays ?? []) as string[]);
         // Total week off = the employee's weekly-off dates for the month (department
-        // setting, else Sunday) — not just the rows that happen to be stored.
+        // setting; none when nothing is set) — not just the rows that happen to be stored.
         const weeklyOffSet = new Set<string>(att?.weeklyOffDates ?? []);
         const dayByIso = new Map((att?.days ?? []).map((d) => [d.date.slice(0, 10), d]));
         let weeklyOffDays = 0;

@@ -69,7 +69,7 @@ interface EmployeeMonth {
   employeeCode: string;
   oldEmployeeCode: string | null;
   name: string;
-  /** This employee's weekly-off dates for the month (department setting, else Sunday). */
+  /** This employee's weekly-off dates for the month (department setting; none when nothing is set). */
   weeklyOffDates?: string[];
   joinDate?: string | null;
   exitDate?: string | null;
@@ -430,8 +430,8 @@ export default function MonthlyAttendancePage() {
       const today = isCurrentMonth && d === todayPos;
       const code = dayCode(rec, {
         holiday: holidays.has(iso),
-        // This employee's own weekly off (department setting); Sunday only when the API didn't send one.
-        weeklyOff: emp.weeklyOffDates ? emp.weeklyOffDates.includes(iso) : isSunday(d),
+        // This employee's own weekly off (department setting); none when nothing is set.
+        weeklyOff: !!emp.weeklyOffDates?.includes(iso),
         past: d <= elapsedDays && !today,
         today,
         // Same comparison as finalise: the day against the stored join / exit date.
@@ -441,7 +441,7 @@ export default function MonthlyAttendancePage() {
       const outFlag: OutMark | 'ot' = (code === 'P' ? rec?.outMark : null) ?? (rec && otMinutes(rec) > 0 ? 'ot' : null);
       return { code, inFlag, outFlag };
     },
-    [isoAt, holidays, isSunday, elapsedDays, isCurrentMonth, todayPos],
+    [isoAt, holidays, elapsedDays, isCurrentMonth, todayPos],
   );
 
   // ── Per-employee derived rows ──────────────────────────────────────────
@@ -453,8 +453,8 @@ export default function MonthlyAttendancePage() {
       let lastRecordDay = 0;
       for (let d = 1; d <= numDays; d++) {
         const rec = byDay.get(d);
-        // This employee's own weekly off (department setting); Sunday only when the API didn't send one.
-        const wo = emp.weeklyOffDates ? emp.weeklyOffDates.includes(isoAt(d)) : isSunday(d);
+        // This employee's own weekly off (department setting); none when nothing is set.
+        const wo = !!emp.weeklyOffDates?.includes(isoAt(d));
         const working = d <= elapsedDays && !wo && !holidays.has(isoAt(d));
         if (working) t.workingDays++;
         const { code } = cellOf(emp, rec, d);
@@ -482,7 +482,7 @@ export default function MonthlyAttendancePage() {
       else if (lastRecordDay > 0 && lastRecordDay < elapsedDays - 7) flag = `No records since ${dayMonth(isoAt(lastRecordDay + 1))}`;
       return { emp, byDay, t, flag };
     });
-  }, [data, numDays, elapsedDays, isSunday, holidays, dates, isoAt, cellOf]);
+  }, [data, numDays, elapsedDays, holidays, dates, isoAt, cellOf]);
 
   const baseFilteredRows = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -667,7 +667,7 @@ export default function MonthlyAttendancePage() {
         lomMinutes: dayList.map((d) => byDay.get(d)?.lomMinutes ?? null),
         offDays: dayList.filter((d) => {
           const iso = isoAt(d);
-          return holidays.has(iso) || (emp.weeklyOffDates ? emp.weeklyOffDates.includes(iso) : isSunday(d));
+          return holidays.has(iso) || !!emp.weeklyOffDates?.includes(iso);
         }),
       };
     });
@@ -819,7 +819,7 @@ export default function MonthlyAttendancePage() {
           const { code } = cellOf(row.emp, rec, d);
           return code !== 'WO' && code !== 'H';
         }
-        const weeklyOff = row.emp.weeklyOffDates ? row.emp.weeklyOffDates.includes(iso) : isSunday(d);
+        const weeklyOff = !!row.emp.weeklyOffDates?.includes(iso);
         return !weeklyOff && !holiday;
       })
       .map((d) => `${row.emp.employeeId}|${d}`);
@@ -1597,7 +1597,7 @@ export default function MonthlyAttendancePage() {
             ))}
           </ul>
           <p className="text-xs italic" style={{ color: 'var(--text-secondary)' }}>
-            Day counts are an estimate that treats Sundays as the weekly off; finalise uses each employee&apos;s own weekly-off pattern and joining date.
+            Day counts are an estimate; finalise uses each employee&apos;s own weekly off (Department Weekly Off) and joining date.
           </p>
           <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
             <label className="block text-sm font-medium" style={{ color: 'var(--text-primary)' }} htmlFor="finalise-up-to">

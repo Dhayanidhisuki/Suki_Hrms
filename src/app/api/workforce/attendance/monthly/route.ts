@@ -9,7 +9,7 @@
  * holiday dates (Holiday Master + Yearly Leave Calendar) as YYYY-MM-DD, so the
  * grid can show HO for any of them. Each employee also carries `weeklyOffDates`:
  * their weekly-off dates for the month per the department weekly-off setting
- * (Sunday when none is set), whether or not a day row exists for them.
+ * (none when nothing is set), whether or not a day row exists for them.
  * Each day carries `permissionMinutes` and `lomMinutes` (LOM as payroll will
  * take it), and each employee `leaveBalance` (null without workforce.leave.view).
  * Employees also carry `joinDate` / `exitDate`, and each day `inMark` / `outMark`:

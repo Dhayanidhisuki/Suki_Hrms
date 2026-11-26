@@ -6,17 +6,15 @@
  * is company-scoped — without companyId, one company's configuration
  * silently applies to every other company's employees.
  *
- * Fallback: an employee whose department has no configuration at all, or
- * who has no department, is off on Sunday (day 0). This preserves the
- * behaviour from before the master existed.
+ * No default (2026-11-26): only the days set for the department are off. A
+ * department with nothing set, or an employee with no department, has no
+ * weekly off at all — Sunday is a working day unless it is chosen.
  *
  * Callers that iterate employees × days must use buildWeeklyOffResolver —
  * it makes two queries total instead of three per (employee, day).
  */
 
 import { prisma } from './prisma';
-
-const SUNDAY = 0;
 
 export type WeeklyOffResolver = {
   isWeeklyOff(employeeId: number, date: Date): boolean;
@@ -47,11 +45,9 @@ export async function buildWeeklyOffResolver(companyId: number, employeeIds: num
 
   return {
     isWeeklyOff(employeeId, date) {
-      const dayOfWeek = date.getUTCDay();
       const departmentId = departmentByEmployee.get(employeeId) ?? null;
       const configured = departmentId === null ? undefined : offDaysByDepartment.get(departmentId);
-      if (!configured || configured.size === 0) return dayOfWeek === SUNDAY;
-      return configured.has(dayOfWeek);
+      return !!configured && configured.has(date.getUTCDay());
     },
   };
 }
@@ -61,7 +57,7 @@ export async function isWeeklyOffForEmployee(companyId: number, employeeId: numb
   return resolver.isWeeklyOff(employeeId, date);
 }
 
-/** Configured weekly-off weekdays (0–6) for a department. Empty = no config, caller falls back to Sunday. */
+/** Configured weekly-off weekdays (0–6) for a department. Empty = no weekly off. */
 export async function getDepartmentWeeklyOffDays(companyId: number, departmentId: number): Promise<number[]> {
   const configs = await prisma.departmentWeeklyOff.findMany({
     where: { companyId, departmentId },

@@ -15,7 +15,8 @@
  * in/out) since the biometric conversion writes 0-hour days as Absent and
  * neither a weekly-off nor a holiday concept feeds into it directly:
  *   - `inferredHoliday` — the date is in HolidayMaster for this company.
- *   - `inferredWeeklyOff` — the date is a Sunday and isn't already a holiday.
+ *   - `inferredWeeklyOff` — the date is the employee's weekly off (Department
+ *     Weekly Off; none when nothing is set) and isn't already a holiday.
  * The stored status is still returned untouched in `storedStatus`, so
  * nothing is hidden.
  */
@@ -29,6 +30,7 @@ import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime, graceFor, l
 import { effectivePermissionHours } from '@/lib/permissionUsage';
 import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
 import { empId } from '@/lib/employeeId';
+import { buildWeeklyOffResolver } from '@/lib/weeklyOff';
 
 const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -152,6 +154,7 @@ export async function GET(request: NextRequest) {
     ).map((s) => [s.id, s])
   );
 
+  const weeklyOff = await buildWeeklyOffResolver(scope.companyId, [employee.id]);
   const [otPlan, lomConfig, permissionRequests, permissionFreeHours] = await Promise.all([
     prisma.oTPlan.findFirst({ where: { isActive: true, deletedAt: null } }),
     prisma.lomConfig.findUnique({ where: { companyId: scope.companyId } }),
@@ -239,15 +242,15 @@ export async function GET(request: NextRequest) {
     const preExtraMinutes = !punchPairInvalid && shiftStart !== null && inMin !== null ? Math.max(0, shiftStart - inMin) : 0;
     const postExtraMinutes = !punchPairInvalid && shiftEnd !== null && outMin !== null ? Math.max(0, outMin - shiftEnd) : 0;
 
-    const isSunday = date.getUTCDay() === 0;
+    const isOff = weeklyOff.isWeeklyOff(employee.id, date);
     const hasPunch = inMin !== null || outMin !== null;
     const storedStatus = rec?.status ?? null;
     const holidayName = holidayByIso.get(iso) ?? null;
     const noPunchDayOff = !hasPunch && (storedStatus === null || ['Absent', 'LOP', 'MissingPunch'].includes(storedStatus));
-    // Holiday takes precedence over Sunday when a date is both (unusual but
+    // Holiday takes precedence over the weekly off when a date is both (unusual but
     // possible) — one status per day, and "Holiday" carries the name.
     const inferredHoliday = Boolean(holidayName) && noPunchDayOff;
-    const inferredWeeklyOff = !inferredHoliday && isSunday && noPunchDayOff;
+    const inferredWeeklyOff = !inferredHoliday && isOff && noPunchDayOff;
     const status = inferredHoliday ? 'Holiday' : inferredWeeklyOff ? 'WeeklyOff' : storedStatus ?? (iso > todayIso ? 'Upcoming' : 'NoRecord');
 
     const shiftMaster = shiftMasterId ? shiftMasters.get(shiftMasterId) ?? null : null;

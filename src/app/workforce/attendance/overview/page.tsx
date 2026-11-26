@@ -193,7 +193,7 @@ function StatusPill({ row }: { row: DayRow }) {
   // HR can see the day was covered — the stored status stays HalfDay.
   const halfDayPermission = row.status === 'HalfDay' && row.permissionHours > 0;
   const title = row.inferredWeeklyOff
-    ? `Shown as Weekly Off: Sunday with no punches (stored as ${row.storedStatus ?? 'no record'})`
+    ? `Shown as Weekly Off: the department's weekly off, no punches (stored as ${row.storedStatus ?? 'no record'})`
     : halfDayPermission
       ? `Half day with ${row.permissionHours.toFixed(2)} h approved permission`
       : row.remarks ?? undefined;
@@ -1072,7 +1072,7 @@ function OverviewInner() {
 
           {anyInferred && (
             <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-              * Sundays without punches are shown as Weekly Off. The stored status is kept unchanged and visible on hover; this display rule goes away once the weekly-off master is confirmed.
+              * Weekly-off days (Department Weekly Off) without punches are shown as Weekly Off. The stored status is kept unchanged and visible on hover.
             </p>
           )}
 

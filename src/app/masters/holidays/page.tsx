@@ -372,7 +372,7 @@ function DepartmentWeeklyOffTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [onlyNonDefault, setOnlyNonDefault] = useState(false);
+  const [onlyWithOff, setOnlyWithOff] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
@@ -452,9 +452,9 @@ function DepartmentWeeklyOffTab() {
   const filteredDepts = useMemo(() => {
     const q = search.trim().toLowerCase();
     let list = q ? departments.filter((d) => `${d.code} ${d.name}`.toLowerCase().includes(q)) : departments;
-    if (onlyNonDefault) list = list.filter((d) => configByDept.has(d.id));
+    if (onlyWithOff) list = list.filter((d) => configByDept.has(d.id));
     return list;
-  }, [departments, search, onlyNonDefault, configByDept]);
+  }, [departments, search, onlyWithOff, configByDept]);
 
   const configuredCount = configByDept.size;
 
@@ -464,9 +464,9 @@ function DepartmentWeeklyOffTab() {
         <KPICard label="Departments" value={departments.length} tone="info" icon={<Building2 />} />
         <KPICard label="With Weekly Off Set" value={configuredCount} tone="success" icon={<CalendarDays />} />
         <KPICard
-          label="Using Default (Sunday)"
+          label="No Weekly Off"
           value={Math.max(0, departments.length - configuredCount)}
-          subtitle="no config → Sunday"
+          subtitle="nothing picked → every day is working"
           tone={departments.length - configuredCount > 0 ? 'warning' : 'success'}
           icon={<CalendarClock />}
         />
@@ -474,17 +474,17 @@ function DepartmentWeeklyOffTab() {
 
       <SectionCard
         title="Department Weekly Off"
-        description="Click a day to freeze it as the weekly off for that department. Employees who work on a frozen day get OT and can claim comp-off."
+        description="Click a day to make it the weekly off for that department; click again to remove it. Only the days you pick are off: a department with no day picked has no weekly off. Employees who work on their weekly off get OT and can claim comp-off."
         count={loading ? undefined : filteredDepts.length}
         flush
         actions={
           <div className="flex items-center gap-3">
             <label className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
               <Checkbox
-                checked={onlyNonDefault}
-                onChange={setOnlyNonDefault}
+                checked={onlyWithOff}
+                onChange={setOnlyWithOff}
               />
-              Non-default only
+              With weekly off only
             </label>
             <input
               type="text"
@@ -550,7 +550,7 @@ function DepartmentWeeklyOffTab() {
                             color: active ? '#1f1400' : 'var(--text-primary)',
                             borderColor: active ? 'var(--color-warning)' : 'var(--border-main)',
                           }}
-                          title={active ? `Frozen — click to remove ${FULL_DAYS[day]} as weekly off` : `Click to set ${FULL_DAYS[day]} as weekly off`}
+                          title={active ? `Weekly off — click to remove ${FULL_DAYS[day]}` : `Click to set ${FULL_DAYS[day]} as weekly off`}
                           aria-pressed={active}
                         >
                           <span className="lg:hidden">{DAYS_OF_WEEK[day]}</span>
@@ -568,7 +568,7 @@ function DepartmentWeeklyOffTab() {
                         ))}
                       </div>
                     ) : (
-                      <StatusBadge tone="neutral" title="No configuration — falls back to Sunday">Default · Sunday</StatusBadge>
+                      <StatusBadge tone="neutral" title="No day picked — this department works every day of the week">No weekly off</StatusBadge>
                     )}
                   </div>
                 </li>
@@ -955,7 +955,7 @@ type HolidayTab = 'holidays' | 'weeklyOff' | 'leaveCalendar';
  * places, instead of only discovering that while editing. */
 const TAB_DESCRIPTION: Record<HolidayTab, string> = {
   holidays: 'Read-only list of holidays that apply to every employee. Holidays are declared on the Yearly Leave Calendar tab and show up here automatically.',
-  weeklyOff: "Each department's day(s) off, set independently of the holiday calendar. A department with nothing set here falls back to Sunday.",
+  weeklyOff: "Each department's day(s) off, set independently of the holiday calendar. Only the days picked are off; a department with no day picked has no weekly off.",
   leaveCalendar: 'Where holidays are declared: colour-coded calendar for dates that need a specific leave type (festival, government, etc.). Anything added here appears on Declared Holidays.',
 };
 
