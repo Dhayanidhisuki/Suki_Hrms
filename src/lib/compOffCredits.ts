@@ -82,6 +82,21 @@ export async function pendingCompOffCashDays(employeeId: number): Promise<number
  */
 export async function lapseCompOff(employeeId: number, rule: CompOffRule): Promise<number> {
   if (!rule.useWithinDays) return 0;
+  // One lapse per employee at a time: two page loads at once (or the daily
+  // job meeting a page load) must not both expire the same day.
+  const running = lapsesInFlight.get(employeeId);
+  if (running) {
+    await running.catch(() => 0);
+    return 0;
+  }
+  const run = lapseNow(employeeId, rule).finally(() => lapsesInFlight.delete(employeeId));
+  lapsesInFlight.set(employeeId, run);
+  return run;
+}
+
+const lapsesInFlight: Map<number, Promise<number>> = ((globalThis as unknown as { __compOffLapses?: Map<number, Promise<number>> }).__compOffLapses ??= new Map());
+
+async function lapseNow(employeeId: number, rule: CompOffRule): Promise<number> {
   const today = todayUtc();
   const days = await compOffDays(employeeId, rule);
   let lapsed = 0;
