@@ -73,6 +73,8 @@ const RAW: [string, string, DefaultSalaryComponent['type']][] = [
   // (src/lib/lapsedLeavePay.ts). Itemised on the payslip when present;
   // otherwise the amount still pays, under Other Earnings.
   ['LEAVE_LAPSE_PAY', 'Leave Lapse Pay', 'earning'],
+  // Leave the employee asked to be paid for (src/lib/leaveEncashRequests.ts).
+  ['LEAVE_ENCASH', 'Leave Encashment', 'earning'],
 
   // Employee Benefits & Allowances (client BRD): CANTEEN_DED is deliberately
   // separate from the existing CANTEEN earning row — the BRD's "Canteen

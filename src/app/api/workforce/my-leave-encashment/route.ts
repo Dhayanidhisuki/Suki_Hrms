@@ -19,6 +19,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
+import { encashBalanceYear } from '@/lib/leaveEncashRequests';
 
 /** Codes treated as encashable when the config says earned-leave only. */
 const EARNED_LEAVE_CODES = ['EL', 'PL'];
@@ -33,8 +34,9 @@ const createSchema = z.object({
 async function buildEligibility(employeeId: number, companyId: number) {
   const [config, balances, lastLine] = await Promise.all([
     prisma.leaveEncashmentConfig.findUnique({ where: { companyId } }),
+    // This year's balance — the one an approved request draws from (leaveEncashRequests.ts).
     prisma.leaveBalance.findMany({
-      where: { employeeId, leaveMaster: { deletedAt: null, isActive: true } },
+      where: { employeeId, year: encashBalanceYear(), leaveMaster: { deletedAt: null, isActive: true } },
       include: { leaveMaster: true },
     }),
     prisma.payrollLine.findFirst({
@@ -46,9 +48,16 @@ async function buildEligibility(employeeId: number, companyId: number) {
 
   if (!config) return { config: null, encashable: [], totalAvailableDays: 0, perDaySalary: 0 };
 
-  const encashable = (config.includeEarnedOnly
-    ? balances.filter((b) => EARNED_LEAVE_CODES.includes(b.leaveMaster?.code ?? ''))
-    : balances
+  // Leave Master > "Employee can request cash" decides which types qualify. A
+  // company that has not ticked it on any type keeps the old rule (earned
+  // leave only, or every type).
+  const flagged = balances.filter((b) => b.leaveMaster?.encashOnRequest);
+  const anyFlagged = (await prisma.leaveMaster.count({ where: { encashOnRequest: true, isActive: true, deletedAt: null } })) > 0;
+  const encashable = (anyFlagged
+    ? flagged
+    : config.includeEarnedOnly
+      ? balances.filter((b) => EARNED_LEAVE_CODES.includes(b.leaveMaster?.code ?? ''))
+      : balances
   ).map((b) => ({
     leaveMasterId: b.leaveMasterId,
     code: b.leaveMaster?.code ?? '',

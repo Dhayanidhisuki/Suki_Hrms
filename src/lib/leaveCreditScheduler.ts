@@ -18,6 +18,7 @@
 
 import { prisma } from './prisma';
 import { runAnnualLeaveCredit } from './leaveAccrual';
+import { lapseCompOffForCompany } from './compOffCredits';
 import { msUntilNextIstHour } from './platform/document/rules';
 
 const RUN_HOUR_IST = 2;
@@ -48,6 +49,13 @@ async function tick(state: SchedulerState) {
         console.log(`[leave-credit] company ${id}: ${r.employeesProcessed} employee(s), ${r.balancesWritten} balance(s) through ${year}-${String(month).padStart(2, '0')}`);
       } catch (err) {
         console.error(`[leave-credit] company ${id} failed`, err);
+      }
+      // Comp-off days past their use-by date (Comp-Off Policy > Use within) lapse.
+      try {
+        const lapsed = await lapseCompOffForCompany(id);
+        if (lapsed > 0) console.log(`[leave-credit] company ${id}: ${lapsed} comp-off day(s) lapsed`);
+      } catch (err) {
+        console.error(`[leave-credit] company ${id} comp-off lapse failed`, err);
       }
     }
   } catch (err) {

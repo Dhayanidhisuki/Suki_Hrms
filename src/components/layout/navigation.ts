@@ -840,6 +840,8 @@ export const navigation: NavModule[] = [
           // OT Approval, and spent as a "Compensatory Off" leave, is reviewed on
           // Leave Approval.
           { label: "Comp-Off Approval", short: "Comp-Off", href: "/workforce/comp-off-approval", ready: true },
+          // Employees asking to be paid for a comp-off day (Comp-Off Policy > Employee can: cash / either).
+          { label: "Comp-Off Cash Approval", short: "Comp-Off Cash", href: "/approvals/workforce/comp-off-cash", ready: true, managerQueue: true },
           { label: "Permission Approval", short: "Permission", href: "/approvals/workforce/permission", ready: true, managerQueue: true },
           // Employees ask for a benefit component from ESS → My Benefits; HR enrols them by approving here.
           { label: "Benefit Request Approval", short: "Benefit Requests", href: "/approvals/workforce/benefit-requests", ready: true },

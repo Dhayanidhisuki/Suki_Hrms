@@ -17,6 +17,10 @@ const DEFAULTS = {
   allowEncashment: false,
   encashmentRatePerDay: null,
   autoCreditOnApproval: true,
+  useWithinDays: null,
+  requestCloseDays: 0,
+  unusedAction: 'LEAVE_ONLY',
+  encashRateBasis: 'GROSS',
   isActive: true,
 };
 

@@ -12,6 +12,7 @@
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import OtConversionPanel from '@/components/ess/OtConversionPanel';
+import CompOffDaysPanel from '@/components/ess/CompOffDaysPanel';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { DataTable, KPICard, KPIGrid, PageBreadcrumb, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
@@ -133,7 +134,10 @@ function EssCompOffInner() {
         </KPIGrid>
       )}
 
+      <CompOffDaysPanel />
+
       <div>
+        <h2 className="mb-2 text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Comp-off history</h2>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <StatusFilterTabs tabs={tabs} className="" />
           {f.controls}

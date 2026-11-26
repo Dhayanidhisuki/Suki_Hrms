@@ -14,6 +14,8 @@ import { getCompanyId } from '@/lib/companyScope';
 import { refuseSelfApproval } from '@/lib/selfApproval';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
+import { reserveEncashDays } from '@/lib/leaveEncashRequests';
+import { LAPSE_PAY_PREFIX } from '@/lib/leaveAccrual';
 
 const bodySchema = z.object({
   action: z.enum(['approve', 'queue', 'reject']),
@@ -55,6 +57,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         row.estimatedAmount !== null
           ? Number(((Number(row.estimatedAmount) * approved) / Number(row.daysRequested)).toFixed(2))
           : null;
+      // Reserve the days now, so they can't also be taken as leave before payroll pays them.
+      if (!row.leaveYear.startsWith(LAPSE_PAY_PREFIX) && !(await reserveEncashDays(row.employeeId, row.leaveMasterId, approved))) {
+        return NextResponse.json({ error: `The employee no longer has ${approved} day(s) of this leave left to encash.` }, { status: 409 });
+      }
       const updated = await prisma.leaveEncashmentRequest.update({
         where: { id: row.id },
         data: { status: 'APPROVED', daysApproved: approved, finalAmount, decidedAt: now, decidedByUserId: userId },
@@ -74,6 +80,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         return NextResponse.json({ error: `Request is ${row.status} — cannot be rejected` }, { status: 409 });
       }
       if (!reason) return NextResponse.json({ error: 'Rejection reason is required (min 10 characters)' }, { status: 400 });
+      // An approved request had its days reserved — give them back.
+      if (row.status === 'APPROVED' && !row.leaveYear.startsWith(LAPSE_PAY_PREFIX)) {
+        await reserveEncashDays(row.employeeId, row.leaveMasterId, -Number(row.daysApproved ?? row.daysRequested));
+      }
       const updated = await prisma.leaveEncashmentRequest.update({
         where: { id: row.id },
         data: { status: 'REJECTED', remark: reason, decidedAt: now, decidedByUserId: userId },

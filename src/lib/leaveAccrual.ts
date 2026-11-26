@@ -208,6 +208,8 @@ export async function runAnnualLeaveCredit(
       });
       const availed = existing ? Number(existing.availed) : 0;
       const adjusted = existing ? Number(existing.adjusted) : 0;
+      // Days the employee was paid cash for on request (src/lib/leaveEncashRequests.ts).
+      const encashed = existing ? Number(existing.encashed) : 0;
       let lapsed = existing ? Number(existing.lapsed) : 0;
       // Lapsed days that are also paid out in salary (see queueLapsedLeavePay).
       let payableLapsedDays = 0;
@@ -276,7 +278,7 @@ export async function runAnnualLeaveCredit(
       }
 
       const openingBalance = carryForwardIn;
-      const closingBalance = openingBalance + accrued - availed + adjusted - lapsed;
+      const closingBalance = openingBalance + accrued - availed + adjusted - lapsed - encashed;
 
       await prisma.leaveBalance.upsert({
         where: { employeeId_leaveMasterId_year: { employeeId: employee.id, leaveMasterId: leaveMaster.id, year } },

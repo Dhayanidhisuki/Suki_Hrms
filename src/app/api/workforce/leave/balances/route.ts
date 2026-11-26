@@ -117,7 +117,8 @@ export async function PATCH(request: NextRequest) {
     const oldAdjusted = Number(existing?.adjusted ?? 0);
 
     const adjusted = parsed.data.adjusted ?? parsed.data.totalEntitlement! - opening - accrued;
-    const closing = opening + accrued - availed + adjusted;
+    // Same identity as the credit run (leaveAccrual.ts): lapsed and encashed days are gone too.
+    const closing = opening + accrued - availed + adjusted - Number(existing?.lapsed ?? 0) - Number(existing?.encashed ?? 0);
 
     const saved = await tx.leaveBalance.upsert({
       where: key,

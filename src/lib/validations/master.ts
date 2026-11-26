@@ -132,6 +132,8 @@ export const leaveMasterSchema = simpleMasterSchema
     // no carry forward) — see src/lib/lapsedLeavePay.ts. The cap is on days
     // paid per year; null = no cap.
     isEncashable: z.boolean().optional(),
+    // Employee may ask for cash for unused days (src/lib/leaveEncashRequests.ts).
+    encashOnRequest: z.boolean().optional(),
     maxEncashableDaysPerYear: z.coerce.number().min(0).nullable().optional(),
     daysWorkedPerAccrualUnit: z.coerce.number().int().positive().nullable().optional(),
     // How often a FIXED_ANNUAL type is credited. defaultAnnualDays always holds
@@ -501,6 +503,9 @@ export const salaryComponentSchema = z.object({
   fnfPayable: z.boolean().default(true),
   fnfProration: z.enum(['PRO_RATA', 'FULL', 'EXCLUDE']).default('PRO_RATA'),
   fnfTaxable: z.boolean().default(true),
+  // Optional so the page's one-field quick updates (tier, active, %) never
+  // reset it: absent = keep what is saved.
+  cutForLop: z.boolean().optional(),
   // Finance > Salary JV (COPY-TABLE): expense-side GL account this component
   // posts to. null = rolls into the company's default salary-expense GL.
   glCode: z.preprocess((v) => (v === '' ? null : v), z.string().trim().max(30).nullish()),
@@ -636,7 +641,15 @@ export const compOffPolicySchema = z.object({
   allowEncashment: z.boolean().default(false),
   encashmentRatePerDay: optionalNumber(z.coerce.number().min(0)),
   autoCreditOnApproval: z.boolean().default(true),
+  // Unused comp-off (src/lib/compOffCredits.ts). Blank use-by days = nothing lapses.
+  useWithinDays: optionalNumber(z.coerce.number().int().min(1).max(730)),
+  requestCloseDays: z.coerce.number().int().min(0).max(60).default(0),
+  unusedAction: z.enum(['LEAVE_ONLY', 'ENCASH_ONLY', 'EITHER']).default('LEAVE_ONLY'),
+  encashRateBasis: z.enum(['GROSS', 'BASIC', 'FLAT']).default('GROSS'),
   isActive: z.boolean().default(true),
+}).refine((v) => v.encashRateBasis !== 'FLAT' || v.unusedAction === 'LEAVE_ONLY' || (v.encashmentRatePerDay ?? 0) > 0, {
+  message: 'Enter the flat rate per day',
+  path: ['encashmentRatePerDay'],
 });
 
 export const mispunchPolicySchema = z.object({

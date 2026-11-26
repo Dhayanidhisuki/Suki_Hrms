@@ -48,6 +48,7 @@ const AREA_RULES: Array<[string, string | null, string | null]> = [
   ['/approvals/workforce/overtime', 'workforce', 'ot'],
   ['/approvals/workforce/lom', 'workforce', 'ot'],
   ['/approvals/workforce/permission', 'workforce', 'permission'],
+  ['/approvals/workforce/comp-off-cash', 'workforce', 'leave'],
 
   ['/payroll/processing/revision', 'payroll', 'revision'],
   ['/payroll/processing/arrears', 'payroll', 'revision'],

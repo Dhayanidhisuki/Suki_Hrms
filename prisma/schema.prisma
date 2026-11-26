@@ -828,6 +828,9 @@ model LeaveMaster {
   eventEntitlementDays        Decimal? @db.Decimal(6, 2)
   carryForwardValidityMonths  Int?
   isEncashable                Boolean  @default(false)
+  // Employee may ask for cash for unused days (ESS > Leave Encashment); an
+  // approved request reserves the days and is paid in the next payroll.
+  encashOnRequest             Boolean  @default(false)
   maxEncashableDaysPerYear    Decimal? @db.Decimal(6, 2) // In-Service Leave Encashment ceiling
   maxEncashableDaysAtExit     Decimal? @db.Decimal(6, 2) // Exit Leave Settlement ceiling
   halfDayAllowed              Boolean  @default(true)
@@ -1719,6 +1722,39 @@ model ShiftChangeNotification {
   @@map("ShiftChangeNotification")
 }
 
+// An employee asking to be paid for a comp-off day instead of taking it
+// (CompOffPolicy.unusedAction ENCASH_ONLY / EITHER). Reporting manager, then
+// HR. HR approval debits the comp-off balance; the next payroll pays it
+// (COMPOFF_ENCASH) and locking that run marks it paid. A request still
+// waiting when the day's use-by date passes lapses with the day.
+model CompOffEncashRequest {
+  id           Int       @id @default(autoincrement())
+  companyId    Int
+  employeeId   Int
+  // The CREDIT CompOffTransaction (the day worked) this request is for.
+  creditTxnId  Int
+  workedDate   DateTime  @db.Date
+  useBy        DateTime  @db.Date
+  days         Decimal   @default(1) @db.Decimal(4, 2)
+  reason       String?   @db.NVarChar(500)
+  // pending_manager | pending_hr | approved | paid | rejected | cancelled | lapsed
+  status       String    @default("pending_manager") @db.NVarChar(20)
+  managerActionByUserId Int?
+  managerActionAt       DateTime?
+  hrActionByUserId      Int?
+  hrActionAt            DateTime?
+  rejectionReason       String?   @db.NVarChar(500)
+  amount       Decimal?  @db.Decimal(18, 2)
+  payrollRunId Int?
+  paidAt       DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([companyId, status])
+  @@index([employeeId, status])
+  @@map("CompOffEncashRequest")
+}
+
 // Phase TimeOffice — comp-off request from employees.
 // When an employee works on a weekly off or holiday, they can request
 // comp-off (compensatory off) for a specific date. This goes to admin/HR
@@ -2125,6 +2161,10 @@ model SalaryComponent {
   fnfPayable        Boolean   @default(true)
   fnfProration      String    @default("PRO_RATA") @db.NVarChar(20) // PRO_RATA | FULL | EXCLUDE
   fnfTaxable        Boolean   @default(true)
+  // Monthly payroll: cut this component for LOP days (amount x payable /
+  // total days). Off = the same amount every month, e.g. a medical
+  // insurance premium deduction.
+  cutForLop         Boolean   @default(true)
   // Which Gross tier this earning component belongs to, for payslip
   // subtotal display: FIXED (Basic, HRA, LTA, Special, Educational…) or
   // ADDITIONAL (Additional HRA and similar top-up components).
@@ -3536,6 +3576,15 @@ model CompOffPolicy {
   allowEncashment      Boolean  @default(false)
   encashmentRatePerDay Decimal? @db.Decimal(18, 2) // flat amount per comp-off day encashed
   autoCreditOnApproval Boolean  @default(true) // auto-credit when OT approved as COMP_OFF
+  // Unused comp-off (src/lib/compOffCredits.ts): each day must be used within
+  // useWithinDays of the day worked (null = expiryMonths); requests stop
+  // requestCloseDays before that. LEAVE_ONLY | ENCASH_ONLY | EITHER says what
+  // the employee may do with it; not used or requested by then = lapsed.
+  useWithinDays        Int?
+  requestCloseDays     Int      @default(0)
+  unusedAction         String   @default("LEAVE_ONLY") @db.NVarChar(12)
+  // GROSS | BASIC = one day's gross / basic (monthly ÷ days in the month); FLAT = encashmentRatePerDay.
+  encashRateBasis      String   @default("GROSS") @db.NVarChar(10)
   isActive             Boolean  @default(true)
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt

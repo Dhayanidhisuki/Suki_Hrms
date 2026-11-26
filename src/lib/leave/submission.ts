@@ -13,6 +13,7 @@
 
 import { prisma } from '@/lib/prisma';
 import { getCompOffBalance } from '@/lib/compOffTransactions';
+import { pendingCompOffCashDays } from '@/lib/compOffCredits';
 import { computeLeaveDays, describeDates, utcMidnight, type LeavePlan } from '@/lib/leave/leaveDays';
 
 export interface SubmissionInput {
@@ -87,7 +88,8 @@ export async function validateLeaveSubmission(input: SubmissionInput): Promise<S
   if (leaveMaster.isPaid) {
     if (leaveMaster.code === 'COMPOFF') {
       const compOff = await getCompOffBalance(input.employeeId);
-      const available = Number(compOff.balance);
+      // Days waiting on a cash request are reserved for it (compOffCredits.ts).
+      const available = Number(compOff.balance) - (await pendingCompOffCashDays(input.employeeId));
       if (available < plan.count) {
         return { ok: false, status: 400, error: `Insufficient comp-off balance: ${available.toFixed(2)} day(s) available, ${plan.count} requested` };
       }

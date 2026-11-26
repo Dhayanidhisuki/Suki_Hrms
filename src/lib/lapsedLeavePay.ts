@@ -79,11 +79,22 @@ export async function priceLapsedLeavePay(opts: {
   return { amount: round(amount), days: round(days) };
 }
 
-/** Called when a run is locked: the lapse payouts attached to it are now paid. */
+/**
+ * Called when a run is locked: the leave payouts attached to it are now paid —
+ * lapse pay and employee-requested encashment (leaveEncashRequests.ts) alike —
+ * and so are the comp-off cash requests it paid (compOffCredits.ts).
+ */
 export async function markLapsedLeavePayPaid(payrollRunId: number): Promise<number> {
-  const res = await prisma.leaveEncashmentRequest.updateMany({
-    where: { payrollRunId, status: 'QUEUED_FOR_PAYROLL', leaveYear: { startsWith: LAPSE_PAY_PREFIX } },
-    data: { status: 'PAID', paidAt: new Date() },
-  });
+  const now = new Date();
+  const [res] = await Promise.all([
+    prisma.leaveEncashmentRequest.updateMany({
+      where: { payrollRunId, status: 'QUEUED_FOR_PAYROLL' },
+      data: { status: 'PAID', paidAt: now },
+    }),
+    prisma.compOffEncashRequest.updateMany({
+      where: { payrollRunId, status: 'approved' },
+      data: { status: 'paid', paidAt: now },
+    }),
+  ]);
   return res.count;
 }

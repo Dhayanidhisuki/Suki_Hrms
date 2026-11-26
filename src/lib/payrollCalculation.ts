@@ -54,6 +54,9 @@ import { cycleRuleForCompany } from './salaryCycleDb';
 import { calculateAnnualTds } from './tdsCalculation';
 import { computeEmployeeOtForMonth } from './payroll/otCalculation';
 import { priceLapsedLeavePay } from './lapsedLeavePay';
+import { priceRequestedLeaveEncash } from './leaveEncashRequests';
+import { componentMonthAmount } from './payroll/componentAmount';
+import { priceCompOffEncash } from './compOffCredits';
 import { isSalaryAdvance } from './loanLimit';
 
 function round(n: number) {
@@ -128,7 +131,7 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
               select: {
                 amount: true,
                 salaryComponent: {
-                  select: { id: true, type: true, code: true, includeInPf: true, includeInEsi: true, includeInGross: true, grossTier: true },
+                  select: { id: true, type: true, code: true, includeInPf: true, includeInEsi: true, includeInGross: true, grossTier: true, cutForLop: true },
                 },
               },
             },
@@ -408,17 +411,12 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       // figure) must never touch payroll in any way — not Gross, not a
       // deduction, not a PF/ESI/PT/TDS base. Skip before any accumulation.
       if (c.salaryComponent.grossTier === 'NON_PAYROLL') continue;
-      let proratedAmount: number;
-      if (isHourly) {
-        // Hourly rate × payable hours (payableDays × 8).
-        proratedAmount = Number(c.amount) * payableDays * 8;
-      } else if (isDaily) {
-        // Daily rate × payable days.
-        proratedAmount = Number(c.amount) * payableDays;
-      } else {
-        // Monthly rate prorated by LOP factor.
-        proratedAmount = Number(c.amount) * lopFactor;
-      }
+      const proratedAmount = componentMonthAmount(Number(c.amount), {
+        wageType: isHourly ? 'hourly' : isDaily ? 'daily' : 'monthly',
+        payableDays,
+        lopFactor,
+        cutForLop: c.salaryComponent.cutForLop !== false,
+      });
       if (c.salaryComponent.type === 'earning') {
         // CTC-only components (includeInGross = false, e.g. performance
         // incentive paid from PMS) are NOT part of Gross and never a base
@@ -831,12 +829,18 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       dmModuleRow ? round(Number(dmModuleRow[field])) : 0;
 
     /** Credit an auto earning and itemise it when its component master exists. */
-    const creditAutoEarning = async (code: string, amount: number) => {
+    const creditAutoEarning = async (code: string, amount: number, createAsName?: string) => {
       if (amount <= 0) return;
       autoEarningsTotal += amount;
-      const comp = await prisma.salaryComponent.findUnique({
+      let comp = await prisma.salaryComponent.findUnique({
         where: { companyId_code: { companyId, code } },
       });
+      // Payouts that must show on the payslip get their component made on first use.
+      if (!comp && createAsName) {
+        comp = await prisma.salaryComponent.create({
+          data: { companyId, code, name: createAsName, type: 'earning', isSystemDefined: true, includeInGross: false, grossTier: 'ADDITIONAL', cutForLop: false },
+        });
+      }
       if (comp) autoComponentRows.push({ salaryComponentId: comp.id, amount });
     };
 
@@ -962,6 +966,28 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       bases: { gross: fullGross, basic: fullBasic, basicDa: fullBasic + fullDa },
     });
     await creditAutoEarning('LEAVE_LAPSE_PAY', lapsePay.amount);
+
+    // Leave the employee asked to be paid for (ESS > Leave Encashment, HR approved).
+    const requestedEncash = await priceRequestedLeaveEncash({
+      companyId,
+      employeeId: emp.id,
+      payrollRunId,
+      wageType: isHourly ? 'hourly' : isDaily ? 'daily' : 'monthly',
+      bases: { gross: fullGross, basic: fullBasic, basicDa: fullBasic + fullDa },
+    });
+    await creditAutoEarning('LEAVE_ENCASH', requestedEncash.amount, 'Leave Encashment');
+
+    // Comp-off days the employee asked to be paid for (HR approved) — one day's
+    // gross / basic of this month, or the policy's flat rate.
+    const compOffCash = await priceCompOffEncash({
+      companyId,
+      employeeId: emp.id,
+      payrollRunId,
+      daysInMonth: totalDays,
+      wageType: isHourly ? 'hourly' : isDaily ? 'daily' : 'monthly',
+      bases: { gross: fullGross, basic: fullBasic },
+    });
+    await creditAutoEarning('COMPOFF_ENCASH', compOffCash.amount, 'Comp-Off Encashment');
 
     // ── Phase 9: Incentives & Allowances ───────────────────────────────
     // Canteen deduction — sum employee contributions for this month.

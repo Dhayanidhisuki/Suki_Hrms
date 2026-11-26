@@ -24,6 +24,8 @@ interface LeaveMaster {
   isPaid: boolean;
   /** Unused days that lapse are paid in salary (monthly / quarterly leave without carry forward). */
   isEncashable: boolean;
+  /** Employee may ask for cash for unused days (ESS > Leave Encashment). */
+  encashOnRequest?: boolean;
   maxEncashableDaysPerYear: number | null;
   /** How often a fixed-amount type is credited; null on older rows = yearly. */
   accrualBasis: string | null;
@@ -218,6 +220,16 @@ const fields: FieldDef[] = [
     showIf: (v) => lapses(v) && yes(v.payLapsed),
   },
   {
+    name: 'encashOnRequest',
+    label: 'Can the employee ask for cash for unused days?',
+    type: 'select',
+    options: YES_NO,
+    span: 'full',
+    helpText:
+      'Yes: from ESS > Leave Encashment the employee can ask to be paid for days they have left. Once HR approves, the days come off the balance and are paid in the next salary.',
+    showIf: (v) => !isUnpaid(v) && v.accrualType !== 'MANUAL' && !lapses(v),
+  },
+  {
     name: 'carryForwardMaxDays',
     label: 'Max days to carry forward',
     type: 'number',
@@ -326,6 +338,7 @@ export default function LeaveMastersPage() {
       carryForwardMonthly: 'NO',
       carryForwardQuarterly: 'NO',
       payLapsed: 'NO',
+      encashOnRequest: 'NO',
       isActive: true,
     });
     setModalOpen(true);
@@ -351,6 +364,7 @@ export default function LeaveMastersPage() {
       carryForwardMonthly: row.carryForwardAllowed ? 'YES' : 'NO',
       carryForwardQuarterly: row.carryForwardAllowed ? 'YES' : 'NO',
       payLapsed: row.isEncashable ? 'YES' : 'NO',
+      encashOnRequest: row.encashOnRequest ? 'YES' : 'NO',
       maxPaidDaysPerYear: row.maxEncashableDaysPerYear ?? '',
       carryForwardMaxDays: row.carryForwardMaxDays ?? '',
       isActive: row.isActive,
@@ -402,6 +416,7 @@ export default function LeaveMastersPage() {
       isEncashable: !unpaid && lapses(values) && yes(values.payLapsed),
       maxEncashableDaysPerYear:
         !unpaid && lapses(values) && yes(values.payLapsed) && values.maxPaidDaysPerYear ? Number(values.maxPaidDaysPerYear) : null,
+      encashOnRequest: !unpaid && values.accrualType !== 'MANUAL' && !lapses(values) && yes(values.encashOnRequest),
       accrualType,
       daysWorkedPerAccrualUnit: !unpaid && values.accrualType === 'EARNED_PER_DAYS_WORKED' ? values.daysWorkedPerAccrualUnit || null : null,
       carryForwardAllowed: carryForward,
@@ -434,7 +449,7 @@ export default function LeaveMastersPage() {
             : (() => {
                 const frequency = frequencyOf(row.accrualBasis);
                 const unit = frequency === 'MONTHLY' ? 'month' : frequency === 'QUARTERLY' ? 'quarter' : 'year';
-                return `${round2(Number(row.defaultAnnualDays) / PERIODS_PER_YEAR[frequency])} / ${unit}${row.isEncashable ? ' · unused paid' : ''}`;
+                return `${round2(Number(row.defaultAnnualDays) / PERIODS_PER_YEAR[frequency])} / ${unit}${row.isEncashable ? ' · unused paid' : ''}${row.encashOnRequest ? ' · cash on request' : ''}`;
               })(),
     },
     {

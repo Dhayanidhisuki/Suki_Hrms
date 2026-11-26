@@ -50,7 +50,7 @@ async function run(rule: DeductRule, extra: Row[]) {
   s.rows = month(extra);
   s.upserted = null;
   await refreshMonthlySummary(5, 2026, 10);
-  return s.upserted as { payableDays: number; absentDays: number; mispunchDeductionDays: number };
+  return s.upserted as unknown as { payableDays: number; absentDays: number; mispunchDeductionDays: number };
 }
 
 // 13 Oct (Tue), 14 Oct (Wed), 15 Oct (Thu) open missing punches; 11 Oct is a Sunday.

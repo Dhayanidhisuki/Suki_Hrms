@@ -29,6 +29,7 @@ interface SalaryComponentRow {
   fnfPayable: boolean;
   fnfProration: string;
   fnfTaxable: boolean;
+  cutForLop?: boolean;
   isSystemDefined: boolean;
   isActive: boolean;
   glCode: string | null;
@@ -122,6 +123,7 @@ function buildFields(isEditing: boolean, isSystem: boolean): FieldDef[] {
   { name: 'includeInEsi', label: 'Include in ESI', type: 'checkbox', defaultValue: false, helpText: 'Counts toward the ESI eligible-wage base used by payroll.' },
   { name: 'includeInPf', label: 'Include in PF', type: 'checkbox', defaultValue: false, helpText: 'Counts toward the PF eligible-wage base used by payroll.' },
   { name: 'includeInGross', label: 'Include in Gross', type: 'checkbox', defaultValue: true, hidden: true },
+  { name: 'cutForLop', label: 'Cut for LOP days', type: 'checkbox', defaultValue: true, helpText: 'On: paid / deducted for payable days only. Off: the same amount every month (e.g. Medical Insurance).' },
   { name: 'fnfPayable', label: 'Include in F&F', type: 'checkbox', defaultValue: true, helpText: 'When off, this earning is skipped on Full & Final salary lines.' },
   {
     name: 'fnfProration',
@@ -230,7 +232,7 @@ export default function SalaryComponentsPage() {
 
   const handleAdd = () => {
     setEditingId(null);
-    setInitialValues({ isActive: true, includeInGratuity: false, includeInEsi: false, includeInPf: false, includeInGross: true, grossTier: 'ADDITIONAL', fnfPayable: true, fnfProration: 'PRO_RATA', fnfTaxable: true });
+    setInitialValues({ isActive: true, includeInGratuity: false, includeInEsi: false, includeInPf: false, includeInGross: true, grossTier: 'ADDITIONAL', fnfPayable: true, fnfProration: 'PRO_RATA', fnfTaxable: true, cutForLop: true });
     setModalOpen(true);
   };
 
@@ -248,6 +250,7 @@ export default function SalaryComponentsPage() {
       fnfPayable: row.fnfPayable,
       fnfProration: row.fnfProration,
       fnfTaxable: row.fnfTaxable,
+      cutForLop: row.cutForLop ?? true,
       glCode: row.glCode ?? '',
       glName: row.glName ?? '',
       isActive: row.isActive,
