@@ -278,6 +278,26 @@ export async function upsertDailyAttendanceWithHistory(
   actor: { userId: number | null; changedBySource: string },
   opts: UpsertOptions = {}
 ): Promise<UpsertResult> {
+  try {
+    return await upsertDailyAttendanceOnce(db, employeeId, date, values, actor, opts);
+  } catch (err) {
+    // Two writers (device sync, a second Finalize click) can both see "no row" and both insert:
+    // the loser hits the unique (employee, date) key. Run again — the row now exists, so it updates.
+    // Not inside a transaction: a failed statement there has already aborted it.
+    const isDuplicate = (err as { code?: string } | null)?.code === 'P2002';
+    if (!isDuplicate || !('$transaction' in db)) throw err;
+    return upsertDailyAttendanceOnce(db, employeeId, date, values, actor, opts);
+  }
+}
+
+async function upsertDailyAttendanceOnce(
+  db: Db,
+  employeeId: number,
+  date: Date,
+  values: DailyAttendanceValues,
+  actor: { userId: number | null; changedBySource: string },
+  opts: UpsertOptions = {}
+): Promise<UpsertResult> {
   const existing = await db.dailyAttendance.findUnique({
     where: { employeeId_date: { employeeId, date } },
   });

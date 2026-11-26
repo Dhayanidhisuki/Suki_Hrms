@@ -760,7 +760,8 @@ export default function MonthlyAttendancePage() {
   };
 
   const selectedRows = filteredRows.filter((r) => selected.has(r.emp.employeeId));
-  const verifiable = selectedRows.filter((r) => r.emp.summary);
+  // Verifying stays open on a frozen month (same rule as the per-row control); only employees already handed to payroll are closed.
+  const verifiable = selectedRows.filter((r) => r.emp.summary && (!LOCKED.includes(r.emp.summary.status as PeriodStatus) || r.emp.summary.status === 'FROZEN'));
 
   const bulkVerify = async (on: boolean) => {
     const targets = verifiable.filter((r) => !!r.emp.summary?.verifiedAt !== on);
@@ -1551,7 +1552,7 @@ export default function MonthlyAttendancePage() {
         muster={{ year, month, dates, getRows: () => musterTemplateRows(), getSaved: () => musterTemplateRows(rows) }}
       />
 
-      {selected.size > 0 && daySel.size === 0 && !locked && (
+      {selected.size > 0 && daySel.size === 0 && (!locked || monthStatus === 'FROZEN') && (
         <div
           role="region"
           aria-label="Bulk actions"

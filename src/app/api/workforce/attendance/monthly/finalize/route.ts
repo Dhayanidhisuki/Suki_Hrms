@@ -30,6 +30,21 @@ import { classifyBlankDays, fillBlankDays } from '@/lib/blankDays';
 import { salaryCycle } from '@/lib/salaryCycle';
 import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 
+/** Runs fn over items with at most `limit` in flight — the database is remote, so one-at-a-time writes made a month take ~15 minutes. */
+async function forEachLimited<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const item = items[next++];
+        await fn(item);
+      }
+    })
+  );
+}
+
+const FINALIZE_CONCURRENCY = 8;
+
 export async function POST(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.edit');
   if (permErr) return permErr;
@@ -139,12 +154,12 @@ export async function POST(request: NextRequest) {
   // holiday). Before the cut-off existed, finalising mid-month marked every
   // remaining day of the month LOP. Each removed row is kept in history.
   let removedAfterCutoff = 0;
-  for (const emp of employees) {
+  await forEachLimited(employees, FINALIZE_CONCURRENCY, async (emp) => {
     const stale = emp.dailyAttendances.filter(
       (d) => d.date > cutoff && d.source === 'SYSTEM_AUTO' && !d.inTime && !d.outTime && d.leaveApplicationId == null
         && ['LOP', 'WeeklyOff', 'Holiday'].includes(d.status),
     );
-    if (!stale.length) continue;
+    if (!stale.length) return;
     await prisma.$transaction([
       prisma.dailyAttendanceHistory.createMany({
         data: stale.map((d) => ({
@@ -165,13 +180,13 @@ export async function POST(request: NextRequest) {
     ]);
     removedAfterCutoff += stale.length;
     emp.dailyAttendances = emp.dailyAttendances.filter((d) => !stale.includes(d));
-  }
+  });
 
   // Phase 1 — reclassify any existing no-punch days to LOP.
   // A day with status 'Absent' or 'MissingPunch' and no inTime/outTime
   // is treated as Loss-of-Pay per the BRD: no check-in/check-out = LOP.
   // Only up to the cut-off.
-  for (const emp of employees) {
+  await forEachLimited(employees, FINALIZE_CONCURRENCY, async (emp) => {
     for (const d of emp.dailyAttendances) {
       if (d.date > cutoff) continue;
       const noPunch = !d.inTime && !d.outTime;
@@ -186,7 +201,7 @@ export async function POST(request: NextRequest) {
         );
       }
     }
-  }
+  });
 
   // Phase 2 — auto-generate attendance rows for missing days via the history
   // helper so every insert has a proper audit trail. Days before joining or
@@ -198,22 +213,23 @@ export async function POST(request: NextRequest) {
     employees.map((e) => ({ id: e.id, joinDate: e.jobInfos[0]?.joinDate, exitDate: e.exitInterview?.exitDate, rows: e.dailyAttendances })),
     () => upToIso,
   );
-  for (const [employeeId, days] of blank) {
+  await forEachLimited([...blank], FINALIZE_CONCURRENCY, async ([employeeId, days]) => {
     await fillBlankDays(employeeId, days, userId || null, 'system_finalize');
-  }
+  });
 
   // Phase 3 — rollup the counts and set the finalized metadata.
   // refreshMonthlySummary computes the full summary including the approved
   // leave-type breakdown (CL, SL, EL, etc.).
-  const results = await Promise.all(
-    employees.map(async (e) => {
-      await refreshMonthlySummary(e.id, year, month);
-      return prisma.monthlyAttendanceSummary.update({
+  const results: Awaited<ReturnType<typeof prisma.monthlyAttendanceSummary.update>>[] = [];
+  await forEachLimited(employees, FINALIZE_CONCURRENCY, async (e) => {
+    await refreshMonthlySummary(e.id, year, month);
+    results.push(
+      await prisma.monthlyAttendanceSummary.update({
         where: { employeeId_year_month: { employeeId: e.id, year, month } },
         data: { status: 'FINALIZED', finalizedAt: now, finalizedByUserId: userId },
-      });
-    })
-  );
+      })
+    );
+  });
 
   const upToLabel = new Date(`${upToIso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   return NextResponse.json({
