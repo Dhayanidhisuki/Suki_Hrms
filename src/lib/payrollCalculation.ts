@@ -48,6 +48,7 @@
 import { prisma } from './prisma';
 import { shiftLengthMinutes } from './attendanceCalc';
 import { loadLateAfterGrace } from './lateGrace';
+import { lomDaysByCounts } from './lomByCounts';
 import { salaryCycle } from './salaryCycle';
 import { cycleRuleForCompany } from './salaryCycleDb';
 import { calculateAnnualTds } from './tdsCalculation';
@@ -772,9 +773,13 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
     // Each day's minutes as a share of that day's work time: a fixed 8 hours, or
     // the day's own shift less its break (8 hours when the day has no shift).
     // Masters > LOM Configuration switched off = no LOM deduction.
+    // "Number of times late / early" (Masters > LOM Configuration): the approved
+    // days are counted instead, and the company's rule gives the days to cut.
     const lomShare =
       lomConfig?.isActive === false
         ? 0
+        : lomConfig?.deductionMode === 'COUNTS'
+        ? await lomDaysByCounts(emp.id, cycle, lomConfig)
         : approvedLomRows.reduce((sum, r) => {
             const shiftMinutes =
               lomConfig?.shiftDurationSource === 'SHIFT_MASTER' && r.shiftMaster

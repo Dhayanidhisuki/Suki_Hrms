@@ -20,6 +20,13 @@ const DEFAULTS = {
   payrollDaysDenominator: 'CALENDAR',
   graceMinutesExempt: 0,
   dailyLomCap: null,
+  deductionMode: 'MINUTES',
+  countMethod: 'ADD',
+  countsPerStep: 3,
+  earlyCountsPerStep: null,
+  daysPerStep: 0.5,
+  repeatSteps: true,
+  maxDaysPerMonth: null,
   isActive: true,
 };
 

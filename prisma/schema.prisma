@@ -3417,6 +3417,14 @@ model LomConfig {
   payrollDaysDenominator String   @default("CALENDAR") @db.NVarChar(20) // CALENDAR | FIXED_26
   graceMinutesExempt     Int      @default(0)
   dailyLomCap            Int? // null = no cap
+  // Late / early counts (src/lib/lomCounts.ts)
+  deductionMode          String   @default("MINUTES") @db.NVarChar(20) // MINUTES | COUNTS
+  countMethod            String   @default("ADD") @db.NVarChar(20) // ADD | HIGHER | SAME_DAY | SEPARATE
+  countsPerStep          Int      @default(3)
+  earlyCountsPerStep     Int? // SEPARATE only; null = same as countsPerStep
+  daysPerStep            Decimal  @default(0.5) @db.Decimal(4, 2)
+  repeatSteps            Boolean  @default(true)
+  maxDaysPerMonth        Decimal? @db.Decimal(5, 2) // null = no limit
   isActive               Boolean  @default(true)
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt

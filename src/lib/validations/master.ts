@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { startDateAllowed } from '../salaryCycle';
 import { columnMappingProblem } from '../payroll/bankFileFormat';
+import { LOM_COUNT_METHODS } from '../lomCounts';
 
 // ─── Pattern A: Simple master (code + name + description) ────────────────────
 
@@ -566,6 +567,13 @@ export const lomConfigSchema = z.object({
   payrollDaysDenominator: z.enum(['CALENDAR', 'FIXED_26']).default('CALENDAR'),
   graceMinutesExempt: z.coerce.number().int().min(0).default(0),
   dailyLomCap: optionalNumber(z.coerce.number().int().min(0)),
+  deductionMode: z.enum(['MINUTES', 'COUNTS']).default('MINUTES'),
+  countMethod: z.enum(LOM_COUNT_METHODS).default('ADD'),
+  countsPerStep: z.coerce.number().int().min(1).max(31).default(3),
+  earlyCountsPerStep: optionalNumber(z.coerce.number().int().min(1).max(31)),
+  daysPerStep: z.coerce.number().min(0.01).max(31).default(0.5),
+  repeatSteps: z.boolean().default(true),
+  maxDaysPerMonth: optionalNumber(z.coerce.number().positive().max(31)),
   isActive: z.boolean().default(true),
 });
 

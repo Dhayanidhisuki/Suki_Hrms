@@ -27,6 +27,7 @@ import { expandLayout } from '@/lib/document-template-layout';
 import { fillDocumentTemplate } from '@/lib/document-template-fill';
 import { computeLomMinutes } from '@/lib/attendanceCalc';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import { lomDaysByCounts } from '@/lib/lomByCounts';
 import type { PayslipDisplay } from '@/lib/payroll/payslipDisplay';
 
 const BLACK = rgb(0.15, 0.15, 0.15);
@@ -265,13 +266,15 @@ async function lomMinutesFor(d: PayslipData): Promise<number> {
     const cycle = salaryCycle(d.year, d.month, await cycleRuleForCompany(d.companyId));
     const start = cycle.start;
     const end = cycle.endExclusive;
+    const cfg = await prisma.lomConfig.findUnique({ where: { companyId: d.companyId } });
+    // LOM by counts: the days cut, as minutes of an 8-hour day.
+    if (cfg?.deductionMode === 'COUNTS') return Math.round((await lomDaysByCounts(d.employeeId, cycle, cfg)) * 480);
     const approved = await prisma.dailyAttendance.findMany({
       where: { employeeId: d.employeeId, date: { gte: start, lt: end }, lomApprovalStatus: 'approved', lomApprovedMinutes: { gt: 0 } },
       select: { lomApprovedMinutes: true },
     });
     if (approved.length > 0) return approved.reduce((sum, r) => sum + (r.lomApprovedMinutes ?? 0), 0);
 
-    const cfg = await prisma.lomConfig.findUnique({ where: { companyId: d.companyId } });
     const lite = cfg ? { graceMinutesExempt: cfg.graceMinutesExempt, dailyLomCap: cfg.dailyLomCap } : null;
     const days = await prisma.dailyAttendance.findMany({
       where: { employeeId: d.employeeId, date: { gte: start, lt: end }, NOT: { lomApprovalStatus: 'rejected' } },

@@ -33,6 +33,10 @@ interface SingleConfigPageProps {
   icon?: ReactNode;
   /** Short affirmative chip next to the title, e.g. "Policy Active & Enforced". */
   statusLabel?: string;
+  /** Values to show for fields the API doesn't return. Pass a constant (defined outside the component). */
+  defaults?: Record<string, string | number | boolean | null>;
+  /** Shown under the fields with the form's current (unsaved) values, e.g. a worked example. */
+  renderBelow?: (values: Record<string, string | number | boolean | null>) => ReactNode;
 }
 
 export default function SingleConfigPage({
@@ -43,6 +47,8 @@ export default function SingleConfigPage({
   sections,
   icon,
   statusLabel,
+  defaults,
+  renderBelow,
 }: SingleConfigPageProps) {
   const [values, setValues] = useState<Record<string, string | number | boolean | null>>({});
   const [loading, setLoading] = useState(true);
@@ -56,13 +62,13 @@ export default function SingleConfigPage({
       if (!res.ok) throw new Error('Failed to fetch');
       const json = await res.json();
       // API returns null when no config row exists yet — render defaults.
-      setValues(json ?? {});
+      setValues({ ...defaults, ...json });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setLoading(false);
     }
-  }, [apiPath, toast]);
+  }, [apiPath, toast, defaults]);
 
   useEffect(() => {
     fetchData();
@@ -81,7 +87,7 @@ export default function SingleConfigPage({
         throw new Error(json?.error ?? 'Failed to save');
       }
       const json = await res.json();
-      setValues(json ?? {});
+      setValues({ ...defaults, ...json });
       toast.success('Saved successfully.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
@@ -93,6 +99,9 @@ export default function SingleConfigPage({
   const updateField = (name: string, value: string | number | boolean) => {
     setValues((prev) => ({ ...prev, [name]: value }));
   };
+
+  const shown = (list: FieldDef[]) =>
+    list.filter((f) => !f.showIf || f.showIf(values as Record<string, string | number | boolean | undefined>));
 
   if (loading) {
     return (
@@ -148,7 +157,7 @@ export default function SingleConfigPage({
                 </div>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {section.fields.map((field) => (
+                {shown(section.fields).map((field) => (
                   <Field
                     key={field.name}
                     def={field}
@@ -163,7 +172,7 @@ export default function SingleConfigPage({
       ) : (
         <div className="rounded-xl border p-6" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {(fields ?? []).map((field) => (
+            {shown(fields ?? []).map((field) => (
               <Field
                 key={field.name}
                 def={field}
@@ -174,6 +183,8 @@ export default function SingleConfigPage({
           </div>
         </div>
       )}
+
+      {renderBelow?.(values)}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>

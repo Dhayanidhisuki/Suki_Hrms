@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import SingleConfigPage from '@/components/SingleConfigPage';
-import type { FieldDef } from '@/components/ui';
+import { IndianRupee, ListChecks } from 'lucide-react';
+import SingleConfigPage, { type ConfigSection } from '@/components/SingleConfigPage';
+import { Field, SectionCard, type FieldDef } from '@/components/ui';
 import { cycleLabel, cycleOf, makeCycleRule, type CycleRule } from '@/lib/salaryCycle';
+import { lomDaysFromCounts, type LomCountMethod, type LomCountRule } from '@/lib/lomCounts';
 
 /**
  * The denominator is the days of the salary cycle, which Payroll Settings >
@@ -100,6 +102,163 @@ const baseFields: FieldDef[] = [
   },
 ];
 
+type Values = Record<string, string | number | boolean | null | undefined>;
+
+const byCounts = (v: Values) => v.deductionMode === 'COUNTS';
+
+const countFields: FieldDef[] = [
+  {
+    name: 'deductionMode',
+    label: 'Cut salary based on',
+    type: 'select',
+    required: true,
+    defaultValue: 'MINUTES',
+    span: 'full',
+    helpText: 'Minutes: each late or early minute is cut. Number of times: salary is cut after a set number of times',
+    options: [
+      { label: 'Minutes late / early', value: 'MINUTES' },
+      { label: 'Number of times late / early', value: 'COUNTS' },
+    ],
+  },
+  {
+    name: 'countMethod',
+    label: 'How to count late and early',
+    type: 'select',
+    required: true,
+    defaultValue: 'ADD',
+    showIf: byCounts,
+    helpText: 'Try it in the example below',
+    options: [
+      { label: 'Add late and early (3 + 3 = 6 times)', value: 'ADD' },
+      { label: 'Use the bigger one only (3 and 3 = 3 times)', value: 'HIGHER' },
+      { label: 'Late and early on same day = 1 time', value: 'SAME_DAY' },
+      { label: 'Separate rule for late and for early', value: 'SEPARATE' },
+    ],
+  },
+  {
+    name: 'countsPerStep',
+    label: 'Cut salary at how many times?',
+    type: 'number',
+    required: true,
+    min: 1,
+    max: 31,
+    defaultValue: 3,
+    showIf: (v) => byCounts(v) && v.countMethod !== 'SEPARATE',
+    helpText: 'Enter 3 to cut on the 3rd time, 4 to cut only after more than 3 times',
+  },
+  {
+    // Same setting, named for what it is when early-out has its own limit.
+    name: 'countsPerStep',
+    label: 'Late coming: cut at how many times?',
+    type: 'number',
+    required: true,
+    min: 1,
+    max: 31,
+    defaultValue: 3,
+    showIf: (v) => byCounts(v) && v.countMethod === 'SEPARATE',
+    helpText: 'Enter 3 to cut on the 3rd late',
+  },
+  {
+    name: 'earlyCountsPerStep',
+    label: 'Early going: cut at how many times?',
+    type: 'number',
+    min: 1,
+    max: 31,
+    showIf: (v) => byCounts(v) && v.countMethod === 'SEPARATE',
+    helpText: 'Blank = same number as late coming',
+  },
+  {
+    name: 'daysPerStep',
+    label: 'How many days salary to cut?',
+    type: 'number',
+    required: true,
+    step: '0.25',
+    min: 0.01,
+    max: 31,
+    defaultValue: 0.5,
+    showIf: byCounts,
+    helpText: '0.5 = half day, 1 = full day',
+  },
+  {
+    name: 'maxDaysPerMonth',
+    label: 'Maximum days to cut in a month',
+    type: 'number',
+    step: '0.5',
+    min: 0,
+    max: 31,
+    showIf: byCounts,
+    helpText: 'Blank = no limit',
+  },
+  {
+    name: 'repeatSteps',
+    label: 'Cut again for every next set?',
+    type: 'checkbox',
+    defaultValue: true,
+    span: 'full',
+    helpText: 'Yes: 3 times = ½ day, 6 = 1 day, 9 = 1½ days. If not ticked, cut only once a month',
+    showIf: byCounts,
+  },
+];
+
+/** A field the server doesn't send yet shows (and saves) its default, so the form always matches the example. */
+const COUNT_DEFAULTS = Object.fromEntries(
+  countFields.flatMap((f) => (f.defaultValue === undefined ? [] : [[f.name, f.defaultValue]]))
+);
+
+/** The unsaved settings as a rule; blanks fall back to the defaults. */
+function ruleFrom(v: Values): LomCountRule {
+  const num = (x: Values[string]) => (x === '' || x == null ? null : Number(x));
+  return {
+    countMethod: (v.countMethod as LomCountMethod) || 'ADD',
+    countsPerStep: num(v.countsPerStep) ?? 3,
+    earlyCountsPerStep: num(v.earlyCountsPerStep),
+    daysPerStep: num(v.daysPerStep) ?? 0.5,
+    repeatSteps: v.repeatSteps !== false,
+    maxDaysPerMonth: num(v.maxDaysPerMonth),
+  };
+}
+
+const dayText = (d: number) => (d === 0.5 ? 'half day' : `${d} day${d > 1 ? 's' : ''}`);
+
+/** The settings on screen as one plain sentence. */
+function ruleText(r: LomCountRule): string {
+  const every = r.repeatSteps ? 'Every' : 'Once a month, at';
+  const cut = `${dayText(r.daysPerStep)} salary cut`;
+  const main =
+    r.countMethod === 'SEPARATE' ? `${every} ${r.countsPerStep} late = ${cut}. ${every} ${r.earlyCountsPerStep ?? r.countsPerStep} early = ${cut}. Both cuts are added.`
+    : r.countMethod === 'HIGHER' ? `${every} ${r.countsPerStep} times = ${cut}, using only the bigger of late and early.`
+    : r.countMethod === 'SAME_DAY' ? `${every} ${r.countsPerStep} times = ${cut}. Late and early on the same day is 1 time.`
+    : `${every} ${r.countsPerStep} times = ${cut}, late and early added together.`;
+  return r.maxDaysPerMonth ? `${main} Not more than ${dayText(r.maxDaysPerMonth)} in a month.` : main;
+}
+
+/** "What would this month cost?" — worked with the settings on screen, saved or not. */
+function CountExample({ values }: { values: Values }) {
+  const [late, setLate] = useState(3);
+  const [early, setEarly] = useState(3);
+  const [both, setBoth] = useState(3);
+  const rule = ruleFrom(values);
+  const sameDay = Math.min(both, late, early);
+  const { counts, days } = lomDaysFromCounts({ late, early, sameDay }, rule);
+  const int = (v: string | number | boolean) => Math.max(0, Math.min(31, Math.floor(Number(v) || 0)));
+
+  return (
+    <SectionCard title="Your rule" description={ruleText(rule)}>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Field def={{ name: 'exLate', label: 'Example: times late', type: 'number', min: 0, max: 31 }} value={late} onChange={(v) => setLate(int(v))} />
+        <Field def={{ name: 'exEarly', label: 'Example: times early', type: 'number', min: 0, max: 31 }} value={early} onChange={(v) => setEarly(int(v))} />
+        {rule.countMethod === 'SAME_DAY' && (
+          <Field def={{ name: 'exBoth', label: 'Example: days both late and early', type: 'number', min: 0, max: 31 }} value={sameDay} onChange={(v) => setBoth(int(v))} />
+        )}
+      </div>
+      <p className="mt-4 text-sm" style={{ color: 'var(--text-primary)' }} aria-live="polite">
+        Counted as <strong>{counts} time{counts === 1 ? '' : 's'}</strong>. Salary cut:{' '}
+        <strong>{days === 0 ? 'none' : dayText(days)}</strong>
+      </p>
+    </SectionCard>
+  );
+}
+
 export default function LomConfigPage() {
   const [cycleRule, setCycleRule] = useState<CycleRule | null>(null);
   useEffect(() => {
@@ -110,17 +269,32 @@ export default function LomConfigPage() {
       .catch(() => {});
     return () => { cancelled = true; };
   }, []);
-  const fields = useMemo(
-    () => baseFields.map((f) => (f.name === 'payrollDaysDenominator' ? { ...f, ...daysDenominator(cycleRule) } : f)),
-    [cycleRule]
-  );
+  const sections = useMemo<ConfigSection[]>(() => {
+    const base = baseFields.map((f) => (f.name === 'payrollDaysDenominator' ? { ...f, ...daysDenominator(cycleRule) } : f));
+    return [
+      {
+        title: 'Late coming and early going',
+        description: 'How salary is cut when someone comes late or leaves early in the salary month.',
+        icon: <ListChecks />,
+        fields: countFields,
+      },
+      {
+        title: 'Salary calculation',
+        description: 'What one LOM day or minute is worth.',
+        icon: <IndianRupee />,
+        fields: base,
+      },
+    ];
+  }, [cycleRule]);
 
   return (
     <SingleConfigPage
       title="LOM Configuration"
-      description="Loss of Minutes — converts approved late + early-out minutes (Approvals > LOM) to a salary deduction. When no row exists, payroll uses the default formula: (gross / working days / 8 / 60) × minutes."
+      description="Loss of Minutes — converts approved late-in and early-out (Approvals > LOM), by minutes or by counts, to a salary deduction. When nothing is saved, payroll deducts by minutes: (gross / working days / 8 / 60) × minutes."
       apiPath="/api/masters/lom-config"
-      fields={fields}
+      sections={sections}
+      defaults={COUNT_DEFAULTS}
+      renderBelow={(values) => (byCounts(values) ? <CountExample values={values} /> : null)}
     />
   );
 }

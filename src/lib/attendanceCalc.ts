@@ -304,6 +304,33 @@ export function computeAttendanceMetrics(
 }
 
 /**
+ * The day's chargeable late and early-out minutes, before the daily cap: grace,
+ * stay-back and approved permission taken off as computeLomMinutes describes.
+ * Permission covers the late minutes first, then the early-out.
+ */
+export function lomDayParts(
+  lateMinutes: number,
+  earlyOutMinutes: number,
+  shift: ShiftMasterLite | null,
+  lomConfig: LomConfigLite | null,
+  permissionExcusedMinutes = 0,
+  workedMinutes: number | null = null
+): { late: number; early: number } {
+  const shiftGrace = shift?.graceMinutes ?? lomConfig?.graceMinutesExempt ?? 0;
+  let late = Math.max(0, (lateMinutes || 0) - shiftGrace);
+  // Partial make-up: minutes stayed after the shift end cover the lateness minute for minute.
+  if (shift && workedMinutes != null) {
+    const shiftMinutes = shiftLengthMinutes(shift);
+    if (lateOffsetByStayingBack({ lateMinutes, earlyOutMinutes, shiftMinutes, graceMinutes: shiftGrace })) {
+      late = lateChargedAfterStayBack(lateMinutes, shiftGrace, workedMinutes, shiftMinutes);
+    }
+  }
+  const excused = Math.max(0, permissionExcusedMinutes || 0);
+  const excusedLate = Math.min(late, excused);
+  return { late: late - excusedLate, early: Math.max(0, (earlyOutMinutes || 0) - (excused - excusedLate)) };
+}
+
+/**
  * Compute LOM minutes for a single attendance day, using the shift master's
  * grace minutes (preferred) and falling back to the company-level LOM config
  * grace. Applies the daily LOM cap if configured.
@@ -335,19 +362,10 @@ export function computeLomMinutes(
   /** The day's worked minutes. When given (with a shift), time stayed after the shift end is credited against the late minutes. */
   workedMinutes: number | null = null
 ): number {
-  const shiftGrace = shift?.graceMinutes ?? lomConfig?.graceMinutesExempt ?? 0;
-  let lateAfterGrace = Math.max(0, (lateMinutes || 0) - shiftGrace);
-  // Partial make-up: minutes stayed after the shift end cover the lateness minute for minute.
-  if (shift && workedMinutes != null) {
-    const shiftMinutes = shiftLengthMinutes(shift);
-    if (lateOffsetByStayingBack({ lateMinutes, earlyOutMinutes, shiftMinutes, graceMinutes: shiftGrace })) {
-      lateAfterGrace = lateChargedAfterStayBack(lateMinutes, shiftGrace, workedMinutes, shiftMinutes);
-    }
-  }
-  let lom = Math.max(0, lateAfterGrace + (earlyOutMinutes || 0) - Math.max(0, permissionExcusedMinutes || 0));
+  const { late, early } = lomDayParts(lateMinutes, earlyOutMinutes, shift, lomConfig, permissionExcusedMinutes, workedMinutes);
+  const lom = late + early;
   const cap = lomConfig?.dailyLomCap;
-  if (cap && cap > 0 && lom > cap) lom = cap;
-  return lom;
+  return cap && cap > 0 && lom > cap ? cap : lom;
 }
 
 /**
