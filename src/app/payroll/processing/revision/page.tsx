@@ -3,7 +3,8 @@
  * workflow (Draft/Submitted/Approved/Rejected/Hold/Cancelled). Approving a
  * request versions the employee's salary (src/lib/salaryRevisioning.ts) and,
  * if retroactive, generates an arrear (visible on the Arrears page, badged
- * here). No revision cycles / bulk upload / multi-level approval in Phase 1.
+ * here). Bulk Upload (2026-11-26) swaps the list for
+ * src/components/payroll/RevisionBulkUpload.tsx: template → upload → review → send.
  */
 
 'use client';
@@ -16,6 +17,8 @@ import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 import DateInput from '@/components/ui/DateInput';
 import { ApproveRevisionModal } from '@/components/payroll/ApproveRevisionModal';
+import { RevisionBulkUpload } from '@/components/payroll/RevisionBulkUpload';
+import { revisionFigures, splitRevisedComponents } from '@/lib/payroll/revisionSplit';
 
 interface EmployeeOption {
   id: number;
@@ -75,10 +78,6 @@ const REVISION_EXTRA_FILTERS: FilterDef<RevisionRow>[] = [
   { key: 'revisionType', label: 'Revision Types', get: (r) => r.revisionType, format: (v) => REVISION_TYPE_LABELS[v] ?? v },
   { key: 'effectiveMonth', label: 'Effective Months', width: 'w-48', get: (r) => monthKey(r.effectiveFrom), format: formatMonthKey, sort: 'desc' },
 ];
-
-function round(n: number) {
-  return Math.round(n);
-}
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -178,22 +177,12 @@ function AddRevisionModal({
 
   const currentGross = current ? Number(current.grossSalary) : 0;
 
-  let incrementAmountComputed = 0;
-  let incrementPercentComputed = 0;
-  let revisedGross = 0;
-  if (revisionMethod === 'PERCENTAGE') {
-    incrementPercentComputed = Number(incrementPercent) || 0;
-    incrementAmountComputed = round(currentGross * (incrementPercentComputed / 100));
-    revisedGross = currentGross + incrementAmountComputed;
-  } else if (revisionMethod === 'FIXED_AMOUNT') {
-    incrementAmountComputed = Number(incrementAmount) || 0;
-    revisedGross = currentGross + incrementAmountComputed;
-    incrementPercentComputed = currentGross > 0 ? Number(((incrementAmountComputed / currentGross) * 100).toFixed(2)) : 0;
-  } else {
-    revisedGross = Number(revisedGrossInput) || 0;
-    incrementAmountComputed = revisedGross - currentGross;
-    incrementPercentComputed = currentGross > 0 ? Number(((incrementAmountComputed / currentGross) * 100).toFixed(2)) : 0;
-  }
+  const typed = revisionMethod === 'PERCENTAGE' ? incrementPercent : revisionMethod === 'FIXED_AMOUNT' ? incrementAmount : revisedGrossInput;
+  const {
+    incrementAmount: incrementAmountComputed,
+    incrementPercent: incrementPercentComputed,
+    revisedGross,
+  } = revisionFigures(revisionMethod, Number(typed) || 0, currentGross);
 
   // Recompute the component grid whenever the derived revisedGross changes.
   // A component with an active Gross % Split rule (Masters > Common Logic)
@@ -212,60 +201,22 @@ function AddRevisionModal({
       setComponentRows([]);
       return;
     }
-    const overallRatio = currentGross > 0 ? revisedGross / currentGross : 1;
-
-    const nonPercentEarningCurrentSum = current.components.reduce(
-      (sum, c) => (inGross(c) && splitPercents[c.salaryComponentId] == null ? sum + Number(c.amount) : sum),
-      0,
-    );
-    // A split component the employee does not have yet (e.g. DA 10%) is added when
-    // they have no other earning to take its share — leaving it out lost that part
-    // of the gross. With other earnings, those take what is left over, as before.
-    const has = new Set(current.components.map((c) => c.salaryComponentId));
-    const added = nonPercentEarningCurrentSum > 0 ? [] : Object.keys(splitPercents).map(Number).filter((id) => !has.has(id));
-    const percentComponentsSum = [...current.components.map((c) => c.salaryComponentId), ...added].reduce((sum, id) => {
-      const p = splitPercents[id];
-      return p != null ? sum + round(revisedGross * (p / 100)) : sum;
-    }, 0);
-    const remainder = revisedGross - percentComponentsSum;
-    const nonPercentEarningRatio = nonPercentEarningCurrentSum > 0 ? remainder / nonPercentEarningCurrentSum : 0;
-
-    const rows: ComponentRow[] = current.components.map((c) => {
-        const percent = splitPercents[c.salaryComponentId];
-        let revisedAmount: number;
-        if (percent != null) {
-          revisedAmount = round(revisedGross * (percent / 100));
-        } else if (inGross(c)) {
-          revisedAmount = round(Number(c.amount) * nonPercentEarningRatio);
-        } else {
-          revisedAmount = round(Number(c.amount) * overallRatio);
-        }
-        return {
+    // Shared with the bulk upload (src/lib/payroll/revisionSplit.ts).
+    setComponentRows(
+      splitRevisedComponents(
+        current.components.map((c) => ({
           salaryComponentId: c.salaryComponentId,
-          name: `${c.salaryComponent.name} (${c.salaryComponent.type})`,
-          isEarning: inGross(c),
-          currentAmount: Number(c.amount),
-          revisedAmount,
-          splitPercent: percent,
-        };
-      });
-    for (const id of added) {
-      rows.push({
-        salaryComponentId: id,
-        name: `${splitNames[id] ?? 'Component'} (earning, new)`,
-        isEarning: true,
-        currentAmount: 0,
-        revisedAmount: round(revisedGross * (splitPercents[id] / 100)),
-        splitPercent: splitPercents[id],
-      });
-    }
-    // Rounding leaves a rupee or two: the largest earning takes it.
-    const gap = revisedGross - rows.reduce((sum, x) => sum + (x.isEarning ? x.revisedAmount : 0), 0);
-    if (gap !== 0 && Math.abs(gap) <= rows.length) {
-      const largest = rows.filter((x) => x.isEarning).sort((a, b) => b.revisedAmount - a.revisedAmount)[0];
-      if (largest) largest.revisedAmount = Math.round((largest.revisedAmount + gap) * 100) / 100;
-    }
-    setComponentRows(rows);
+          amount: Number(c.amount),
+          name: c.salaryComponent.name,
+          type: c.salaryComponent.type,
+          inGross: inGross(c),
+        })),
+        currentGross,
+        revisedGross,
+        splitPercents,
+        splitNames,
+      ),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, revisedGross, splitPercents, splitNames]);
 
@@ -587,6 +538,22 @@ export default function SalaryRevisionPage() {
   const [confirm, setConfirm] = useState<{ row: RevisionRow; action: 'cancel' | 'release-hold' } | null>(null);
   const [approveRow, setApproveRow] = useState<RevisionRow | null>(null);
   const [reasonModal, setReasonModal] = useState<{ row: RevisionRow; action: 'reject' | 'hold' } | null>(null);
+  // Bulk upload panel (replaces the list while open) and its header menu.
+  const [bulk, setBulk] = useState<'download' | 'upload' | null>(null);
+  const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
+  const bulkMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!bulkMenuOpen) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !bulkMenuRef.current?.contains(e.target as Node)) setBulkMenuOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [bulkMenuOpen]);
 
   // One fetch; the status pills filter locally (replaces the status select + re-fetch).
   const tabs = useStatusTabs(records, getRevisionStatus, { statuses: REVISION_STATUSES, tones: REVISION_TONES });
@@ -716,15 +683,56 @@ export default function SalaryRevisionPage() {
       <PageHeader
         eyebrow="Payroll"
         title="Salary Revision"
-        description="Employee-wise salary revision requests — draft or submit for approval; approving versions the employee's salary and can generate an arrear."
+        description={
+          bulk
+            ? 'Bulk upload — download the template, upload it filled, check and fix every row, then send for approval.'
+            : "Employee-wise salary revision requests — draft or submit for approval; approving versions the employee's salary and can generate an arrear."
+        }
         actions={
-          <Button variant="primary" onClick={() => setAddOpen(true)}>
-            Add Revision
-          </Button>
+          bulk ? undefined : (
+            <div className="flex items-center gap-2">
+              <div className="relative" ref={bulkMenuRef}>
+                <Button aria-haspopup="menu" aria-expanded={bulkMenuOpen} onClick={() => setBulkMenuOpen((o) => !o)}>
+                  Bulk Upload ▾
+                </Button>
+                {bulkMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 z-30 mt-1 flex w-72 flex-col rounded-xl border p-1.5 shadow-lg"
+                    style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
+                  >
+                    {([
+                      ['download', 'Download template', 'Excel with your employees and current gross'],
+                      ['upload', 'Upload filled template', 'Read it and review before sending'],
+                    ] as const).map(([mode, title, hint]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="menuitem"
+                        className="flex flex-col rounded-lg px-3 py-2 text-left hover:bg-[var(--bg-hover)]"
+                        onClick={() => {
+                          setBulkMenuOpen(false);
+                          setBulk(mode);
+                        }}
+                      >
+                        <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{title}</span>
+                        <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{hint}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <Button variant="primary" onClick={() => setAddOpen(true)}>
+                Add Revision
+              </Button>
+            </div>
+          )
         }
       />
 
-      {error ? (
+      {bulk ? (
+        <RevisionBulkUpload start={bulk} onExit={() => setBulk(null)} onSaved={fetchData} />
+      ) : error ? (
         <Alert tone="danger">{error}</Alert>
       ) : (
         <div>
