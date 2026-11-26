@@ -642,6 +642,14 @@ export const compOffPolicySchema = z.object({
 export const mispunchPolicySchema = z.object({
   maxBackdateDays: z.coerce.number().int().min(0).default(60),
   maxRequestsPerMonth: z.coerce.number().int().min(0).default(3),
+  countMissingPunch: z.boolean().default(true),
+  countWrongTime: z.boolean().default(true),
+  countRejected: z.boolean().default(false),
+  mpDeductMode: z.enum(['DAY', 'GROUP']).default('DAY'),
+  mpDeductDays: z.coerce.number().refine((v) => [0, 0.25, 0.5, 0.75, 1].includes(v), 'Choose 0, 0.25, 0.5, 0.75 or 1 day').default(1),
+  mpGroupSize: z.coerce.number().int().min(1).max(31).default(3),
+  mpFreeDays: z.coerce.number().int().min(0).max(31).default(0),
+  mpOffDayPaid: z.boolean().default(false),
   isActive: z.boolean().default(true),
 });
 

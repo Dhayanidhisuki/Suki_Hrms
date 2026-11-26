@@ -31,17 +31,23 @@ import { getMispunchPolicy } from '@/lib/mispunchPolicy';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { findLinkedLeaveDates, linkedLeaveMessage } from '@/lib/leave/leaveDays';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
+import { mispunchUsage, mispunchUsageFor, usageKeyResolver } from '@/lib/mispunchUsage';
+import { describeDeductRule, mispunchDeduction, suggestedCorrectionType, typeIsLimited, type CorrectionType } from '@/lib/mispunchRules';
+import { cycleOf, salaryCycle } from '@/lib/salaryCycle';
+import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 
 
-const OPEN_OR_APPROVED = ['pending_manager', 'pending_hr', 'approved'] as const;
+/** Each request with its employee's limit usage for that salary month — what approvers see. */
+async function withUsage<T extends { employeeId: number; date: Date }>(companyId: number, rows: T[]) {
+  if (rows.length === 0) return [];
+  const [usage, keyOf] = await Promise.all([mispunchUsageFor(companyId, rows), usageKeyResolver(companyId)]);
+  return rows.map((r) => ({ ...r, usage: usage.get(keyOf(r.employeeId, r.date)) ?? null }));
+}
 
-/** How many mis-punch requests this employee has already used for the calendar month `on` falls in. */
-async function countUsedForMonth(employeeId: number, on: Date): Promise<number> {
-  const monthStart = new Date(Date.UTC(on.getUTCFullYear(), on.getUTCMonth(), 1));
-  const monthEnd = new Date(Date.UTC(on.getUTCFullYear(), on.getUTCMonth() + 1, 1));
-  return prisma.mispunchCorrection.count({
-    where: { employeeId, date: { gte: monthStart, lt: monthEnd }, status: { in: [...OPEN_OR_APPROVED] } },
-  });
+/** "2026-10-15" → that UTC day; anything else → today. */
+function dayParam(v: string | null): Date {
+  const d = v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T00:00:00.000Z`) : new Date();
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 }
 
 export async function GET(request: NextRequest) {
@@ -68,15 +74,62 @@ export async function GET(request: NextRequest) {
       orderBy: { appliedAt: 'desc' },
     });
     const policy = await getMispunchPolicy(scope.companyId);
-    const usedCount = await countUsedForMonth(ownEmployeeId, new Date());
+    // The salary month to show: ?year=&month= (the month the cycle ends in), else the one ?date= / today falls in.
+    const rule = await cycleRuleForCompany(scope.companyId);
+    const qYear = Number(request.nextUrl.searchParams.get('year'));
+    const qMonth = Number(request.nextUrl.searchParams.get('month'));
+    const cycle = Number.isInteger(qYear) && qYear > 2000 && Number.isInteger(qMonth) && qMonth >= 1 && qMonth <= 12
+      ? salaryCycle(qYear, qMonth, rule)
+      : cycleOf(dayParam(request.nextUrl.searchParams.get('date')), rule);
+    const usage = await mispunchUsage(scope.companyId, ownEmployeeId, cycle.start, policy);
+
+    // Days in that month the employee may need to correct: every missing
+    // punch, plus any day that already has a request (e.g. a wrong time).
+    const requested = data.filter((r) => r.date >= cycle.start && r.date < cycle.endExclusive);
+    const dayRows = await prisma.dailyAttendance.findMany({
+      where: {
+        employeeId: ownEmployeeId,
+        date: { gte: cycle.start, lt: cycle.endExclusive },
+        OR: [{ status: 'MissingPunch' }, { date: { in: requested.map((r) => r.date) } }],
+      },
+      select: { date: true, status: true, inTime: true, outTime: true },
+      orderBy: { date: 'asc' },
+    });
+    const latestRequest = (date: Date) =>
+      requested.filter((r) => r.date.getTime() === date.getTime()).sort((a, b) => b.appliedAt.getTime() - a.appliedAt.getTime())[0] ?? null;
+    const days = dayRows.map((d) => {
+      const req = latestRequest(d.date);
+      return {
+        date: d.date,
+        status: d.status,
+        inTime: d.inTime,
+        outTime: d.outTime,
+        suggestedType: suggestedCorrectionType(d),
+        request: req ? { id: req.id, status: req.status, correctionType: req.correctionType } : null,
+      };
+    });
+    // Likely cost if nothing more is fixed: missing punches with no request waiting or approved.
+    const stillOpen = days.filter((d) => d.status === 'MissingPunch' && !(d.request && d.request.status !== 'rejected'));
+    const deduction = mispunchDeduction(stillOpen.length, 0, { ...policy.deduct, offDayPaid: false });
+
     return NextResponse.json({
       data,
+      days,
       policy: {
         maxBackdateDays: policy.maxBackdateDays,
         maxRequestsPerMonth: policy.maxRequestsPerMonth,
-        usedCount,
-        remainingCount: Math.max(0, policy.maxRequestsPerMonth - usedCount),
+        countMissingPunch: policy.countMissingPunch,
+        countWrongTime: policy.countWrongTime,
+        countRejected: policy.countRejected,
+        deductRule: describeDeductRule(policy.deduct),
+        deductDaysEach: policy.deduct.mode === 'DAY' ? policy.deduct.days : null,
+        // Kept for older screens.
+        usedCount: usage.used,
+        remainingCount: Math.max(0, usage.left),
       },
+      usage,
+      month: { year: cycle.year, month: cycle.month, start: cycle.start, end: cycle.end, label: usage.period },
+      likelyDeductionDays: deduction.days,
     });
   }
 
@@ -106,7 +159,7 @@ export async function GET(request: NextRequest) {
       include,
       orderBy: { appliedAt: 'asc' },
     });
-    return NextResponse.json({ data, filteredEmployee: target });
+    return NextResponse.json({ data: await withUsage(scope.companyId, data), filteredEmployee: target });
   }
 
   if (scopeParam === 'hr') {
@@ -129,7 +182,7 @@ export async function GET(request: NextRequest) {
       include,
       orderBy: { appliedAt: 'asc' },
     });
-    return NextResponse.json({ data, filteredEmployee: target });
+    return NextResponse.json({ data: await withUsage(scope.companyId, data), filteredEmployee: target });
   }
 
   // What this caller has already acted on, at either stage. Needs no grant:
@@ -198,13 +251,23 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Hard cap on requests per calendar month (the month the requested date falls in).
-  const usedThisMonth = await countUsedForMonth(ownEmployeeId, parsed.data.date);
-  if (usedThisMonth >= policy.maxRequestsPerMonth) {
-    return NextResponse.json(
-      { error: `You've reached your limit of ${policy.maxRequestsPerMonth} mis-punch requests for this month.` },
-      { status: 400 }
-    );
+  // Missing punch or wrong time: the employee's choice, else read from the day.
+  const day = await prisma.dailyAttendance.findUnique({
+    where: { employeeId_date: { employeeId: ownEmployeeId, date: parsed.data.date } },
+    select: { inTime: true, outTime: true },
+  });
+  const correctionType: CorrectionType = parsed.data.correctionType ?? suggestedCorrectionType(day);
+
+  // One shared cap for the salary month the date falls in (Masters > Mis-Punch
+  // Policy says which types count). A type that isn't counted has no cap.
+  if (typeIsLimited(correctionType, policy)) {
+    const usage = await mispunchUsage(scope.companyId, ownEmployeeId, parsed.data.date, policy);
+    if (usage.used >= usage.limit) {
+      return NextResponse.json(
+        { error: `You've used all ${usage.limit} correction requests for ${usage.period}. Contact HR to fix this day.` },
+        { status: 400 }
+      );
+    }
   }
 
   // One open correction per day. Without this an employee could stack several
@@ -235,6 +298,7 @@ export async function POST(request: NextRequest) {
       requestedInTime: parsed.data.requestedInTime ?? null,
       requestedOutTime: parsed.data.requestedOutTime ?? null,
       reason: parsed.data.reason,
+      correctionType,
     },
   });
 

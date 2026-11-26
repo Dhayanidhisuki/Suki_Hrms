@@ -13,6 +13,14 @@ import { DEFAULT_MAX_BACKDATE_DAYS, DEFAULT_MAX_REQUESTS_PER_MONTH } from '@/lib
 const DEFAULTS = {
   maxBackdateDays: DEFAULT_MAX_BACKDATE_DAYS,
   maxRequestsPerMonth: DEFAULT_MAX_REQUESTS_PER_MONTH,
+  countMissingPunch: true,
+  countWrongTime: true,
+  countRejected: false,
+  mpDeductMode: 'DAY',
+  mpDeductDays: 1,
+  mpGroupSize: 3,
+  mpFreeDays: 0,
+  mpOffDayPaid: false,
   isActive: true,
 };
 
@@ -23,7 +31,7 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   const record = await prisma.mispunchPolicy.findUnique({ where: { companyId: scope.companyId } });
-  return NextResponse.json(record ?? DEFAULTS);
+  return NextResponse.json(record ? { ...record, mpDeductDays: Number(record.mpDeductDays) } : DEFAULTS);
 }
 
 export async function PUT(request: NextRequest) {
@@ -43,5 +51,5 @@ export async function PUT(request: NextRequest) {
     update: parsed.data,
   });
 
-  return NextResponse.json(record);
+  return NextResponse.json({ ...record, mpDeductDays: Number(record.mpDeductDays) });
 }

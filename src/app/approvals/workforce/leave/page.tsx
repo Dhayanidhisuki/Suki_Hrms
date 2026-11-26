@@ -18,6 +18,7 @@ import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 import { DashboardScopeBanner, useDashboardScope } from '@/components/approvals/useDashboardScope';
 import { workedOnColumns } from '@/lib/compOffLeave';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { approveEach, BulkApproveButton, BulkReviewDialog, UsageCell, useBulkSelection, type BulkReviewItem, type QuotaUsage } from '@/components/approvals/QuotaUsage';
 
 interface LeaveRow {
   id: number;
@@ -29,7 +30,11 @@ interface LeaveRow {
   status: string;
   employee: { id: number; oldEmployeeCode: string | null; firstName: string; lastName: string };
   leaveMaster: { code: string; name: string };
+  /** Balance for that leave type and year (manager / HR queues). */
+  usage?: QuotaUsage | null;
 }
+
+const empName = (r: LeaveRow) => r.employee.oldEmployeeCode ? `${r.employee.oldEmployeeCode} — ${r.employee.firstName} ${r.employee.lastName}` : `${r.employee.firstName} ${r.employee.lastName}`;
 
 const rejectFields: FieldDef[] = [
   { name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true },
@@ -92,25 +97,49 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
   const [actioned, setActioned] = useState<Record<number, string>>({});
   const [approving, setApproving] = useState(false);
   const [rejecting, setRejecting] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const f = useApprovalFilters(records, leaveOrg, LEAVE_FILTERS);
+  const bulk = useBulkSelection(f.filtered, (id) => !!actioned[id]);
 
   if (!visible) return null;
+
+  const approveOne = async (id: number): Promise<string | null> => {
+    const res = await fetch(`/api/workforce/leave/applications/${id}/approve`, { method: 'POST' });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) return body?.error ?? 'Approve failed';
+    setActioned((prev) => ({ ...prev, [id]: body?.status ?? body?.data?.status ?? (scope === 'manager' ? 'pending_hr' : 'approved') }));
+    return null;
+  };
 
   const handleApprove = async (id: number) => {
     setApproving(true);
     try {
-      const res = await fetch(`/api/workforce/leave/applications/${id}/approve`, { method: 'POST' });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) {
-        toast.error(body?.error ?? 'Approve failed');
-        return;
-      }
-      setActioned((prev) => ({ ...prev, [id]: body?.status ?? body?.data?.status ?? (scope === 'manager' ? 'pending_hr' : 'approved') }));
-      toast.success('Leave approved.');
+      const err = await approveOne(id);
+      if (err) toast.error(err);
+      else toast.success('Leave approved.');
     } finally {
       setApproving(false);
     }
   };
+
+  const handleBulkApprove = async (ids: number[]) => {
+    setApproving(true);
+    try {
+      await approveEach(ids, approveOne, (id) => { const r = records.find((x) => x.id === id); return r ? empName(r) : `#${id}`; }, toast);
+    } finally {
+      setApproving(false);
+      setReviewOpen(false);
+      bulk.clear();
+    }
+  };
+
+  const reviewItems: BulkReviewItem[] = bulk.selected.map((r) => ({
+    id: r.id,
+    employee: empName(r),
+    detail: `${r.leaveMaster.code} · ${new Date(r.fromDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}${r.fromDate.slice(0, 10) !== r.toDate.slice(0, 10) ? `–${new Date(r.toDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}` : ''} · ${Number(r.numberOfDays)} day${Number(r.numberOfDays) === 1 ? '' : 's'}`,
+    usage: r.usage ?? null,
+    amount: Number(r.numberOfDays),
+  }));
 
   const handleReject = async (id: number, values: Record<string, string | number | boolean>) => {
     setRejecting(true);
@@ -165,6 +194,7 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
       label: 'Reason',
       render: (r) => r.reason || '—',
     },
+    { key: 'usage', label: 'Balance · availed · pending · left', render: (r) => <UsageCell usage={r.usage} /> },
   ];
 
   const outcomeColumn: Column<LeaveRow> = {
@@ -184,7 +214,12 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
       count={loading ? undefined : records.length}
       flush
     >
-      {!loading && records.length > 0 && <div className="flex flex-wrap items-center gap-2 px-4 py-3">{f.controls}</div>}
+      {!loading && records.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+          {f.controls}
+          <BulkApproveButton count={bulk.selected.length} onClick={() => setReviewOpen(true)} />
+        </div>
+      )}
       <DataTable
         variant="card"
         columns={[...columns, outcomeColumn]}
@@ -192,6 +227,7 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
         loading={loading}
         emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : 'Nothing pending here.'}
         highlightKey={highlightKey}
+        {...bulk.tableProps}
         renderRowActions={(row) => actioned[row.id] ? (
           <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
         ) : (
@@ -204,13 +240,35 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
         )}
       />
 
+      <BulkReviewDialog
+        open={reviewOpen}
+        items={reviewItems}
+        busy={approving}
+        onClose={() => !approving && setReviewOpen(false)}
+        onConfirm={handleBulkApprove}
+        title={scope === 'manager' ? 'Review before approving (goes to HR next)' : 'Review before approving'}
+      />
+
       <ConfirmDialog
         title="Approve Leave Application"
-        message={
-          scope === 'manager'
-            ? 'This forwards the request to HR for final approval. Continue?'
-            : "This will approve the leave and mark the requested dates as 'Leave' in attendance. Continue?"
-        }
+        message={(() => {
+          const base = scope === 'manager'
+            ? 'This forwards the request to HR for final approval.'
+            : "This will approve the leave and mark the requested dates as 'Leave' in attendance.";
+          const row = records.find((r) => r.id === approveId);
+          const u = row?.usage;
+          if (!row || !u || u.limit == null) return `${base} Continue?`;
+          return (
+            <div className="space-y-2">
+              <p>{base}</p>
+              <p>
+                {row.employee.firstName}&apos;s {u.period}: balance <b>{u.limit}</b>, <b>{u.availed}</b> taken, <b>{u.pending}</b> pending (this one included)
+                {u.left != null && u.left < 0 ? <span style={{ color: 'var(--color-danger)' }}> — short by {-u.left} day{u.left === -1 ? '' : 's'}.</span> : ` — ${u.left} left after this.`}
+              </p>
+              <p>Continue?</p>
+            </div>
+          );
+        })()}
         confirmLabel="Approve"
         tone="success"
         isOpen={approveId !== null}

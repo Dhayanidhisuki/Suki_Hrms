@@ -32,6 +32,7 @@ import { effectivePermissionHours } from '@/lib/permissionUsage';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
+import { attachPermissionUsage } from '@/lib/approvalUsage';
 
 export async function GET(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -108,7 +109,7 @@ export async function GET(request: NextRequest) {
       include,
       orderBy: { appliedAt: 'asc' },
     });
-    return NextResponse.json({ data, filteredEmployee: target });
+    return NextResponse.json({ data: await attachPermissionUsage(scope.companyId, data), filteredEmployee: target });
   }
 
   if (scopeParam === 'hr') {
@@ -129,7 +130,7 @@ export async function GET(request: NextRequest) {
       include,
       orderBy: { appliedAt: 'asc' },
     });
-    return NextResponse.json({ data, filteredEmployee: target });
+    return NextResponse.json({ data: await attachPermissionUsage(scope.companyId, data), filteredEmployee: target });
   }
 
   // What this caller has already acted on, at either stage. Needs no grant:

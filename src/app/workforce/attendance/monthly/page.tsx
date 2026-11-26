@@ -86,6 +86,8 @@ interface EmployeeMonth {
     reopenReason: string | null;
     verifiedAt: string | null;
     verifiedByName: string | null;
+    /** Salary days the open missing punches cost at finalise (Mis-Punch Policy). */
+    mispunchDeductionDays?: string | number | null;
   } | null;
 }
 
@@ -1441,6 +1443,11 @@ export default function MonthlyAttendancePage() {
                             style={{ ...totalCell(i), zIndex: pinTotals ? 2 : undefined, ...rowBg, borderColor: 'var(--border-main)', color: raw ? (alarm ? 'var(--color-danger)' : 'var(--text-primary)') : 'var(--text-muted)', fontWeight: raw ? 500 : 400 }}
                           >
                             {shown}
+                            {c.key === 'mp' && Number(emp.summary?.mispunchDeductionDays ?? 0) > 0 && (
+                              <span className="block text-[10px] font-normal" style={{ color: 'var(--color-danger)' }} title="Salary days deducted for missing punches left open (Masters > Mis-Punch Policy)">
+                                −{Number(emp.summary!.mispunchDeductionDays)} d
+                              </span>
+                            )}
                           </td>
                         );
                       })}

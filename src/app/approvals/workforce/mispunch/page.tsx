@@ -18,7 +18,8 @@ import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilter
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
-import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { ApprovalActions, Button, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { BulkReviewDialog, UsageCell, USAGE_COLUMN_LABEL, type BulkReviewItem, type QuotaUsage } from '@/components/approvals/QuotaUsage';
 import { empId } from '@/lib/employeeId';
 
 interface MispunchRow {
@@ -30,8 +31,22 @@ interface MispunchRow {
   status?: string;
   managerActionAt?: string | null;
   hrActionAt?: string | null;
+  correctionType?: string | null;
+  employeeId?: number;
+  /** The employee's limit usage for that salary month (manager / HR queues). */
+  usage?: { limit: number; approved: number; pending: number; rejected: number; rejectedCounted: boolean; left: number; period: string } | null;
   employee: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
 }
+
+const TYPE_LABEL: Record<string, string> = { MISSING_PUNCH: 'Missing punch', WRONG_TIME: 'Wrong punch time' };
+
+function quotaOf(r: MispunchRow): QuotaUsage | null {
+  const u = r.usage;
+  if (!u) return null;
+  return { unit: u.left === 1 ? 'request' : 'requests', limit: u.limit, availed: u.approved + (u.rejectedCounted ? u.rejected : 0), pending: u.pending, left: u.left, period: u.period };
+}
+
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 const STATUS_LABEL: Record<string, string> = {
   pending_manager: 'Pending Manager',
@@ -105,27 +120,66 @@ function MispunchQueueSection({ title, scope, description, highlightKey }: { tit
   // confirmation. Keep it in place showing its new status; it leaves the
   // queue on the next load, and "My Approval History" holds it after that.
   const [actioned, setActioned] = useState<Record<number, string>>({});
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const f = useApprovalFilters(records, mispunchOrg, MISPUNCH_FILTERS);
 
   if (!visible) return null;
 
-  const handleApprove = async (id: number) => {
+  /** Approves one request; returns the error text on failure. */
+  const approveOne = async (id: number): Promise<string | null> => {
     const res = await fetch(`/api/workforce/mispunch/${id}/approve`, { method: 'POST' });
     const body = await res.json().catch(() => null);
-    if (!res.ok) {
-      toast.error(body?.error ?? 'Approve failed');
-      return;
-    }
+    if (!res.ok) return body?.error ?? 'Approve failed';
     setActioned((prev) => ({ ...prev, [id]: body?.status ?? body?.data?.status ?? (scope === 'manager' ? 'pending_hr' : 'approved') }));
-    toast.success('Correction request approved.');
+    return null;
   };
+
+  const handleApprove = async (id: number) => {
+    const err = await approveOne(id);
+    if (err) toast.error(err);
+    else toast.success('Correction request approved.');
+  };
+
+  // One at a time through the same approve route as a single click, so
+  // the approval chain and attendance update behave exactly the same.
+  const handleBulkApprove = async (ids: number[]) => {
+    setBulkBusy(true);
+    let ok = 0;
+    const failed: string[] = [];
+    for (const id of ids) {
+      const err = await approveOne(id);
+      if (err) {
+        const r = records.find((x) => x.id === id);
+        failed.push(`${r ? empId(r.employee) : `#${id}`}: ${err}`);
+      } else ok++;
+    }
+    setBulkBusy(false);
+    setReviewOpen(false);
+    setSelectedIds(new Set());
+    if (ok) toast.success(`${ok} request${ok === 1 ? '' : 's'} approved.`);
+    if (failed.length) toast.error(`${failed.length} not approved — ${failed.slice(0, 3).join('; ')}${failed.length > 3 ? '…' : ''}`);
+  };
+
+  const selectable = f.filtered.filter((r) => !actioned[r.id]);
+  const visibleSelected = selectable.filter((r) => selectedIds.has(r.id));
+  const reviewItems: BulkReviewItem[] = visibleSelected.map((r) => ({
+    id: r.id,
+    employee: `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}`,
+    detail: `${shortDate(r.date)} · ${TYPE_LABEL[r.correctionType ?? ''] ?? 'Correction'}`,
+    usage: quotaOf(r),
+    amount: 1,
+  }));
 
   const columns: Column<MispunchRow>[] = [
     { key: 'employee', label: 'Employee', render: (r) => `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString() },
+    { key: 'correctionType', label: 'Type', render: (r) => TYPE_LABEL[r.correctionType ?? ''] ?? '—' },
     { key: 'requestedInTime', label: 'Requested In', render: (r) => formatWallClockTime(r.requestedInTime) },
     { key: 'requestedOutTime', label: 'Requested Out', render: (r) => formatWallClockTime(r.requestedOutTime) },
     { key: 'reason', label: 'Reason' },
+    { key: 'usage', label: USAGE_COLUMN_LABEL, render: (r) => <UsageCell usage={quotaOf(r)} /> },
     {
       key: 'outcome',
       label: 'Status',
@@ -146,7 +200,17 @@ function MispunchQueueSection({ title, scope, description, highlightKey }: { tit
       count={loading ? undefined : records.length}
       flush
     >
-      {!loading && records.length > 0 && <div className="flex flex-wrap items-center gap-2 px-4 py-3">{f.controls}</div>}
+      {!loading && records.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+          {f.controls}
+          {visibleSelected.length > 0 && (
+            <div className="ml-auto flex items-center gap-2">
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{visibleSelected.length} selected</span>
+              <Button variant="success" size="sm" onClick={() => setReviewOpen(true)}>Approve selected ({visibleSelected.length})</Button>
+            </div>
+          )}
+        </div>
+      )}
       <DataTable
         variant="card"
         columns={columns}
@@ -154,6 +218,17 @@ function MispunchQueueSection({ title, scope, description, highlightKey }: { tit
         loading={loading}
         emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : 'Nothing pending here.'}
         highlightKey={highlightKey}
+        selectedKeys={selectedIds}
+        onToggleRow={(row) => {
+          if (actioned[row.id]) return;
+          setSelectedIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(row.id)) next.delete(row.id);
+            else next.add(row.id);
+            return next;
+          });
+        }}
+        onToggleAll={(checked) => setSelectedIds(checked ? new Set(selectable.map((r) => r.id)) : new Set())}
         renderRowActions={(row) =>
           actioned[row.id] ? (
             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
@@ -163,13 +238,35 @@ function MispunchQueueSection({ title, scope, description, highlightKey }: { tit
         }
       />
 
+      <BulkReviewDialog
+        open={reviewOpen}
+        items={reviewItems}
+        busy={bulkBusy}
+        onClose={() => !bulkBusy && setReviewOpen(false)}
+        onConfirm={handleBulkApprove}
+        title={scope === 'manager' ? 'Review before approving (goes to HR next)' : 'Review before approving'}
+      />
+
       <ConfirmDialog
         title="Approve Mis-Punch Correction"
-        message={
-          scope === 'manager'
-            ? 'This sends the request on to HR for final approval. Continue?'
-            : "This will update the employee's attendance for that day with the requested in/out times. Continue?"
-        }
+        message={(() => {
+          const row = records.find((r) => r.id === approveId);
+          const u = row ? quotaOf(row) : null;
+          const base = scope === 'manager'
+            ? 'This sends the request on to HR for final approval.'
+            : "This will update the employee's attendance for that day with the requested in/out times.";
+          if (!u || u.limit == null) return `${base} Continue?`;
+          return (
+            <div className="space-y-2">
+              <p>{base}</p>
+              <p>
+                {row!.employee.firstName}&apos;s requests for {u.period}: <b>{u.availed}</b> approved, <b>{u.pending}</b> pending (this one included), limit <b>{u.limit}</b>
+                {u.left != null && u.left < 0 ? <span style={{ color: 'var(--color-danger)' }}> — over the limit by {-u.left}.</span> : u.left === 0 ? ' — this uses the last one.' : ` — ${u.left} left.`}
+              </p>
+              <p>Continue?</p>
+            </div>
+          );
+        })()}
         confirmLabel="Approve"
         tone="success"
         isOpen={approveId !== null}

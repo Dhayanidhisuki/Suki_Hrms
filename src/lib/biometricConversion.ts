@@ -52,7 +52,9 @@ import { checkMonthNotFrozen, getAttendanceLock } from './attendanceFreeze';
 import { employmentSpan, unpaidOutsideDays } from './employedDays';
 import { upsertDailyAttendanceWithHistory, isProtectedFromDeviceOverwrite, recordLeaveConflict } from './attendanceHistory';
 import { notifyLeaveConflict, type LeaveConflictNotice } from './ess/notifyRequest';
-import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from './weeklyOff';
+import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave, buildWeeklyOffResolver } from './weeklyOff';
+import { getMispunchPolicy } from './mispunchPolicy';
+import { mispunchDeduction } from './mispunchRules';
 import type { BiometricAttendanceImport } from '@prisma/client';
 import { getFreeHoursPerMonthForEmployee } from './permissionPolicy';
 import { effectivePermissionHours } from './permissionUsage';
@@ -687,6 +689,7 @@ export async function refreshMonthlySummary(employeeId: number, year: number, mo
   let earlyOutMinutesTotal = 0;
   let holidayWorkedDays = 0;
   let elDays = 0, clDays = 0, slDays = 0, mlDays = 0, plDays = 0, compOffDays = 0, otherLeaveDays = 0;
+  const openMispunchDays: typeof days = [];
 
   const countLeaveType = (code: string, n: number) => {
     if (code === 'EL') elDays += n;
@@ -714,7 +717,10 @@ export async function refreshMonthlySummary(employeeId: number, year: number, mo
     } else if (d.status === 'HalfDay') {
       presentDays += 0.5;
       halfDays += 1;
-    } else if (d.status === 'Absent' || d.status === 'MissingPunch') {
+    } else if (d.status === 'MissingPunch') {
+      // Priced below by the company's Mis-Punch Policy, not a flat absent day.
+      openMispunchDays.push(d);
+    } else if (d.status === 'Absent') {
       absentDays += 1;
     } else if (d.status === 'Leave') {
       leaveDays += 1;
@@ -763,19 +769,28 @@ export async function refreshMonthlySummary(employeeId: number, year: number, mo
     countLeaveType(app.leaveMaster?.code ?? '', app.isHalfDay ? 0.5 : daysInThisMonth);
   }
 
-  const totalAbsentDays = absentDays + halfDays * 0.5;
-  // Add permission excess LOP days to the total LOP count.
-  const totalLopDays = lopDays + permissionLopDays;
   // Days before joining or after exit are not paid, weekly offs and holidays included.
   const employment = await prisma.employee.findUnique({
     where: { id: employeeId },
     select: {
+      companyId: true,
       jobInfos: { where: { effectiveTo: null }, take: 1, select: { joinDate: true } },
       exitInterview: { select: { exitDate: true } },
     },
   });
   const span = employmentSpan({ joinDate: employment?.jobInfos[0]?.joinDate, exitDate: employment?.exitInterview?.exitDate }, days);
   const outsideDays = unpaidOutsideDays(cycleDates(cycle), span, days);
+
+  // Missing punches still open: Masters > Mis-Punch Policy decides what they
+  // cost (default: a full day each, as before). The cost is part of the
+  // absent days, so payable days and payroll need no change of their own.
+  const mispunchDeductionDays = employment && openMispunchDays.length
+    ? await openMispunchCost(employment.companyId, employeeId, openMispunchDays)
+    : 0;
+
+  const totalAbsentDays = absentDays + halfDays * 0.5 + mispunchDeductionDays;
+  // Add permission excess LOP days to the total LOP count.
+  const totalLopDays = lopDays + permissionLopDays;
   const payableDays = Math.max(0, cycle.days - outsideDays - totalAbsentDays - totalLopDays);
 
   const counts = {
@@ -798,6 +813,7 @@ export async function refreshMonthlySummary(employeeId: number, year: number, mo
     holidayWorkedDays,
     permissionHours: totalPermissionHours,
     permissionExcessHours: excessHours,
+    mispunchDeductionDays,
   };
 
   await prisma.monthlyAttendanceSummary.upsert({
@@ -806,6 +822,27 @@ export async function refreshMonthlySummary(employeeId: number, year: number, mo
     create: { employeeId, year, month, ...counts },
   });
   return true;
+}
+
+/**
+ * Salary days for the month's open missing-punch days under the company's
+ * Mis-Punch Policy. A day counts as an off day when it is the employee's
+ * weekly off or a holiday (flagged on the row, or by the masters).
+ */
+async function openMispunchCost(
+  companyId: number,
+  employeeId: number,
+  rows: { date: Date; isWeeklyOffWorked: boolean; isHolidayWorked: boolean }[],
+): Promise<number> {
+  const policy = await getMispunchPolicy(companyId);
+  let offDay = 0;
+  if (policy.deduct.offDayPaid) {
+    const weeklyOff = await buildWeeklyOffResolver(companyId, [employeeId]);
+    for (const r of rows) {
+      if (r.isWeeklyOffWorked || r.isHolidayWorked || weeklyOff.isWeeklyOff(employeeId, r.date) || (await isHolidayOrYearlyLeave(companyId, r.date))) offDay++;
+    }
+  }
+  return mispunchDeduction(rows.length, offDay, policy.deduct).days;
 }
 
 export type { BiometricAttendanceImport };

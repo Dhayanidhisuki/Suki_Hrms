@@ -136,6 +136,8 @@ export const mispunchRequestSchema = z
     requestedInTime: wallClockDateTime.nullable().optional(),
     requestedOutTime: wallClockDateTime.nullable().optional(),
     reason: z.string().min(1).max(500),
+    // Missing punch vs wrong punch time; the API picks one from the day when absent.
+    correctionType: z.enum(['MISSING_PUNCH', 'WRONG_TIME']).optional(),
   })
   .refine((v) => v.requestedInTime || v.requestedOutTime, {
     message: 'At least one of requestedInTime or requestedOutTime is required',

@@ -1,0 +1,223 @@
+'use client';
+
+/**
+ * How much of a limit / balance an employee has used, on approval screens:
+ * a compact cell for the queue table, and a review dialog for bulk approve
+ * that lists every selected request with the employee's usage before and
+ * after. Shared by Mis-punch, Leave, Permission and Comp-off approvals.
+ */
+
+import { useMemo, useState } from 'react';
+import { Button, Checkbox, OverlayModal } from '@/components/ui';
+import type { QuotaUsage } from '@/lib/approvalUsage';
+
+export type { QuotaUsage };
+
+/**
+ * Row selection for a queue's bulk approve, skipping rows already actioned.
+ * Spread `tableProps` onto the DataTable.
+ */
+export function useBulkSelection<R extends { id: number }>(rows: R[], isDone: (id: number) => boolean) {
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const open = rows.filter((r) => !isDone(r.id));
+  const selected = open.filter((r) => selectedIds.has(r.id));
+  return {
+    selected,
+    clear: () => setSelectedIds(new Set()),
+    tableProps: {
+      selectedKeys: selectedIds as Set<string | number>,
+      onToggleRow: (row: R) => {
+        if (isDone(row.id)) return;
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          if (next.has(row.id)) next.delete(row.id);
+          else next.add(row.id);
+          return next;
+        });
+      },
+      onToggleAll: (checked: boolean) => setSelectedIds(checked ? new Set(open.map((r) => r.id)) : new Set()),
+    },
+  };
+}
+
+/** Runs `approveOne` for each id in turn; one toast for the lot. */
+export async function approveEach(
+  ids: number[],
+  approveOne: (id: number) => Promise<string | null>,
+  nameOf: (id: number) => string,
+  toast: { success: (m: string) => void; error: (m: string) => void },
+) {
+  let ok = 0;
+  const failed: string[] = [];
+  for (const id of ids) {
+    const err = await approveOne(id);
+    if (err) failed.push(`${nameOf(id)}: ${err}`);
+    else ok++;
+  }
+  if (ok) toast.success(`${ok} request${ok === 1 ? '' : 's'} approved.`);
+  if (failed.length) toast.error(`${failed.length} not approved — ${failed.slice(0, 3).join('; ')}${failed.length > 3 ? '…' : ''}`);
+}
+
+/** "Approve selected (n)" for a queue's filter bar. */
+export function BulkApproveButton({ count, onClick }: { count: number; onClick: () => void }) {
+  if (count === 0) return null;
+  return (
+    <div className="ml-auto flex items-center gap-2">
+      <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{count} selected</span>
+      <Button variant="success" size="sm" onClick={onClick}>Approve selected ({count})</Button>
+    </div>
+  );
+}
+
+const fmt = (n: number) => (Math.round(n * 100) / 100).toLocaleString('en-IN');
+
+/** limit · availed · pending · left, a bar, and a one-line hint. */
+export function UsageCell({ usage }: { usage: QuotaUsage | null | undefined }) {
+  if (!usage) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
+  const { limit, availed, pending, left, unit } = usage;
+  if (limit == null) {
+    return (
+      <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+        {fmt(availed)} approved · {fmt(pending)} pending{usage.period ? <span style={{ color: 'var(--text-muted)' }}> · {usage.period}</span> : null}
+      </div>
+    );
+  }
+  const over = left != null && left < 0;
+  const total = Math.max(limit, availed + pending, 1);
+  const hint = over
+    ? `Over by ${fmt(-left!)} ${unit}`
+    : left === 0
+      ? 'Uses the last one'
+      : `${fmt(left!)} ${unit} left after this`;
+  return (
+    <div className="min-w-[150px]">
+      <div className="text-xs tabular-nums" style={{ color: 'var(--text-primary)' }}>
+        <span title="Limit">{fmt(limit)}</span>
+        <span style={{ color: 'var(--text-muted)' }}> · </span>
+        <span title="Availed (approved)" style={{ color: 'var(--color-success)' }}>{fmt(availed)}</span>
+        <span style={{ color: 'var(--text-muted)' }}> · </span>
+        <span title="Pending (this one included)" style={{ color: 'var(--color-warning)' }}>{fmt(pending)}</span>
+        <span style={{ color: 'var(--text-muted)' }}> · </span>
+        <span title="Left" className="font-semibold" style={{ color: over ? 'var(--color-danger)' : 'var(--text-primary)' }}>{fmt(left!)}</span>
+      </div>
+      <div className="mt-1 flex h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-subtle, rgba(0,0,0,0.06))' }}>
+        <span style={{ width: `${(Math.min(availed, total) / total) * 100}%`, backgroundColor: over ? 'var(--color-danger)' : 'var(--color-success)' }} />
+        <span style={{ width: `${(Math.min(pending, Math.max(0, total - availed)) / total) * 100}%`, backgroundColor: over ? 'var(--color-danger)' : 'var(--color-warning)' }} />
+      </div>
+      <div className="mt-0.5 text-[11px]" style={{ color: over ? 'var(--color-danger)' : 'var(--text-muted)' }}>{hint}</div>
+    </div>
+  );
+}
+
+/** Header for a usage column, explaining the four numbers. */
+export const USAGE_COLUMN_LABEL = 'Limit · availed · pending · left';
+
+export interface BulkReviewItem {
+  id: number;
+  employee: string;
+  /** "21 Oct · Missing punch". */
+  detail: string;
+  usage: QuotaUsage | null;
+  /** How much this request adds when approved (1 request, 2 days, 1.5 h). */
+  amount: number;
+}
+
+/**
+ * Review step before a bulk approve: every selected request on one screen
+ * with the employee's usage now and after approval. Requests that would go
+ * over the limit start unticked; the approver ticks them to approve anyway.
+ */
+type BulkReviewProps = {
+  open: boolean;
+  items: BulkReviewItem[];
+  onClose: () => void;
+  onConfirm: (ids: number[]) => void;
+  title?: string;
+  busy?: boolean;
+};
+
+export function BulkReviewDialog(props: BulkReviewProps) {
+  // Mounted fresh on each open, so the ticks start from the list as it is then.
+  return props.open ? <BulkReviewBody {...props} /> : null;
+}
+
+function BulkReviewBody({ open, items, onClose, onConfirm, title = 'Review before approving', busy = false }: BulkReviewProps) {
+  const overIds = useMemo(() => new Set(items.filter((i) => i.usage?.left != null && i.usage.left < 0).map((i) => i.id)), [items]);
+  const [ticked, setTicked] = useState<Set<number>>(() => new Set(items.filter((i) => !(i.usage?.left != null && i.usage.left < 0)).map((i) => i.id)));
+
+  const employees = new Set(items.map((i) => i.employee)).size;
+  const skipped = items.length - ticked.size;
+  const toggle = (id: number) => setTicked((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+
+  return (
+    <OverlayModal
+      open={open}
+      onClose={onClose}
+      size="lg"
+      title={title}
+      subtitle={`${items.length} request${items.length === 1 ? '' : 's'}, ${employees} employee${employees === 1 ? '' : 's'}. Untick anyone you don't want to approve now.`}
+      footer={
+        <div className="flex w-full items-center justify-between gap-3">
+          <span className="text-sm" style={{ color: 'var(--text-muted)' }}>
+            {ticked.size} will be approved{skipped > 0 ? ` · ${skipped} skipped` : ''}
+          </span>
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={onClose}>Cancel</Button>
+            <Button variant="success" disabled={ticked.size === 0 || busy} onClick={() => onConfirm(items.filter((i) => ticked.has(i.id)).map((i) => i.id))}>
+              {busy ? 'Approving…' : `Approve ${ticked.size}`}
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs" style={{ color: 'var(--text-muted)' }}>
+              <th className="w-8 py-2" />
+              <th className="py-2 pr-3 font-medium">Employee</th>
+              <th className="py-2 pr-3 font-medium">Request</th>
+              <th className="py-2 pr-3 text-center font-medium">Availed</th>
+              <th className="py-2 pr-3 text-center font-medium">Pending</th>
+              <th className="py-2 font-medium">After approval</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((i) => {
+              const u = i.usage;
+              const over = overIds.has(i.id);
+              const color = over ? 'var(--color-danger)' : 'var(--text-primary)';
+              const afterAvailed = u ? u.availed + i.amount : 0;
+              const afterPending = u ? Math.max(0, u.pending - i.amount) : 0;
+              const after = !u
+                ? '—'
+                : u.limit == null
+                  ? `${fmt(afterAvailed)} approved`
+                  : `${fmt(afterAvailed)} / ${fmt(u.limit)}${afterPending > 0 ? ` · ${fmt(afterPending)} pending` : ''}${over ? ' · over limit' : u.left === 0 ? ' · limit reached' : ` · ${fmt(u.left!)} left`}`;
+              return (
+                <tr key={i.id} className="border-t" style={{ borderColor: 'var(--border-main)', backgroundColor: over ? 'var(--bg-danger-soft, rgba(220,38,38,0.06))' : undefined }}>
+                  <td className="py-2"><Checkbox checked={ticked.has(i.id)} onChange={() => toggle(i.id)} aria-label={`Approve ${i.employee}`} /></td>
+                  <td className="py-2 pr-3" style={{ color }}>{i.employee}</td>
+                  <td className="py-2 pr-3" style={{ color: 'var(--text-secondary)' }}>{i.detail}</td>
+                  <td className="py-2 pr-3 text-center tabular-nums" style={{ color }}>{u ? (u.limit == null ? fmt(u.availed) : `${fmt(u.availed)} / ${fmt(u.limit)}`) : '—'}</td>
+                  <td className="py-2 pr-3 text-center tabular-nums" style={{ color }}>{u ? fmt(u.pending) : '—'}</td>
+                  <td className="py-2 tabular-nums" style={{ color }}>{after}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {overIds.size > 0 && (
+        <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+          Over-limit requests start unticked. Tick them to approve anyway.
+        </p>
+      )}
+    </OverlayModal>
+  );
+}

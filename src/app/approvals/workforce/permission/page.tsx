@@ -22,6 +22,7 @@ import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 import { empId } from '@/lib/employeeId';
 import { Alert, ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, Button, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { approveEach, BulkApproveButton, BulkReviewDialog, UsageCell, useBulkSelection, type BulkReviewItem, type QuotaUsage } from '@/components/approvals/QuotaUsage';
 
 interface PermissionRow {
   id: number;
@@ -32,7 +33,11 @@ interface PermissionRow {
   hours: number;
   reason: string | null;
   employee: { oldEmployeeCode: string | null; firstName: string; lastName: string };
+  /** The month's free permission hours used (manager / HR queues). */
+  usage?: QuotaUsage | null;
 }
+
+const permName = (r: PermissionRow) => r.employee.oldEmployeeCode ? `${r.employee.oldEmployeeCode} — ${r.employee.firstName} ${r.employee.lastName}` : `${r.employee.firstName} ${r.employee.lastName}`;
 
 interface FilteredEmployee {
   id: number;
@@ -137,9 +142,39 @@ function PermissionQueueSection({
   // confirmation. Keep it in place showing its new status; it leaves the
   // queue on the next load, and "My Approval History" holds it after that.
   const [actioned, setActioned] = useState<Record<number, string>>({});
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const f = useApprovalFilters(records, permissionOrg, PERMISSION_FILTERS);
+  const bulk = useBulkSelection(f.filtered, (id) => !!actioned[id]);
 
   if (!visible) return null;
+
+  const approveOne = async (id: number): Promise<string | null> => {
+    const res = await fetch(`/api/workforce/permission/${id}/approve`, { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return data.error ?? 'Approve failed';
+    setActioned((prev) => ({ ...prev, [id]: data?.status ?? data?.data?.status ?? (scope === 'manager' ? 'pending_hr' : 'approved') }));
+    return null;
+  };
+
+  const handleBulkApprove = async (ids: number[]) => {
+    setBulkBusy(true);
+    try {
+      await approveEach(ids, approveOne, (id) => { const r = records.find((x) => x.id === id); return r ? permName(r) : `#${id}`; }, toast);
+    } finally {
+      setBulkBusy(false);
+      setReviewOpen(false);
+      bulk.clear();
+    }
+  };
+
+  const reviewItems: BulkReviewItem[] = bulk.selected.map((r) => ({
+    id: r.id,
+    employee: permName(r),
+    detail: `${new Date(r.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })} · ${formatDuration(r.hours)}`,
+    usage: r.usage ?? null,
+    amount: Number(r.hours),
+  }));
 
   const handleApprove = async (id: number) => {
     const res = await fetch(`/api/workforce/permission/${id}/approve`, { method: 'POST' });
@@ -165,6 +200,7 @@ function PermissionQueueSection({
     { key: 'to', label: 'To', render: (r) => formatWallClockTime(r.toTime) },
     { key: 'hours', label: 'Hours', render: (r) => formatDuration(r.hours) },
     { key: 'reason', label: 'Reason', render: (r) => r.reason ?? '—' },
+    { key: 'usage', label: 'Free hours · used · pending · left', render: (r) => <UsageCell usage={r.usage} /> },
   ];
 
   const outcomeColumn: Column<PermissionRow> = {
@@ -184,7 +220,12 @@ function PermissionQueueSection({
       count={loading ? undefined : records.length}
       flush
     >
-      {!loading && records.length > 0 && <div className="flex flex-wrap items-center gap-2 px-4 py-3">{f.controls}</div>}
+      {!loading && records.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+          {f.controls}
+          <BulkApproveButton count={bulk.selected.length} onClick={() => setReviewOpen(true)} />
+        </div>
+      )}
       <DataTable
         variant="card"
         columns={[...columns, outcomeColumn]}
@@ -192,6 +233,7 @@ function PermissionQueueSection({
         loading={loading}
         highlightKey={highlightKey}
         emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : 'Nothing pending here.'}
+        {...bulk.tableProps}
         renderRowActions={(row) => actioned[row.id] ? (
           <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
         ) : (
@@ -199,9 +241,32 @@ function PermissionQueueSection({
         )}
       />
 
+      <BulkReviewDialog
+        open={reviewOpen}
+        items={reviewItems}
+        busy={bulkBusy}
+        onClose={() => !bulkBusy && setReviewOpen(false)}
+        onConfirm={handleBulkApprove}
+        title={scope === 'manager' ? 'Review before approving (goes to HR next)' : 'Review before approving'}
+      />
+
       <ConfirmDialog
         title="Approve Permission"
-        message={scope === 'manager' ? 'This sends the request on to HR for final approval. Continue?' : 'Approve this permission request?'}
+        message={(() => {
+          const base = scope === 'manager' ? 'This sends the request on to HR for final approval.' : 'Approve this permission request?';
+          const row = records.find((r) => r.id === approveId);
+          const u = row?.usage;
+          if (!row || !u || u.limit == null) return scope === 'manager' ? `${base} Continue?` : base;
+          return (
+            <div className="space-y-2">
+              <p>{base}</p>
+              <p>
+                {row.employee.firstName}&apos;s free hours for {u.period}: <b>{formatDuration(u.limit)}</b>, <b>{formatDuration(u.availed)}</b> used, <b>{formatDuration(u.pending)}</b> pending (this one included)
+                {u.left != null && u.left < 0 ? <span style={{ color: 'var(--color-danger)' }}> — {formatDuration(-u.left)} over, which becomes LOP.</span> : ` — ${formatDuration(u.left ?? 0)} left after this.`}
+              </p>
+            </div>
+          );
+        })()}
         confirmLabel="Approve"
         isOpen={approveId !== null}
         onConfirm={() => {

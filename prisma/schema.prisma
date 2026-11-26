@@ -2773,6 +2773,10 @@ model MonthlyAttendanceSummary {
   holidayWorkedDays     Int     @default(0) // days worked on declared holidays
   permissionHours       Decimal @default(0) @db.Decimal(5, 2) // total approved permission hours
   permissionExcessHours Decimal @default(0) @db.Decimal(5, 2) // excess beyond free allowance
+  // Salary days taken for missing-punch days still open at finalise, under
+  // Masters > Mis-Punch Policy (src/lib/mispunchRules.ts). Already included in
+  // absentDays — shown on its own so HR can see where the cut came from.
+  mispunchDeductionDays Decimal @default(0) @db.Decimal(5, 2)
 
   // OPEN | FINALIZED | FROZEN | READY_FOR_PAYROLL
   status String @default("OPEN") @db.NVarChar(20)
@@ -3292,6 +3296,9 @@ model MispunchCorrection {
   requestedInTime  DateTime?
   requestedOutTime DateTime?
   reason           String    @db.NVarChar(500)
+  // MISSING_PUNCH (in or out not recorded) | WRONG_TIME (both recorded, time
+  // wrong). Null on rows raised before the type existed.
+  correctionType   String?   @db.NVarChar(20)
 
   // pending_manager | pending_hr | approved | rejected
   status String @default("pending_manager") @db.NVarChar(20)
@@ -3546,6 +3553,21 @@ model MispunchPolicy {
   companyId           Int      @unique
   maxBackdateDays     Int      @default(60)
   maxRequestsPerMonth Int      @default(3)
+  // Which request types share the monthly limit, and whether a rejected
+  // request still uses up a slot.
+  countMissingPunch   Boolean  @default(true)
+  countWrongTime      Boolean  @default(true)
+  countRejected       Boolean  @default(false)
+  // Missing-punch days still open when the month is finalised:
+  // DAY = mpDeductDays for each day; GROUP = mpDeductDays for every
+  // mpGroupSize days. mpFreeDays are never deducted; mpOffDayPaid keeps a
+  // missing punch on a week-off / holiday paid. Defaults = 1 full day each,
+  // the rule before this policy existed.
+  mpDeductMode        String   @default("DAY") @db.NVarChar(10)
+  mpDeductDays        Decimal  @default(1) @db.Decimal(4, 2)
+  mpGroupSize         Int      @default(3)
+  mpFreeDays          Int      @default(0)
+  mpOffDayPaid        Boolean  @default(false)
   isActive            Boolean  @default(true)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt

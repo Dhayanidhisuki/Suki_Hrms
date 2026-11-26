@@ -25,6 +25,39 @@ interface MispunchRow {
   managerRejectionReason: string | null;
   hrRejectionReason: string | null;
   appliedAt: string;
+  correctionType?: string | null;
+}
+
+type CorrectionType = 'MISSING_PUNCH' | 'WRONG_TIME';
+const TYPE_LABEL: Record<string, string> = { MISSING_PUNCH: 'Missing punch', WRONG_TIME: 'Wrong punch time' };
+
+/** A day in the shown salary month that has a missing punch or a request. */
+interface CorrectionDay {
+  date: string;
+  status: string;
+  inTime: string | null;
+  outTime: string | null;
+  suggestedType: CorrectionType;
+  request: { id: number; status: string; correctionType: string | null } | null;
+}
+
+interface MonthUsage {
+  limit: number;
+  approved: number;
+  pending: number;
+  rejected: number;
+  rejectedCounted: boolean;
+  used: number;
+  left: number;
+  period: string;
+}
+
+interface ShownMonth {
+  year: number;
+  month: number;
+  start: string;
+  end: string;
+  label: string;
 }
 
 /** The recorded day (biometric, app or HRMS punch), as /api/workforce/my-attendance returns it. */
@@ -40,6 +73,10 @@ interface MispunchPolicySummary {
   maxRequestsPerMonth: number;
   usedCount: number;
   remainingCount: number;
+  countMissingPunch?: boolean;
+  countWrongTime?: boolean;
+  deductRule?: string;
+  deductDaysEach?: number | null;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -89,8 +126,15 @@ function MisPunchRequestsPageInner() {
   const initialDate = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : undefined;
   const [records, setRecords] = useState<MispunchRow[]>([]);
   const [policy, setPolicy] = useState<MispunchPolicySummary | null>(null);
+  const [usage, setUsage] = useState<MonthUsage | null>(null);
+  const [days, setDays] = useState<CorrectionDay[]>([]);
+  const [shown, setShown] = useState<ShownMonth | null>(null);
+  const [likelyDeduction, setLikelyDeduction] = useState(0);
+  // null = the salary month today falls in; set by the ‹ › buttons.
+  const [pickedMonth, setPickedMonth] = useState<{ year: number; month: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalStart, setModalStart] = useState<{ date: string; type: CorrectionType } | null>(null);
   const [withdrawId, setWithdrawId] = useState<number | null>(null);
   const toast = useToast();
   const tabs = useStatusTabs(records, getMispunchStatus, { statuses: MISPUNCH_STATUSES, labels: STATUS_LABEL, tones: MISPUNCH_PILL_TONES });
@@ -99,17 +143,33 @@ function MisPunchRequestsPageInner() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/workforce/mispunch?scope=mine');
+      const qs = pickedMonth ? `&year=${pickedMonth.year}&month=${pickedMonth.month}` : '';
+      const res = await fetch(`/api/workforce/mispunch?scope=mine${qs}`);
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to fetch');
-      const json: { data: MispunchRow[]; policy?: MispunchPolicySummary } = await res.json();
+      const json: { data: MispunchRow[]; policy?: MispunchPolicySummary; usage?: MonthUsage; days?: CorrectionDay[]; month?: ShownMonth; likelyDeductionDays?: number } = await res.json();
       setRecords(json.data);
       setPolicy(json.policy ?? null);
+      setUsage(json.usage ?? null);
+      setDays(json.days ?? []);
+      setShown(json.month ?? null);
+      setLikelyDeduction(json.likelyDeductionDays ?? 0);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [toast, pickedMonth]);
+
+  const shiftMonth = (delta: number) => {
+    if (!shown) return;
+    const m = shown.month - 1 + delta;
+    setPickedMonth({ year: shown.year + Math.floor(m / 12), month: ((m % 12) + 12) % 12 + 1 });
+  };
+
+  const openForm = (start: { date: string; type: CorrectionType } | null) => {
+    setModalStart(start);
+    setModalOpen(true);
+  };
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -127,12 +187,13 @@ function MisPunchRequestsPageInner() {
     [records],
   );
 
-  const handleSubmit = async (form: { date: string; inTime: string; outTime: string; outNextDay: boolean; reason: string }) => {
+  const handleSubmit = async (form: typeof EMPTY_FORM) => {
     const res = await fetch('/api/workforce/mispunch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         date: form.date,
+        correctionType: form.correctionType,
         // The API wants wall-clock YYYY-MM-DDTHH:mm, composed from the picked date.
         requestedInTime: form.inTime ? `${form.date}T${form.inTime}` : null,
         // A night shift is recorded under its IN-punch date (BRD §night-shift
@@ -164,6 +225,7 @@ function MisPunchRequestsPageInner() {
 
   const columns: Column<MispunchRow>[] = [
     { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString() },
+    { key: 'correctionType', label: 'Type', render: (r) => TYPE_LABEL[r.correctionType ?? ''] ?? '—' },
     { key: 'requestedInTime', label: 'Requested In', render: (r) => formatWallClockTime(r.requestedInTime) },
     { key: 'requestedOutTime', label: 'Requested Out', render: (r) => formatWallClockTime(r.requestedOutTime) },
     { key: 'reason', label: 'Reason' },
@@ -191,6 +253,45 @@ function MisPunchRequestsPageInner() {
     },
   ];
 
+  const limitReached = !!usage && usage.left <= 0;
+  // A type the policy doesn't count has no limit.
+  const canRequest = (type: CorrectionType) =>
+    !limitReached || (type === 'MISSING_PUNCH' ? policy?.countMissingPunch === false : policy?.countWrongTime === false);
+  const missingDays = days.filter((d) => d.status === 'MissingPunch');
+  const openMissing = missingDays.filter((d) => !d.request || d.request.status === 'rejected' || d.request.status === 'cancelled');
+  const deductEach = policy?.deductDaysEach ?? null;
+
+  const dayColumns: Column<CorrectionDay>[] = [
+    { key: 'date', label: 'Date', render: (d) => new Date(d.date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) },
+    { key: 'punches', label: 'Punches', render: (d) => `In ${formatWallClockTime(d.inTime)} · Out ${formatWallClockTime(d.outTime)}` },
+    {
+      key: 'issue',
+      label: 'Issue',
+      render: (d) => {
+        const type = (d.request?.correctionType as CorrectionType | null) ?? (d.status === 'MissingPunch' ? 'MISSING_PUNCH' : d.suggestedType);
+        return <StatusBadge tone={type === 'MISSING_PUNCH' ? 'warning' : 'info'}>{TYPE_LABEL[type]}</StatusBadge>;
+      },
+    },
+    {
+      key: 'request',
+      label: 'Request',
+      render: (d) => {
+        const open = !d.request || d.request.status === 'rejected' || d.request.status === 'cancelled';
+        if (!open) return <StatusBadge tone={leaveStatusTone(d.request!.status)}>{STATUS_LABEL[d.request!.status] ?? d.request!.status}</StatusBadge>;
+        const type: CorrectionType = d.status === 'MissingPunch' ? 'MISSING_PUNCH' : d.suggestedType;
+        if (canRequest(type)) {
+          return (
+            <Button size="sm" variant="secondary" onClick={() => openForm({ date: d.date.slice(0, 10), type })}>
+              {d.request?.status === 'rejected' ? 'Apply again' : 'Apply'}
+            </Button>
+          );
+        }
+        if (d.status === 'MissingPunch' && deductEach) return <StatusBadge tone="danger">−{deductEach} day</StatusBadge>;
+        return <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Limit reached — contact HR</span>;
+      },
+    },
+  ];
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -200,27 +301,63 @@ function MisPunchRequestsPageInner() {
         actions={
           <Button
             variant="primary"
-            onClick={() => setModalOpen(true)}
-            disabled={policy?.remainingCount === 0}
-            title={policy?.remainingCount === 0 ? `You've reached your limit of ${policy.maxRequestsPerMonth} requests this month.` : undefined}
+            onClick={() => openForm(null)}
+            disabled={!canRequest('MISSING_PUNCH') && !canRequest('WRONG_TIME')}
+            title={limitReached ? `You've used all ${usage?.limit} requests for ${shown?.label ?? 'this month'}.` : undefined}
           >
             + Request Correction
           </Button>
         }
       />
 
-      {policy && (
-        <KPIGrid columns={3}>
-          <KPICard label="Monthly Limit" value={policy.maxRequestsPerMonth} tone="info" />
-          <KPICard label="Used" value={policy.usedCount} tone="accent" />
+      {shown && (
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => shiftMonth(-1)} className="h-8 w-8 rounded-full text-sm hover:opacity-70" style={{ color: 'var(--text-primary)', border: '1px solid var(--border-main)' }} aria-label="Previous month">‹</button>
+          <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{shown.label}</span>
+          <button type="button" onClick={() => shiftMonth(1)} className="h-8 w-8 rounded-full text-sm hover:opacity-70" style={{ color: 'var(--text-primary)', border: '1px solid var(--border-main)' }} aria-label="Next month">›</button>
+        </div>
+      )}
+
+      {usage && (
+        <KPIGrid columns={4}>
           <KPICard
-            label="Remaining"
-            value={policy.remainingCount}
-            tone={policy.remainingCount > 0 ? 'success' : 'warning'}
-            subtitle={policy.remainingCount <= 0 ? "You've reached this month's request limit." : undefined}
+            label="Requests used"
+            value={`${usage.used} / ${usage.limit}`}
+            tone={usage.left > 0 ? 'info' : 'warning'}
+            subtitle={`${usage.approved} approved · ${usage.pending} pending${usage.rejectedCounted && usage.rejected ? ` · ${usage.rejected} rejected` : ''}`}
+          />
+          <KPICard label="Missing punch days" value={missingDays.length} tone="accent" subtitle={openMissing.length ? `${openMissing.length} not yet requested` : 'All requested or fixed'} />
+          <KPICard label="Requests left" value={Math.max(0, usage.left)} tone={usage.left > 0 ? 'success' : 'warning'} subtitle={limitReached ? 'Limit reached for this month' : undefined} />
+          <KPICard
+            label="Likely deduction"
+            value={`${likelyDeduction} day${likelyDeduction === 1 ? '' : 's'}`}
+            tone={likelyDeduction > 0 ? 'danger' : 'success'}
+            subtitle={policy?.deductRule}
           />
         </KPIGrid>
       )}
+
+      {limitReached && openMissing.length > 0 && (
+        <Alert tone="warning">
+          <strong>You&apos;ve used all {usage?.limit} requests for {shown?.label}.</strong>{' '}
+          {openMissing.length} missing punch day{openMissing.length === 1 ? ' is' : 's are'} still open
+          {likelyDeduction > 0 ? `, which will deduct ${likelyDeduction} day${likelyDeduction === 1 ? '' : 's'} of salary when the month closes` : ''}. Contact HR to fix {openMissing.length === 1 ? 'it' : 'them'}.
+        </Alert>
+      )}
+
+      <div>
+        <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Days that need a correction</h2>
+        <DataTable
+          variant="card"
+          columns={dayColumns}
+          data={days}
+          rowKey={(d) => d.date}
+          loading={loading}
+          emptyMessage={`No missing punches in ${shown?.label ?? 'this month'}.`}
+        />
+      </div>
+
+      <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Your requests</h2>
 
       <div>
         <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -237,7 +374,24 @@ function MisPunchRequestsPageInner() {
         />
       </div>
 
-      <MisPunchModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit} maxBackdateDays={policy?.maxBackdateDays ?? 60} initialDate={initialDate} blockedDates={blockedDates} />
+      <MisPunchModal
+        isOpen={modalOpen}
+        onClose={() => setModalOpen(false)}
+        onSubmit={handleSubmit}
+        maxBackdateDays={policy?.maxBackdateDays ?? 60}
+        initialDate={modalStart?.date ?? initialDate}
+        initialType={modalStart?.type}
+        blockedDates={blockedDates}
+        canRequest={canRequest}
+        limitNote={(date, type) => {
+          if (!usage || !shown || !date) return null;
+          const countsType = type === 'MISSING_PUNCH' ? policy?.countMissingPunch !== false : policy?.countWrongTime !== false;
+          if (!countsType) return 'This type has no monthly limit.';
+          if (date < shown.start.slice(0, 10) || date > shown.end.slice(0, 10)) return `Uses 1 of your ${usage.limit} requests for that month.`;
+          const after = usage.left - 1;
+          return `Uses 1 of your ${usage.limit} requests for ${shown.label}. ${after <= 0 ? 'None left after this.' : `${after} left after this.`}`;
+        }}
+      />
 
       <ConfirmDialog
         isOpen={withdrawId !== null}
@@ -259,7 +413,9 @@ export default function MisPunchRequestsPage() {
   );
 }
 
-const EMPTY_FORM = { date: '', inTime: '', outTime: '', outNextDay: false, reason: '' };
+const EMPTY_FORM: { date: string; inTime: string; outTime: string; outNextDay: boolean; reason: string; correctionType: CorrectionType } = {
+  date: '', inTime: '', outTime: '', outNextDay: false, reason: '', correctionType: 'MISSING_PUNCH',
+};
 
 const CAL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const CAL_WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -267,6 +423,11 @@ const CAL_WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 /** A day needing a correction: no punch pair recorded, whatever the status label says. */
 function needsCorrection(d: RecordedDay): boolean {
   return d.status === 'MissingPunch' || (d.status === 'Present' && (!d.inTime || !d.outTime));
+}
+
+/** A day whose recorded time can be wrong: both punches are there. */
+function hasPunchPair(d: RecordedDay): boolean {
+  return !!d.inTime && !!d.outTime;
 }
 
 /**
@@ -280,12 +441,15 @@ function MisPunchDayCalendar({
   maxBackdateDays,
   blockedDates,
   startDate,
+  type,
 }: {
   value: string;
   onPick: (date: string) => void;
   maxBackdateDays: number;
   blockedDates: Set<string>;
   startDate?: string;
+  /** Missing punch: days with a punch missing. Wrong time: days with both punches. */
+  type: CorrectionType;
 }) {
   const todayIso = new Date().toISOString().slice(0, 10);
   const seed = startDate ?? value ?? todayIso;
@@ -293,13 +457,13 @@ function MisPunchDayCalendar({
     const [y, m] = (seed || todayIso).split('-').map(Number);
     return { year: y, month: m - 1 };
   });
-  const [missingByMonth, setMissingByMonth] = useState<Record<string, Set<string>>>({});
+  const [daysByMonth, setDaysByMonth] = useState<Record<string, RecordedDay[]>>({});
   const [loading, setLoading] = useState(false);
   const toast = useToast();
   const monthKeyStr = `${view.year}-${String(view.month + 1).padStart(2, '0')}`;
 
   useEffect(() => {
-    if (missingByMonth[monthKeyStr]) return;
+    if (daysByMonth[monthKeyStr]) return;
     let cancelled = false;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
@@ -308,15 +472,17 @@ function MisPunchDayCalendar({
         if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Could not load your attendance');
         const json: { data: RecordedDay[] } = await res.json();
         if (cancelled) return;
-        const days = new Set((json.data ?? []).filter(needsCorrection).map((d) => d.date.slice(0, 10)));
-        setMissingByMonth((prev) => ({ ...prev, [monthKeyStr]: days }));
+        setDaysByMonth((prev) => ({ ...prev, [monthKeyStr]: json.data ?? [] }));
       })
       .catch((err) => { if (!cancelled) toast.error(err instanceof Error ? err.message : 'Could not load your attendance'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [monthKeyStr, view.year, view.month, missingByMonth, toast]);
+  }, [monthKeyStr, view.year, view.month, daysByMonth, toast]);
 
-  const missing = missingByMonth[monthKeyStr];
+  const monthDays = daysByMonth[monthKeyStr];
+  const missing = monthDays
+    ? new Set(monthDays.filter(type === 'WRONG_TIME' ? hasPunchPair : needsCorrection).map((d) => d.date.slice(0, 10)))
+    : undefined;
   const firstDow = new Date(Date.UTC(view.year, view.month, 1)).getUTCDay();
   const daysInMonth = new Date(Date.UTC(view.year, view.month + 1, 0)).getUTCDate();
   const cells: (number | null)[] = [...Array(firstDow).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
@@ -350,7 +516,7 @@ function MisPunchDayCalendar({
               type="button"
               disabled={!eligible}
               onClick={() => onPick(dateStr)}
-              title={blockedDates.has(dateStr) ? 'A request for this day is already pending' : eligible ? 'Missing punch' : undefined}
+              title={blockedDates.has(dateStr) ? 'A request for this day is already pending' : eligible ? TYPE_LABEL[type] : undefined}
               className="mx-auto flex h-8 w-8 items-center justify-center rounded-full text-xs font-medium transition disabled:cursor-default disabled:opacity-30"
               style={{
                 backgroundColor: selected ? 'var(--color-info)' : 'transparent',
@@ -364,7 +530,7 @@ function MisPunchDayCalendar({
         })}
       </div>
       {missing && missing.size === 0 && (
-        <p className="mt-2 text-center text-xs" style={{ color: 'var(--text-muted)' }}>No missing punches in this month.</p>
+        <p className="mt-2 text-center text-xs" style={{ color: 'var(--text-muted)' }}>{type === 'WRONG_TIME' ? 'No days with both punches in this month.' : 'No missing punches in this month.'}</p>
       )}
     </div>
   );
@@ -376,7 +542,10 @@ function MisPunchModal({
   onSubmit,
   maxBackdateDays,
   initialDate,
+  initialType,
   blockedDates,
+  canRequest,
+  limitNote,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -386,6 +555,11 @@ function MisPunchModal({
   blockedDates: Set<string>;
   /** YYYY-MM-DD to pre-select when the form opens. */
   initialDate?: string;
+  initialType?: CorrectionType;
+  /** False when the monthly limit stops this type. */
+  canRequest: (type: CorrectionType) => boolean;
+  /** "Uses 1 of your 3 requests … 2 left after this." for the picked day. */
+  limitNote: (date: string, type: CorrectionType) => string | null;
 }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [recorded, setRecorded] = useState<RecordedDay | null>(null);
@@ -428,13 +602,15 @@ function MisPunchModal({
   useEffect(() => {
     if (isOpen) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setForm(EMPTY_FORM);
+      setForm({ ...EMPTY_FORM, correctionType: initialType ?? (canRequest('MISSING_PUNCH') ? 'MISSING_PUNCH' : 'WRONG_TIME') });
       setRecorded(null);
       setLookedUp(false);
       // Opened from a dashboard link for a specific day: start on that day.
       if (initialDate) void pickDate(initialDate);
     }
-  }, [isOpen, initialDate, pickDate]);
+    // canRequest changes identity every render; the form only re-seeds on open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialDate, initialType, pickDate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -499,18 +675,52 @@ function MisPunchModal({
     >
       <form id="mis-punch-request-form" onSubmit={handleSubmit} className="space-y-4 pb-2">
         <div>
+          <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>What went wrong</label>
+          <div className="grid grid-cols-2 gap-2">
+            {(['MISSING_PUNCH', 'WRONG_TIME'] as CorrectionType[]).map((t) => {
+              const allowed = canRequest(t);
+              const on = form.correctionType === t;
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  disabled={!allowed}
+                  onClick={() => {
+                    if (t === form.correctionType) return;
+                    setForm((prev) => ({ ...EMPTY_FORM, reason: prev.reason, correctionType: t }));
+                    setRecorded(null);
+                    setLookedUp(false);
+                  }}
+                  className="rounded-xl border px-3 py-2 text-left text-sm transition disabled:cursor-not-allowed disabled:opacity-40"
+                  style={{ borderColor: on ? 'var(--primary)' : 'var(--border-main)', backgroundColor: on ? 'var(--bg-subtle)' : 'transparent', color: 'var(--text-primary)' }}
+                >
+                  <span className="block font-medium">{TYPE_LABEL[t]}</span>
+                  <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>
+                    {!allowed ? 'Limit reached' : t === 'MISSING_PUNCH' ? 'In or out not recorded' : 'Recorded time is wrong'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
           <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
             Date <span style={{ color: 'var(--color-danger)' }}>*</span>
           </label>
           <MisPunchDayCalendar
+            key={form.correctionType}
             value={form.date}
             onPick={pickDate}
             maxBackdateDays={maxBackdateDays}
             blockedDates={blockedDates}
-            startDate={initialDate}
+            startDate={form.date || initialDate}
+            type={form.correctionType}
           />
           <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-            Only days with a missing punch can be picked, up to {maxBackdateDays} days back.
+            {form.correctionType === 'WRONG_TIME'
+              ? `Only days with both punches recorded can be picked, up to ${maxBackdateDays} days back.`
+              : `Only days with a missing punch can be picked, up to ${maxBackdateDays} days back.`}
           </p>
         </div>
 
@@ -612,6 +822,9 @@ function MisPunchModal({
             className="form-control"
           />
         </div>
+        {form.date && limitNote(form.date, form.correctionType) && (
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{limitNote(form.date, form.correctionType)}</p>
+        )}
       </form>
     </OverlayModal>
   );
