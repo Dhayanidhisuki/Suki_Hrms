@@ -277,23 +277,11 @@ export const navigation: NavModule[] = [
         // Recruitment masters — BRD v6.4 §11/§12/§13.
         label: "Recruitment",
         items: [
-          { label: "SLA & Sourcing", href: "/masters/sla-config", ready: true, tabs: [
-            { label: "SLA Config", href: "/masters/sla-config" },
-            { label: "Sourcing Channels", short: "Sourcing", href: "/masters/sourcing-channels" },
-          ] },
-          { label: "Interview Setup", href: "/masters/interview-process", ready: true, tabs: [
-            { label: "Interview Process", short: "Process", href: "/masters/interview-process" },
-            { label: "Interview Types", short: "Types", href: "/masters/interview-types" },
-            { label: "Score & Weightage", href: "/masters/interview-scores" },
-            { label: "Interview Panel", short: "Panel", href: "/masters/interview-panel" },
-          ] },
-          { label: "Joining Documents", href: "/masters/document-types", ready: true, tabs: [
-            { label: "Document Types", href: "/masters/document-types" },
-            { label: "Other Joining Doc Types", short: "Other Joining Docs", href: "/masters/other-joining-doc-types" },
-            { label: "Stage-wise Documents", short: "Stage-wise", href: "/masters/stage-documents" },
-            { label: "Checklist Master", short: "Checklist", href: "/masters/checklist-master" },
-            { label: "BGV Steps", href: "/masters/bgv-steps" },
-          ] },
+          // One page for every recruitment master (2026-11-26): SLA & sourcing,
+          // interview rounds / types / score & weightage / panel / process, and
+          // joining documents / stage-wise / other docs / checklist / BGV. Their
+          // old /masters/* URLs redirect to the matching tab.
+          { label: "Recruitment Setup", short: "Setup", href: "/recruitment/setup", ready: true },
           // Recruitment email wording moved to Communication → Mail Templates
           // (one place for every mail). The old Email Templates page stays
           // reachable by URL and its saved wording is still used until the
