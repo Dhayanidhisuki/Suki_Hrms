@@ -11,6 +11,7 @@ import { ensureDbConnected } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { SOURCE_LABEL, fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, loadEffectiveOut, utcMidnight } from '@/lib/attendancePunch';
+import { LATE_CHECKOUT_AFTER_MINUTES, findOpenDay } from '@/lib/lateCheckout';
 
 export async function GET(request: NextRequest) {
   await ensureDbConnected();
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest) {
 
   const enabled = await isHrmsPunchEnabledForCompany(scope.companyId);
   if (!enabled) {
-    return NextResponse.json({ enabled: false, inTime: null, outTime: null });
+    return NextResponse.json({ enabled: false, inTime: null, outTime: null, openDay: null });
   }
 
   const employeeId = await resolveOwnEmployeeId(userId);
@@ -35,6 +36,9 @@ export async function GET(request: NextRequest) {
   const effectiveIn = await loadEffectiveIn(employeeId, today);
   // Likewise a check-out on the device or the app: show it (last out wins); they can still punch out again here.
   const effectiveOut = await loadEffectiveOut(employeeId, today);
+  // An earlier day still checked in with no check-out: the card offers only Check Out for it
+  // (src/lib/lateCheckout.ts) until it is closed.
+  const open = await findOpenDay(employeeId, today);
 
   // Stored as an IST wall clock; the page wants the real instant for its clock and timer.
   return NextResponse.json({
@@ -45,5 +49,15 @@ export async function GET(request: NextRequest) {
     outTime: effectiveOut ? fromIstWallClock(effectiveOut.outTime) : null,
     outSource: effectiveOut?.source ?? null,
     outSourceLabel: effectiveOut ? SOURCE_LABEL[effectiveOut.source] ?? effectiveOut.source : null,
+    openDay: open
+      ? {
+          date: open.date.toISOString().slice(0, 10),
+          inTime: fromIstWallClock(open.inTime),
+          inSourceLabel: SOURCE_LABEL[open.inSource] ?? open.inSource,
+          shiftEnd: fromIstWallClock(open.shiftEnd),
+          otEligible: open.otEligible,
+          lateAfterMinutes: LATE_CHECKOUT_AFTER_MINUTES,
+        }
+      : null,
   });
 }

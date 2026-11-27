@@ -11,10 +11,15 @@
  * open CameraCapture → on capture, resolve GPS → POST. Neither punch is
  * sent without both a resolved location and a captured selfie — enforced
  * here AND again server-side (src/lib/attendancePunch.ts).
+ *
+ * An earlier day still checked in with no check-out (an "open day",
+ * src/lib/lateCheckout.ts) shows only Check Out for that day; Punch In for
+ * today appears once it is closed. An OT-eligible employee checking out
+ * long after shift end picks "Worked late" or "Forgot to punch out" first.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, CameraCapture, useToast } from '@/components/ui';
+import { Alert, Button, CameraCapture, useToast } from '@/components/ui';
 import { LogIn, LogOut, CheckCircle2, MapPin, Camera as CameraIcon } from 'lucide-react';
 
 function captureGPS(): Promise<{ latitude: number; longitude: number } | null> {
@@ -43,8 +48,21 @@ function fmtElapsed(fromIso: string, toMs: number): string {
   return [h, m, s].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
-type Status = { inTime: string | null; outTime: string | null; inSourceLabel?: string | null; outSourceLabel?: string | null } | null;
-type CameraMode = 'in' | 'out' | null;
+type OpenDay = {
+  date: string;
+  inTime: string;
+  inSourceLabel: string;
+  shiftEnd: string;
+  otEligible: boolean;
+  lateAfterMinutes: number;
+};
+type Status = { inTime: string | null; outTime: string | null; inSourceLabel?: string | null; outSourceLabel?: string | null; openDay?: OpenDay | null } | null;
+type CameraMode = 'in' | 'out' | 'checkout' | null;
+type LateReason = 'worked' | 'forgot';
+
+function fmtDay(ymd: string): string {
+  return new Date(`${ymd}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', weekday: 'short', day: '2-digit', month: 'short' });
+}
 
 export default function AttendancePunchCard() {
   const toast = useToast();
@@ -54,6 +72,7 @@ export default function AttendancePunchCard() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [now, setNow] = useState(() => Date.now());
+  const [lateReason, setLateReason] = useState<LateReason | null>(null);
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Synchronous re-entrancy guard — `submitting` is React state (applied on
   // the next render), so a second near-simultaneous call to handleCapture
@@ -69,7 +88,7 @@ export default function AttendancePunchCard() {
       const res = await fetch('/api/ess/attendance/punch-status');
       if (!res.ok) { setStatusLoadError(true); return; }
       const json = await res.json();
-      setStatus({ inTime: json.inTime, outTime: json.outTime, inSourceLabel: json.inSourceLabel ?? null, outSourceLabel: json.outSourceLabel ?? null });
+      setStatus({ inTime: json.inTime, outTime: json.outTime, inSourceLabel: json.inSourceLabel ?? null, outSourceLabel: json.outSourceLabel ?? null, openDay: json.openDay ?? null });
       setStatusLoadError(false);
     } catch {
       setStatusLoadError(true);
@@ -78,8 +97,9 @@ export default function AttendancePunchCard() {
 
   useEffect(() => { fetchStatus(); }, [fetchStatus]);
 
+  const openDay = status?.openDay ?? null;
   // Live ticking timer while punched in and not yet punched out.
-  const ongoing = Boolean(status?.inTime) && !status?.outTime;
+  const ongoing = !openDay && Boolean(status?.inTime) && !status?.outTime;
   useEffect(() => {
     if (!ongoing) {
       if (tickRef.current) clearInterval(tickRef.current);
@@ -101,10 +121,15 @@ export default function AttendancePunchCard() {
         setError('Could not get your GPS location. Please enable Location in your browser settings and try again.');
         return;
       }
-      const res = await fetch(`/api/ess/attendance/punch-${mode}`, {
+      const closing = mode === 'checkout' ? openDay : null;
+      const res = await fetch(`/api/ess/attendance/punch-${mode === 'in' ? 'in' : 'out'}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ photo, ...gps }),
+        body: JSON.stringify({
+          photo,
+          ...gps,
+          ...(closing ? { openDayDate: closing.date, ...(lateReason ? { lateReason } : {}) } : {}),
+        }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -117,10 +142,18 @@ export default function AttendancePunchCard() {
         } else {
           await fetchStatus();
         }
-        setError(json.error ?? `Punch ${mode === 'in' ? 'in' : 'out'} failed.`);
+        setError(json.error ?? (mode === 'checkout' ? 'Check out failed.' : `Punch ${mode === 'in' ? 'in' : 'out'} failed.`));
+        if (mode === 'checkout') await fetchStatus();
         return;
       }
-      toast.success(mode === 'in' ? 'Punched in successfully.' : 'Punched out successfully.');
+      toast.success(
+        mode === 'in'
+          ? 'Punched in successfully.'
+          : mode === 'checkout'
+            ? `Checked out for ${closing ? fmtDay(closing.date) : 'that day'}. You can punch in for today now.`
+            : 'Punched out successfully.'
+      );
+      setLateReason(null);
       // Field tracking starts/stops with the punch (LocationTracker listens).
       window.dispatchEvent(new Event('hrms:punch'));
       setNow(Date.now());
@@ -142,8 +175,14 @@ export default function AttendancePunchCard() {
     ? fmtElapsed(status.inTime, status.outTime ? new Date(status.outTime).getTime() : now)
     : '00:00:00';
 
-  const stateLabel = done ? 'COMPLETED' : ongoing ? 'ONGOING' : 'NOT PUNCHED IN';
-  const stateColor = done ? 'var(--color-success)' : ongoing ? 'var(--primary)' : 'var(--text-muted)';
+  const stateLabel = openDay ? 'CHECK-OUT PENDING' : done ? 'COMPLETED' : ongoing ? 'ONGOING' : 'NOT PUNCHED IN';
+  const stateColor = openDay ? 'var(--color-warning)' : done ? 'var(--color-success)' : ongoing ? 'var(--primary)' : 'var(--text-muted)';
+
+  // A late check-out by an OT-eligible employee needs a reason before the camera opens.
+  const lateForOt = Boolean(
+    openDay?.otEligible && now - new Date(openDay.shiftEnd).getTime() > openDay.lateAfterMinutes * 60_000
+  );
+  const canCheckOut = !lateForOt || lateReason !== null;
 
   if (cameraMode) {
     return (
@@ -153,12 +192,12 @@ export default function AttendancePunchCard() {
             <div className="flex flex-col items-center gap-3 py-6">
               <div className="h-8 w-8 animate-spin rounded-full border-4 border-[var(--primary)]/30 border-t-[var(--primary)]" />
               <p className="text-sm text-[var(--text-secondary)]">
-                {cameraMode === 'in' ? 'Punching in…' : 'Punching out…'}
+                {cameraMode === 'in' ? 'Punching in…' : cameraMode === 'checkout' ? 'Checking out…' : 'Punching out…'}
               </p>
             </div>
           ) : (
             <CameraCapture
-              title={cameraMode === 'in' ? 'Punch In Verification' : 'Punch Out Verification'}
+              title={cameraMode === 'in' ? 'Punch In Verification' : cameraMode === 'checkout' ? 'Check Out Verification' : 'Punch Out Verification'}
               onCapture={handleCapture}
               onCancel={() => setCameraMode(null)}
             />
@@ -184,17 +223,60 @@ export default function AttendancePunchCard() {
           {bigDigits}
         </div>
 
-        {!punchedIn && (
+        {openDay && (
+          <>
+            <Alert tone="warning" className="w-full text-left">
+              You didn&apos;t check out on <strong>{fmtDay(openDay.date)}</strong> (punched in at {fmtTime(openDay.inTime)}
+              {openDay.inSourceLabel ? ` via ${openDay.inSourceLabel}` : ''}). Check out to close that day, then punch in for today.
+            </Alert>
+            {lateForOt && (
+              <div className="w-full text-left">
+                <p className="mb-2 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Your shift ended at {fmtTime(openDay.shiftEnd)}. What happened?
+                </p>
+                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Reason for late check-out">
+                  {([
+                    ['worked', 'Worked late', 'Sent to your manager for OT approval'],
+                    ['forgot', 'Forgot to punch out', `Day closes at ${fmtTime(openDay.shiftEnd)}, no OT`],
+                  ] as const).map(([value, label, hint]) => {
+                    const selected = lateReason === value;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setLateReason(value)}
+                        className="rounded-lg border p-3 text-left transition-colors"
+                        style={{
+                          borderColor: selected ? 'var(--primary)' : 'var(--border)',
+                          backgroundColor: selected ? 'color-mix(in srgb, var(--primary) 8%, transparent)' : 'transparent',
+                        }}
+                      >
+                        <span className="block text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{label}</span>
+                        <span className="block text-[11px]" style={{ color: 'var(--text-muted)' }}>{hint}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            <Button variant="danger" disabled={submitting || !canCheckOut} onClick={() => setCameraMode('checkout')} className="w-full">
+              <LogOut className="mr-2 h-4 w-4" /> Check Out for {fmtDay(openDay.date)}
+            </Button>
+          </>
+        )}
+        {!openDay && !punchedIn && (
           <Button variant="primary" disabled={submitting} onClick={() => setCameraMode('in')} className="w-full">
             <LogIn className="mr-2 h-4 w-4" /> Punch In
           </Button>
         )}
-        {punchedIn && !punchedOut && (
+        {!openDay && punchedIn && !punchedOut && (
           <Button variant="danger" disabled={submitting} onClick={() => setCameraMode('out')} className="w-full">
             <LogOut className="mr-2 h-4 w-4" /> Punch Out
           </Button>
         )}
-        {done && (
+        {!openDay && done && (
           <>
             <div className="flex items-center gap-1.5 text-sm font-medium" style={{ color: 'var(--color-success)' }}>
               <CheckCircle2 className="h-4 w-4" /> Punched out{status?.outSourceLabel ? ` on ${status.outSourceLabel}` : ''} at {fmtTime(status?.outTime ?? null)}

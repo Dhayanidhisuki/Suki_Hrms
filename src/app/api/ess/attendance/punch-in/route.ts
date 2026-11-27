@@ -23,6 +23,7 @@ import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
 import { checkStoredPunchPhoto } from '@/lib/faceMatch';
 import { FINGERPRINT_CHECK, validatePunchInput, verifyPunchProof, type PunchBody } from '@/lib/punchProof';
 import { refreshSummaryForDate, resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
+import { findOpenDay } from '@/lib/lateCheckout';
 
 export async function POST(request: NextRequest) {
   await ensureDbConnected();
@@ -59,6 +60,17 @@ export async function POST(request: NextRequest) {
   const now = new Date();
   const wall = istWallClock(now);
   const today = utcMidnight(wall);
+
+  // An earlier day is still open (checked in, never checked out): it must be closed first, so its
+  // check-out and today's check-in stay two separate punches (src/lib/lateCheckout.ts).
+  const open = await findOpenDay(employeeId, today);
+  if (open) {
+    const day = open.date.toISOString().slice(0, 10);
+    return NextResponse.json(
+      { error: `You didn't check out on ${day}. Check out for that day first, then punch in.`, openDayDate: day },
+      { status: 409 }
+    );
+  }
 
   // Already checked in on the biometric device or the app: that check-in stands. Punch out from here when leaving.
   const already = await loadEffectiveIn(employeeId, today);

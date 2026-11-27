@@ -44,6 +44,8 @@ interface OtRow {
   /** Wall-clock punch-out (UTC fields) and the day's shift end "HH:mm" — OT runs from shift end to punch-out. */
   outTime?: string | null;
   inTime?: string | null;
+  /** 'late-checkout:worked' when the employee checked out on the web the next day and said they worked late (src/lib/lateCheckout.ts). */
+  outSourceRef?: string | null;
   workingMinutes?: number;
   /** Weekly-off / holiday work by an employee who is not OT-eligible: no overtime to pay, settled as Comp-Off only. */
   compOffOnly?: boolean;
@@ -89,8 +91,14 @@ function wallClock12h(iso: string): string {
 
 /** Punch-out stored as a neutral wall-clock instant: read it with UTC fields. */
 function otEndLabel(r: OtRow): string {
-  return r.outTime ? wallClock12h(r.outTime) : '—';
+  if (!r.outTime) return '—';
+  // A check-out after midnight belongs to the OT day but falls on a later calendar date.
+  const days = Math.round((Date.parse(r.outTime.slice(0, 10)) - Date.parse(r.date.slice(0, 10))) / 86_400_000);
+  return days > 0 ? `${wallClock12h(r.outTime)} (+${days}d)` : wallClock12h(r.outTime);
 }
+
+/** Checked out on the web the next day, saying they worked late — no real punch-out behind this OT. */
+const isLateCheckout = (r: OtRow) => r.outSourceRef?.startsWith('late-checkout') ?? false;
 
 /** The server's error message, or the fallback when a failed response has no JSON body (e.g. an unhandled 500). */
 async function apiError(res: Response, fallback: string): Promise<string> {
@@ -369,7 +377,15 @@ function OtQueueSection({
     {
       key: 'otEnd',
       label: 'OT End',
-      render: (r) => <span className="tabular-nums" title="Punch-out">{otEndLabel(r)}</span>,
+      render: (r) =>
+        isLateCheckout(r) ? (
+          <div className="flex flex-col leading-tight">
+            <span className="tabular-nums" title="Web check-out the next day — no punch-out was recorded on the day">{otEndLabel(r)}</span>
+            <StatusBadge tone="warning">Late checkout</StatusBadge>
+          </div>
+        ) : (
+          <span className="tabular-nums" title="Punch-out">{otEndLabel(r)}</span>
+        ),
     },
     {
       key: 'otPayableMinutes',
