@@ -49,7 +49,7 @@ beforeEach(() => {
 
 describe('a role with a page list', () => {
   beforeEach(() => {
-    state.access = only({ '/recruitment/interviews': 'EDIT', '/masters/departments': 'VIEW', '/masters/interview-panel': 'EDIT' });
+    state.access = only({ '/recruitment/interviews': 'EDIT', '/masters/departments': 'VIEW', '/recruitment/setup': 'EDIT' });
   });
 
   it('opens the ticked pages', async () => {

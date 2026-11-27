@@ -10,12 +10,12 @@ import { mayWrite, pagesWriting } from './writes';
 const list = (open: PageAccess): PageAccess => ({ ...Object.fromEntries([...MANAGED_PATHS].map((p) => [p, 'NONE' as const])), ...open });
 
 describe('levelFor', () => {
-  const access = list({ '/recruitment/interviews': 'EDIT', '/masters/interview-panel': 'VIEW', '/employees': 'VIEW' });
+  const access = list({ '/recruitment/interviews': 'EDIT', '/recruitment/setup': 'VIEW', '/employees': 'VIEW' });
 
   it('uses the page itself, or the page a sub-path belongs to', () => {
     expect(levelFor('/recruitment/interviews', access)).toBe('EDIT');
     expect(levelFor('/recruitment/interviews/12', access)).toBe('EDIT');
-    expect(levelFor('/masters/interview-panel?x=1', access)).toBe('VIEW');
+    expect(levelFor('/recruitment/setup?tab=interview', access)).toBe('VIEW');
     expect(levelFor('/employees/123', access)).toBe('VIEW');
   });
   it('closes every other page, including ones missing from the list', () => {
@@ -47,9 +47,9 @@ describe('levelFor', () => {
 describe('mayWrite', () => {
   it('follows Edit on the pages that make the write', () => {
     const api = '/api/masters/interview-panels/5';
-    expect(pagesWriting(api)).toEqual(['/masters/interview-panel']);
-    expect(mayWrite(api, list({ '/masters/interview-panel': 'VIEW' }))).toBe(false);
-    expect(mayWrite(api, list({ '/masters/interview-panel': 'EDIT' }))).toBe(true);
+    expect(pagesWriting(api)).toEqual(['/recruitment/setup']);
+    expect(mayWrite(api, list({ '/recruitment/setup': 'VIEW' }))).toBe(false);
+    expect(mayWrite(api, list({ '/recruitment/setup': 'EDIT' }))).toBe(true);
   });
   it('a recruitment-only role cannot add employees or change other masters', () => {
     const rec = list({ '/recruitment/applicants': 'EDIT', '/recruitment/interviews': 'EDIT', '/recruitment/offer-joining': 'EDIT' });
@@ -75,12 +75,12 @@ describe('sidebar', () => {
     expect(applyPageAccess(navigation, null)).toBe(navigation);
   });
   it('shows only the open pages, and keeps the person’s own modules', () => {
-    const mods = navigationFor({ ...viewer, pageAccess: list({ '/recruitment/interviews': 'VIEW', '/masters/interview-panel': 'EDIT' }) });
+    const mods = navigationFor({ ...viewer, pageAccess: list({ '/recruitment/interviews': 'VIEW', '/masters/departments': 'EDIT' }) });
     expect(mods.map((m) => m.label)).toEqual(expect.arrayContaining(['Masters', 'Recruitment', 'Services', 'Profile']));
     expect(mods.map((m) => m.label)).not.toContain('Payroll');
     const masters = mods.find((m) => m.key === 'masters')!;
-    expect(masters.groups.flatMap((g) => g.items).map((i) => i.href)).toEqual(['/masters/interview-panel']);
-    expect(masters.href).toBe('/masters/interview-panel');
+    expect(masters.groups.flatMap((g) => g.items).map((i) => i.href)).toEqual(['/masters/departments']);
+    expect(masters.href).toBe('/masters/departments');
   });
 });
 
