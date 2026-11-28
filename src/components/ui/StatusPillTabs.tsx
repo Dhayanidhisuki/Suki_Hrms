@@ -34,6 +34,7 @@ export function StatusPillTabs<T extends string = string>({
   return (
     <div
       role="tablist"
+      data-tour-auto="status-tabs"
       className={`flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-0.5 scrollbar-thin ${className}`}
     >
       {items.map((item) => {

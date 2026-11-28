@@ -22,6 +22,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { createPortal } from 'react-dom';
 import { GraduationCap, RotateCcw, X } from 'lucide-react';
 import AssistantRobot from '@/components/assistant/AssistantRobot';
+import { useRegisterPageTour } from './PageTourContext';
 import { useToast } from '@/components/ui';
 import '@/components/assistant/pluto.css';
 import './pageTour.css';
@@ -31,6 +32,8 @@ export interface TourStep {
   target?: string;
   /** A CSS selector instead of `target`, e.g. `[data-field="code"]` for a FormModal field. */
   selector?: string;
+  /** Finds the element in code, for one a selector can't pick (e.g. a button by its text). Tried first. */
+  find?: () => HTMLElement | null;
   title: string;
   body: ReactNode;
   /** Shown before the title. */
@@ -41,6 +44,8 @@ interface PageTourProps {
   /** One per page, e.g. "masters.salary-components". */
   tourId: string;
   steps: TourStep[];
+  /** Builds the steps when the tour starts, from what is on the page then (used by the automatic tour). Overrides `steps`. */
+  getSteps?: () => TourStep[];
   /** Hold the first automatic start until the page has its data (so the rows to point at exist). */
   ready?: boolean;
   /**
@@ -48,12 +53,19 @@ interface PageTourProps {
    * follows its page's switch, so one switch stops both. Defaults to tourId.
    */
   onOffId?: string;
-  /** 'switch' (default): the On/Off switch + Replay. 'replay-link': just a small Replay link (for a tour whose switch is elsewhere). */
-  variant?: 'switch' | 'replay-link';
+  /**
+   * 'switch' (default): the On/Off switch + Replay. 'compact': the same, sized
+   * for the top bar. 'replay-link': just a small Replay link (for a tour whose switch is elsewhere).
+   */
+  variant?: 'switch' | 'compact' | 'replay-link';
+  /** The top bar's automatic tour sets this false; a page's own tour registers so the automatic one steps aside. */
+  register?: boolean;
 }
 
 const selectorOf = (s: TourStep) => s.selector ?? (s.target ? `[data-tour="${s.target}"]` : null);
+const pointsAtSomething = (s: TourStep) => !!(s.find || selectorOf(s));
 const findStep = (s: TourStep) => {
+  if (s.find) return s.find();
   const sel = selectorOf(s);
   return sel ? document.querySelector<HTMLElement>(sel) : null;
 };
@@ -64,6 +76,13 @@ interface TourPrefs {
   enabled: boolean;
   done: boolean;
 }
+
+/**
+ * Whether a tutorial is On for a page nobody has switched yet. Off for now
+ * (Suresh, 2026-11-28): no tutorial plays by itself on any page; anyone can
+ * still turn one on with the Tutorial switch. Set back to true to restore.
+ */
+const DEFAULT_ON = false;
 
 const PREFS_EVENT = 'hrms-page-tour-prefs';
 const SERVER = '__server__';
@@ -87,12 +106,12 @@ function readRaw(tourId: string): string | null {
 }
 
 function parsePrefs(raw: string | null): TourPrefs {
-  if (!raw) return { enabled: true, done: false };
+  if (!raw) return { enabled: DEFAULT_ON, done: false };
   try {
     const p = JSON.parse(raw) as Partial<TourPrefs>;
-    return { enabled: p.enabled !== false, done: p.done === true };
+    return { enabled: p.enabled ?? DEFAULT_ON, done: p.done === true };
   } catch {
-    return { enabled: true, done: false };
+    return { enabled: DEFAULT_ON, done: false };
   }
 }
 
@@ -185,8 +204,17 @@ const CONFETTI = ['🎉', '⭐', '✨', '🥳', '💜', '🎊', '👏', '🌟'];
 
 // ── Component ────────────────────────────────────────────────────────────────
 
-export default function PageTour({ tourId, steps, ready = true, onOffId = tourId, variant = 'switch' }: PageTourProps) {
+export default function PageTour({
+  tourId,
+  steps,
+  ready = true,
+  onOffId = tourId,
+  variant = 'switch',
+  register = true,
+  getSteps,
+}: PageTourProps) {
   const toast = useToast();
+  useRegisterPageTour(register);
   // Own record: whether this tour was finished. onOffId's record: whether it is on.
   const raw = useSyncExternalStore(subscribe, () => readRaw(tourId), () => SERVER);
   const rawOnOff = useSyncExternalStore(subscribe, () => readRaw(onOffId), () => SERVER);
@@ -210,12 +238,12 @@ export default function PageTour({ tourId, steps, ready = true, onOffId = tourId
 
   const start = useCallback(() => {
     // Only the steps whose element is on the page right now.
-    const present = steps.filter((s) => !selectorOf(s) || findStep(s));
+    const present = (getSteps ? getSteps() : steps).filter((s) => !pointsAtSomething(s) || findStep(s));
     if (present.length === 0) return;
     setActive(present);
     setRect(null);
     setStep(0);
-  }, [steps]);
+  }, [steps, getSteps]);
 
   const finish = useCallback(() => {
     // Only this tour's "finished" mark; on / off belongs to onOffId.
@@ -340,7 +368,7 @@ export default function PageTour({ tourId, steps, ready = true, onOffId = tourId
           </button>
         )
       ) : (
-      <div className="page-tour-switch" data-tour="tour-switch">
+      <div className={`page-tour-switch${variant === 'compact' ? ' is-compact' : ''}`} data-tour="tour-switch">
         <button
           type="button"
           role="switch"
@@ -359,7 +387,7 @@ export default function PageTour({ tourId, steps, ready = true, onOffId = tourId
         {prefs.enabled && !running && (
           <button type="button" onClick={start} className="page-tour-switch__replay" title="Play this page’s tutorial again">
             <RotateCcw size={13} aria-hidden="true" />
-            Replay
+            <span className="page-tour-switch__replay-text">Replay</span>
           </button>
         )}
       </div>

@@ -79,7 +79,7 @@ export function SelectionFilter<T extends string = string>({
   }, [open]);
 
   return (
-    <div ref={rootRef} className={`relative inline-flex shrink-0 ${open ? "z-50" : "z-10"} ${className}`}>
+    <div ref={rootRef} data-tour-auto="filters" className={`relative inline-flex shrink-0 ${open ? "z-50" : "z-10"} ${className}`}>
       <button
         type="button"
         id={rootId}

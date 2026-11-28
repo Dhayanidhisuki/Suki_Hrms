@@ -43,7 +43,7 @@ export function TablePager({
   const nums = pageWindow(page, totalPages);
 
   return (
-    <div className="mt-4 pt-3 border-t border-[var(--border-main)] flex flex-col items-center justify-center gap-3">
+    <div data-tour-auto="pager" className="mt-4 pt-3 border-t border-[var(--border-main)] flex flex-col items-center justify-center gap-3">
       <span className="text-xs text-[var(--text-muted)]">
         Showing{" "}
         <span className="font-semibold text-[var(--text-primary)]">

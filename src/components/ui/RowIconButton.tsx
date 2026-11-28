@@ -36,6 +36,7 @@ export default function RowIconButton({
   return (
     <button
       type="button"
+      data-tour-auto="row-action"
       onClick={onClick}
       disabled={disabled}
       title={text}

@@ -17,6 +17,7 @@ import PageBackButton from "./PageBackButton";
 import SideScrollAssist from "./SideScrollAssist";
 import SessionGuard from "./SessionGuard";
 import LocationTracker from "@/components/tracking/LocationTracker";
+import { PageTourProvider } from "@/components/tour/PageTourContext";
 
 const COLLAPSE_KEY = "suki_sidebar_collapsed";
 
@@ -67,6 +68,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <SessionGuard>
+    <PageTourProvider>
     <div className="flex min-h-screen bg-[var(--bg-app)]">
       <Sidebar
         open={sidebarOpen}
@@ -151,6 +153,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       {/* On-duty location sharing for employees with Field Tracking on. */}
       <LocationTracker />
     </div>
+    </PageTourProvider>
     </SessionGuard>
   );
 }

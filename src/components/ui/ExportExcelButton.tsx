@@ -53,7 +53,7 @@ export default function ExportExcelButton({ source, title, subtitle, fileName, f
     }
   };
   return (
-    <Button variant={variant} size={size} onClick={run} loading={busy} disabled={disabled} leftIcon={<Icon name="export" size={14} />}>
+    <Button data-tour-auto="export" variant={variant} size={size} onClick={run} loading={busy} disabled={disabled} leftIcon={<Icon name="export" size={14} />}>
       {label}
     </Button>
   );

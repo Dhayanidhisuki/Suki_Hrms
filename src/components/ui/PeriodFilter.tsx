@@ -67,7 +67,7 @@ export default function PeriodFilter({
   const { from, to } = periodRange(value);
 
   return (
-    <div className={`flex flex-wrap items-center gap-2 ${className}`} data-period-filter={value.mode}>
+    <div className={`flex flex-wrap items-center gap-2 ${className}`} data-period-filter={value.mode} data-tour-auto="filters">
       <div
         role="radiogroup"
         aria-label="Report period"
