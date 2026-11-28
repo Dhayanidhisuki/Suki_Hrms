@@ -86,18 +86,21 @@ describe('canActOnStage', () => {
   });
 });
 
-describe('a route with the built-in Manager → HR stages (OT claim)', () => {
+describe('an OT claim on a Reporting Manager → HR flow', () => {
   const params = { params: Promise.resolve({ id: '5' }) };
-  const pending = { id: 5, employeeId: SUBJECT, status: 'pending_manager', date: new Date('2026-11-20'), requestedMinutes: 60, reason: 'x' };
+  const pending = { id: 5, employeeId: SUBJECT, status: 'pending_manager', approvalStage: 1, date: new Date('2026-11-20'), requestedMinutes: 60, reason: 'x' };
   beforeEach(() => {
     db.answer['oTRequest.findUnique'] = () => pending;
+    db.answer['oTRequest.findUniqueOrThrow'] = () => pending;
+    db.answer['oTRequest.findMany'] = () => [pending];
+    db.answer['approvalChainConfig.findMany'] = () => [stage('REPORTING_MANAGER'), stage('HR', { stageOrder: 2 })];
     db.answer['oTRequest.findFirst'] = (args: { where: { employee?: { companyId?: number } } }) => (args.where.employee?.companyId === COMPANY ? pending : null);
   });
 
   it('admin approves on the manager’s behalf: goes to HR, recorded under the admin', async () => {
     const res = await approveOtClaim(request('company-admin'), params);
     expect(res.status).toBe(200);
-    expect(updates()).toEqual([expect.objectContaining({ model: 'oTRequest', args: expect.objectContaining({ data: expect.objectContaining({ status: 'pending_hr', managerActionByUserId: ADMIN_USER }) }) })]);
+    expect(updates()).toEqual([expect.objectContaining({ model: 'oTRequest', args: expect.objectContaining({ data: expect.objectContaining({ status: 'pending_hr', approvalStage: 2, managerActionByUserId: ADMIN_USER }) }) })]);
   });
 
   it('admin rejects on the manager’s behalf', async () => {
@@ -176,7 +179,13 @@ describe('every route that lets an admin act as the manager', () => {
     for (const f of fs.readdirSync(d)) {
       const p = path.join(d, f);
       if (fs.statSync(p).isDirectory()) walk(p);
-      else if (f === 'route.ts' && fs.readFileSync(p, 'utf8').includes('isAdminRequest(request)')) routes.push(p);
+      // OT routes reach the admin rule through the approval chain engine (canActOnStage).
+      else if (f === 'route.ts') {
+        const code = fs.readFileSync(p, 'utf8');
+        // The list routes also align the queues but decide nothing: only approve / reject count.
+        const otDecision = (d.endsWith('approve') || d.endsWith('reject')) && (code.includes('await alignWaitingOt(scope.companyId') || code.includes('await alignWaitingOtClaims(scope.companyId'));
+        if (code.includes('isAdminRequest(request)') || otDecision) routes.push(p);
+      }
     }
   })(API);
 

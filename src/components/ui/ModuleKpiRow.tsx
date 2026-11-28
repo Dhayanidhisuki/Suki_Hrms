@@ -57,6 +57,7 @@ export function ModuleKpiRow({
     const lgCols = columns === 4 ? "lg:grid-cols-4" : columns === 5 ? "lg:grid-cols-5" : "";
     return (
       <div
+        data-tour-auto="kpis"
         className={`grid grid-cols-2 ${lgCols} gap-3 mb-6 ${className}`}
       >
         {items.map((item) => (
@@ -97,7 +98,7 @@ export function ModuleKpiRow({
       : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4";
 
   return (
-    <div className={`grid ${gridCols} mb-6 items-stretch ${className}`}>
+    <div data-tour-auto="kpis" className={`grid ${gridCols} mb-6 items-stretch ${className}`}>
       {items.map((item) => {
         const Icon = item.icon;
         const tone = toneFromBadge(item.badge?.type);

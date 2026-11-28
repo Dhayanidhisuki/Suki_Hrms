@@ -28,6 +28,7 @@ export default function ResetFiltersButton({
   return (
     <button
       type="button"
+      data-tour-auto="reset-filters"
       {...(global ? { 'data-filter-reset-global': '' } : { 'data-filter-reset': '' })}
       onClick={onClick}
       title={title}

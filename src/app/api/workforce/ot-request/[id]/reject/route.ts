@@ -1,17 +1,16 @@
 /**
  * POST /api/workforce/ot-request/[id]/reject  { rejectionReason }
  *
- * Same two-stage dispatch as approve/route.ts: which authorization check
- * applies depends on the record's current status. Rejecting at either stage
- * ends the request (status=rejected) — no DailyAttendance write ever
- * happens on a rejected request.
+ * Whoever holds the request's step in Masters > Approval Chain may reject it
+ * (src/lib/otFlow.ts); with no flow set it waits. Rejecting at any step ends
+ * the request (status=rejected) — no DailyAttendance write ever happens on a
+ * rejected request.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { checkSpecificPermission } from '@/lib/rbac-employee';
-import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManager';
-import { isAdminRequest } from '@/lib/adminApproval';
+import { decideChainReject } from '@/lib/approvalChainEngine';
+import { alignWaitingOtClaims, NO_OT_FLOW_MESSAGE } from '@/lib/otFlow';
 import { otRequestRejectSchema } from '@/lib/validations/workforce';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { getCompanyId } from '@/lib/companyScope';
@@ -42,59 +41,35 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const selfErr = await refuseSelfApproval(request, record.employeeId);
   if (selfErr) return selfErr;
 
-  if (record.status === 'pending_manager') {
-    const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!isAdminRequest(request) && (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId)))) {
-      return NextResponse.json({ error: "Forbidden — only this employee's Reporting Manager can reject this stage" }, { status: 403 });
-    }
-    const updated = await prisma.oTRequest.update({
-      where: { id: requestId },
-      data: {
-        status: 'rejected',
-        managerActionByUserId: userId,
-        managerActionAt: new Date(),
-        managerRejectionReason: parsed.data.rejectionReason,
-      },
-    });
-
-    await notifyEssRequest({
-      kind: 'OT',
-      action: 'REJECTED',
-      employeeId: record.employeeId,
-      requestId,
-      period: formatPeriod(record.date),
-      reason: parsed.data.rejectionReason,
-      linkPath: `/ess/ot-request?open=${requestId}`,
-    });
-
-    return NextResponse.json(updated);
+  const notPending = () => NextResponse.json({ error: `Request is already ${record.status} — nothing to reject` }, { status: 409 });
+  if (!record.status.startsWith('pending')) return notPending();
+  if ((await alignWaitingOtClaims(scope.companyId, [record.id])).length === 0) {
+    return NextResponse.json({ error: NO_OT_FLOW_MESSAGE }, { status: 409 });
   }
+  const queued = await prisma.oTRequest.findUniqueOrThrow({ where: { id: record.id }, select: { approvalStage: true, status: true } });
+  const step = await decideChainReject(scope.companyId, 'OT', { currentStage: queued.approvalStage, status: queued.status }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.ot.approve', managerLevel: 'l1' as const });
+  if (step.kind === 'legacy') return notPending();
+  if (step.kind === 'forbidden') return NextResponse.json({ error: step.message }, { status: 403 });
 
-  if (record.status === 'pending_hr') {
-    const permErr = await checkSpecificPermission(request, 'workforce.ot.approve');
-    if (permErr) return permErr;
-    const updated = await prisma.oTRequest.update({
-      where: { id: requestId },
-      data: {
-        status: 'rejected',
-        hrActionByUserId: userId,
-        hrActionAt: new Date(),
-        hrRejectionReason: parsed.data.rejectionReason,
-      },
-    });
+  const updated = await prisma.oTRequest.update({
+    where: { id: requestId },
+    data: {
+      status: 'rejected',
+      ...(step.managerStage
+        ? { managerActionByUserId: userId, managerActionAt: new Date(), managerRejectionReason: parsed.data.rejectionReason }
+        : { hrActionByUserId: userId, hrActionAt: new Date(), hrRejectionReason: parsed.data.rejectionReason }),
+    },
+  });
 
-    await notifyEssRequest({
-      kind: 'OT',
-      action: 'REJECTED',
-      employeeId: record.employeeId,
-      requestId,
-      period: formatPeriod(record.date),
-      reason: parsed.data.rejectionReason,
-      linkPath: `/ess/ot-request?open=${requestId}`,
-    });
+  await notifyEssRequest({
+    kind: 'OT',
+    action: 'REJECTED',
+    employeeId: record.employeeId,
+    requestId,
+    period: formatPeriod(record.date),
+    reason: parsed.data.rejectionReason,
+    linkPath: `/ess/ot-request?open=${requestId}`,
+  });
 
-    return NextResponse.json(updated);
-  }
-
-  return NextResponse.json({ error: `Request is already ${record.status} — nothing to reject` }, { status: 409 });
+  return NextResponse.json(updated);
 }

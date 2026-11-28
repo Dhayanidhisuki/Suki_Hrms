@@ -16,6 +16,7 @@ import NotificationDropdown from "./NotificationDropdown";
 import ChatButton from "./ChatButton";
 import TopbarCalendar from "./TopbarCalendar";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
+import AutoPageTour from "@/components/tour/AutoPageTour";
 import { fetchCurrentUser, clearCurrentUser, type CurrentUser as FullCurrentUser } from "@/lib/currentUser";
 import { signOut as signOutEverywhere } from "@/lib/sessionClient";
 import VoiceSearchButton from "@/components/assistant/VoiceSearchButton";
@@ -209,6 +210,8 @@ export default function Topbar({ onMenuClick, chatOpen, chatUnread, onChatToggle
       </div>
 
       <div className="flex shrink-0 items-center gap-2.5">
+        {/* Pluto's tutorial for the open page (none on dashboards or pages with their own). */}
+        <AutoPageTour />
         <ThemeSwitcher />
 
         {/* The docked chat panel takes ~440px of the row, so the clock and the

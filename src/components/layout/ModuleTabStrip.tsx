@@ -56,7 +56,7 @@ export default function ModuleTabStrip({ moduleKey }: { moduleKey: string }) {
   return (
     // No heading line of its own: each page already shows one ("Employees ·
     // Profile"), and a second one above the tabs read as a doubled header.
-    <nav aria-label={`${hit.leaf.label} pages`} className="mb-4">
+    <nav data-tour-auto="module-tabs" aria-label={`${hit.leaf.label} pages`} className="mb-4">
       <div className="flex flex-wrap items-center gap-1 border-b" style={{ borderColor: 'var(--border-main)' }}>
         {tabs.map((tab) => {
           const active = isOn(pathname, tab);

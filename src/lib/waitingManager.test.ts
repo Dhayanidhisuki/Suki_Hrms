@@ -147,11 +147,18 @@ describe('listWaitingForManager', () => {
   });
 
   it('OT: attendance days and employee claims keep separate row keys; days that pay nothing are left out', async () => {
-    const d = { id: 5, date: new Date('2026-11-20'), employeeId: 123, employee: uma, shiftMaster: null, isWeeklyOffWorked: false, isHolidayWorked: false };
+    const d = { id: 5, date: new Date('2026-11-20'), employeeId: 123, employee: uma, shiftMaster: null, isWeeklyOffWorked: false, isHolidayWorked: false, otApprovalStatus: 'pending_manager', otApprovalStage: 1 };
     db.rows.dailyAttendance = [{ ...d, otMinutesCalculated: 90 }, { ...d, id: 6, otMinutesCalculated: 0 }, { ...d, id: 7, otMinutesCalculated: 0, isWeeklyOffWorked: true }];
-    db.rows.oTRequest = [{ id: 5, date: new Date('2026-11-21'), requestedMinutes: 60, reason: 'x', appliedAt: new Date('2026-11-21'), employee: uma }];
+    db.rows.oTRequest = [{ id: 5, date: new Date('2026-11-21'), requestedMinutes: 60, reason: 'x', appliedAt: new Date('2026-11-21'), employee: uma, employeeId: 123, status: 'pending_manager', approvalStage: 1 }];
+    db.rows.approvalChainConfig = [stage(1, 'REPORTING_MANAGER')];
     const rows = await listWaitingForManager(COMPANY, 'OT', admin);
     expect(rows.map((r) => [r.key, r.detail])).toEqual([['5', 'OT Pay 1h 30m'], ['7', 'Comp-Off day'], ['request-5', 'OT claim 1h 00m']]);
+  });
+
+  it('OT: with no approval flow set nothing waits for a manager', async () => {
+    db.rows.dailyAttendance = [{ id: 5, date: new Date('2026-11-20'), employeeId: 123, employee: uma, shiftMaster: null, isWeeklyOffWorked: false, isHolidayWorked: false, otMinutesCalculated: 90 }];
+    db.rows.oTRequest = [{ id: 5, date: new Date('2026-11-21'), requestedMinutes: 60, reason: 'x', appliedAt: new Date('2026-11-21'), employee: uma }];
+    expect(await listWaitingForManager(COMPANY, 'OT', admin)).toEqual([]);
   });
 
   describe('Transfer / Promotion / Designation Change', () => {

@@ -117,6 +117,10 @@ export async function findOpenDay(employeeId: number, today: Date): Promise<Open
     prisma.jobInfo.findFirst({ where: { employeeId, effectiveTo: null }, select: { overtimeAllowed: true } }),
   ]);
 
+  // Shift ended before they came in (wrong roster, swapped shift): closing at shift end would put
+  // the out before the in. Leave the day as Missing Punch for the Mis-punch request.
+  if (shiftEnd.getTime() <= firstIn.inTime.getTime()) return null;
+
   return { date, inTime: firstIn.inTime, inSource: firstIn.source, shiftEnd, otEligible: jobInfo?.overtimeAllowed ?? false };
 }
 

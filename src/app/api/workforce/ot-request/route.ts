@@ -1,23 +1,20 @@
 /**
  * GET  /api/workforce/ot-request?scope=mine|manager|hr|actioned
  *      — mine: the logged-in employee's own requests, any status.
- *      — manager: requests awaiting the logged-in employee's own approval
- *        as Reporting Manager (status=pending_manager, employee.reportingManagerId
- *        = caller). Hierarchy-gated, not RBAC-permission-gated — see
- *        src/lib/reportingManager.ts.
- *      — hr: requests awaiting final HR approval (status=pending_hr),
- *        gated by the workforce.ot.view permission — same grant the
- *        biometric-flagged OT queue already uses, since both end up
- *        crediting the same DailyAttendance OT fields.
+ *      — manager / hr: the requests waiting at a step of Masters > Approval Chain
+ *        (src/lib/otFlow.ts) — manager: the caller's own reports at a Reporting
+ *        Manager step, plus steps given to their role or login; hr: HR steps,
+ *        gated by workforce.ot.view. With no flow set both answer
+ *        { data: [], noFlow: true }. finalStage: approving ends the flow.
  *      — actioned: what this caller has personally decided, at either stage.
  * POST /api/workforce/ot-request
  *      — the logged-in employee asks to be credited overtime for one of
  *        their own days. Self-service: employeeId is resolved from the
- *        session, never taken from the request body. Starts at
- *        status=pending_manager. Distinct from the biometric-flagged OT
+ *        session, never taken from the request body. Starts at Approver 1 of
+ *        the OT flow; waits if none is set. Distinct from the biometric-flagged OT
  *        queue (/api/workforce/attendance/ot) — this is for OT the
  *        employee is claiming themselves, not what punches already show.
- *        DailyAttendance is untouched until HR gives final approval.
+ *        DailyAttendance is untouched until the last approver approves.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -29,6 +26,13 @@ import { otRequestSchema } from '@/lib/validations/workforce';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
+import { chainQueueStages, type ChainStage } from '@/lib/approvalChainEngine';
+import { alignWaitingOtClaims, isFinalStage } from '@/lib/otFlow';
+
+/** Marks the requests whose approval ends the flow. */
+function withFinalStage<T extends { approvalStage: number | null; employee: { reportingManagerId: number | null } }>(rows: T[], chain: ChainStage[]) {
+  return rows.map((r) => ({ ...r, finalStage: isFinalStage(chain, r.approvalStage, r.employee.reportingManagerId != null) }));
+}
 
 export async function GET(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -59,28 +63,41 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ data, overtimeAllowed: jobInfo?.overtimeAllowed ?? false });
   }
 
-  if (scopeParam === 'manager') {
-    const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!ownEmployeeId) {
-      return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
-    }
-    const data = await prisma.oTRequest.findMany({
-      where: { status: 'pending_manager', employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId } },
-      include,
-      orderBy: { appliedAt: 'asc' },
-    });
-    return NextResponse.json({ data });
-  }
+  if (scopeParam === 'manager' || scopeParam === 'hr') {
+    const roleId = Number(request.headers.get('x-role-id')) || null;
+    // Waiting requests are placed on the current flow before the queue is read.
+    const chain = await alignWaitingOtClaims(scope.companyId);
+    const { assigned, other } = await chainQueueStages(scope.companyId, 'OT', { userId, roleId });
 
-  if (scopeParam === 'hr') {
+    if (scopeParam === 'manager') {
+      const ownEmployeeId = await resolveOwnEmployeeId(userId);
+      if (!ownEmployeeId && assigned.length === 0) {
+        return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
+      }
+      if (chain.length === 0) return NextResponse.json({ data: [], noFlow: true });
+      const mine: Record<string, unknown>[] = [];
+      if (ownEmployeeId) mine.push({ status: 'pending_manager', employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId } });
+      if (assigned.length) mine.push({ status: { in: ['pending_manager', 'pending_hr'] }, approvalStage: { in: assigned }, employee: { companyId: scope.companyId } });
+      const data = await prisma.oTRequest.findMany({ where: { OR: mine }, include, orderBy: { appliedAt: 'asc' } });
+      return NextResponse.json({ data: withFinalStage(data, chain) });
+    }
+
     const permErr = await checkSpecificPermission(request, 'workforce.ot.view');
     if (permErr) return permErr;
+    if (chain.length === 0) {
+      const waiting = await prisma.oTRequest.count({
+        where: { status: { in: ['pending_manager', 'pending_hr'] }, employee: { companyId: scope.companyId } },
+      });
+      return NextResponse.json({ data: [], noFlow: true, waiting });
+    }
+    // Steps the chain gives to a role / named person are theirs, not the HR queue's.
+    const notHr = [...assigned, ...other];
     const data = await prisma.oTRequest.findMany({
-      where: { status: 'pending_hr', employee: { companyId: scope.companyId } },
+      where: { status: 'pending_hr', employee: { companyId: scope.companyId }, ...(notHr.length ? { approvalStage: { notIn: notHr } } : {}) },
       include,
       orderBy: { appliedAt: 'asc' },
     });
-    return NextResponse.json({ data });
+    return NextResponse.json({ data: withFinalStage(data, chain) });
   }
 
   if (scopeParam === 'actioned') {
@@ -147,6 +164,9 @@ export async function POST(request: NextRequest) {
       reason: parsed.data.reason,
     },
   });
+
+  // Place it on the OT flow straight away; with none set it waits as it is.
+  await alignWaitingOtClaims(Number(request.headers.get('x-company-id')) || 0, [record.id]);
 
   await notifyEssRequest({
     kind: 'OT',

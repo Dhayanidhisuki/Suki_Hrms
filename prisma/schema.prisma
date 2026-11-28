@@ -3403,6 +3403,8 @@ model OTRequest {
 
   // pending_manager | pending_hr | approved | rejected
   status String @default("pending_manager") @db.NVarChar(20)
+  // Masters > Approval Chain step the request is at (null = not placed on a flow yet).
+  approvalStage Int?
 
   managerActionByUserId  Int?
   managerActionAt        DateTime?

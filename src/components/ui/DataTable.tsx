@@ -564,7 +564,7 @@ export default function DataTable<T extends object>({
   }
 
   const table = (
-    <table ref={setTableEl} className="min-w-full text-sm">
+    <table data-tour-auto="table" ref={setTableEl} className="min-w-full text-sm">
       <thead>
         <tr style={{ backgroundColor: headBg, ...(rich ? { boxShadow: 'inset 0 -2px 0 color-mix(in srgb, var(--primary) 35%, transparent)' } : undefined) }}>
           {selectable && (
@@ -854,6 +854,7 @@ export default function DataTable<T extends object>({
             {(onSearchChange || clientPaging) && (
               <input
                 type="text"
+                data-tour-auto="search"
                 value={effectiveSearchValue ?? ''}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
@@ -875,7 +876,7 @@ export default function DataTable<T extends object>({
         </div>
 
         {effectivePagination && (effectivePagination.totalPages > 1 || (sizePicker && effectivePagination.total > 0)) && (
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+          <div data-tour-auto="pager" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
               {showingText(effectivePagination)}
             </span>
@@ -923,6 +924,7 @@ export default function DataTable<T extends object>({
               <SearchIcon />
               <input
                 type="text"
+                data-tour-auto="search"
                 value={effectiveSearchValue ?? ''}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}

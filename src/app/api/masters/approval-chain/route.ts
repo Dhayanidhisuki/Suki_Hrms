@@ -9,6 +9,8 @@
  *   — replace a flow's whole approver list (Approver 1..N, any count).
  *   Body: { module, approvers: [{ approverType, approverRoleId?, approverUserId? }] }
  *   An empty list clears the flow: it goes back to its built-in behaviour.
+ *   Overtime has none: its requests wait until approvers are set, and changing
+ *   its approvers sends waiting days back to Approver 1.
  * DELETE /api/masters/approval-chain
  *   — delete a stage. Body: { id }
  */
@@ -19,6 +21,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { APPROVAL_FLOW_CODES } from '@/lib/approvalFlows';
+import { restartWaitingOt } from '@/lib/otFlow';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'masters.definition.view');
@@ -143,6 +146,13 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'A selected role or employee does not belong to this company' }, { status: 400 });
   }
 
+  // What the flow was, to tell a real change from a re-save.
+  const shape = (list: { approverType: string; approverRoleId?: number | null; approverUserId?: number | null }[]) =>
+    JSON.stringify(list.map((a) => [a.approverType, a.approverRoleId ?? null, a.approverType === 'SPECIFIC_USER' ? a.approverUserId ?? null : null]));
+  const previous = module === 'OT'
+    ? await prisma.approvalChainConfig.findMany({ where: { companyId: scope.companyId, module }, orderBy: { stageOrder: 'asc' } })
+    : [];
+
   await prisma.$transaction([
     prisma.approvalChainConfig.deleteMany({ where: { companyId: scope.companyId, module } }),
     ...approvers.map((a, i) =>
@@ -159,6 +169,8 @@ export async function PUT(request: NextRequest) {
       })
     ),
   ]);
+
+  if (module === 'OT' && shape(previous) !== shape(approvers)) await restartWaitingOt(scope.companyId);
 
   const data = await prisma.approvalChainConfig.findMany({
     where: { companyId: scope.companyId, module },

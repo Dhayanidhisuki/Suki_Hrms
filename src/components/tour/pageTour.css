@@ -57,6 +57,18 @@
 .page-tour-switch__replay:hover { background: var(--primary-light); }
 .page-tour-switch__replay--link { padding-left: 0; padding-right: 0.55rem; }
 
+/* Top bar (AutoPageTour): matches the bar's pill buttons; words drop away on small screens. */
+.page-tour-switch.is-compact { gap: 0.25rem; }
+.page-tour-switch.is-compact .page-tour-switch__toggle {
+  background: var(--bg-subtle);
+  padding: 0.35rem 0.6rem;
+}
+@media (max-width: 1023px) {
+  .page-tour-switch.is-compact .page-tour-switch__toggle > span:not(.page-tour-switch__track),
+  .page-tour-switch.is-compact .page-tour-switch__replay-text { display: none; }
+  .page-tour-switch.is-compact .page-tour-switch__replay { padding: 0.375rem; }
+}
+
 /* ── Overlay ─────────────────────────────────────────────────────────────── */
 .page-tour {
   position: fixed;
