@@ -11,6 +11,23 @@ import { Clock } from 'lucide-react';
 import SingleConfigPage from '@/components/SingleConfigPage';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import type { FieldDef } from '@/components/ui';
+import { PlainWords } from '@/components/masters-ui/SideCards';
+
+/** The allowance on screen (saved or not) as short sentences — display only. */
+function permissionWords(v: Record<string, string | number | boolean | null>): string[] {
+  const raw = v.freeHoursPerMonth;
+  const hrs = raw === '' || raw == null ? null : Number(raw);
+  return [
+    hrs === null || !Number.isFinite(hrs)
+      ? 'Free permission hours not set yet.'
+      : hrs === 0
+        ? 'No free permission — all of it counts as LOM minutes.'
+        : `${hrs.toLocaleString('en-IN')} hour${hrs === 1 ? '' : 's'} of permission a month are free.`,
+    'Anything more is counted as LOM minutes.',
+    'Late minutes are taken from the allowance before any LOM cut.',
+    'Permission an employee did not need goes back to the allowance.',
+  ];
+}
 
 export default function PermissionPolicyMasterPage() {
   return (
@@ -21,6 +38,8 @@ export default function PermissionPolicyMasterPage() {
         icon={<Clock />}
         description="Short time off during the working day without using leave. Late minutes are taken from the permission allowance before any LOM cut; unused permission an employee did not need goes back to the allowance."
         apiPath="/api/masters/permission-policy"
+        stacked
+        side={(v) => <PlainWords items={permissionWords(v)} />}
         sections={[
           {
             title: 'Allowance',

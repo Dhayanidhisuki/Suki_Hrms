@@ -11,11 +11,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, type SyntheticEvent } from 'react';
 import { DataTable, FormModal, ConfirmDialog, type Column, type FieldDef, KPICard, KPIGrid, StatusPillTabs, useToast, InlineSelect, RowIconButton, type InlineSelectOption } from '@/components/ui';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 import PageTour, { type TourStep } from '@/components/tour/PageTour';
+import { WithSide, PlainWords, TryIt, TryInput, CalcRow, inr } from '@/components/masters-ui/SideCards';
 
 /** Pluto's tutorial for this page (PageTour). Targets are the data-tour markers below. */
 const TOUR_STEPS: TourStep[] = [
@@ -420,6 +421,37 @@ const GROSS_TIER_TONE: Record<GrossTier, string> = {
   PAYROLL_HIDDEN: 'var(--color-warning)',
 };
 
+/** The eye on the active/inactive toggle (open = active). */
+function EyeIcon({ open }: { open: boolean }) {
+  return open ? (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  ) : (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a18.7 18.7 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
+      <line x1="1" y1="1" x2="23" y2="23" />
+    </svg>
+  );
+}
+
+/** Cards view groups, in payslip order. */
+const CARD_GROUPS = [
+  { type: 'earning', label: 'Earnings' },
+  { type: 'deduction', label: 'Deductions' },
+  { type: 'employer_contribution', label: 'Employer contributions' },
+] as const;
+
+/** A small yes-chip on a component card (PF, ESI, …). */
+function FlagChip({ children }: { children: string }) {
+  return (
+    <span className="rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
+      {children}
+    </span>
+  );
+}
+
 export default function SalaryComponentsPage() {
   const toast = useToast();
   const { stats } = useModuleStats('salary-components');
@@ -436,6 +468,13 @@ export default function SalaryComponentsPage() {
   const [codeSortDir, setCodeSortDir] = useState<'asc' | 'desc'>('asc');
   const [tierFilter, setTierFilter] = useState<'ALL' | GrossTier>('ALL');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'earning' | 'deduction' | 'employer_contribution'>('ALL');
+  // Look only (Masters redesign 2026-11-28): Cards is the new default view,
+  // Table is today's table unchanged. Both use the same handlers.
+  const [view, setView] = useState<'cards' | 'table'>('cards');
+  // Cards view's own search / status filter — the table keeps DataTable's.
+  const [cardSearch, setCardSearch] = useState('');
+  const [cardStatus, setCardStatus] = useState<'all' | 'active' | 'inactive'>('all');
+  const [tryGross, setTryGross] = useState('30000');
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -697,17 +736,7 @@ export default function SalaryComponentsPage() {
               className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
               style={{ color: r.isActive ? 'var(--primary)' : 'var(--text-muted)' }}
             >
-              {r.isActive ? (
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-              ) : (
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a18.7 18.7 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                  <line x1="1" y1="1" x2="23" y2="23" />
-                </svg>
-              )}
+              <EyeIcon open={r.isActive} />
             </button>
             <RowIconButton kind="edit" label="Edit Salary Component" onClick={() => handleEdit(r)} />
             <RowIconButton kind="delete" label="Delete Salary Component" onClick={() => setDeleteId(r.id)} />
@@ -716,13 +745,195 @@ export default function SalaryComponentsPage() {
     },
   ];
 
+  // Same tier/type filter and code sort the table has always used.
+  const filteredSorted = [...records]
+    .filter((r) => (tierFilter === 'ALL' || r.grossTier === tierFilter) && (typeFilter === 'ALL' || r.type === typeFilter))
+    .sort((a, b) => (codeSortDir === 'asc' ? a.code.localeCompare(b.code) : b.code.localeCompare(a.code)));
+
+  // Cards view only: search code/name (as the table's search does) + status.
+  const cardQuery = cardSearch.trim().toLowerCase();
+  const cardRows = filteredSorted.filter(
+    (r) =>
+      (cardStatus === 'all' || r.isActive === (cardStatus === 'active')) &&
+      (!cardQuery || r.code.toLowerCase().includes(cardQuery) || r.name.toLowerCase().includes(cardQuery)),
+  );
+
+  // Try it: the active Fixed earnings with a % of gross split the monthly gross.
+  const fixedSplit = records.filter((r) => r.isActive && r.type === 'earning' && r.grossTier === 'FIXED' && r.percentOfGross != null && Number(r.percentOfGross) > 0);
+  const fixedPct = Math.round(fixedSplit.reduce((t, r) => t + Number(r.percentOfGross), 0) * 100) / 100;
+  const grossNum = Number(tryGross) || 0;
+
+  const filterBar = (
+    <div className="flex flex-wrap items-center gap-2">
+      <span data-tour="tier-filter" className="inline-flex">
+      <StatusPillTabs
+        idPrefix="tier"
+        value={tierFilter}
+        onChange={setTierFilter}
+        items={[
+          { value: 'ALL', label: 'All', count: records.length },
+          { value: 'FIXED', label: 'Fixed', count: records.filter((r) => r.grossTier === 'FIXED').length },
+          { value: 'ADDITIONAL', label: 'Additional', count: records.filter((r) => r.grossTier === 'ADDITIONAL').length },
+          { value: 'NON_PAYROLL', label: 'Non-Payroll', count: records.filter((r) => r.grossTier === 'NON_PAYROLL').length },
+          { value: 'PAYROLL_HIDDEN', label: 'Payroll-Hidden', count: records.filter((r) => r.grossTier === 'PAYROLL_HIDDEN').length },
+        ]}
+      />
+      </span>
+      <select
+        data-tour="type-filter"
+        value={typeFilter}
+        onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}
+        aria-label="Filter by type"
+        className="rounded-lg border px-2 py-1.5 text-sm"
+        style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)', background: 'var(--bg-card)' }}
+      >
+        <option value="ALL">All types</option>
+        <option value="earning">Earning</option>
+        <option value="deduction">Deduction</option>
+        <option value="employer_contribution">Employer contribution</option>
+      </select>
+    </div>
+  );
+
+  const renderCard = (r: SalaryComponentRow) => {
+    const tier = r.grossTier as GrossTier;
+    const fixedEarning = r.type === 'earning' && r.grossTier === 'FIXED';
+    const notPaid = r.type === 'earning' && (r.grossTier === 'FIXED' || r.grossTier === 'ADDITIONAL') && !r.includeInGross;
+    const stop = (e: SyntheticEvent) => e.stopPropagation();
+    return (
+      <div
+        key={r.id}
+        role="button"
+        tabIndex={0}
+        onClick={() => handleEdit(r)}
+        onKeyDown={(e) => {
+          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            handleEdit(r);
+          }
+        }}
+        aria-label={`Edit ${r.name}`}
+        className="min-w-0 cursor-pointer rounded-xl border p-3.5 text-left transition hover:shadow-sm focus:outline-none focus-visible:ring-2"
+        style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', opacity: r.isActive ? 1 : 0.6 }}
+      >
+        <div className="flex items-start gap-2">
+          <span className="shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
+            {r.code}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{r.name}</div>
+            <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              {fixedEarning
+                ? r.percentOfGross != null
+                  ? `${Number(r.percentOfGross)}% of gross`
+                  : 'Amount set per employee'
+                : r.defaultAmount != null && Number(r.defaultAmount) > 0
+                  ? `Default ${inr(Number(r.defaultAmount))} a month`
+                  : 'No default amount'}
+              {r.isSystemDefined ? ' · System' : ''}
+              {!r.isActive ? ' · Inactive' : ''}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5" data-tour="row-actions" onClick={stop} onKeyDown={stop}>
+            <button
+              type="button"
+              onClick={() => toggleActive(r)}
+              title={r.isActive ? 'Deactivate' : 'Activate'}
+              aria-label={r.isActive ? 'Deactivate' : 'Activate'}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
+              style={{ color: r.isActive ? 'var(--primary)' : 'var(--text-muted)' }}
+            >
+              <EyeIcon open={r.isActive} />
+            </button>
+            <RowIconButton kind="edit" label="Edit Salary Component" onClick={() => handleEdit(r)} />
+            <RowIconButton kind="delete" label="Delete Salary Component" onClick={() => setDeleteId(r.id)} />
+          </div>
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          <span data-tour="tier-cell" className="inline-flex" onClick={stop} onKeyDown={stop}>
+            <InlineSelect
+              value={tier}
+              options={GROSS_TIER_OPTIONS}
+              onChange={(t) => setGrossTier(r, t)}
+              tone={GROSS_TIER_TONE[tier]}
+              muted={r.grossTier !== 'NON_PAYROLL' && !r.includeInGross}
+              ariaLabel={`Gross tier for ${r.name}`}
+            />
+          </span>
+          {r.includeInPf && <FlagChip>PF</FlagChip>}
+          {r.includeInEsi && <FlagChip>ESI</FlagChip>}
+          {r.includeInGratuity && <FlagChip>Gratuity</FlagChip>}
+          {(r.cutForLop ?? true) && <FlagChip>Cut for LOP</FlagChip>}
+          {r.fnfPayable && <FlagChip>F&amp;F</FlagChip>}
+        </div>
+        {notPaid && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setGrossTier(r, r.grossTier as 'FIXED' | 'ADDITIONAL');
+            }}
+            title="This component is saved as not part of gross, so payroll never pays it. Click to count it in gross (applies to every employee whose salary has it, from the next payroll calculation)."
+            className="mt-2 whitespace-nowrap rounded-md border border-[var(--color-warning)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-warning)] transition hover:bg-[var(--color-warning)]/10"
+          >
+            Not paid — count in gross
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const side = (
+    <>
+      <PlainWords
+        items={[
+          fixedSplit.length > 0
+            ? `${fixedSplit.length} Fixed earning${fixedSplit.length === 1 ? '' : 's'} share ${fixedPct}% of gross.`
+            : 'No Fixed earning has a % of gross yet.',
+          'Additional components pay their default ₹ (changeable per employee).',
+          'Non-payroll shows in CTC only; Payroll-hidden is paid or deducted but hidden from Salary Details.',
+          'Click a card to edit it; the eye turns it on or off.',
+        ]}
+      />
+      <TryIt note="Example only — split by the active Fixed earnings' % of gross. Nothing is saved.">
+        <TryInput label="Monthly gross" prefix="₹" value={tryGross} onChange={setTryGross} />
+        <div className="pt-1">
+          {fixedSplit.map((r) => (
+            <CalcRow key={r.id} label={`${r.name} (${Number(r.percentOfGross)}%)`} value={inr((grossNum * Number(r.percentOfGross)) / 100)} />
+          ))}
+          {fixedSplit.length > 0 && fixedPct < 100 && (
+            <CalcRow label={`Not split (${Math.round((100 - fixedPct) * 100) / 100}%)`} value={inr((grossNum * (100 - fixedPct)) / 100)} />
+          )}
+          <CalcRow label="Gross" value={inr(grossNum)} strong />
+        </div>
+        {fixedPct > 100 && (
+          <p className="text-xs" style={{ color: 'var(--color-danger)' }}>The Fixed shares add up to {fixedPct}%, more than 100%.</p>
+        )}
+      </TryIt>
+    </>
+  );
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
           Salary Components
         </h1>
         <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="inline-flex overflow-hidden rounded-lg border text-sm" style={{ borderColor: 'var(--border-main)' }} role="group" aria-label="View">
+            {(['cards', 'table'] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setView(v)}
+                aria-pressed={view === v}
+                className="px-3 py-1.5 font-medium transition"
+                style={view === v ? { backgroundColor: 'var(--primary)', color: '#fff' } : { backgroundColor: 'var(--bg-card)', color: 'var(--text-secondary)' }}
+              >
+                {v === 'cards' ? 'Cards' : 'Table'}
+              </button>
+            ))}
+          </div>
           <PageTour tourId="masters.salary-components" steps={TOUR_STEPS} ready={!loading} />
           <button
             onClick={handleAdd}
@@ -763,50 +974,68 @@ export default function SalaryComponentsPage() {
         </KPIGrid>
       </div>
 
+      <WithSide side={side}>
+      {view === 'table' ? (
       <DataTable
         variant="card"
         clientPaging
         columns={columns}
-        data={[...records]
-          .filter((r) => (tierFilter === 'ALL' || r.grossTier === tierFilter) && (typeFilter === 'ALL' || r.type === typeFilter))
-          .sort((a, b) => (codeSortDir === 'asc' ? a.code.localeCompare(b.code) : b.code.localeCompare(a.code)))}
+        data={filteredSorted}
         loading={loading}
         emptyMessage="No salary components match."
         searchPlaceholder="Search code or name..."
         statusFilterKey="isActive"
         filtersLead
-        filters={
+        filters={filterBar}
+      />
+      ) : (
+        <div className="space-y-4 rounded-xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
           <div className="flex flex-wrap items-center gap-2">
-            <span data-tour="tier-filter" className="inline-flex">
-            <StatusPillTabs
-              idPrefix="tier"
-              value={tierFilter}
-              onChange={setTierFilter}
-              items={[
-                { value: 'ALL', label: 'All', count: records.length },
-                { value: 'FIXED', label: 'Fixed', count: records.filter((r) => r.grossTier === 'FIXED').length },
-                { value: 'ADDITIONAL', label: 'Additional', count: records.filter((r) => r.grossTier === 'ADDITIONAL').length },
-                { value: 'NON_PAYROLL', label: 'Non-Payroll', count: records.filter((r) => r.grossTier === 'NON_PAYROLL').length },
-                { value: 'PAYROLL_HIDDEN', label: 'Payroll-Hidden', count: records.filter((r) => r.grossTier === 'PAYROLL_HIDDEN').length },
-              ]}
+            {filterBar}
+            <span className="flex-1" />
+            <input
+              type="search"
+              value={cardSearch}
+              onChange={(e) => setCardSearch(e.target.value)}
+              placeholder="Search code or name..."
+              aria-label="Search code or name"
+              className="w-full min-w-0 rounded-lg border px-3 py-1.5 text-sm sm:w-56"
+              style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)', background: 'var(--bg-card)' }}
             />
-            </span>
             <select
-              data-tour="type-filter"
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}
-              aria-label="Filter by type"
+              value={cardStatus}
+              onChange={(e) => setCardStatus(e.target.value as typeof cardStatus)}
+              aria-label="Filter by status"
               className="rounded-lg border px-2 py-1.5 text-sm"
               style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)', background: 'var(--bg-card)' }}
             >
-              <option value="ALL">All types</option>
-              <option value="earning">Earning</option>
-              <option value="deduction">Deduction</option>
-              <option value="employer_contribution">Employer contribution</option>
+              <option value="all">All statuses</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
             </select>
           </div>
-        }
-      />
+          {loading ? (
+            <p className="py-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</p>
+          ) : cardRows.length === 0 ? (
+            <p className="py-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>No salary components match.</p>
+          ) : (
+            [...CARD_GROUPS, { type: 'other', label: 'Other' }].map((g) => {
+              // 'other' catches any type outside the three, so no row is ever hidden.
+              const rows = cardRows.filter((r) => (g.type === 'other' ? !CARD_GROUPS.some((c) => c.type === r.type) : r.type === g.type));
+              if (rows.length === 0) return null;
+              return (
+                <section key={g.type} className="min-w-0">
+                  <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+                    {g.label} <span className="font-normal">· {rows.length}</span>
+                  </h2>
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">{rows.map(renderCard)}</div>
+                </section>
+              );
+            })
+          )}
+        </div>
+      )}
+      </WithSide>
 
       <FormModal
         title={editingId ? 'Edit Salary Component' : 'Add Salary Component'}

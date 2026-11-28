@@ -13,6 +13,7 @@ import Link from 'next/link';
 import { Alert, DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldOption } from '@/components/ui';
 import { codeField } from '@/components/ui/codeField';
 import { usePageSize } from '@/hooks/usePageSize';
+import { WithSide, PlainWords } from '@/components/masters-ui/SideCards';
 import { findBenefitDeductionOverlaps, type BenefitDeductionOverlap, type OverlapRate } from '@/lib/benefitDeductionOverlap';
 
 interface BenefitComponent {
@@ -257,10 +258,24 @@ export default function BenefitRatesPage() {
     },
   ];
 
+  // Side card (look only): counted from every benefit, not just this table page.
+  const countMode = (m: BenefitComponent['calcMode']) => allBenefits.filter((b) => b.calcMode === m).length;
+  const enrolled = allBenefits.reduce((t, b) => t + (b.employeeCount ?? 0), 0);
+  const activeCount = allBenefits.filter((b) => b.isActive).length;
+  const linked = allBenefits.filter((b) => b.salaryComponentId != null).length;
+  const plainWords = allBenefits.length === 0 ? [] : [
+    `${allBenefits.length} benefit${allBenefits.length === 1 ? '' : 's'}, ${activeCount} active.`,
+    `${countMode('MONTHLY')} monthly amount · ${countMode('PER_UNIT')} per unit · ${countMode('PETROL_KM')} petrol per km.`,
+    `${enrolled} employee enrolment${enrolled === 1 ? '' : 's'} in all.`,
+    `${linked} paid or recovered in salary through a salary component.`,
+    overlaps.length > 0 ? `${overlaps.length} may be cut twice (also a Deduction Rate).` : null,
+    'Open to every employee type; people are enrolled on their profile.',
+  ];
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
           <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
             Benefit Components
           </h1>
@@ -302,7 +317,9 @@ export default function BenefitRatesPage() {
         </Alert>
       )}
 
-      <DataTable columns={columns} data={records} pagination={pagination} loading={loading} onPageChange={setPage} pageSize={pager.pageSize} onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }} onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)} />
+      <WithSide side={<PlainWords items={plainWords} />}>
+        <DataTable columns={columns} data={records} pagination={pagination} loading={loading} onPageChange={setPage} pageSize={pager.pageSize} onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }} onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)} />
+      </WithSide>
 
       <FormModal
         title={editingId ? 'Edit Benefit Component' : 'Add Benefit Component'}

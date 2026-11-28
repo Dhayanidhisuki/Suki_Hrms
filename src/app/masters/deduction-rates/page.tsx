@@ -15,6 +15,7 @@
 import SlabPage from '@/components/SlabPage';
 import { useToast, type Column, type FieldDef } from '@/components/ui';
 import { codeField } from '@/components/ui/codeField';
+import { PlainWords, inr } from '@/components/masters-ui/SideCards';
 
 interface DeductionRateRow {
   id: number;
@@ -105,6 +106,26 @@ const columns: Column<DeductionRateRow>[] = [
   },
 ];
 
+/** Right-hand column: today's deductions in words (display only). */
+function DeductionSide({ current }: { current: DeductionRateRow[] }) {
+  const deducted = current.filter((r) => !r.isLop);
+  return (
+    <>
+      <PlainWords
+        title="In force today"
+        items={deducted.map((r) => `${r.name}: ${r.deductionType === 'PERCENT' ? `${Number(r.rateValue)}%` : inr(Number(r.rateValue))}`)}
+      />
+      <PlainWords
+        items={[
+          'Each deduction is a fixed ₹ amount.',
+          'Older % rows and LOP rows still show, as before. LOP rows are not deducted.',
+          'The eye turns a rate off or on. Delete removes it for good.',
+        ]}
+      />
+    </>
+  );
+}
+
 export default function DeductionRatesPage() {
   const toast = useToast();
   return (
@@ -115,6 +136,7 @@ export default function DeductionRatesPage() {
       fields={buildFields}
       columns={columns}
       itemLabel="Deduction Rate"
+      side={(current) => <DeductionSide current={current as DeductionRateRow[]} />}
       renderRowActions={(row, refetch) => (
         <button
           type="button"

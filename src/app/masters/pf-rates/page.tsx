@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import SlabPage from '@/components/SlabPage';
 import type { Column, FieldDef, FieldOption } from '@/components/ui';
 import { codeField } from '@/components/ui/codeField';
+import { Card, StatTiles, PlainWords, TryIt, TryInput, CalcRow, inr } from '@/components/masters-ui/SideCards';
 
 interface SalaryComponentRef {
   id: number;
@@ -92,6 +93,130 @@ const columns: Column<PfRateRecord>[] = [
   },
 ];
 
+/** 'YYYY-MM-DD…' → '1 Apr 2025' (date-only, no time-zone shift). */
+function fmtDay(v: unknown): string {
+  const s = String(v ?? '').slice(0, 10);
+  if (!s) return '—';
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+const pct = (v: unknown) => `${Number(v)}%`;
+
+function ComponentChips({ items }: { items?: RateComponent[] }) {
+  if (!items || items.length === 0) return <span>no components picked</span>;
+  return (
+    <>
+      {items.map((c, i) => (
+        <span
+          key={i}
+          className="mr-1 inline-block rounded px-1.5 py-0.5 text-[11px] font-medium"
+          style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
+        >
+          {c.salaryComponent?.code ?? '?'}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** "Current PF rate" card above the history table. */
+function CurrentRate({ current, canEdit, changeFrom }: { current: PfRateRecord[]; canEdit: boolean; changeFrom: (row: PfRateRecord) => void }) {
+  if (current.length === 0) {
+    return (
+      <Card title="Provident Fund">
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No PF rate is in force today.</p>
+      </Card>
+    );
+  }
+  return (
+    <>
+      {current.map((r) => (
+        <Card
+          key={r.id}
+          title={
+            <span className="flex flex-wrap items-center gap-2">
+              Provident Fund
+              <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success-text)' }}>
+                Current · from {fmtDay(r.effectiveFrom)}
+              </span>
+            </span>
+          }
+          right={
+            canEdit && current.length === 1 ? (
+              <button
+                type="button"
+                onClick={() => changeFrom(r)}
+                className="rounded-lg border px-3 py-1.5 text-xs font-medium hover:opacity-80"
+                style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
+              >
+                Change from a date
+              </button>
+            ) : undefined
+          }
+        >
+          <StatTiles
+            items={[
+              { label: 'Employee', value: pct(r.employeeContributionRate) },
+              { label: 'Employer', value: pct(r.employerContributionRate) },
+              {
+                label: 'Pension (EPS)',
+                value: r.pensionContributionRate != null ? pct(r.pensionContributionRate) : '—',
+                hint: r.pensionContributionRate != null ? 'of the employer share' : 'blank: payroll uses 8.33%',
+              },
+              { label: 'Wage ceiling', value: inr(Number(r.wageCeilingMonthly)), hint: 'a month' },
+            ]}
+          />
+          <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+            PF wage = <ComponentChips items={r.components} /> · code {r.code}
+          </p>
+        </Card>
+      ))}
+      {current.length > 1 && (
+        <p className="text-xs" style={{ color: 'var(--color-warning-text)' }}>
+          More than one PF rate is in force today. Set an Effective To on the older one so only one applies.
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Right-hand column: the current rate in words + a PF calculator. */
+function PfSide({ rate }: { rate?: PfRateRecord }) {
+  const [wage, setWage] = useState('18000');
+  if (!rate) return <PlainWords items={[]} />;
+  const emp = Number(rate.employeeContributionRate);
+  const empr = Number(rate.employerContributionRate);
+  const pension = Number(rate.pensionContributionRate ?? 8.33);
+  const ceiling = Number(rate.wageCeilingMonthly);
+  // Same steps as payroll: PF wage capped at the ceiling, the employer total
+  // split into pension (EPS) and the rest (EPF).
+  const w = Math.min(Math.max(0, Number(wage) || 0), ceiling);
+  const employee = Math.round(w * (emp / 100));
+  const employerTotal = Math.round(w * (empr / 100));
+  const eps = Math.round(w * (pension / 100));
+  return (
+    <>
+      <PlainWords
+        items={[
+          `${emp}% of PF wage from the employee, ${empr}% from the company.`,
+          `Of the company's share, ${pension}% goes to pension.`,
+          `PF wage is capped at ${inr(ceiling)} a month.`,
+        ]}
+      />
+      <TryIt note="Example only — nothing is saved. Payroll also caps each person at their own PF restriction, if set.">
+        <TryInput label="PF wage for a month" prefix="₹" value={wage} onChange={setWage} />
+        <div>
+          <CalcRow label="PF wage used" value={inr(w)} />
+          <CalcRow label={`Employee ${emp}%`} value={inr(employee)} />
+          <CalcRow label={`Pension ${pension}%`} value={inr(eps)} />
+          <CalcRow label="Employer PF (rest)" value={inr(employerTotal - eps)} strong />
+        </div>
+      </TryIt>
+    </>
+  );
+}
+
 export default function PfRatesPage() {
   const [componentOptions, setComponentOptions] = useState<FieldOption[]>([]);
 
@@ -125,6 +250,9 @@ export default function PfRatesPage() {
       }}
       fields={(isEditing) => buildFields(isEditing, componentOptions)}
       columns={columns}
+      summary={(current, { canEdit, changeFrom }) => <CurrentRate current={current} canEdit={canEdit} changeFrom={changeFrom} />}
+      tableTitle="History"
+      side={(current) => <PfSide rate={current[0]} />}
     />
   );
 }

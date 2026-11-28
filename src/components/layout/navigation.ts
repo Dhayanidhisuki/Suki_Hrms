@@ -261,11 +261,14 @@ export const navigation: NavModule[] = [
             { label: "LWF Rates", short: "LWF", href: "/masters/lwf-rates" },
             { label: "Deduction Rates", href: "/masters/deduction-rates" },
           ] },
-          { label: "Professional Tax", href: "/masters/professional-tax-slabs", ready: true, tabs: [
+          // Masters redesign (2026-11-28): "By state" first; the two old tabs stay.
+          { label: "Professional Tax", href: "/masters/pt-by-state", ready: true, tabs: [
+            { label: "By state", href: "/masters/pt-by-state" },
             { label: "Professional Tax Slabs", short: "PT Slabs", href: "/masters/professional-tax-slabs" },
             { label: "State PT Configs", href: "/masters/state-pt-configs" },
           ] },
-          { label: "Income Tax (TDS)", href: "/masters/tds-slabs", ready: true, tabs: [
+          { label: "Income Tax (TDS)", href: "/masters/tds-overview", ready: true, tabs: [
+            { label: "Overview", href: "/masters/tds-overview" },
             { label: "TDS Slabs", href: "/masters/tds-slabs" },
             { label: "TDS Regime Config", href: "/masters/tds-regime-config" },
           ] },
