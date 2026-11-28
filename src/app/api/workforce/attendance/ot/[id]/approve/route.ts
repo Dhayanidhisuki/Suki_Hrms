@@ -30,6 +30,7 @@ import { isAdminRequest } from '@/lib/adminApproval';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { grantCompOff } from '@/lib/leaveAccrual';
 import { creditCompOff } from '@/lib/compOffTransactions';
+import { compOffDaysEarned } from '@/lib/compOffCredits';
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from '@/lib/weeklyOff';
 
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
@@ -145,15 +146,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       // grantCompOff throws when the COMPOFF leave type was never set up. Say
       // so — an unhandled throw returned an empty 500 body that crashed the
       // approval page. Nothing has been written at this point.
+      // Leave Policy hour slabs (½ day for 4 h ...); 1 day when none are set.
+      const coDays = await compOffDaysEarned(employee.companyId, record.employeeId, record.date);
       try {
-        await grantCompOff(record.employeeId, record.date);
+        await grantCompOff(record.employeeId, record.date, coDays);
       } catch (err) {
         return NextResponse.json(
           { error: safeErrorMessage(err, 'Could not grant the comp-off day') },
           { status: 409 }
         );
       }
-      await creditCompOff(record.employeeId, 1, record.date, 'OT_APPROVAL', attendanceId, `OT approved as comp-off on ${record.date.toISOString().slice(0, 10)}`);
+      await creditCompOff(record.employeeId, coDays, record.date, 'OT_APPROVAL', attendanceId, `OT approved as comp-off on ${record.date.toISOString().slice(0, 10)}`);
       await upsertDailyAttendanceWithHistory(
         prisma,
         record.employeeId,

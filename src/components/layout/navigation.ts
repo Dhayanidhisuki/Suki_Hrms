@@ -217,11 +217,15 @@ export const navigation: NavModule[] = [
             { label: "OT Plans", href: "/masters/ot-plans" },
             { label: "OT Incentive Slabs", href: "/masters/ot-incentive-slabs" },
           ] },
-          { label: "Leave Master", href: "/masters/leave-masters", ready: true },
+          // Leave Policy (2026-11-27): every leave rule, plus comp-off and the leave cash rate.
+          { label: "Leave Policy", href: "/masters/leave-masters", ready: true },
           { label: "Holiday Master", href: "/masters/holidays", ready: true },
-          { label: "Attendance Rules", href: "/masters/comp-off-policy", ready: true, tabs: [
-            { label: "Comp-Off Policy", href: "/masters/comp-off-policy" },
-            { label: "Mis-Punch Policy", href: "/masters/mispunch-policy" },
+          // Attendance Rules (2026-11-27): the rules that cut or protect salary.
+          // Comp-Off Policy moved into Leave Policy; LOM moved here from Payroll Settings.
+          { label: "Attendance Rules", href: "/masters/lom-config", ready: true, tabs: [
+            { label: "Late & Early (LOM)", short: "Late & Early (LOM)", href: "/masters/lom-config" },
+            { label: "Permission", href: "/masters/permission-policy" },
+            { label: "Missed Punch", href: "/masters/mispunch-policy" },
           ] },
         ],
       },
@@ -239,8 +243,7 @@ export const navigation: NavModule[] = [
           ] },
           { label: "Loan Types", href: "/masters/loan-types", ready: true },
           { label: "Bank File Templates", href: "/masters/bank-file-templates", ready: true },
-          { label: "Payroll Settings", href: "/masters/lom-config", ready: true, tabs: [
-            { label: "LOM Config", short: "LOM", href: "/masters/lom-config" },
+          { label: "Payroll Settings", href: "/masters/rounding-config", ready: true, tabs: [
             { label: "Rounding Config", short: "Rounding", href: "/masters/rounding-config" },
             { label: "Payroll Validation Config", short: "Validation", href: "/masters/payroll-validation-config" },
             { label: "Payroll Workflow Config", short: "Salary Cycle", href: "/masters/payroll-workflow-config" },
@@ -268,7 +271,6 @@ export const navigation: NavModule[] = [
           ] },
           { label: "Exit & Settlement", href: "/masters/gratuity-policies", ready: true, tabs: [
             { label: "Gratuity Policies", short: "Gratuity", href: "/masters/gratuity-policies" },
-            { label: "Leave Encashment Config", short: "Leave Encashment", href: "/masters/leave-encashment-config" },
             { label: "Full & Final Config", short: "Full & Final", href: "/masters/full-and-final-config" },
           ] },
         ],

@@ -22,6 +22,7 @@ import { prisma } from '@/lib/prisma';
 import type { Prisma, PrismaClient, DailyAttendance } from '@prisma/client';
 import { buildWeeklyOffResolver, buildHolidayLookup, type WeeklyOffResolver } from '@/lib/weeklyOff';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
+import { policyActive } from '@/lib/leave/policy';
 import {
   deriveStatusAndMinutes,
   resolveEmployeeShiftConfig,
@@ -65,6 +66,12 @@ export interface LeavePlan {
 export interface LeaveMasterRules {
   isPaid: boolean;
   countSandwichedNonWorking: boolean;
+  /**
+   * Paid leave counts the week-offs / holidays between two leave days too
+   * (Leave Policy "sandwich" tick). Callers pass it only while the type's
+   * policy is on for the start date — off/absent = paid leave never does (as before).
+   */
+  sandwichPaid?: boolean;
 }
 
 export function utcMidnight(d: Date): Date {
@@ -95,8 +102,18 @@ export async function computeLeaveDays(input: {
   isHalfDay: boolean;
   /** When re-planning an existing application, its own rows are not "another" leave. */
   excludeApplicationId?: number;
+  /**
+   * The leave type's id. For a paid type whose sandwichPaid is not passed, the
+   * Leave Policy setting is looked up so apply, preview and approval all count
+   * the same days.
+   */
+  leaveMasterId?: number;
 }): Promise<LeavePlan> {
   const from = utcMidnight(input.from);
+  if (input.leaveMaster.isPaid && input.leaveMaster.sandwichPaid === undefined && input.leaveMasterId) {
+    const lm = await prisma.leaveMaster.findUnique({ where: { id: input.leaveMasterId }, select: { sandwichPaid: true, policyEffectiveFrom: true } });
+    input = { ...input, leaveMaster: { ...input.leaveMaster, sandwichPaid: !!lm?.sandwichPaid && policyActive(lm, from) } };
+  }
   const to = input.isHalfDay ? from : utcMidnight(input.to);
   const all = datesBetween(from, to);
 
@@ -120,9 +137,11 @@ export async function computeLeaveDays(input: {
   }
 
   // Sandwich: a run of non-working dates with a leave day on BOTH sides,
-  // inside the range. Unpaid types only.
+  // inside the range. Unpaid types (countSandwichedNonWorking), and paid types
+  // whose Leave Policy turns it on (sandwichPaid).
   const sandwich = new Set<string>();
-  if (!input.leaveMaster.isPaid && input.leaveMaster.countSandwichedNonWorking && !input.isHalfDay) {
+  const sandwiches = input.leaveMaster.isPaid ? !!input.leaveMaster.sandwichPaid : input.leaveMaster.countSandwichedNonWorking;
+  if (sandwiches && !input.isHalfDay) {
     let seenWorking = false;
     let buffer: string[] = [];
     for (const date of all) {

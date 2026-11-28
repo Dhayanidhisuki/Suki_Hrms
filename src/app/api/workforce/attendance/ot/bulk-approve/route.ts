@@ -21,6 +21,7 @@ import { isAdminRequest } from '@/lib/adminApproval';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { grantCompOff } from '@/lib/leaveAccrual';
 import { creditCompOff } from '@/lib/compOffTransactions';
+import { compOffDaysEarned } from '@/lib/compOffCredits';
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from '@/lib/weeklyOff';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshSummaryForDate } from '@/lib/biometricConversion';
@@ -165,8 +166,9 @@ export async function POST(request: NextRequest) {
         const settlementType = (isWeeklyOff || isHoliday) && !otEligible ? 'COMP_OFF' : 'OT';
 
         if (settlementType === 'COMP_OFF') {
-          await grantCompOff(record.employeeId, record.date);
-          await creditCompOff(record.employeeId, 1, record.date, 'OT_APPROVAL', record.id, `Bulk OT approved as comp-off on ${record.date.toISOString().slice(0, 10)}`);
+          const coDays = await compOffDaysEarned(record.employee.companyId, record.employeeId, record.date);
+          await grantCompOff(record.employeeId, record.date, coDays);
+          await creditCompOff(record.employeeId, coDays, record.date, 'OT_APPROVAL', record.id, `Bulk OT approved as comp-off on ${record.date.toISOString().slice(0, 10)}`);
           await upsertDailyAttendanceWithHistory(
             prisma,
             record.employeeId,

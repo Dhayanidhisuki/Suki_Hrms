@@ -15,6 +15,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompOffBalance } from '@/lib/compOffTransactions';
 import { pendingCompOffCashDays } from '@/lib/compOffCredits';
 import { computeLeaveDays, describeDates, utcMidnight, type LeavePlan } from '@/lib/leave/leaveDays';
+import { checkApplyRules, istToday, policyActive, toPolicyFields, LEAVE_POLICY_SELECT } from '@/lib/leave/policy';
 
 export interface SubmissionInput {
   companyId: number;
@@ -23,16 +24,30 @@ export interface SubmissionInput {
   fromDate: Date;
   toDate: Date;
   isHalfDay: boolean;
+  /** Who is entering it. Employee (ESS) may be refused for notice / past dates; HR on behalf only gets a flag. Default HR. */
+  actor?: 'EMPLOYEE' | 'HR';
+  /** A supporting document is attached (Leave Policy "document beyond N days"). */
+  hasDocument?: boolean;
 }
 
 export type SubmissionResult =
-  | { ok: true; plan: LeavePlan; fromDate: Date; toDate: Date; leaveMaster: { id: number; code: string; name: string; isPaid: boolean; halfDayAllowed: boolean } }
+  | {
+      ok: true;
+      plan: LeavePlan;
+      fromDate: Date;
+      toDate: Date;
+      leaveMaster: { id: number; code: string; name: string; isPaid: boolean; halfDayAllowed: boolean };
+      /** Leave Policy notes for the approver (empty while the type's policy is off). */
+      flags: string[];
+      /** Whole days that become LOP at approval because the balance is short (Leave Policy "extra days become LOP"). */
+      lopDays: number;
+    }
   | { ok: false; status: 400 | 409; error: string };
 
 export async function validateLeaveSubmission(input: SubmissionInput): Promise<SubmissionResult> {
   const leaveMaster = await prisma.leaveMaster.findFirst({
     where: { id: input.leaveMasterId, isActive: true, deletedAt: null },
-    select: { id: true, code: true, name: true, isPaid: true, halfDayAllowed: true, countSandwichedNonWorking: true },
+    select: { id: true, halfDayAllowed: true, countSandwichedNonWorking: true, sandwichPaid: true, ...LEAVE_POLICY_SELECT },
   });
   if (!leaveMaster) return { ok: false, status: 400, error: 'Invalid or inactive leave type' };
 
@@ -46,7 +61,11 @@ export async function validateLeaveSubmission(input: SubmissionInput): Promise<S
   const plan = await computeLeaveDays({
     companyId: input.companyId,
     employeeId: input.employeeId,
-    leaveMaster,
+    leaveMaster: {
+      isPaid: leaveMaster.isPaid,
+      countSandwichedNonWorking: leaveMaster.countSandwichedNonWorking,
+      sandwichPaid: leaveMaster.sandwichPaid && policyActive(leaveMaster, fromDate),
+    },
     from: fromDate,
     to: toDate,
     isHalfDay: input.isHalfDay,
@@ -85,25 +104,100 @@ export async function validateLeaveSubmission(input: SubmissionInput): Promise<S
     };
   }
 
+  // Balance before this request (null = unpaid type, nothing to check).
+  let available: number | null = null;
   if (leaveMaster.isPaid) {
     if (leaveMaster.code === 'COMPOFF') {
       const compOff = await getCompOffBalance(input.employeeId);
       // Days waiting on a cash request are reserved for it (compOffCredits.ts).
-      const available = Number(compOff.balance) - (await pendingCompOffCashDays(input.employeeId));
-      if (available < plan.count) {
-        return { ok: false, status: 400, error: `Insufficient comp-off balance: ${available.toFixed(2)} day(s) available, ${plan.count} requested` };
-      }
+      available = Number(compOff.balance) - (await pendingCompOffCashDays(input.employeeId));
     } else {
       const balance = await prisma.leaveBalance.findUnique({
         where: { employeeId_leaveMasterId_year: { employeeId: input.employeeId, leaveMasterId: leaveMaster.id, year: fromDate.getUTCFullYear() } },
       });
-      if (balance && Number(balance.closingBalance) < plan.count) {
-        return { ok: false, status: 400, error: `Insufficient ${leaveMaster.code} balance: ${balance.closingBalance} available, ${plan.count} requested` };
-      }
+      // No row = nothing credited yet; the old check let that through, so keep it (null) while the policy is off.
+      available = balance ? Number(balance.closingBalance) : null;
     }
   }
 
-  return { ok: true, plan, fromDate, toDate, leaveMaster };
+  const policy = toPolicyFields(leaveMaster);
+  if (policyActive(policy, fromDate)) {
+    const facts = await gatherFacts(input, leaveMaster.id, fromDate);
+    const outcome = checkApplyRules(policy, {
+      ...facts,
+      from: fromDate,
+      count: plan.count,
+      today: istToday(),
+      actor: input.actor ?? 'HR',
+      available: leaveMaster.isPaid ? (available ?? 0) : null,
+      hasDocument: !!input.hasDocument,
+    });
+    if (outcome.blocks.length) return { ok: false, status: 400, error: outcome.blocks.join(' ') };
+    return { ok: true, plan, fromDate, toDate, leaveMaster: pick(leaveMaster), flags: outcome.flags, lopDays: outcome.lopDays };
+  }
+
+  // Policy off: exactly the old balance check.
+  if (leaveMaster.isPaid && available != null && available < plan.count) {
+    return {
+      ok: false,
+      status: 400,
+      error:
+        leaveMaster.code === 'COMPOFF'
+          ? `Insufficient comp-off balance: ${available.toFixed(2)} day(s) available, ${plan.count} requested`
+          : `Insufficient ${leaveMaster.code} balance: ${available} available, ${plan.count} requested`,
+    };
+  }
+
+  return { ok: true, plan, fromDate, toDate, leaveMaster: pick(leaveMaster), flags: [], lopDays: 0 };
+}
+
+function pick(lm: { id: number; code: string; name: string; isPaid: boolean; halfDayAllowed: boolean }) {
+  return { id: lm.id, code: lm.code, name: lm.name, isPaid: lm.isPaid, halfDayAllowed: lm.halfDayAllowed };
+}
+
+/** The employee facts the Leave Policy rules need — read only when the policy is on. */
+async function gatherFacts(input: SubmissionInput, leaveMasterId: number, fromDate: Date) {
+  const monthStart = new Date(Date.UTC(fromDate.getUTCFullYear(), fromDate.getUTCMonth(), 1));
+  const monthEnd = new Date(Date.UTC(fromDate.getUTCFullYear(), fromDate.getUTCMonth() + 1, 0));
+  const open = ['pending_manager', 'pending_hr', 'approved'];
+  const [emp, inMonth] = await Promise.all([
+    prisma.employee.findUnique({
+      where: { id: input.employeeId },
+      select: {
+        personalDetails: { select: { gender: true } },
+        jobInfos: {
+          where: { effectiveTo: null },
+          take: 1,
+          select: { joinDate: true, probationEndDate: true, confirmationDate: true, categoryId: true, unitId: true, employeeType: { select: { code: true } } },
+        },
+      },
+    }),
+    prisma.leaveApplication.aggregate({
+      where: { employeeId: input.employeeId, leaveMasterId, status: { in: open }, fromDate: { gte: monthStart, lte: monthEnd } },
+      _sum: { numberOfDays: true },
+    }),
+  ]);
+  const job = emp?.jobInfos[0];
+  // Confirmed early = off probation, whatever the planned end date says.
+  const probationEndDate = job?.confirmationDate ? null : (job?.probationEndDate ?? null);
+  let usedOnProbation = 0;
+  if (probationEndDate && job?.joinDate) {
+    const agg = await prisma.leaveApplication.aggregate({
+      where: { employeeId: input.employeeId, leaveMasterId, status: { in: open }, fromDate: { gte: job.joinDate, lt: probationEndDate } },
+      _sum: { numberOfDays: true },
+    });
+    usedOnProbation = Number(agg._sum.numberOfDays ?? 0);
+  }
+  return {
+    joinDate: job?.joinDate ?? null,
+    probationEndDate,
+    gender: emp?.personalDetails?.gender ?? null,
+    employeeTypeCode: job?.employeeType?.code ?? null,
+    categoryId: job?.categoryId ?? null,
+    unitId: job?.unitId ?? null,
+    usedThisMonth: Number(inMonth._sum.numberOfDays ?? 0),
+    usedOnProbation,
+  };
 }
 
 /** The part of a plan the UI shows before submitting. */

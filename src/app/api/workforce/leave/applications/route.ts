@@ -189,6 +189,7 @@ export async function POST(request: NextRequest) {
       nonWorkingDaysCounted: checked.plan.nonWorkingCounted,
       isHalfDay,
       reason,
+      policyFlags: checked.flags.length ? checked.flags.join(' | ').slice(0, 500) : null,
       ...(chain
         ? { status: chain.status, approvalStage: chain.stage }
         : { status: isManagerApplicant ? 'pending_hr' : 'pending_manager' }),

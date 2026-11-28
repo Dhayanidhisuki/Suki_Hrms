@@ -10,6 +10,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { creditCompOff } from '@/lib/compOffTransactions';
+import { compOffDaysEarned } from '@/lib/compOffCredits';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { refuseSelfApproval } from '@/lib/selfApproval';
@@ -58,7 +59,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (freezeErr) return freezeErr;
 
   // Credit 1 comp-off day to the employee's leave balance
-  await creditCompOff(req.employeeId, 1, req.requestedDate, 'COMP_OFF_REQUEST', reqId, `Comp-off request approved for working on ${req.workedDate.toISOString().slice(0, 10)}`);
+  const coDays = await compOffDaysEarned(scope.companyId, req.employeeId, req.workedDate);
+  await creditCompOff(req.employeeId, coDays, req.requestedDate, 'COMP_OFF_REQUEST', reqId, `Comp-off request approved for working on ${req.workedDate.toISOString().slice(0, 10)}`);
 
   const updated = await prisma.compOffRequest.update({
     where: { id: reqId },
