@@ -2,9 +2,10 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { saveError, Alert, Button, ConfirmDialog, DataTable, FormModal, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, StatusPillTabs, statusTone } from '@/components/ui';
+import { saveError, Alert, Button, ConfirmDialog, DataTable, FormModal, InfoTip, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, StatusPillTabs, statusTone } from '@/components/ui';
 import type { ButtonVariant, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { empId } from '@/lib/employeeId';
 
 /**
@@ -249,7 +250,29 @@ export default function TrainingPlanPage() {
     () => (selected ? lines.filter((l) => l.trainingPlan.id === selected.id && (!month || String(l.plannedMonth) === month)) : []),
     [lines, selected, month],
   );
-  const tabs = useStatusTabs(planLines, getLineStatus, { statuses: LINE_STATUSES });
+  // Month (above) → program / priority / competency / trainee dropdowns → status pills.
+  const lineFilterDefs = useMemo<FilterDef<TrainingPlanLine>[]>(() => [
+    { key: 'program', label: 'Programs', get: (l) => l.trainingProgram?.name, width: 'w-48' },
+    { key: 'priority', label: 'Priorities', get: (l) => l.priority, width: 'w-36' },
+    { key: 'competency', label: 'Competencies', get: (l) => l.competency?.name, width: 'w-44' },
+    { key: 'traineeCategory', label: 'Trainee Categories', get: (l) => l.traineeCategory, width: 'w-44' },
+    { key: 'mandatory', label: 'Types', width: 'w-36', options: [
+      { value: 'mandatory', label: 'Mandatory', test: (l) => l.isMandatory },
+      { value: 'optional', label: 'Optional', test: (l) => !l.isMandatory },
+    ] },
+  ], []);
+  const lineFilters = useTableFilters(planLines, lineFilterDefs);
+  const tabs = useStatusTabs(lineFilters.filtered, getLineStatus, { statuses: LINE_STATUSES });
+  /** KPI figures for what the month + dropdown filters leave (the whole plan when none is set). */
+  const shownStats = useMemo(() => {
+    const list = lineFilters.filtered;
+    return {
+      count: list.length,
+      people: list.reduce((s, l) => s + num(l.participantCount), 0),
+      cost: list.reduce((s, l) => s + num(l.estimatedCost), 0),
+      scheduled: list.filter((l) => l.status === 'SCHEDULED').length,
+    };
+  }, [lineFilters.filtered]);
 
   const selStats = selected ? statsByPlan.get(selected.id) ?? { count: 0, cost: 0, people: 0 } : { count: 0, cost: 0, people: 0 };
   const scheduledCount = selected ? lines.filter((l) => l.trainingPlan.id === selected.id && l.status === 'SCHEDULED').length : 0;
@@ -427,32 +450,32 @@ export default function TrainingPlanPage() {
 
   const planFields: FieldDef[] = [
     { name: 'title', label: 'Plan name', type: 'text', required: true, placeholder: 'e.g. FY26-27 Plant Training Plan', span: 'full' },
-    { name: 'year', label: 'Financial year', type: 'select', required: true, options: yearOptions },
-    { name: 'departmentId', label: 'Department', type: 'select', options: [{ label: 'All departments', value: '' }, ...departments.map((d) => ({ label: d.name, value: d.id }))], helpText: 'Leave as “All departments” for a company-wide plan' },
-    { name: 'totalApprovedBudget', label: 'Approved budget (₹)', type: 'number', helpText: 'Optional' },
+    { name: 'year', label: 'Financial year', type: 'select', required: true, options: yearOptions, info: 'The April–March year the plan covers. Example: 2026-27 runs from April 2026 to March 2027.' },
+    { name: 'departmentId', label: 'Department', type: 'select', options: [{ label: 'All departments', value: '' }, ...departments.map((d) => ({ label: d.name, value: d.id }))], helpText: 'Leave as “All departments” for a company-wide plan', info: 'Choose a department to give it its own plan. Example: a separate plan for Production and for Quality.' },
+    { name: 'totalApprovedBudget', label: 'Approved budget (₹)', type: 'number', helpText: 'Optional', info: 'The money set aside for this plan\'s trainings, so planned costs can be compared with it. Leave empty if there is no fixed budget.' },
   ];
 
   const lineFields: FieldDef[] = [
     { name: 'trainingPlanId', label: 'Plan', type: 'select', required: true, options: yearPlans.map((p) => ({ label: `${planName(p)} (${p.year})`, value: p.id })) },
     { name: 'trainingProgramId', label: 'Training program', type: 'select', required: true, options: programs.map((p) => ({ label: p.name, value: p.id })), typeToSearch: true },
-    { name: 'plannedMonth', label: 'Month', type: 'select', required: true, options: months },
-    { name: 'participantCount', label: 'How many people', type: 'number', min: 0 },
-    { name: 'estimatedCost', label: 'Estimated cost (₹)', type: 'number', min: 0 },
-    { name: 'priority', label: 'Priority', type: 'select', options: priorities.map((p) => ({ label: p.charAt(0) + p.slice(1).toLowerCase(), value: p })) },
-    { name: 'competencyId', label: 'Skill / competency it builds', type: 'select', options: [{ label: '— None —', value: 0 }, ...competencies.map((c) => ({ label: c.name, value: c.id }))] },
-    { name: 'trainerId', label: 'Trainer', type: 'select', options: [{ label: '— Decide later —', value: 0 }, ...trainers.map((t) => ({ label: t.name, value: t.id }))] },
-    { name: 'isMandatory', label: 'Mandatory training', type: 'checkbox' },
+    { name: 'plannedMonth', label: 'Month', type: 'select', required: true, options: months, info: 'The month the training should run. Monthly plans copy their lines from this month.' },
+    { name: 'participantCount', label: 'How many people', type: 'number', min: 0, info: 'Rough head count for the training, for planning seats and cost. Example: 25.' },
+    { name: 'estimatedCost', label: 'Estimated cost (₹)', type: 'number', min: 0, info: 'Expected total cost of this training in rupees — trainer fee, material, venue. Leave empty if it costs nothing extra.' },
+    { name: 'priority', label: 'Priority', type: 'select', options: priorities.map((p) => ({ label: p.charAt(0) + p.slice(1).toLowerCase(), value: p })), info: 'How urgent the training is. Example: High for a safety or customer audit need.' },
+    { name: 'competencyId', label: 'Skill / competency it builds', type: 'select', options: [{ label: '— None —', value: 0 }, ...competencies.map((c) => ({ label: c.name, value: c.id }))], info: 'The competency this training improves, for gap reports. Leave as None if not linked.' },
+    { name: 'trainerId', label: 'Trainer', type: 'select', options: [{ label: '— Decide later —', value: 0 }, ...trainers.map((t) => ({ label: t.name, value: t.id }))], info: 'Who will teach it, from the Trainers master. Choose "Decide later" if not fixed yet — you can pick one when scheduling.' },
+    { name: 'isMandatory', label: 'Mandatory training', type: 'checkbox', info: 'Tick if everyone in the target group must attend. Example: fire safety.' },
     { name: 'moreDetails', label: 'Add more details (trainees, mentor, schedule period, remarks)', type: 'checkbox', span: 'full' },
-    { name: 'traineeCategory', label: 'Trainee category', type: 'select', options: [{ label: '— Select —', value: '' }, { label: 'Staff', value: 'STAFF' }, { label: 'Worker', value: 'WORKER' }], showIf: (v) => !!v.moreDetails },
-    { name: 'trainerType', label: 'Trainer type', type: 'text', placeholder: 'e.g. Competency based', showIf: (v) => !!v.moreDetails },
-    { name: 'targetDepartments', label: 'Departments / trainees', type: 'textarea', placeholder: 'e.g. 1. MED  2. Production  3. Quality', showIf: (v) => !!v.moreDetails },
-    { name: 'mentorType', label: 'Mentor', type: 'select', options: [{ label: '— None —', value: '' }, { label: 'Internal (an employee)', value: 'INTERNAL' }, { label: 'External', value: 'EXTERNAL' }], showIf: (v) => !!v.moreDetails },
+    { name: 'traineeCategory', label: 'Trainee category', type: 'select', options: [{ label: '— Select —', value: '' }, { label: 'Staff', value: 'STAFF' }, { label: 'Worker', value: 'WORKER' }], showIf: (v) => !!v.moreDetails, info: 'Who the training is for: Staff (office, engineers, supervisors) or Worker (shop-floor operators).' },
+    { name: 'trainerType', label: 'Trainer type', type: 'text', placeholder: 'e.g. Competency based', showIf: (v) => !!v.moreDetails, info: 'The kind of training, in words. Example: Competency based or Awareness based. Leave empty if not needed.' },
+    { name: 'targetDepartments', label: 'Departments / trainees', type: 'textarea', placeholder: 'e.g. 1. MED  2. Production  3. Quality', showIf: (v) => !!v.moreDetails, info: 'Which departments or people should attend, as free text for the plan sheet.' },
+    { name: 'mentorType', label: 'Mentor', type: 'select', options: [{ label: '— None —', value: '' }, { label: 'Internal (an employee)', value: 'INTERNAL' }, { label: 'External', value: 'EXTERNAL' }], showIf: (v) => !!v.moreDetails, info: 'A person who guides the trainees after the training. Internal = one of your employees; External = someone from outside. Leave None if there is no mentor.' },
     { name: 'mentorEmployeeId', label: 'Internal mentor', type: 'select', options: [{ label: '— Select employee —', value: 0 }, ...employees.map((e) => ({ label: `${e.firstName} ${e.lastName} (${empId(e)})`, value: e.id }))], showIf: (v) => !!v.moreDetails && v.mentorType === 'INTERNAL' },
     { name: 'externalMentorName', label: 'External mentor name', type: 'text', showIf: (v) => !!v.moreDetails && v.mentorType === 'EXTERNAL' },
-    { name: 'schedulePeriod', label: 'Schedule period', type: 'select', options: [{ label: '— Select —', value: '' }, ...schedulePeriods], showIf: (v) => !!v.moreDetails },
+    { name: 'schedulePeriod', label: 'Schedule period', type: 'select', options: [{ label: '— Select —', value: '' }, ...schedulePeriods], showIf: (v) => !!v.moreDetails, info: 'How often the training repeats in the year. Month-wise lets you give a From and To month. Example: Quarterly for a 5S refresher.' },
     { name: 'monthFrom', label: 'From month', type: 'select', options: [{ label: '—', value: '' }, ...months], showIf: (v) => !!v.moreDetails && v.schedulePeriod === 'MONTH_WISE' },
     { name: 'monthTo', label: 'To month', type: 'select', options: [{ label: '—', value: '' }, ...months], showIf: (v) => !!v.moreDetails && v.schedulePeriod === 'MONTH_WISE' },
-    { name: 'postponedTo', label: 'Postponed to', type: 'date', showIf: (v) => !!v.moreDetails },
+    { name: 'postponedTo', label: 'Postponed to', type: 'date', showIf: (v) => !!v.moreDetails, info: 'Fill only if the training was moved. Leave empty if it runs in its planned month.' },
     { name: 'remarks', label: 'Remarks', type: 'textarea', showIf: (v) => !!v.moreDetails },
     ...(editingLine
       ? [{ name: 'status', label: 'Status', type: 'select' as const, options: LINE_STATUSES.map((s) => ({ label: s.charAt(0) + s.slice(1).toLowerCase(), value: s })), helpText: 'Normally follows the plan’s approval — change only to correct a mistake' }]
@@ -522,7 +545,7 @@ export default function TrainingPlanPage() {
       <PageHeader
         eyebrow="Learning · Step 2 — Plan"
         title="Yearly Training Plan"
-        description="A plan is the year’s list of trainings. Create the plan once, then add each training to it as a line."
+        description={<>A plan is the year’s list of trainings. Create the plan once, then add each training to it as a line.<InfoTip text="Steps: add trainings (or pull in approved training needs) → Submit for approval → once approved, click Schedule on each training to create its session in the Training Calendar." /></>}
         actions={
           <>
             <div className="w-40">
@@ -622,11 +645,14 @@ export default function TrainingPlanPage() {
             {hint && <Alert tone={hint.tone}>{hint.text}</Alert>}
 
             <KPIGrid columns={4}>
-              <KPICard label="Trainings" value={selStats.count} tone="info" />
-              <KPICard label="People planned" value={selStats.people} tone="accent" />
-              <KPICard label="Estimated cost" value={money(selStats.cost)} tone={budget && selStats.cost > budget ? 'danger' : 'warning'}
-                subtitle={budget ? `Budget ${money(budget)}` : undefined} />
-              <KPICard label="Scheduled" value={`${scheduledCount} / ${selStats.count}`} tone="success" />
+              <KPICard label="Trainings" value={shownStats.count} tone="info"
+                subtitle={shownStats.count !== selStats.count ? `of ${selStats.count} in the plan` : 'In the plan'} />
+              <KPICard label="People planned" value={shownStats.people} tone="accent"
+                subtitle={shownStats.count !== selStats.count ? `of ${selStats.people} in the plan` : undefined} />
+              <KPICard label="Estimated cost" value={money(shownStats.cost)} tone={budget && selStats.cost > budget ? 'danger' : 'warning'}
+                subtitle={budget ? `Plan ${money(selStats.cost)} · budget ${money(budget)}` : shownStats.count !== selStats.count ? `Plan ${money(selStats.cost)}` : undefined} />
+              <KPICard label="Scheduled" value={`${shownStats.scheduled} / ${shownStats.count}`} tone="success"
+                subtitle={shownStats.count !== selStats.count ? `${scheduledCount} / ${selStats.count} in the plan` : undefined} />
             </KPIGrid>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -654,14 +680,17 @@ export default function TrainingPlanPage() {
               onDelete={canAddLines ? (row) => setDeleteTarget(row) : undefined}
               emptyMessage={selStats.count === 0 ? 'No trainings in this plan yet. Click “+ Add Training”.' : 'No trainings match this filter.'}
               filters={
-                <div className="w-40">
-                  <SearchableSelect
-                    value={month}
-                    options={[{ label: 'All months', value: '' }, ...months]}
-                    onChange={(v) => setMonth(String(v))}
-                    placeholder="All months"
-                  />
-                </div>
+                <>
+                  <div className="w-40">
+                    <SearchableSelect
+                      value={month}
+                      options={[{ label: 'All months', value: '' }, ...months]}
+                      onChange={(v) => setMonth(String(v))}
+                      placeholder="All months"
+                    />
+                  </div>
+                  {lineFilters.controls}
+                </>
               }
             />
           </div>

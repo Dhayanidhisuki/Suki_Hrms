@@ -81,6 +81,11 @@ const HR_ONLY_PAGE_RULES: Array<[string, string[]]> = [
   ['/dashboard/', []],
   ['/admin', ['admin']],
   ['/compliance', []],
+  // Learning admin screens (Sessions, Courses, Skill Matrix …). There is no
+  // "learning" permission module, so — like the Learning API gate below — any
+  // HR permission unlocks them; employees use /ess (My Courses, My Skills, My
+  // Trainings) and managers /approvals/learning, which stay open.
+  ['/learning', []],
 ];
 /** Recruitment + JD APIs have no handler-level permission check. */
 const HR_ONLY_API_RULES: Array<[string, string[]]> = [

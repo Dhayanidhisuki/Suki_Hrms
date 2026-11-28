@@ -18,6 +18,7 @@ import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 import { ASSESSMENT_STATUS_LABEL, ASSESSMENT_STATUS_TONE } from '@/lib/performance/assessmentWorkflow';
 import { MEASUREMENT_TYPE_OPTIONS, type MeasurementType } from '@/lib/performance/measurement';
 import { empId } from '@/lib/employeeId';
+import AppraisalLearningPanel from '@/components/learning/AppraisalLearningPanel';
 import { fetchCurrentUser } from '@/lib/currentUser';
 import CompetencyRatings, {
   competencyDraftComplete, competencyPayload, initialCompetencyDraft, type CompetencyDraft, type GoalSetCompetencyRow,
@@ -288,6 +289,7 @@ export default function TeamAssessmentPage() {
                 </div>
               </div>
             ))}
+            <AppraisalLearningPanel employeeId={opening.employeeId} />
             <CompetencyRatings
               rows={opening.competencies ?? []}
               stage={stageFor(opening) === 'REVIEWER_ASSESSMENT' ? 'reviewer' : 'manager'}

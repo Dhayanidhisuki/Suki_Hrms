@@ -15,7 +15,8 @@ const GOAL_FIELDS = ['Goal.Cycle', 'Goal.CycleCode', 'Goal.CycleEnd', 'Goal.Temp
 const REV_FIELDS = ['Revision.Kpi', 'Revision.Kra', 'Revision.Cycle', 'Revision.Unit', 'Revision.OldTarget', 'Revision.NewTarget',
   'Revision.EffectiveFrom', 'Revision.Reason', 'Revision.RejectionReason', 'Employee.FullName', 'Employee.Code', 'Requester.FullName'];
 const COURSE_FIELDS = ['Course.Title', 'Course.Path', 'Course.PathCourses', 'Course.Modules', 'Course.Minutes', 'Course.Mandatory',
-  'Course.DueDate', 'Course.Certificate', 'Employee.FullName', 'Employee.Code'];
+  'Course.DueDate', 'Course.Certificate', 'Course.Lesson', 'Course.Result', 'Course.Score', 'Course.Attempt', 'Course.ScreenExits',
+  'Course.RetestReason', 'Course.RetestLessons', 'Course.Skill', 'Course.FromLevel', 'Course.ToLevel', 'Employee.FullName', 'Employee.Code'];
 
 const perf = (code, name, recipients, category, subject, body) =>
   ({ code, name, moduleCode: 'PERF', recipients, category, optional: code.startsWith('PMS_KPI_') ? REV_FIELDS : GOAL_FIELDS, subject, body: HELLO + body + SIGN });
@@ -96,4 +97,21 @@ export const EVENTS = [
     'Re-certification due: {{Course.Title|default:e-learning course}} — {{Employee.FullName|default:—}}',
     'The certificate from the course "{{Course.Title|default:—}}" for {{Employee.FullName|default:the learner}} is expiring, so the course has been opened again.\n\n' +
     'Complete it again by : {{Course.DueDate|date:dd-MMM-yyyy|default:—}}\n\nA new certificate is issued on completion. My Courses: {{Link.RequestDetail}}'),
+  // Online course tests (Online Learning BRD FR-19–23, FR-35).
+  course('COURSE_TEST_REVIEW_DUE', 'Course test result waiting for review', 'SUBJECT_MANAGER_L1,ROLE:hr-admin,ROLE:company-admin', 'TRANSACTIONAL',
+    'Test result to review: {{Employee.FullName|default:—}} — {{Course.Title|default:e-learning course}}',
+    '{{Employee.FullName|default:An employee}} ({{Employee.Code|default:—}}) has a test result waiting for your review.\n\n' +
+    'Course      : {{Course.Title|default:—}}\nLesson      : {{Course.Lesson|default:—}}\nResult      : {{Course.Result|default:—}} ({{Course.Score|default:—}})\n' +
+    'Attempt     : {{Course.Attempt|default:—}}\nScreen exits: {{Course.ScreenExits|default:0}}\n\n' +
+    'Accept the result or order a retest under Approvals → Learning → Test Review: {{Link.RequestDetail}}'),
+  course('COURSE_RETEST_ORDERED', 'Course retest ordered', 'SUBJECT_EMPLOYEE', 'TRANSACTIONAL',
+    'Retest ordered: {{Course.Lesson|default:lesson}} — {{Course.Title|default:e-learning course}}',
+    'A retest has been ordered for you.\n\nCourse : {{Course.Title|default:—}}\nTest   : {{Course.Lesson|default:—}}\nReason : {{Course.RetestReason|default:—}}\n' +
+    'Watch again : {{Course.RetestLessons|default:the lesson video}}\n\n' +
+    'Watch the video again, then retake the test. Your attempts start afresh. My Courses: {{Link.RequestDetail}}'),
+  course('SKILL_SIGNOFF_DUE', 'Practical skill check waiting', 'SUBJECT_MANAGER_L1,ROLE:hr-admin', 'TRANSACTIONAL',
+    'Practical check: {{Employee.FullName|default:—}} — {{Course.Skill|default:skill}}',
+    '{{Employee.FullName|default:An employee}} ({{Employee.Code|default:—}}) has finished training and is ready for a practical check on the shop floor.\n\n' +
+    'Skill    : {{Course.Skill|default:—}}\nLevel    : {{Course.FromLevel|default:—}} → {{Course.ToLevel|default:—}}\nTraining : {{Course.Title|default:—}}\nScore    : {{Course.Score|default:—}}\n\n' +
+    'Watch them do the job, tick the checklist, and pass or say what to practise under Approvals → Learning → Practical Sign-off: {{Link.RequestDetail}}'),
 ];

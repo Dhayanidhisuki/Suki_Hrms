@@ -262,6 +262,8 @@ export const questionBankSchema = z.object({
   options: z.string().nullable().optional(), // JSON array for MCQ/MULTI_SELECT
   correctAnswer: z.string().max(500).nullable().optional(),
   maxScore: z.coerce.number().int().min(1).default(1),
+  // Online course tests: marks taken off for a wrong answer.
+  negativeMarks: z.coerce.number().min(0).max(100).multipleOf(0.01).default(0),
   difficulty: z.enum(['EASY', 'MEDIUM', 'HARD']).nullable().optional(),
   explanation: z.string().max(1000).nullable().optional(),
   competencyId: blankAsNull(z.coerce.number().int().positive().nullable().optional()),
@@ -485,6 +487,11 @@ export const skillSchema = z.object({
   category: z.string().max(50).nullable().optional(),
   description: z.string().max(500).nullable().optional(),
   isActive: z.boolean().default(true),
+  // Learning masters (2026-11-28): practical sign-off on the shop floor, and how long a level lasts.
+  practicalSignOff: z.boolean().default(false),
+  practicalChecklistId: blankAsNull(z.coerce.number().int().positive().nullable().optional()),
+  validityMonths: blankAsNull(z.coerce.number().int().min(1).max(240).nullable().optional()),
+  expiryAction: blankAsNull(z.enum(['DROP_LEVEL', 'FLAG']).nullable().optional()),
 });
 
 export const skillRequirementSchema = z.object({

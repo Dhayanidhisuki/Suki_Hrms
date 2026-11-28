@@ -223,7 +223,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     moduleCode: 'TRDV',
     sourceEntityType: 'TrainingSchedule',
     sourceEntityId: scheduleId,
-    linkPath: `/learning/training-calendar`,
+    linkPath: '/ess/my-trainings',
     data: { Training: { Id: scheduleId, Program: schedule.trainingProgram?.name ?? '', Attendees: historyIds.length } },
   });
 

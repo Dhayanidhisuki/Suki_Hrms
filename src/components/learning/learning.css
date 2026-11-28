@@ -1,0 +1,128 @@
+/*
+ * Online course screens (Online Learning BRD FR-31, FR-33): rounded
+ * containers, large highlighted buttons that press down, and short
+ * (0.2–0.3 s) transitions. Everything here stops for reduced motion, and
+ * nothing here delays the video or the test timer.
+ */
+
+.learn-press {
+  box-shadow: 0 4px 0 0 color-mix(in srgb, var(--primary) 55%, #000);
+  transition: transform 0.15s ease-out, box-shadow 0.15s ease-out;
+}
+.learn-press:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: 0 0 0 0 transparent;
+}
+
+.learn-enter {
+  animation: learn-enter 0.25s ease-out both;
+}
+@keyframes learn-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.learn-unlock {
+  animation: learn-unlock 0.3s ease-out both;
+}
+@keyframes learn-unlock {
+  0% { transform: scale(0.6); opacity: 0; }
+  70% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); }
+}
+
+.learn-skeleton {
+  background: linear-gradient(90deg, var(--bg-subtle) 25%, color-mix(in srgb, var(--bg-subtle) 60%, var(--bg-card)) 50%, var(--bg-subtle) 75%);
+  background-size: 200% 100%;
+  animation: learn-shimmer 1.2s linear infinite;
+  border-radius: 1rem;
+}
+@keyframes learn-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+
+/* ── Progress ring: a native <progress> drawn as a conic gradient ─────────
+   --value is set inline from React (attr() is not in Safari); the hole is a
+   radial mask, which every browser supports (background-clip: border-area
+   is not in Firefox yet). */
+@property --value {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+.learn-ring-wrap { position: relative; display: grid; place-items: center; flex-shrink: 0; }
+progress.learn-ring {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: conic-gradient(var(--ring-fill, var(--primary)) calc(var(--value) * 1%), var(--ring-track, var(--bg-subtle)) 0);
+  mask-image: radial-gradient(transparent calc(50% - var(--thickness)), black calc(50% - var(--thickness) + 0.5px));
+  transition: --value 0s ease-in-out;
+}
+@media (prefers-reduced-motion: no-preference) {
+  progress.learn-ring { transition-duration: 0.4s; }
+}
+progress.learn-ring[value="100"] { --ring-fill: var(--color-success); }
+progress.learn-ring::-webkit-progress-bar, progress.learn-ring::-webkit-progress-value { display: none; background: none; }
+progress.learn-ring::-moz-progress-bar { background: none; }
+@media (forced-colors: active) {
+  progress.learn-ring { forced-color-adjust: none; --ring-fill: CanvasText; --ring-track: Canvas; }
+}
+.learn-ring-content { position: absolute; }
+
+/* ── Course cards ─────────────────────────────────────────────────────── */
+.learn-card { transition: transform 0.2s ease-out, box-shadow 0.2s ease-out; }
+.learn-card:hover { transform: translateY(-3px); box-shadow: 0 12px 28px -12px rgba(15, 23, 42, 0.35); }
+.learn-chip {
+  display: inline-flex; align-items: center; border-radius: 999px; padding: 2px 9px;
+  font-size: 11px; font-weight: 600; color: #fff; background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(4px);
+}
+.learn-bar { height: 8px; width: 100%; overflow: hidden; border-radius: 999px; background: var(--bg-subtle); }
+.learn-bar > span { display: block; height: 100%; border-radius: 999px; transition: width 0.3s ease-out; }
+
+/* Staggered entry: index set inline as --sibling-index; sibling-index() where supported. */
+.learn-stagger { animation: learn-enter 0.3s ease-out both; animation-delay: calc(var(--sibling-index, 0) * 0.05s); }
+@supports (animation-delay: calc(sibling-index() * 0.1s)) {
+  .learn-stagger { animation-delay: calc(sibling-index() * 0.05s); }
+}
+
+/* ── Lesson path ──────────────────────────────────────────────────────── */
+.learn-path { position: relative; display: flex; flex-direction: column; gap: 4px; }
+.learn-path-step { position: relative; }
+.learn-path-step:not(:last-child)::after {
+  content: ""; position: absolute; left: calc(0.5rem + 17px); top: calc(0.5rem + 36px); bottom: calc(-0.5rem - 4px + 8px);
+  width: 3px; border-radius: 3px; background: var(--border-main);
+}
+.learn-path-step--done:not(:last-child)::after { background: var(--color-success); }
+.learn-node {
+  position: relative; z-index: 1; display: inline-flex; height: 36px; width: 36px; flex-shrink: 0;
+  align-items: center; justify-content: center; border-radius: 999px; border: 3px solid var(--border-main);
+  background: var(--bg-card); color: var(--text-muted);
+}
+.learn-path-step--done .learn-node { border-color: var(--color-success); background: var(--color-success); color: #fff; }
+.learn-path-step--current .learn-node, .learn-path-step--open .learn-node { border-color: var(--primary); color: var(--primary); }
+.learn-path-step--current .learn-node { background: var(--primary); color: #fff; }
+.learn-node--pulse { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 45%, transparent); animation: learn-pulse 1.8s ease-out infinite; }
+@keyframes learn-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 45%, transparent); }
+  80%, 100% { box-shadow: 0 0 0 10px transparent; }
+}
+
+/* Test options: letter badge */
+.learn-letter {
+  display: inline-flex; height: 28px; width: 28px; flex-shrink: 0; align-items: center; justify-content: center;
+  border-radius: 8px; border: 2px solid var(--border-main); font-size: 12px; font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .learn-press, .learn-press:active:not(:disabled) { transition: none; transform: none; }
+  .learn-enter, .learn-unlock, .learn-skeleton, .learn-stagger, .learn-node--pulse { animation: none; }
+  .learn-card, .learn-card:hover { transition: none; transform: none; }
+  .learn-bar > span { transition: none; }
+}

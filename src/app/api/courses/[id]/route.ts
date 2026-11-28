@@ -26,7 +26,7 @@ export async function GET(request: NextRequest, { params }: Ctx) {
   });
   if (!course) return NextResponse.json({ error: 'Course not found' }, { status: 404 });
   if (isHr) return NextResponse.json(course);
-  return NextResponse.json({ ...course, modules: course.modules.map(learnerModule) });
+  return NextResponse.json({ ...course, modules: course.modules.map((m) => learnerModule(m)) });
 }
 
 export async function PUT(request: NextRequest, { params }: Ctx) {
@@ -52,6 +52,13 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
       modules = parseModules(body.modules);
       if ('error' in modules) return NextResponse.json({ error: modules.error }, { status: 400 });
     }
+    if (modules && 'data' in modules) {
+      const groupIds = [...new Set(modules.data.map((m) => m.testGroupId).filter((x): x is number => x != null))];
+      if (groupIds.length) {
+        const found = await prisma.questionBankGroup.count({ where: { id: { in: groupIds }, companyId: auth.companyId, deletedAt: null } });
+        if (found !== groupIds.length) return NextResponse.json({ error: 'A lesson test points at a question group that does not exist' }, { status: 400 });
+      }
+    }
     if ((header.data.status ?? existing.status) === 'PUBLISHED') {
       const count = modules && 'data' in modules ? modules.data.length : existing.modules.length;
       if (count === 0) return NextResponse.json({ error: 'Add at least one module before publishing' }, { status: 400 });
@@ -68,7 +75,7 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
       for (const [i, m] of modules.data.entries()) {
         const data = {
           sortOrder: i, title: m.title, contentType: m.contentType, url: m.url, body: m.body,
-          quizJson: m.contentType === 'QUIZ' ? JSON.stringify(m.quiz) : null, passMark: m.passMark, durationMinutes: m.durationMinutes,
+          quizJson: m.contentType === 'QUIZ' ? JSON.stringify(m.quiz) : null, passMark: m.passMark, durationMinutes: m.durationMinutes, requiredWatchPct: m.requiredWatchPct, testGroupId: m.testGroupId, testSettingsJson: m.testSettingsJson, repeatUrl: m.repeatUrl,
         };
         if (m.id && existing.modules.some((x) => x.id === m.id)) await prisma.courseModule.update({ where: { id: m.id }, data });
         else await prisma.courseModule.create({ data: { ...data, courseId: id } });

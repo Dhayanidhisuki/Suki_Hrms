@@ -2,13 +2,15 @@
  * POST /api/my-courses/[enrollmentId]/modules/[moduleId] { answers?: number[] }
  * The learner finishes a module: a content module is marked done; a quiz is
  * graded on the server and only counts as done at or above its pass mark.
+ * Modules open in order (an earlier unfinished module → 409). A video is not
+ * marked done here — it completes through …/watch at its required watch %.
  * Returns the new progress, and whether the course just completed.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { learningAuth, callerEmployeeId } from '@/lib/learning/shared';
-import { gradeQuiz, parseQuiz, refreshEnrollment } from '@/lib/learning/courses';
+import { gradeQuiz, moduleLock, parseQuiz, refreshEnrollment } from '@/lib/learning/courses';
 import { safeErrorMessage } from '@/lib/safeError';
 
 type Ctx = { params: Promise<{ enrollmentId: string; moduleId: string }> };
@@ -30,6 +32,14 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     if (!enrollment) return NextResponse.json({ error: 'Enrolment not found' }, { status: 404 });
     const mod = await prisma.courseModule.findFirst({ where: { id: moduleId, courseId: enrollment.courseId } });
     if (!mod) return NextResponse.json({ error: 'Module not found in this course' }, { status: 404 });
+    const locked = await moduleLock(enrollmentId, enrollment.courseId, moduleId);
+    if (locked) return NextResponse.json({ error: locked }, { status: 409 });
+    if (mod.testGroupId) {
+      return NextResponse.json({ error: 'This lesson has a test — take it from the lesson screen' }, { status: 409 });
+    }
+    if (mod.contentType === 'VIDEO') {
+      return NextResponse.json({ error: 'A video lesson completes on its own once enough of it has been watched' }, { status: 409 });
+    }
 
     const body = (await request.json().catch(() => ({}))) as { answers?: unknown };
     const prior = await prisma.courseModuleProgress.findUnique({ where: { enrollmentId_moduleId: { enrollmentId, moduleId } } });
@@ -67,3 +77,4 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     return NextResponse.json({ error: safeErrorMessage(err, 'Could not save progress') }, { status: 500 });
   }
 }
+

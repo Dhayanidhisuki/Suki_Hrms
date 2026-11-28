@@ -68,6 +68,9 @@ export const EVENT_REGISTRY: EventDef[] = [
   { code: 'LEARNING_PATH_ASSIGNED', name: 'Learning path assigned', moduleCode: 'TRDV', recipients: 'SUBJECT_EMPLOYEE' },
   { code: 'COURSE_COMPLETED', name: 'E-learning course completed', moduleCode: 'TRDV', recipients: 'SUBJECT_EMPLOYEE,SUBJECT_MANAGER_L1', category: 'INFORMATIONAL' },
   { code: 'COURSE_RECERT_DUE', name: 'Course re-certification due', moduleCode: 'TRDV', recipients: 'SUBJECT_EMPLOYEE,SUBJECT_MANAGER_L1' },
+  { code: 'COURSE_TEST_REVIEW_DUE', name: 'Course test result waiting for review', moduleCode: 'TRDV', recipients: 'SUBJECT_MANAGER_L1,ROLE:hr-admin,ROLE:company-admin' },
+  { code: 'COURSE_RETEST_ORDERED', name: 'Course retest ordered', moduleCode: 'TRDV', recipients: 'SUBJECT_EMPLOYEE' },
+  { code: 'SKILL_SIGNOFF_DUE', name: 'Practical skill check waiting', moduleCode: 'TRDV', recipients: 'SUBJECT_MANAGER_L1,ROLE:hr-admin' },
   // Performance (src/lib/performance/notify.ts). An empty recipient list means the
   // code names the person: the reviewer (second reporting manager) or whoever a
   // sent-back assessment / rejected revision goes to.

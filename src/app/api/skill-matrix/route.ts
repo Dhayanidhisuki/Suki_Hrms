@@ -6,6 +6,7 @@ import { isLearningAdmin, isLearningHrOrAdmin, resolveTnaIfGapClosed, auditLearn
 import type { PlatformActor } from '@/lib/platform/contracts';
 import { empId } from '@/lib/employeeId';
 import { skillMatrixRowId } from '@/lib/learning/skillMatrixRowId';
+import { autoAssignForGaps } from '@/lib/learning/skillGaps';
 
 export async function GET(request: NextRequest) {
   if (!request.headers.get('x-role-id')) {
@@ -378,12 +379,17 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // A rated skill level starts its validity (Skill.validityMonths) when it changes.
+  const priorSkill = itemType === 'SKILL'
+    ? await prisma.employeeSkillLevel.findUnique({ where: { companyId_employeeId_skillId: { companyId, employeeId, skillId: competencyId } }, select: { currentLevelId: true } })
+    : null;
+  const levelChanged = itemType === 'SKILL' && priorSkill?.currentLevelId !== currentLevelId;
   const record =
     itemType === 'SKILL'
       ? await prisma.employeeSkillLevel.upsert({
           where: { companyId_employeeId_skillId: { companyId, employeeId, skillId: competencyId } },
-          update: { currentLevelId, targetLevelId: targetLevelId ?? null },
-          create: { companyId, employeeId, skillId: competencyId, currentLevelId, targetLevelId: targetLevelId ?? null },
+          update: { currentLevelId, targetLevelId: targetLevelId ?? null, ...(levelChanged ? { levelAchievedAt: new Date(), expiredAt: null } : {}) },
+          create: { companyId, employeeId, skillId: competencyId, currentLevelId, targetLevelId: targetLevelId ?? null, levelAchievedAt: new Date() },
         })
       : await prisma.employeeCompetency.upsert({
           where: { companyId_employeeId_competencyId: { companyId, employeeId, competencyId } },
@@ -405,5 +411,7 @@ export async function POST(request: NextRequest) {
       `Gap closed by level update — ${resolved} TNA request(s) resolved`);
   }
 
+  // A rated skill below the job's level gets its matching training when auto-assign is on.
+  if (itemType === 'SKILL') void autoAssignForGaps(companyId, [employeeId]).catch((err) => console.warn('[skill-matrix] auto-assign failed', err));
   return NextResponse.json(record, { status: 201 });
 }

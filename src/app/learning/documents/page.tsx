@@ -8,7 +8,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { saveError, Alert, Button, DataTable, ConfirmDialog, FilePreviewModal, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, ConfirmDialog, FilePreviewModal, InfoTip, KPICard, KPIGrid, PageHeader, PreviewButton, SearchableSelect, SectionCard } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
@@ -141,7 +141,7 @@ export default function DocumentsPage() {
       <PageHeader
         eyebrow="Learning"
         title="Training Documents"
-        description="Upload and browse the training document library — materials, attendance sheets, certificates and policies."
+        description="Upload and browse the training document library — materials, attendance sheets, certificates and policies. Upload a file below; it then shows in the list for everyone allowed to see it."
         actions={
           <>
             <PreviewButton
@@ -188,7 +188,10 @@ export default function DocumentsPage() {
       </KPIGrid>
 
       {/* Upload bar */}
-      <SectionCard title="Upload a document" description="Attach a file and optionally link it to a schedule, program or role set.">
+      <SectionCard
+        title={<>Upload a document<InfoTip label="How to fill the upload form" text="Title and file are required. Type picks the folder it is listed under, e.g. Attendance Sheet for a signed sheet from the shop floor. Schedule ID and Program ID link the file to one session or program; leave them empty for a general file. Restrict to roles takes role names separated by commas, e.g. HR Manager,Supervisor; only those roles and learning admins can then open it. Leave it empty so everyone can." /></>}
+        description="Attach a file and optionally link it to a schedule, program or role set."
+      >
         <div className="flex flex-wrap items-end gap-3">
           <input ref={titleRef} placeholder="Title *" className="form-control w-56" />
           <div className="w-44">

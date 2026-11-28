@@ -17,8 +17,8 @@ const addCodeField: FieldDef = codeField({ label: 'Method Code', helpText: `e.g.
 
 const fields: FieldDef[] = [
   { name: 'name', label: 'Method Name', type: 'text', required: true },
-  { name: 'delivery', label: 'Delivery', type: 'select', options: ['INTERNAL', 'EXTERNAL'].map((v) => ({ label: v, value: v })) },
-  { name: 'mode', label: 'Mode', type: 'select', options: ['ONLINE', 'OFFLINE', 'BLENDED'].map((v) => ({ label: v, value: v })) },
+  { name: 'delivery', label: 'Delivery', info: 'Who runs it: Internal for your own trainers, External for an outside provider. Leave empty if it can be either.', type: 'select', options: ['INTERNAL', 'EXTERNAL'].map((v) => ({ label: v, value: v })) },
+  { name: 'mode', label: 'Mode', info: 'How people attend. Online hides the venue on a session, Offline hides the meeting link, Blended shows both. Leave empty to show both.', type: 'select', options: ['ONLINE', 'OFFLINE', 'BLENDED'].map((v) => ({ label: v, value: v })) },
   { name: 'description', label: 'Description', type: 'textarea' },
 ];
 
@@ -90,9 +90,9 @@ export default function MethodsPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Learning"
+        eyebrow="Masters · Learning"
         title="Training Methods"
-        description="Delivery and mode classification for training programs."
+        description="Delivery and mode classification for training programs. Methods added here appear in the Method list when you schedule a session."
         actions={
           <Button variant="primary" onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}>
             + Add Method

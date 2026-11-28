@@ -22,6 +22,8 @@ interface Checklist {
 }
 
 const TYPE_OPTIONS = [
+  // Learning masters (2026-11-28): what a supervisor ticks on the shop floor before a skill level goes up.
+  { label: 'Practical sign-off', value: 'PRACTICAL' },
   { label: 'Pre-Training', value: 'PRE' },
   { label: 'Post-Training', value: 'POST' },
   { label: 'General', value: 'GENERAL' },
@@ -85,11 +87,12 @@ export default function ChecklistsPage() {
 
   const fields: FieldDef[] = [
     { name: 'name', label: 'Checklist Name', type: 'text', required: true },
-    { name: 'checklistType', label: 'Type', type: 'select', options: TYPE_OPTIONS, required: true },
+    { name: 'checklistType', label: 'Type', type: 'select', options: TYPE_OPTIONS, required: true, info: 'Practical sign-off = tasks a supervisor ticks on the shop floor before a skill level goes up (link it on the skill). Pre / Post-Training = jobs to do before or after a training session. General = anything else.' },
     {
       name: 'itemsText', label: 'Items (one per line)', type: 'textarea',
       helpText: 'Prefix a line with ! to mark the item mandatory, e.g. "! Verify projector".',
       placeholder: '! Confirm venue booking\nSend invite to nominees\nPrint attendance sheet',
+      info: 'Write each task on its own line. For a practical sign-off, list what the employee must show. Example: "! Wears safety gloves", "Sets machine zero".',
     },
   ];
 
@@ -129,23 +132,24 @@ export default function ChecklistsPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Learning"
-        title="Training Checklists"
-        description="Reusable pre/post-training task lists — prefix an item with ! to make it mandatory."
+        eyebrow="Masters · Learning"
+        title="Checklists"
+        description="Task lists for practical sign-off on the shop floor and for pre / post training — prefix an item with ! to make it mandatory."
         actions={
           <Button
             variant="primary"
-            onClick={() => { setEditingId(null); setInitialValues({ checklistType: 'GENERAL' }); setModalOpen(true); }}
+            onClick={() => { setEditingId(null); setInitialValues({ checklistType: 'PRACTICAL' }); setModalOpen(true); }}
           >
             + Add Checklist
           </Button>
         }
       />
 
-      <KPIGrid columns={3}>
+      <KPIGrid columns={4}>
         <KPICard label="Checklists" value={records.length} tone="info" />
         <KPICard label="Pre-Training" value={records.filter((r) => r.checklistType === 'PRE').length} tone="warning" />
         <KPICard label="Post-Training" value={records.filter((r) => r.checklistType === 'POST').length} tone="success" />
+        <KPICard label="Practical sign-off" value={records.filter((r) => r.checklistType === 'PRACTICAL').length} tone="accent" />
       </KPIGrid>
 
       {error && <Alert tone="danger">{error}</Alert>}

@@ -9,7 +9,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { learningAuth, callerEmployeeId } from '@/lib/learning/shared';
 import { enrollEmployees, learnerModule } from '@/lib/learning/courses';
+import { companyTestDefaults } from '@/lib/learning/lessonTest';
 import { safeErrorMessage } from '@/lib/safeError';
+
+/** Courses completed before the celebration existed are not celebrated retroactively. */
+const CELEBRATE_FROM = new Date('2026-11-27T00:00:00Z');
 
 export async function GET(request: NextRequest) {
   const auth = learningAuth(request);
@@ -22,9 +26,10 @@ export async function GET(request: NextRequest) {
     orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
     include: {
       course: { include: { modules: { orderBy: { sortOrder: 'asc' } } } },
-      progress: { select: { moduleId: true, completedAt: true, score: true, attempts: true } },
+      progress: { select: { moduleId: true, completedAt: true, score: true, attempts: true, watchPct: true, lastPositionSeconds: true } },
     },
   });
+  const defaults = await companyTestDefaults(auth.companyId);
   const pathIds = [...new Set(enrollments.map((e) => e.pathId).filter((x): x is number => x != null))];
   const paths = pathIds.length ? await prisma.learningPath.findMany({ where: { id: { in: pathIds } }, select: { id: true, title: true } }) : [];
   const pathName = new Map(paths.map((p) => [p.id, p.title]));
@@ -32,10 +37,19 @@ export async function GET(request: NextRequest) {
   const catalogue = await prisma.course.findMany({
     where: { companyId: auth.companyId, deletedAt: null, status: 'PUBLISHED', id: { notIn: [...enrolledIds] } },
     orderBy: { title: 'asc' },
-    select: { id: true, code: true, title: true, description: true, category: true, level: true, estimatedMinutes: true, isMandatory: true, issueCertificate: true, _count: { select: { modules: true } } },
+    select: {
+      id: true, code: true, title: true, description: true, category: true, level: true, estimatedMinutes: true, isMandatory: true, issueCertificate: true, _count: { select: { modules: true } },
+      modules: { where: { contentType: 'VIDEO' }, orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
+    },
   });
 
+  // Completed courses whose celebration has not played yet (FR-27: plays at the next visit).
+  const celebrate = enrollments
+    .filter((e) => e.status === 'COMPLETED' && e.completedAt && !e.celebratedAt && e.completedAt >= CELEBRATE_FROM)
+    .map((e) => ({ enrollmentId: e.id, title: e.course.title }));
+
   return NextResponse.json({
+    celebrate,
     enrollments: enrollments.map((e) => ({
       id: e.id,
       status: e.status,
@@ -44,15 +58,17 @@ export async function GET(request: NextRequest) {
       dueDate: e.dueDate,
       completedAt: e.completedAt,
       pathTitle: e.pathId ? pathName.get(e.pathId) ?? null : null,
+      cycle: e.cycle,
       course: {
         id: e.course.id, code: e.course.code, title: e.course.title, description: e.course.description,
         category: e.course.category, level: e.course.level, estimatedMinutes: e.course.estimatedMinutes,
         issueCertificate: e.course.issueCertificate, isMandatory: e.course.isMandatory,
-        modules: e.course.modules.map(learnerModule),
+        modules: e.course.modules.map((m) => learnerModule(m, { ...defaults, cycle: e.cycle })),
+        repeatEveryMonths: e.course.repeatEveryMonths,
       },
-      progress: e.progress.map((p) => ({ moduleId: p.moduleId, completed: !!p.completedAt, score: p.score != null ? Number(p.score) : null, attempts: p.attempts })),
+      progress: e.progress.map((p) => ({ moduleId: p.moduleId, completed: !!p.completedAt, score: p.score != null ? Number(p.score) : null, attempts: p.attempts, watchPct: Number(p.watchPct), positionSeconds: p.lastPositionSeconds })),
     })),
-    catalogue,
+    catalogue: catalogue.map(({ modules, ...c }) => ({ ...c, videoUrl: modules[0]?.url ?? null })),
   });
 }
 

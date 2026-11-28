@@ -15,6 +15,7 @@ export type { PeriodFilterProps, PeriodBadgeKind } from './PeriodFilter';
 export { default as CameraCapture } from './CameraCapture';
 export { default as MultiSelect } from './MultiSelect';
 export type { MultiSelectOption } from './MultiSelect';
+export { default as InfoTip } from './InfoTip';
 export { default as Checkbox } from './Checkbox';
 export { default as KPICard } from './KPICard';
 export type { KPITone, KPITrend, KPITrendDirection } from './KPICard';

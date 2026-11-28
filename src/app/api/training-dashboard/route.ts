@@ -7,6 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { learningAuth } from '@/lib/learning/shared';
+import { learningDashboardExtras } from '@/lib/learning/dashboardExtras';
 
 export async function GET(request: NextRequest) {
   const auth = learningAuth(request);
@@ -197,7 +198,8 @@ export async function GET(request: NextRequest) {
     take: 10,
     include: {
       trainingProgram: { select: { name: true } },
-      nominations: { where: { deletedAt: null }, select: { id: true } },
+      // Seats taken: rejected / cancelled nominations don't hold a seat.
+      nominations: { where: { deletedAt: null, status: { notIn: ['REJECTED', 'CANCELLED'] } }, select: { id: true } },
     },
   });
 
@@ -338,8 +340,12 @@ export async function GET(request: NextRequest) {
   ).size;
   const hoursPerEmployee = attendeesLast6Months > 0 ? Math.round((hoursLast6Months / attendeesLast6Months) * 10) / 10 : 0;
 
+  // Online courses + skill flow (additive block; classroom KPIs above are unchanged).
+  const online = await learningDashboardExtras(companyId, now).catch((err) => { console.warn('[training-dashboard] online block failed', (err as Error).message); return null; });
+
   return NextResponse.json({
     data: {
+      online,
       kpis: {
         tnaPending,
         nominationsPending,

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { usePageSize } from '@/hooks/usePageSize';
-import { saveError, Alert, Button, DataTable, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusPillTabs } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, FormModal, InfoTip, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusPillTabs } from '@/components/ui';
 import type { BadgeTone, ButtonVariant, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
@@ -242,9 +242,9 @@ export default function MonthlyPlanPage() {
   const fields: FieldDef[] = [
     { name: 'year', label: 'Year', type: 'number', required: true, defaultValue: new Date().getFullYear() },
     { name: 'month', label: 'Month', type: 'select', required: true, options: MONTHS.map((m, i) => ({ label: m, value: i + 1 })) },
-    { name: 'departmentId', label: 'Department', type: 'select', options: [{ label: '— All —', value: 0 }, ...departments.map((d) => ({ label: d.name, value: d.id }))] },
-    { name: 'trainingPlanId', label: 'Source Annual Plan', type: 'select', options: [{ label: '— None —', value: 0 }, ...annualPlans.map((p) => ({ label: `${p.title || 'Training plan'} (${p.year})`, value: p.id }))] },
-    { name: 'generateFromAnnual', label: 'Generate lines from annual plan', type: 'checkbox', defaultValue: false },
+    { name: 'departmentId', label: 'Department', type: 'select', options: [{ label: '— All —', value: 0 }, ...departments.map((d) => ({ label: d.name, value: d.id }))], info: 'The department this month\'s plan is for. Choose "All" for a plant-wide plan. With a department, only that department\'s annual plans are used to fill lines.' },
+    { name: 'trainingPlanId', label: 'Source Annual Plan', type: 'select', options: [{ label: '— None —', value: 0 }, ...annualPlans.map((p) => ({ label: `${p.title || 'Training plan'} (${p.year})`, value: p.id }))], info: 'The yearly plan to copy from. Leave as None to use every annual plan of that financial year (April–March).' },
+    { name: 'generateFromAnnual', label: 'Generate lines from annual plan', type: 'checkbox', defaultValue: false, info: 'Tick to copy the trainings planned for this month in the annual plan into this plan, with their trainer and head count. Example: November 2026 picks up the FY 2026-27 lines set for November. Untick to add lines by hand.' },
     { name: 'remarks', label: 'Remarks', type: 'text' },
   ];
 
@@ -274,19 +274,30 @@ export default function MonthlyPlanPage() {
     ) },
   ];
 
+  // Follows the year / month / department / status filters. Line figures are for the plans on
+  // this page (the list is server-paged), so the caption says so when there is more than one page.
+  const lines = records.flatMap((r) => r.lines);
   const kpis = {
     total: pagination.total,
-    approved: records.filter((r) => ['APPROVED', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED'].includes(r.status)).length,
-    pending: records.filter((r) => ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW'].includes(r.status)).length,
-    completed: records.filter((r) => r.status === 'COMPLETED').length,
+    programs: lines.length,
+    participants: lines.reduce((s, l) => s + (Number(l.participantCount) || 0), 0),
+    cost: lines.reduce((s, l) => s + (Number(l.estimatedCost) || 0), 0),
+    linesDone: lines.filter((l) => l.status === 'COMPLETED').length,
   };
+  const scopeNote = pagination.totalPages > 1 ? `On this page (${records.length} of ${pagination.total} plans)` : undefined;
+  const filterNote = [
+    year ? `Year ${year}` : 'All years',
+    monthFilter ? MONTHS[Number(monthFilter) - 1] : null,
+    deptFilter ? departments.find((d) => String(d.id) === deptFilter)?.name : null,
+    tabs.value ? tabs.value.replace(/_/g, ' ').toLowerCase() : null,
+  ].filter(Boolean).join(' · ');
 
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="Learning"
         title="Monthly Training Plan"
-        description="Monthly plans generated from the annual plan, with the approval workflow."
+        description={<>Monthly plans generated from the annual plan, with the approval workflow. Create the month, copy its trainings from the annual plan, add or change lines, then send it for approval.<InfoTip text="Steps: Draft → Submit → Approve (or Return) → Schedule → Start → Complete. A postponed plan can be sent again." /></>}
         actions={
           <Button variant="primary" onClick={() => setModalOpen(true)}>
             + New Monthly Plan
@@ -295,10 +306,10 @@ export default function MonthlyPlanPage() {
       />
 
       <KPIGrid columns={4}>
-        <KPICard label="Total Plans" value={kpis.total} tone="info" />
-        <KPICard label="Approved+" value={kpis.approved} tone="success" />
-        <KPICard label="In Approval" value={kpis.pending} tone="warning" />
-        <KPICard label="Completed" value={kpis.completed} tone="info" />
+        <KPICard label="Monthly plans" value={kpis.total} tone="info" subtitle={filterNote} />
+        <KPICard label="Programs planned" value={kpis.programs} tone="accent" subtitle={scopeNote ?? `${kpis.linesDone} completed`} />
+        <KPICard label="Participants" value={kpis.participants} tone="success" subtitle={scopeNote} />
+        <KPICard label="Estimated cost" value={`₹${kpis.cost.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`} tone="warning" subtitle={scopeNote} />
       </KPIGrid>
 
       {error && <Alert tone="danger">{error}</Alert>}

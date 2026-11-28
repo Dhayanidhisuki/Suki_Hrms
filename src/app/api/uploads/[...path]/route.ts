@@ -15,6 +15,8 @@ import { getChatActor, loadAccessibleGroup } from '@/lib/chat';
 import { prisma } from '@/lib/prisma';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { canModifyEmployee, getPmsAccess } from '@/lib/pmsIncentive';
+import { learningAuth, isLearningHrSide, callerEmployeeId } from '@/lib/learning/shared';
+import { streamCourseFile } from '@/lib/learning/courseMedia';
 
 /**
  * Petrol claim bills (uploads/petrol/<claimId>/…): HR (employee.view) or the
@@ -54,6 +56,28 @@ async function checkChatAttachment(request: NextRequest, groupId: number) {
   return hit ? null : NextResponse.json({ error: 'File not found' }, { status: 404 });
 }
 
+/**
+ * Online course lesson files (uploads/courses/<companyId>/<courseId>/…): HR / admin
+ * of that company, or an employee enrolled in that course. Streamed with Range
+ * support so a 500 MB video seeks without loading whole (src/lib/learning/courseMedia.ts).
+ */
+async function serveCourseFile(request: NextRequest, segments: string[]) {
+  const auth = learningAuth(request);
+  if ('error' in auth) return auth.error;
+  const notFound = NextResponse.json({ error: 'File not found' }, { status: 404 });
+  const companyId = Number(segments[1]);
+  const courseId = Number(segments[2]);
+  if (companyId !== auth.companyId || !Number.isInteger(courseId)) return notFound;
+  if (!(await isLearningHrSide(request))) {
+    const me = await callerEmployeeId(auth.companyId, auth.actor);
+    const enrolled = me
+      ? await prisma.courseEnrollment.findFirst({ where: { companyId, courseId, employeeId: me, status: { not: 'CANCELLED' } }, select: { id: true } })
+      : null;
+    if (!enrolled) return notFound;
+  }
+  return (await streamCourseFile(segments.join('/'), request.headers.get('range'))) ?? notFound;
+}
+
 const CONTENT_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -75,6 +99,7 @@ export async function GET(
 ) {
   const { path: segments } = await params;
   const relativePath = segments.join('/');
+  if (segments[0] === 'courses') return serveCourseFile(request, segments);
 
   // Gate photos (uploads/visitors/<passId>/…) belong to the visitor module:
   // gate staff need to see them without holding employee.view, which guards

@@ -168,7 +168,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     sourceEntityType: 'TrainingNomination',
     sourceEntityId: numericId,
     subjectEmpId: record.employeeId,
-    linkPath: `/learning/nominations`,
+    linkPath: '/ess/my-trainings',
   });
   // The approval mail says the schedule follows — send it (date, time, venue).
   if (result.outcome === 'APPROVED') notifyTrainingScheduled(companyId, record.trainingScheduleId, [record.employeeId]);

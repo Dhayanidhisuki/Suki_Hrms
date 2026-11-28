@@ -8,12 +8,12 @@ interface Provider { id: number; name: string; contactName: string | null; email
 
 const fields: FieldDef[] = [
   { name: 'name', label: 'Provider Name', type: 'text', required: true },
-  { name: 'contactName', label: 'Contact Person', type: 'text' },
+  { name: 'contactName', label: 'Contact Person', type: 'text', info: 'The person you speak to at the provider for bookings and invoices. Leave empty if not known yet.' },
   { name: 'email', label: 'Email', type: 'email' },
   { name: 'phone', label: 'Phone', type: 'text' },
   { name: 'website', label: 'Website', type: 'text' },
-  { name: 'categories', label: 'Categories Offered', type: 'text' },
-  { name: 'rating', label: 'Rating (0-5)', type: 'number' },
+  { name: 'categories', label: 'Categories Offered', type: 'text', info: 'The kinds of training they run, separated by commas, e.g. Fire Safety, Forklift, ISO 9001. Leave empty if they cover many areas.' },
+  { name: 'rating', label: 'Rating (0-5)', type: 'number', info: 'Your own score for this provider from 0 to 5, based on past trainings, e.g. 4 for good content but late start. Leave empty until you have used them.' },
   { name: 'address', label: 'Address', type: 'textarea' },
   { name: 'notes', label: 'Notes', type: 'textarea' },
 ];
@@ -72,9 +72,9 @@ export default function ProvidersPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Learning"
+        eyebrow="Masters · Learning"
         title="Training Providers"
-        description="External training vendors — contacts, categories offered and ratings."
+        description="External training vendors — contacts, categories offered and ratings. Add a provider here first, then pick it when you record an external training."
         actions={
           <Button variant="primary" onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}>
             + Add Provider

@@ -4,6 +4,7 @@ import Checkbox from './Checkbox';
 import SearchableSelect from './SearchableSelect';
 import DateInput from './DateInput';
 import MultiSelect from './MultiSelect';
+import InfoTip from './InfoTip';
 
 export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'time' | 'select' | 'multiselect' | 'checkbox' | 'textarea' | 'file' | 'repeater' | 'color' | 'stepper' | 'toggles';
 
@@ -40,6 +41,13 @@ export interface FieldDef {
   step?: string;
   defaultValue?: string | number | boolean;
   helpText?: string;
+  /** Guideline behind an ⓘ next to the label: what the field is, when to fill it, an example, "leave empty if …". */
+  info?: string;
+  /**
+   * Group heading. FormModal draws a full-width heading before the first visible
+   * field of each new section (fields keep their order). Forms without sections are unchanged.
+   */
+  section?: string;
   disabled?: boolean;
   /** When set, FormModal derives this field's value from the rest of the
    * form on every change (e.g. an auto-generated code) and renders it
@@ -160,6 +168,7 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
       <label className="form-label mb-0">
         {def.label}
         {def.required && <span className="ml-0.5 text-[var(--color-danger)]">*</span>}
+        {def.info && <InfoTip text={def.info} label={`About ${def.label}`} />}
       </label>
 
       {def.type === 'checkbox' ? (

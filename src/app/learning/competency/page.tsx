@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { usePageSize } from '@/hooks/usePageSize';
-import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge } from '@/components/ui';
+import { InfoTip, saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge } from '@/components/ui';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import type { Column, FieldDef } from '@/components/ui';
@@ -40,6 +40,23 @@ interface Requirement {
 }
 
 interface NamedMaster { id: number; name: string }
+
+interface SkillRequirementRow {
+  id: number;
+  skillId: number;
+  departmentId: number | null;
+  designationId: number | null;
+  gradeId: number | null;
+  jobRole: string | null;
+  requiredLevelId: number;
+  isActive: boolean;
+  skill?: { id: number; code: string | null; name: string };
+  requiredLevel?: { id: number; levelNumber: number; name: string };
+}
+
+type FormVals = Record<string, string | number | boolean | undefined>;
+/** Blank / "All" select → null, so the rule applies to everyone on that axis. */
+const idOrNull = (v: unknown) => (v === undefined || v === '' || v === null || Number(v) === 0 ? null : Number(v));
 
 // Add: type a code or leave it blank for the next CMP### in sequence.
 // Edit: the code is shown read-only.
@@ -86,6 +103,14 @@ export default function CompetencyPage() {
   const [reqValues, setReqValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteReqId, setDeleteReqId] = useState<number | null>(null);
 
+  // Skill requirements (SkillRequirement — the skill side of the Skill Matrix gaps)
+  const [skillReqs, setSkillReqs] = useState<SkillRequirementRow[]>([]);
+  const [skills, setSkills] = useState<{ id: number; name: string; code: string | null }[]>([]);
+  const [skillReqModal, setSkillReqModal] = useState(false);
+  const [editSkillReqId, setEditSkillReqId] = useState<number | null>(null);
+  const [skillReqValues, setSkillReqValues] = useState<FormVals>({});
+  const [deleteSkillReqId, setDeleteSkillReqId] = useState<number | null>(null);
+
   useEffect(() => {
     let mounted = true;
     const load = async () => {
@@ -93,18 +118,22 @@ export default function CompetencyPage() {
       setError(null);
       try {
         const params = new URLSearchParams({ page: String(page), limit: String(pager.limit), ...(search ? { search } : {}), ...(categoryFilter ? { category: categoryFilter } : {}) });
-        const [res, rRes, lRes, dRes, gRes, grRes, allCRes] = await Promise.all([
+        const [res, rRes, lRes, dRes, gRes, grRes, allCRes, srRes, sRes] = await Promise.all([
           fetch(`/api/competencies?${params}`),
           fetch('/api/competency-requirements?limit=200'),
           fetch('/api/skill-levels?limit=50'),
-          fetch('/api/masters/departments?limit=200'),
-          fetch('/api/masters/designations?limit=200'),
-          fetch('/api/masters/grades?limit=200'),
+          fetch('/api/masters/departments?limit=500'),
+          fetch('/api/masters/designations?limit=500'),
+          fetch('/api/masters/grades?limit=500'),
           fetch('/api/competencies?limit=500'),
+          fetch('/api/skill-requirements'),
+          fetch('/api/skills'),
         ]);
         if (!res.ok) throw new Error('Failed to fetch');
         const json: ApiResponse = await res.json();
         const [rJson, lJson, dJson, gJson, grJson, allCJson] = await Promise.all([rRes.json(), lRes.json(), dRes.json(), gRes.json(), grRes.json(), allCRes.json()]);
+        const srJson = srRes.ok ? await srRes.json() : { data: [] };
+        const sJson = sRes.ok ? await sRes.json() : { data: [] };
         if (!mounted) return;
         setRecords(json.data);
         setPagination(json.pagination);
@@ -114,6 +143,8 @@ export default function CompetencyPage() {
         setDepartments(Array.isArray(dJson) ? dJson : dJson.data ?? []);
         setDesignations(Array.isArray(gJson) ? gJson : gJson.data ?? []);
         setGrades(Array.isArray(grJson) ? grJson : grJson.data ?? []);
+        setSkillReqs(Array.isArray(srJson) ? srJson : srJson.data ?? []);
+        setSkills(Array.isArray(sJson) ? sJson : sJson.data ?? []);
       } catch (err) {
         if (!mounted) return;
         setError(err instanceof Error ? err.message : 'Unknown error');
@@ -183,11 +214,12 @@ export default function CompetencyPage() {
 
   const reqFields: FieldDef[] = [
     { name: 'competencyId', label: 'Competency', type: 'select', required: true, options: allCompetencies.map((c) => ({ label: c.name, value: c.id })) },
-    { name: 'departmentId', label: 'Department (blank = all)', type: 'select', options: departments.map((d) => ({ label: d.name, value: d.id })) },
-    { name: 'designationId', label: 'Designation (blank = all)', type: 'select', options: designations.map((d) => ({ label: d.name, value: d.id })) },
-    { name: 'gradeId', label: 'Grade (blank = all)', type: 'select', options: grades.map((g) => ({ label: g.name, value: g.id })) },
-    { name: 'jobRole', label: 'Job Role (blank = all)', type: 'text', placeholder: 'e.g. Machine Operator, Sales Exec' },
-    { name: 'requiredLevelId', label: 'Required Level', type: 'select', required: true, options: skillLevels.map((l) => ({ label: `${l.levelNumber} — ${l.name}`, value: l.id })) },
+    { name: 'departmentId', label: 'Department (blank = all)', type: 'select', options: departments.map((d) => ({ label: d.name, value: d.id })), info: 'Leave empty to apply to every department.' },
+    { name: 'designationId', label: 'Designation (blank = all)', type: 'select', options: designations.map((d) => ({ label: d.name, value: d.id })), info: 'Leave empty to apply to every designation. A designation rule wins over a department-only rule.' },
+    { name: 'gradeId', label: 'Grade (blank = all)', type: 'select', options: grades.map((g) => ({ label: g.name, value: g.id })), info: 'Optional. Leave empty unless the level differs by grade.' },
+    // Job Role is no longer offered; an old rule that has one shows it read-only (and keeps it).
+    { name: 'jobRole', label: 'Job title (old rule)', type: 'text', disabled: true, showIf: (v) => !!v.jobRole, helpText: 'Set on an older rule. Kept as it is.' },
+    { name: 'requiredLevelId', label: 'Required Level', type: 'select', required: true, options: skillLevels.map((l) => ({ label: `${l.levelNumber} · ${l.name}`, value: l.id })), info: 'The lowest level this job needs. Anyone below it shows as a gap.' },
   ];
 
   const submitRequirement = async (values: Record<string, string | number | boolean>) => {
@@ -230,8 +262,78 @@ export default function CompetencyPage() {
     { key: 'departmentId', label: 'Department', render: (r) => departments.find((d) => d.id === r.departmentId)?.name ?? 'All' },
     { key: 'designationId', label: 'Designation', render: (r) => designations.find((d) => d.id === r.designationId)?.name ?? 'All' },
     { key: 'gradeId', label: 'Grade', render: (r) => grades.find((g) => g.id === r.gradeId)?.name ?? 'All' },
-    { key: 'jobRole', label: 'Job Role', render: (r) => r.jobRole ?? 'All' },
-    { key: 'requiredLevelId', label: 'Required Level', render: (r) => r.requiredLevel ? `${r.requiredLevel.levelNumber} — ${r.requiredLevel.name}` : '—' },
+    ...(requirements.some((r) => r.jobRole) ? [{ key: 'jobRole', label: 'Job title (old)', render: (r: Requirement) => r.jobRole || '—' }] : []),
+    { key: 'requiredLevelId', label: 'Required Level', render: (r) => r.requiredLevel ? `${r.requiredLevel.levelNumber} · ${r.requiredLevel.name}` : '—' },
+  ];
+
+  // ── Skill requirements ──
+  const levelLabel = (l?: { levelNumber: number; name: string }) => (l ? `${l.levelNumber} · ${l.name}` : '—');
+  const skillReqFields: FieldDef[] = [
+    { name: 'skillId', label: 'Skill', type: 'select', required: true, options: skills.map((s) => ({ label: s.name, value: s.id })), info: 'The skill this job needs, from the Skills master.' },
+    { name: 'requiredLevelId', label: 'Required level', type: 'select', required: true, options: skillLevels.map((l) => ({ label: `${l.levelNumber} · ${l.name}`, value: l.id })), info: 'The lowest level this job needs. Anyone below it shows as a gap on the Skill Matrix.' },
+    { name: 'departmentId', label: 'Department', type: 'select', options: [{ label: 'All departments', value: 0 }, ...departments.map((d) => ({ label: d.name, value: d.id }))], info: 'Pick a department, or leave "All departments".' },
+    { name: 'designationId', label: 'Designation', type: 'select', options: [{ label: 'All designations', value: 0 }, ...designations.map((d) => ({ label: d.name, value: d.id }))], info: 'Pick a designation for a sharper rule. A designation rule wins over a department-only rule for the same skill.' },
+    { name: 'gradeId', label: 'Grade (optional)', type: 'select', options: [{ label: 'All grades', value: 0 }, ...grades.map((g) => ({ label: g.name, value: g.id }))], info: 'Only if the level differs by grade. Usually leave "All grades".' },
+    { name: 'jobRole', label: 'Job title (old rule)', type: 'text', disabled: true, showIf: (v) => !!v.jobRole, helpText: 'Set on an older rule. Kept as it is.' },
+    { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true, info: 'Untick to pause this rule without deleting it.' },
+  ];
+
+  const submitSkillRequirement = async (values: Record<string, string | number | boolean>) => {
+    const payload = {
+      skillId: Number(values.skillId),
+      requiredLevelId: Number(values.requiredLevelId),
+      departmentId: idOrNull(values.departmentId),
+      designationId: idOrNull(values.designationId),
+      gradeId: idOrNull(values.gradeId),
+      isActive: values.isActive !== false,
+      // Job Role is not offered any more: new rules get none; an edit leaves an old one untouched.
+      ...(editSkillReqId ? {} : { jobRole: null }),
+    };
+    const url = editSkillReqId ? `/api/skill-requirements/${editSkillReqId}` : '/api/skill-requirements';
+    const res = await fetch(url, {
+      method: editSkillReqId ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw saveError(await res.json().catch(() => null), 'Save failed');
+    setRefresh((n) => n + 1);
+  };
+
+  const deleteSkillRequirement = async (id: number) => {
+    const res = await fetch(`/api/skill-requirements/${id}`, { method: 'DELETE' });
+    if (!res.ok) {
+      setError((await res.json().catch(() => ({}))).error ?? 'Delete failed');
+      return;
+    }
+    setRefresh((n) => n + 1);
+  };
+
+  const skillReqFilterDefs = useMemo<FilterDef<SkillRequirementRow>[]>(
+    () => [
+      { key: 'skill', label: 'Skills', get: (r) => r.skill?.name, width: 'w-44' },
+      { key: 'department', label: 'Departments', get: (r) => departments.find((d) => d.id === r.departmentId)?.name, width: 'w-48' },
+      { key: 'designation', label: 'Designations', get: (r) => designations.find((d) => d.id === r.designationId)?.name, width: 'w-48' },
+    ],
+    [departments, designations],
+  );
+  const skillReqFilters = useTableFilters(skillReqs, skillReqFilterDefs);
+
+  const skillReqColumns: Column<SkillRequirementRow>[] = [
+    { key: 'skillId', label: 'Skill', className: 'font-medium', render: (r) => r.skill?.name ?? skills.find((s) => s.id === r.skillId)?.name ?? `#${r.skillId}` },
+    { key: 'departmentId', label: 'Department', render: (r) => departments.find((d) => d.id === r.departmentId)?.name ?? 'All' },
+    { key: 'designationId', label: 'Designation', render: (r) => designations.find((d) => d.id === r.designationId)?.name ?? 'All' },
+    ...(skillReqs.some((r) => r.gradeId) ? [{ key: 'gradeId', label: 'Grade', render: (r: SkillRequirementRow) => grades.find((g) => g.id === r.gradeId)?.name ?? 'All' }] : []),
+    ...(skillReqs.some((r) => r.jobRole) ? [{ key: 'jobRole', label: 'Job title (old)', render: (r: SkillRequirementRow) => r.jobRole || '—' }] : []),
+    { key: 'requiredLevelId', label: 'Required level', render: (r) => levelLabel(r.requiredLevel ?? skillLevels.find((l) => l.id === r.requiredLevelId)) },
+    {
+      key: 'isActive',
+      label: 'Status',
+      render: (r) => (
+        <StatusBadge tone={r.isActive ? 'success' : 'neutral'} dot>
+          {r.isActive ? 'Active' : 'Paused'}
+        </StatusBadge>
+      ),
+    },
   ];
 
   const columns: Column<Competency>[] = [
@@ -254,9 +356,9 @@ export default function CompetencyPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Learning"
-        title="Competency Catalog"
-        description="Skills and competencies with the role requirements that drive Skill Matrix gaps."
+        eyebrow="Masters · Learning"
+        title="Competencies & Role Requirements"
+        description="Competencies, plus the skill and competency requirements per job that drive Skill Matrix gaps."
         actions={
           <Button variant="primary" onClick={handleAdd}>
             + Add Competency
@@ -307,8 +409,47 @@ export default function CompetencyPage() {
       </SectionCard>
 
       <SectionCard
-        title="Role Requirements"
-        description="Which department/designation/grade needs which level — drives Skill Matrix gaps."
+        title={<span>Skill requirements<InfoTip text="The most specific rule wins: a Designation rule beats a Department rule, and a Grade rule beats both. Leave Department, Designation and Grade as All for a rule that applies to everyone." /></span>}
+        description="Which department / designation needs which skill level. Anyone below it shows as a gap on the Skill Matrix."
+        count={loading ? undefined : skillReqFilters.filtered.length}
+        flush
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => { setEditSkillReqId(null); setSkillReqValues({ isActive: true, departmentId: 0, designationId: 0, gradeId: 0 }); setSkillReqModal(true); }}
+          >
+            + Skill requirement
+          </Button>
+        }
+      >
+        <DataTable
+          variant="card"
+          columns={skillReqColumns}
+          data={skillReqFilters.filtered}
+          loading={loading}
+          filters={skillReqFilters.controls}
+          emptyMessage="No skill requirements yet. Add one to say which department or designation needs which skill level."
+          onEdit={(r) => {
+            setEditSkillReqId(r.id);
+            setSkillReqValues({
+              skillId: r.skillId,
+              requiredLevelId: r.requiredLevelId,
+              departmentId: r.departmentId ?? 0,
+              designationId: r.designationId ?? 0,
+              gradeId: r.gradeId ?? 0,
+              jobRole: r.jobRole ?? undefined,
+              isActive: r.isActive,
+            });
+            setSkillReqModal(true);
+          }}
+          onDelete={(r) => setDeleteSkillReqId(r.id)}
+        />
+      </SectionCard>
+
+      <SectionCard
+        title="Competency requirements"
+        description="Which department / designation needs which competency level. Anyone below it shows as a gap on the Skill Matrix."
         count={loading ? undefined : reqFilters.filtered.length}
         flush
         actions={
@@ -317,7 +458,7 @@ export default function CompetencyPage() {
             size="sm"
             onClick={() => { setEditReqId(null); setReqValues({}); setReqModal(true); }}
           >
-            + Requirement
+            + Competency requirement
           </Button>
         }
       >
@@ -378,6 +519,25 @@ export default function CompetencyPage() {
         isOpen={deleteReqId !== null}
         onConfirm={() => deleteReqId && deleteRequirement(deleteReqId)}
         onClose={() => setDeleteReqId(null)}
+      />
+
+      <FormModal
+        title={editSkillReqId ? 'Edit skill requirement' : 'Add skill requirement'}
+        fields={skillReqFields}
+        initialValues={skillReqValues}
+        isOpen={skillReqModal}
+        onClose={() => setSkillReqModal(false)}
+        onSubmit={submitSkillRequirement}
+        submitLabel={editSkillReqId ? 'Update' : 'Create'}
+        layout="two-column"
+      />
+
+      <ConfirmDialog
+        title="Delete skill requirement"
+        message="Remove this skill requirement? Employees will no longer show a gap for it."
+        isOpen={deleteSkillReqId !== null}
+        onConfirm={() => deleteSkillReqId && deleteSkillRequirement(deleteSkillReqId)}
+        onClose={() => setDeleteSkillReqId(null)}
       />
     </div>
   );

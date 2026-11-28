@@ -9,7 +9,7 @@ import { absoluteLinks, buildRenderContext, renderForChannel } from '@/lib/platf
 import type { EmployeeInfo } from '@/lib/platform/notification/recipients';
 
 const registered = new Map(EVENT_REGISTRY.map((e) => [e.code, e]));
-const COURSE_EVENTS = ['COURSE_ASSIGNED', 'LEARNING_PATH_ASSIGNED', 'COURSE_COMPLETED', 'COURSE_RECERT_DUE'];
+const COURSE_EVENTS = ['COURSE_ASSIGNED', 'LEARNING_PATH_ASSIGNED', 'COURSE_COMPLETED', 'COURSE_RECERT_DUE', 'COURSE_TEST_REVIEW_DUE', 'COURSE_RETEST_ORDERED', 'SKILL_SIGNOFF_DUE'];
 const KPI_REVISION_EVENTS = ['PMS_KPI_REVISION_REQUESTED', 'PMS_KPI_REVISION_APPROVED', 'PMS_KPI_REVISION_REJECTED'];
 
 describe('Performance + e-learning mail events', () => {

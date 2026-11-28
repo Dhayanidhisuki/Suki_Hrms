@@ -15,8 +15,10 @@
  */
 
 import { prisma } from '@/lib/prisma';
-import { resolveTnaIfGapClosed } from './shared';
 import { notifyCourseEvent } from './courseNotify';
+import { requiredWatchPct } from './videoWatch';
+import { lessonVideoUrl, recordCycleHistory } from './courseRepeat';
+import { applyTrainingResult } from './skillFlow';
 
 export const PATH_INCLUDE = {
   courses: {
@@ -25,7 +27,8 @@ export const PATH_INCLUDE = {
   },
 };
 
-export const MODULE_TYPES = ['VIDEO', 'DOCUMENT', 'LINK', 'TEXT', 'QUIZ'] as const;
+/** FINAL_TEST: the course's final test (Question Bank), always last — opens when every lesson is passed (BRD FR-25). */
+export const MODULE_TYPES = ['VIDEO', 'DOCUMENT', 'LINK', 'TEXT', 'QUIZ', 'FINAL_TEST'] as const;
 export type ModuleType = (typeof MODULE_TYPES)[number];
 
 export interface QuizQuestion { question: string; options: string[]; answer: number }
@@ -55,18 +58,52 @@ export function validateQuiz(questions: QuizQuestion[]): string | null {
 }
 
 /** What a learner may see of a module — quiz answers are stripped. */
-export function learnerModule(m: { id: number; sortOrder: number; title: string; contentType: string; url: string | null; body: string | null; quizJson: string | null; passMark: number | null; durationMinutes: number }) {
+export function learnerModule(
+  m: { id: number; sortOrder: number; title: string; contentType: string; url: string | null; body: string | null; quizJson: string | null; passMark: number | null; durationMinutes: number; requiredWatchPct?: number | null; testGroupId?: number | null; repeatUrl?: string | null },
+  defaults?: { requiredWatchPct?: number | null; cycle?: number },
+) {
   return {
     id: m.id,
     sortOrder: m.sortOrder,
     title: m.title,
     contentType: m.contentType,
-    url: m.url,
+    // A repeating course may play a different video from cycle 2 on (FR-42).
+    url: m.contentType === 'VIDEO' ? lessonVideoUrl(m, defaults?.cycle ?? 1) : m.url,
     body: m.body,
     passMark: m.passMark,
     durationMinutes: m.durationMinutes,
-    questions: m.contentType === 'QUIZ' ? parseQuiz(m.quizJson).map((q) => ({ question: q.question, options: q.options })) : undefined,
+    requiredWatchPct: m.contentType === 'VIDEO' ? requiredWatchPct(m.requiredWatchPct ?? defaults?.requiredWatchPct) : null,
+    /** A lesson test from the Question Bank (opens after the video, or is the lesson itself for a QUIZ). */
+    hasTest: !!m.testGroupId,
+    questions: m.contentType === 'QUIZ' && !m.testGroupId ? parseQuiz(m.quizJson).map((q) => ({ question: q.question, options: q.options })) : undefined,
   };
+}
+
+/**
+ * Lessons unlock in order (BRD FR-9): a module is open when every module
+ * before it is done. Modules are taken in sortOrder; returns the reason it is
+ * locked, or null when it is open.
+ */
+export function lockedReason(
+  modules: Array<{ id: number; sortOrder: number; title: string }>,
+  doneModuleIds: Set<number>,
+  moduleId: number,
+): string | null {
+  const ordered = [...modules].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+  for (const m of ordered) {
+    if (m.id === moduleId) return null;
+    if (!doneModuleIds.has(m.id)) return `Finish "${m.title}" first — lessons open in order`;
+  }
+  return 'Module not found in this course';
+}
+
+/** Why the module is locked for this enrolment (earlier lessons unfinished), or null. */
+export async function moduleLock(enrollmentId: number, courseId: number, moduleId: number): Promise<string | null> {
+  const [modules, done] = await Promise.all([
+    prisma.courseModule.findMany({ where: { courseId }, select: { id: true, sortOrder: true, title: true } }),
+    prisma.courseModuleProgress.findMany({ where: { enrollmentId, completedAt: { not: null } }, select: { moduleId: true } }),
+  ]);
+  return lockedReason(modules, new Set(done.map((d) => d.moduleId)), moduleId);
 }
 
 export function gradeQuiz(questions: QuizQuestion[], answers: unknown): { score: number; correct: number; total: number } {
@@ -131,7 +168,15 @@ export async function refreshEnrollment(enrollmentId: number) {
   const done = e.progress.filter((p) => p.completedAt && moduleIds.has(p.moduleId)).length;
   const total = moduleIds.size;
   const pct = total ? Math.round((done / total) * 10000) / 100 : 0;
-  const completing = total > 0 && done === total && e.status !== 'COMPLETED';
+  // A course with a final test completes only once HR or the manager has accepted
+  // its pass (BRD FR-26); until then it waits at 100 %.
+  const finalModule = e.course.modules.find((m) => m.contentType === 'FINAL_TEST');
+  let finalAccepted = true;
+  if (finalModule && done === total) {
+    const round = (await prisma.courseModuleProgress.findUnique({ where: { enrollmentId_moduleId: { enrollmentId: e.id, moduleId: finalModule.id } }, select: { retestRound: true } }))?.retestRound ?? 0;
+    finalAccepted = !!(await prisma.courseTestAttempt.findFirst({ where: { enrollmentId: e.id, moduleId: finalModule.id, round, result: 'PASS', reviewStatus: 'ACCEPTED' }, select: { id: true } }));
+  }
+  const completing = total > 0 && done === total && finalAccepted && e.status !== 'COMPLETED';
 
   const updated = await prisma.courseEnrollment.update({
     where: { id: e.id },
@@ -149,12 +194,12 @@ export async function refreshEnrollment(enrollmentId: number) {
 async function onCourseCompleted(companyId: number, enrollmentId: number) {
   const e = await prisma.courseEnrollment.findUnique({
     where: { id: enrollmentId },
-    include: { course: { include: { modules: { select: { id: true, contentType: true } } } }, progress: true },
+    include: { course: { include: { modules: { select: { id: true, contentType: true, testGroupId: true } } } }, progress: true },
   });
   if (!e) return;
   const c = e.course;
   const now = new Date();
-  const quizIds = c.modules.filter((m) => m.contentType === 'QUIZ').map((m) => m.id);
+  const quizIds = c.modules.filter((m) => m.contentType === 'QUIZ' || m.contentType === 'FINAL_TEST' || m.testGroupId != null).map((m) => m.id);
   const quizScores = e.progress.filter((p) => quizIds.includes(p.moduleId) && p.score != null).map((p) => Number(p.score));
   const avgScore = quizScores.length ? quizScores.reduce((s, x) => s + x, 0) / quizScores.length : null;
 
@@ -190,25 +235,28 @@ async function onCourseCompleted(companyId: number, enrollmentId: number) {
     },
   });
 
+  // FR-42: keep this run (score, which video each lesson used) before a repeat clears it.
+  await recordCycleHistory(e.id, avgScore != null ? Math.round(avgScore * 100) / 100 : null).catch((err) => console.warn('[learning] cycle history failed', err));
+
   // Learner + manager hear about it (with the certificate number when one was issued).
   notifyCourseEvent(companyId, 'COURSE_COMPLETED', { employeeIds: [e.employeeId], courseId: c.id, certificateNumber });
 
-  // Skill level — only on a course that tested the learner (every quiz passed).
-  if (c.skillId && c.skillLevelOnCompletionId && quizIds.length > 0) {
-    const [target, current] = await Promise.all([
-      prisma.skillLevel.findFirst({ where: { id: c.skillLevelOnCompletionId, companyId }, select: { id: true, levelNumber: true } }),
-      prisma.employeeSkillLevel.findUnique({
-        where: { companyId_employeeId_skillId: { companyId, employeeId: e.employeeId, skillId: c.skillId } },
-        include: { currentLevel: { select: { levelNumber: true } } },
-      }),
-    ]);
-    if (target && (!current || current.currentLevel.levelNumber < target.levelNumber)) {
-      await prisma.employeeSkillLevel.upsert({
-        where: { companyId_employeeId_skillId: { companyId, employeeId: e.employeeId, skillId: c.skillId } },
-        update: { currentLevelId: target.id },
-        create: { companyId, employeeId: e.employeeId, skillId: c.skillId, currentLevelId: target.id },
-      });
-      await resolveTnaIfGapClosed(companyId, e.employeeId, 'SKILL', c.skillId).catch(() => 0);
-    }
+  // Skill level — only on a course that tested the learner (every test passed). The
+  // final test's accepted score (else the average test score) goes through the Score
+  // Bands master; a skill that needs practical sign-off waits for the supervisor
+  // (src/lib/learning/skillFlow.ts).
+  if (c.skillId && quizIds.length > 0) {
+    const finalMod = c.modules.find((m) => m.contentType === 'FINAL_TEST');
+    const finalScore = finalMod
+      ? (await prisma.courseTestAttempt.findFirst({
+          where: { enrollmentId: e.id, moduleId: finalMod.id, result: 'PASS', reviewStatus: 'ACCEPTED' },
+          orderBy: { scorePct: 'desc' }, select: { scorePct: true },
+        }))?.scorePct
+      : null;
+    const score = finalScore != null ? Number(finalScore) : avgScore;
+    await applyTrainingResult({
+      companyId, employeeId: e.employeeId, skillId: c.skillId, scorePct: score, toLevelId: c.skillLevelOnCompletionId,
+      source: 'COURSE', sourceId: c.id, sourceTitle: c.title,
+    }).catch((err) => console.warn('[learning] skill level from course failed', err));
   }
 }

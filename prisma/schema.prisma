@@ -8795,6 +8795,9 @@ model TrainingProgram {
   estimatedCost         Decimal?  @db.Decimal(18, 2)
   competencyId          Int?      // competency this program addresses (drives recommendations §32)
   skillId               Int?      // skill this program addresses
+  /// Training Catalogue (2026-11-28): the level step this classroom program takes the learner through.
+  fromLevelId           Int?
+  toLevelId             Int?
   isMandatory           Boolean   @default(false) // §12: mandatory/optional flag on the program itself
   isActive              Boolean   @default(true)
   deletedAt             DateTime?
@@ -9350,6 +9353,9 @@ model QuestionBank {
   options     String?   @db.NVarChar(Max) // JSON array for MCQ/MULTI_SELECT
   correctAnswer String? @db.NVarChar(500) // for auto-scoring
   maxScore    Int       @default(1)
+  /// Online course tests: marks taken off for a wrong answer (unanswered = 0). correctAnswer holds the
+  /// option text, or a JSON array of option texts when several are correct (MULTI_SELECT).
+  negativeMarks Decimal  @default(0) @db.Decimal(6, 2)
   difficulty  String?   @db.NVarChar(20) // EASY | MEDIUM | HARD
   explanation String?   @db.NVarChar(1000)
   competencyId Int?
@@ -9712,6 +9718,14 @@ model Skill {
   category    String?   @db.NVarChar(50)
   description String?   @db.NVarChar(500)
   isActive    Boolean   @default(true)
+  /// Learning masters (2026-11-28): a test alone does not raise this skill — the supervisor
+  /// checks the employee on the shop floor against practicalChecklistId first.
+  practicalSignOff     Boolean @default(false)
+  practicalChecklistId Int?
+  /// The level lasts this many months after it was reached (null = never expires).
+  validityMonths       Int?
+  /// On expiry: DROP_LEVEL (one level down) | FLAG (shown as expired, level kept).
+  expiryAction         String? @db.NVarChar(20)
   deletedAt   DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
@@ -9756,6 +9770,10 @@ model EmployeeSkillLevel {
   skillId        Int
   currentLevelId Int
   targetLevelId  Int?
+  /// When the current level was reached (Skill.validityMonths counts from here); null = before 28 Nov 2026.
+  levelAchievedAt DateTime?
+  /// Set when the level lapsed (Skill.validityMonths passed); cleared when it is reached again.
+  expiredAt       DateTime?
   isActive       Boolean   @default(true)
   deletedAt      DateTime?
   createdAt      DateTime  @default(now())
@@ -10510,10 +10528,14 @@ model Course {
   level                    String?   @db.NVarChar(20) // BEGINNER | INTERMEDIATE | ADVANCED
   skillId                  Int?
   skillLevelOnCompletionId Int?
+  /// Training Catalogue: the level this course starts from (to = skillLevelOnCompletionId).
+  skillFromLevelId         Int?
   estimatedMinutes         Int       @default(0)
   isMandatory              Boolean   @default(false)
   validityMonths           Int?
   issueCertificate         Boolean   @default(false)
+  /// Online Learning BRD FR-42: a completed course opens again this many months later (null = never).
+  repeatEveryMonths        Int?
   status                   String    @default("DRAFT") @db.NVarChar(20) // DRAFT | PUBLISHED | ARCHIVED
   createdByUserId          Int?
   deletedAt                DateTime?
@@ -10541,6 +10563,14 @@ model CourseModule {
   quizJson        String?  @db.NVarChar(Max)
   passMark        Int?
   durationMinutes Int      @default(0)
+  /// VIDEO: % of the video that must actually be played before the lesson counts (null = 90).
+  requiredWatchPct Int?
+  /// VIDEO / QUIZ: the Question Bank group this lesson's test draws from (null = no test, or a legacy inline quiz).
+  testGroupId      Int?
+  /// Per-lesson overrides of OnlineCourseSetting (JSON; missing keys use the company defaults).
+  testSettingsJson String?  @db.NVarChar(Max)
+  /// VIDEO: a different video for repeat rounds (cycle 2 on) of a repeating course (FR-42).
+  repeatUrl        String?  @db.NVarChar(1000)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -10549,6 +10579,213 @@ model CourseModule {
 
   @@index([courseId])
   @@map("CourseModule")
+}
+
+/// One finished run of a course (FR-42 history): when, the score, and which video each lesson used.
+model CourseCycleHistory {
+  id           Int      @id @default(autoincrement())
+  companyId    Int
+  enrollmentId Int
+  employeeId   Int
+  courseId     Int
+  cycle        Int
+  completedAt  DateTime
+  scorePct     Decimal? @db.Decimal(5, 2)
+  /// [{ moduleId, title, url }]
+  videosJson   String?  @db.NVarChar(Max)
+  createdAt    DateTime @default(now())
+
+  @@unique([enrollmentId, cycle])
+  @@index([companyId, employeeId])
+  @@map("CourseCycleHistory")
+}
+
+/// Online learning time per employee per day (video actually played + time in tests) —
+/// the learning home's weekly learning hours.
+model CourseLearningDay {
+  id         Int      @id @default(autoincrement())
+  companyId  Int
+  employeeId Int
+  day        DateTime @db.Date
+  seconds    Int      @default(0)
+  updatedAt  DateTime @updatedAt
+
+  @@unique([companyId, employeeId, day])
+  @@map("CourseLearningDay")
+}
+
+/// A retest ordered by HR or the reporting manager (BRD FR-23, FR-25). For a final test,
+/// lessonIdsJson lists the lessons the learner must watch and pass again.
+model CourseRetest {
+  id              Int      @id @default(autoincrement())
+  companyId       Int
+  enrollmentId    Int
+  moduleId        Int
+  /// The round the retest opens (CourseModuleProgress.retestRound after it).
+  round           Int
+  attemptId       Int?
+  reason          String   @db.NVarChar(500)
+  lessonIdsJson   String?  @db.NVarChar(Max)
+  orderedByUserId Int?
+  createdAt       DateTime @default(now())
+
+  @@index([companyId, enrollmentId])
+  @@map("CourseRetest")
+}
+
+/// Practical sign-off (2026-11-28): a training result proposed a new level for a skill that
+/// needs a hands-on check. The supervisor ticks the skill's practical checklist on the shop
+/// floor; PASSED raises the level, FAILED leaves it.
+model SkillSignOff {
+  id              Int       @id @default(autoincrement())
+  companyId       Int
+  employeeId      Int
+  skillId         Int
+  proposedLevelId Int
+  /// COURSE | CLASSROOM | MANUAL
+  source          String    @db.NVarChar(20)
+  sourceId        Int?
+  sourceTitle     String?   @db.NVarChar(200)
+  scorePct        Decimal?  @db.Decimal(5, 2)
+  /// PENDING | PASSED | FAILED
+  status          String    @default("PENDING") @db.NVarChar(20)
+  /// [{ label, mandatory, done }]
+  checklistJson   String?   @db.NVarChar(Max)
+  note            String?   @db.NVarChar(500)
+  decidedByUserId Int?
+  decidedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([companyId, status])
+  @@index([companyId, employeeId, skillId])
+  @@map("SkillSignOff")
+}
+
+/// Score Bands master (2026-11-28): test score % → skill level reached. skillId null = the
+/// company default; a skill's own bands replace the default for that skill. A score below the
+/// lowest band raises nothing.
+/// Phase 7 (2026-11-28): an appraisal KPI or competency mapped to the skill level that
+/// supports it. A weak result on it (competency <= 2/5, KPI < 60%) becomes a skill gap:
+/// a training need for that skill (+ auto-assigned course when auto-assign is on).
+model LearningPerformanceLink {
+  id         Int      @id @default(autoincrement())
+  companyId  Int
+  sourceType String   @db.NVarChar(20) // KPI | COMPETENCY
+  sourceCode String   @db.NVarChar(30) // Kpi.code, or the appraisal competency code
+  skillId    Int
+  levelId    Int // level the employee should hold
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([companyId, sourceType, sourceCode])
+  @@map("LearningPerformanceLink")
+}
+
+model LearningScoreBand {
+  id        Int      @id @default(autoincrement())
+  companyId Int
+  skillId   Int?
+  minScore  Decimal  @db.Decimal(5, 2)
+  levelId   Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId, skillId])
+  @@map("LearningScoreBand")
+}
+
+/// Learning Roles master (2026-11-28): who may ASSIGN training, REVIEW test results and
+/// SIGN_OFF practicals. who = ROLE (roleId set: everyone with that login role, all employees) |
+/// REPORTING_MANAGER (own direct reports) | DEPARTMENT_HEAD (own department).
+model LearningRoleRule {
+  id        Int      @id @default(autoincrement())
+  companyId Int
+  action    String   @db.NVarChar(20)
+  who       String   @db.NVarChar(30)
+  roleId    Int?
+  createdAt DateTime @default(now())
+
+  @@index([companyId, action])
+  @@map("LearningRoleRule")
+}
+
+/// Online course test defaults per company (Masters → Learning → Online Course Settings).
+/// A lesson can override any of them (CourseModule.testSettingsJson).
+model OnlineCourseSetting {
+  id                Int      @id @default(autoincrement())
+  companyId         Int      @unique
+  requiredWatchPct  Int      @default(90)
+  /// ALL | RANDOM — RANDOM asks randomCount questions picked per attempt.
+  questionsMode     String   @default("ALL") @db.NVarChar(10)
+  randomCount       Int?
+  shuffle           Boolean  @default(true)
+  passMarkPct       Int      @default(70)
+  attemptsAllowed   Int      @default(3)
+  timeLimitMinutes  Int?
+  screenExitLimit   Int      @default(3)
+  /// NEVER | AFTER_PASS | AFTER_EACH
+  showAnswers       String   @default("AFTER_PASS") @db.NVarChar(20)
+  /// Auto-assign (2026-11-28): a skill gap gets its matching catalogue training automatically.
+  autoAssignEnabled Boolean  @default(false)
+  autoAssignDueDays Int      @default(30)
+  /// ONLINE (courses only) | BOTH (a classroom need when no course fits)
+  autoAssignMode    String   @default("ONLINE") @db.NVarChar(10)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("OnlineCourseSetting")
+}
+
+/// One sitting of a lesson test (Online Learning BRD FR-16–24). The questions and option order
+/// served are frozen in questionsJson; earlier attempts stay as history.
+model CourseTestAttempt {
+  id             Int       @id @default(autoincrement())
+  companyId      Int
+  enrollmentId   Int
+  moduleId       Int
+  employeeId     Int
+  attemptNumber  Int
+  /// [{ id, options: [original option index…] }] in the order shown.
+  questionsJson  String    @db.NVarChar(Max)
+  /// [{ questionId, picked: [option text…], marks }]
+  answersJson    String?   @db.NVarChar(Max)
+  marksObtained  Decimal   @default(0) @db.Decimal(8, 2)
+  totalMarks     Decimal   @default(0) @db.Decimal(8, 2)
+  scorePct       Decimal   @default(0) @db.Decimal(5, 2)
+  passMarkPct    Int
+  /// IN_PROGRESS | PASS | FAIL
+  result         String    @default("IN_PROGRESS") @db.NVarChar(20)
+  /// Settings used for this attempt (JSON), so later master changes don't rewrite history.
+  settingsJson   String    @db.NVarChar(Max)
+  watchPctAtStart Decimal  @default(0) @db.Decimal(5, 2)
+  startedAt      DateTime  @default(now())
+  deadlineAt     DateTime?
+  submittedAt    DateTime?
+  autoSubmitted  Boolean   @default(false)
+  /// Protected test screen (BRD FR-11–13): times the learner left the screen, and each one
+  /// [{ at, reason: TAB_HIDDEN | WINDOW_BLUR | FULLSCREEN_EXIT | NO_FULLSCREEN }].
+  screenExits      Int      @default(0)
+  screenExitsJson  String?  @db.NVarChar(Max)
+  /// Answers saved while the test is open, so a resume or an auto-submit keeps them.
+  draftAnswersJson String?  @db.NVarChar(Max)
+  /// Set when the test was submitted for the learner (exit limit, time out) — HR looks first.
+  flaggedForReview Boolean  @default(false)
+  flagReason       String?  @db.NVarChar(200)
+  /// Retest round this attempt belongs to (CourseModuleProgress.retestRound when it started).
+  round            Int      @default(0)
+  /// HR / reporting manager review (BRD FR-19–23): PENDING | ACCEPTED | RETEST_ORDERED.
+  reviewStatus     String   @default("PENDING") @db.NVarChar(20)
+  reviewedByUserId Int?
+  reviewedAt       DateTime?
+  reviewNote       String?  @db.NVarChar(500)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([enrollmentId, moduleId, attemptNumber])
+  @@index([companyId, employeeId])
+  @@index([companyId, moduleId])
+  @@map("CourseTestAttempt")
 }
 
 model LearningPath {
@@ -10596,6 +10833,10 @@ model CourseEnrollment {
   startedAt        DateTime?
   completedAt      DateTime?
   certificateId    Int?
+  /// When the learner saw the completion celebration (null = play it at their next visit).
+  celebratedAt     DateTime?
+  /// 1 for the first run; +1 each time a repeating course opens again (FR-42).
+  cycle            Int       @default(1)
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -10614,6 +10855,16 @@ model CourseModuleProgress {
   completedAt  DateTime?
   score        Decimal?  @db.Decimal(5, 2)
   attempts     Int       @default(0)
+  /// VIDEO: merged played ranges [[start,end],…] in seconds — skipped parts are absent, replays merge.
+  watchedSegmentsJson  String?   @db.NVarChar(Max)
+  watchPct             Decimal   @default(0) @db.Decimal(5, 2)
+  lastPositionSeconds  Int       @default(0)
+  videoDurationSeconds Int?
+  lastWatchAt          DateTime?
+  /// Bumped each time HR / the manager orders a retest: attempts count afresh and the video is watched again.
+  retestRound          Int       @default(0)
+  /// VIDEO: the video actually watched in this cycle (the lesson URL can change between repeats).
+  videoUrl             String?   @db.NVarChar(1000)
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 

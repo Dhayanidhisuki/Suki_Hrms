@@ -10,14 +10,14 @@ interface Mentor { id: number; name: string; role: string | null; expertise: str
 
 const fields: FieldDef[] = [
   { name: 'name', label: 'Mentor Name', type: 'text', required: true },
-  { name: 'employeeId', label: 'Employee ID (internal)', type: 'number' },
-  { name: 'role', label: 'Mentor Role', type: 'select', options: [{ label: 'Buddy', value: 'Buddy' }, { label: 'Coach', value: 'Coach' }, { label: 'SME', value: 'SME' }] },
-  { name: 'expertise', label: 'Expertise', type: 'text' },
+  { name: 'employeeId', label: 'Employee ID (internal)', type: 'number', info: 'Links the mentor to their employee record when they are on your staff. Leave empty for an outside mentor, such as a supplier expert.' },
+  { name: 'role', label: 'Mentor Role', info: 'Buddy helps a new joiner settle in, Coach guides someone over weeks, SME (subject expert) teaches one skill, e.g. a senior welder for TIG welding.', type: 'select', options: [{ label: 'Buddy', value: 'Buddy' }, { label: 'Coach', value: 'Coach' }, { label: 'SME', value: 'SME' }] },
+  { name: 'expertise', label: 'Expertise', type: 'text', info: 'Skills or areas this mentor can guide on, e.g. CNC setting, 5S, quality checks.' },
   { name: 'email', label: 'Email', type: 'email' },
   { name: 'phone', label: 'Phone', type: 'text' },
-  { name: 'startDate', label: 'Start Date', type: 'date' },
-  { name: 'endDate', label: 'End Date', type: 'date' },
-  { name: 'expectedOutcome', label: 'Expected Outcome', type: 'text' },
+  { name: 'startDate', label: 'Start Date', type: 'date', info: 'From when this person is available as a mentor. Leave empty if open-ended.' },
+  { name: 'endDate', label: 'End Date', type: 'date', info: 'Last day of the mentoring period. Leave empty if there is no fixed end.' },
+  { name: 'expectedOutcome', label: 'Expected Outcome', type: 'text', info: 'What the mentee should be able to do at the end, e.g. run the line alone on night shift.' },
   { name: 'notes', label: 'Notes', type: 'textarea' },
 ];
 
@@ -87,9 +87,9 @@ export default function MentorsPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Learning"
+        eyebrow="Masters · Learning"
         title="Mentors"
-        description="Buddies, coaches and SMEs assigned to guide employees."
+        description="Buddies, coaches and SMEs assigned to guide employees. Active mentors can be picked as the mentor on a training session."
         actions={
           <Button variant="primary" onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}>
             + Add Mentor

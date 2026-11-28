@@ -72,9 +72,9 @@ export default function BudgetsPage() {
   }, [refresh]);
 
   const fields: FieldDef[] = [
-    { name: 'year', label: 'Year', type: 'text', required: true, placeholder: '2026' },
-    { name: 'departmentId', label: 'Department (blank = company-wide)', type: 'select', options: departments.map((d) => ({ label: d.name, value: d.id })) },
-    { name: 'allocatedAmount', label: 'Allocated Amount (₹)', type: 'number', required: true },
+    { name: 'year', label: 'Year', type: 'text', required: true, placeholder: '2026', info: 'Type the year exactly as it is written on the training plan, e.g. 2026 or 2026-27. Approved plan lines and cost items are counted only against a budget with the same year.' },
+    { name: 'departmentId', label: 'Department (blank = company-wide)', type: 'select', options: departments.map((d) => ({ label: d.name, value: d.id })), info: 'Pick a department to give it its own budget, e.g. Production. Leave empty for a company-wide budget, used for any department that has none of its own.' },
+    { name: 'allocatedAmount', label: 'Allocated Amount (₹)', type: 'number', required: true, info: 'Total money set aside for training in this year. Approving a plan line that would take spending above this is blocked.' },
   ];
 
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
@@ -129,7 +129,7 @@ export default function BudgetsPage() {
       <PageHeader
         eyebrow="Learning"
         title="Training Budgets"
-        description="Year-wise training budget allocation and utilization, per department or company-wide."
+        description="Year-wise training budget allocation and utilization, per department or company-wide. Utilized goes up on its own as plan lines are approved and costs are recorded."
         actions={
           <Button
             variant="primary"

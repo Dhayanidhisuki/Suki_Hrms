@@ -185,7 +185,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     sourceEntityType: 'TrainingNeedRequest',
     sourceEntityId: numericId,
     subjectEmpId: record.employeeId,
-    linkPath: `/learning/training-needs`,
+    linkPath: '/ess/my-trainings',
   });
 
   return NextResponse.json(record);

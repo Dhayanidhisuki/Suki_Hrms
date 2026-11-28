@@ -42,32 +42,32 @@ const fields: FieldDef[] = [
     { value: 'LEADERSHIP', label: 'Leadership' },
     { value: 'COMPLIANCE', label: 'Compliance' },
     { value: 'SAFETY', label: 'Safety' },
-  ] },
+  ], info: 'The kind of training, used to filter and report. Example: Safety for fire drill, Technical for CNC setup.' },
   { name: 'type', label: 'Type', type: 'select', options: [
     { value: 'INTERNAL', label: 'Internal' },
     { value: 'EXTERNAL', label: 'External' },
-  ] },
+  ], info: 'Internal = run by your own trainers. External = run by an outside institute or provider.' },
   { name: 'method', label: 'Method', type: 'select', options: [
     { value: 'CLASSROOM', label: 'Classroom' },
     { value: 'ONLINE', label: 'Online' },
     { value: 'OJT', label: 'On the Job' },
     { value: 'SEMINAR', label: 'Seminar' },
     { value: 'WORKSHOP', label: 'Workshop' },
-  ] },
-  { name: 'duration', label: 'Duration', type: 'number' },
+  ], info: 'How it is taught. On the Job = learning at the machine with a trainer beside you. Online here only labels the program — online courses are built under Online Courses.' },
+  { name: 'duration', label: 'Duration', type: 'number', info: 'How long one run of the program takes, in the unit chosen next. Example: 6 hours.' },
   { name: 'durationUnit', label: 'Duration Unit', type: 'select', options: [
     { value: 'HOURS', label: 'Hours' },
     { value: 'DAYS', label: 'Days' },
   ], defaultValue: 'HOURS' },
-  { name: 'objective', label: 'Objective', type: 'textarea' },
-  { name: 'learningOutcome', label: 'Learning Outcome', type: 'textarea' },
-  { name: 'targetAudience', label: 'Target Audience', type: 'text' },
-  { name: 'estimatedCost', label: 'Estimated Cost', type: 'number' },
-  { name: 'assessmentRequired', label: 'Assessment Required', type: 'checkbox' },
-  { name: 'certificationRequired', label: 'Certification Required', type: 'checkbox' },
-  { name: 'isMandatory', label: 'Mandatory Program', type: 'checkbox', helpText: 'All eligible employees must complete this program' },
-  { name: 'validityMonths', label: 'Certification Validity (months)', type: 'number' },
-  { name: 'refresherFrequency', label: 'Refresher Frequency', type: 'text' },
+  { name: 'objective', label: 'Objective', type: 'textarea', info: 'Why the program is run. Example: "Cut machine setup errors on the CNC line."' },
+  { name: 'learningOutcome', label: 'Learning Outcome', type: 'textarea', info: 'What a person can do after it. Example: "Can set tool offsets without help."' },
+  { name: 'targetAudience', label: 'Target Audience', type: 'text', info: 'Who should attend, in words. Example: Production operators, Quality inspectors.' },
+  { name: 'estimatedCost', label: 'Estimated Cost', type: 'number', info: 'Expected cost of one run in rupees, used when planning the training budget. Leave empty if free or unknown.' },
+  { name: 'assessmentRequired', label: 'Assessment Required', type: 'checkbox', info: 'Tick if attendees must take a test after the program. Set the test up under Assessments.' },
+  { name: 'certificationRequired', label: 'Certification Required', type: 'checkbox', info: 'Tick if a certificate is issued on completion. Issue it under Certificates.' },
+  { name: 'isMandatory', label: 'Mandatory Program', type: 'checkbox', helpText: 'All eligible employees must complete this program', info: 'Tick for trainings everyone in the target group must do. Example: Fire safety for all departments.' },
+  { name: 'validityMonths', label: 'Certification Validity (months)', type: 'number', info: 'How long the certificate stays valid. Example: 12 for a yearly refresher. Leave empty if it never expires.' },
+  { name: 'refresherFrequency', label: 'Refresher Frequency', type: 'text', info: 'How often it should be repeated, in words. Example: Every year. Leave empty if no refresher is needed.' },
 ];
 
 const PROGRAM_FILTERS: FilterDef<Program>[] = [
@@ -184,17 +184,17 @@ export default function TrainingProgramsPage() {
 
   // Competency/skill links drive the recommendation engine (BRD §32).
   const linkFields: FieldDef[] = [
-    { name: 'competencyId', label: 'Addresses Competency', type: 'select', options: competencies.map((c) => ({ label: c.name, value: c.id })) },
-    { name: 'skillId', label: 'Addresses Skill', type: 'select', options: skills.map((s) => ({ label: s.name, value: s.id })) },
+    { name: 'competencyId', label: 'Addresses Competency', type: 'select', options: competencies.map((c) => ({ label: c.name, value: c.id })), info: 'The competency this program improves, so it can be suggested for that gap. Leave empty if none.' },
+    { name: 'skillId', label: 'Addresses Skill', type: 'select', options: skills.map((s) => ({ label: s.name, value: s.id })), info: 'The shop-floor skill this program builds. Set its level step in the Training Catalogue so skill gaps find it. Example: TIG Welding.' },
   ];
   const allFields = [...fields, ...linkFields];
 
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Learning"
-        title="Training Programs"
-        description="Program catalog — delivery method, duration, assessment and certification flags."
+        eyebrow="Masters · Learning"
+        title="Classroom Programs"
+        description="Classroom and on-the-job programs. Link each one to a skill so a skill gap can find it, then plan it in the Training Plan and schedule sessions."
         actions={
           <Button variant="primary" onClick={handleAdd}>
             + Add Program

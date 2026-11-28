@@ -11,7 +11,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Alert, Button, Checkbox, DataTable, FormModal, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusFilterTabs, statusTone, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, FormModal, InfoTip, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusFilterTabs, statusTone, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
@@ -350,10 +350,10 @@ export default function MyTrainingsPage() {
   const feedbackFields: FieldDef[] = [
     { name: 'trainerRating', label: 'Trainer Rating (1–5)', type: 'select', required: true, options: ratingOpts },
     { name: 'contentRating', label: 'Content Rating (1–5)', type: 'select', required: true, options: ratingOpts },
-    { name: 'materialRating', label: 'Material Quality (1–5)', type: 'select', options: ratingOpts },
-    { name: 'durationRating', label: 'Duration (1–5)', type: 'select', options: ratingOpts },
-    { name: 'relevanceRating', label: 'Job Relevance (1–5)', type: 'select', options: ratingOpts },
-    { name: 'learningOutcomeRating', label: 'Learning Outcome (1–5)', type: 'select', options: ratingOpts },
+    { name: 'materialRating', label: 'Material Quality (1–5)', type: 'select', options: ratingOpts, info: 'How useful the handouts, slides or videos were. 1 = poor, 5 = excellent.' },
+    { name: 'durationRating', label: 'Duration (1–5)', type: 'select', options: ratingOpts, info: 'Was the training the right length? 5 = just right; low if it was far too short or too long.' },
+    { name: 'relevanceRating', label: 'Job Relevance (1–5)', type: 'select', options: ratingOpts, info: 'How much the training helps in your daily job. Example: 5 if you will use it on your machine every day.' },
+    { name: 'learningOutcomeRating', label: 'Learning Outcome (1–5)', type: 'select', options: ratingOpts, info: 'How much new you learned. 1 = nothing new, 5 = a lot.' },
     { name: 'venueRating', label: 'Venue Rating (1–5)', type: 'select', options: ratingOpts },
     { name: 'overallRating', label: 'Overall Rating (1–5)', type: 'select', required: true, options: ratingOpts },
     { name: 'comments', label: 'Comments', type: 'textarea', placeholder: 'What did you like? What could improve?' },
@@ -377,15 +377,25 @@ export default function MyTrainingsPage() {
     await fetchData();
   };
 
+  // Overall verdict when the mentor leaves it empty: the average of the 1–5 ratings given
+  // (the API can only derive one from pre/post test scores, which this form does not ask for).
+  const overallFromRatings = (v: Record<string, string | number | boolean>): string | null => {
+    const r = ['applicationOfLearning', 'behavioralChange', 'skillImprovement', 'productivityImprovement', 'qualityImprovement']
+      .map((k) => Number(v[k])).filter((n) => Number.isFinite(n) && n >= 1 && n <= 5);
+    if (!r.length) return null;
+    const avg = r.reduce((a, b) => a + b, 0) / r.length;
+    return avg >= 4.5 ? 'EXCELLENT' : avg >= 3.5 ? 'GOOD' : avg >= 2.5 ? 'AVERAGE' : 'POOR';
+  };
+
   // §4/§28: mentor submits the post-training effectiveness evaluation.
   const evalFields: FieldDef[] = [
-    { name: 'evaluationStage', label: 'Evaluation Stage', type: 'select', required: true, options: ['IMMEDIATE', 'D30', 'D60', 'D90'].map((v) => ({ value: v, label: v === 'IMMEDIATE' ? 'Immediate' : `${v.slice(1)}-Day Review` })) },
-    { name: 'applicationOfLearning', label: 'Application of Learning (1–5)', type: 'select', required: true, options: ratingOpts },
-    { name: 'behavioralChange', label: 'Behavioral Change (1–5)', type: 'select', required: true, options: ratingOpts },
-    { name: 'skillImprovement', label: 'Skill Improvement (1–5)', type: 'select', required: true, options: ratingOpts },
-    { name: 'productivityImprovement', label: 'Productivity Improvement (1–5)', type: 'select', options: ratingOpts },
-    { name: 'qualityImprovement', label: 'Quality Improvement (1–5)', type: 'select', options: ratingOpts },
-    { name: 'effectivenessRating', label: 'Overall Effectiveness', type: 'select', options: ['EXCELLENT', 'GOOD', 'AVERAGE', 'POOR'].map((v) => ({ value: v, label: v })) },
+    { name: 'evaluationStage', label: 'Evaluation Stage', type: 'select', required: true, options: ['IMMEDIATE', 'D30', 'D60', 'D90'].map((v) => ({ value: v, label: v === 'IMMEDIATE' ? 'Immediate' : `${v.slice(1)}-Day Review` })), info: 'When this review is done after the training. Immediate = right after it; 30 / 60 / 90-Day Review = that many days later, to see if the learning stuck.' },
+    { name: 'applicationOfLearning', label: 'Application of Learning (1–5)', type: 'select', required: true, options: ratingOpts, info: 'How well the trainee uses what they learned on the job. 1 = not at all, 5 = every time.' },
+    { name: 'behavioralChange', label: 'Behavioral Change (1–5)', type: 'select', required: true, options: ratingOpts, info: 'Has the way they work changed? Example: 5 if they now follow the safety steps without reminders.' },
+    { name: 'skillImprovement', label: 'Skill Improvement (1–5)', type: 'select', required: true, options: ratingOpts, info: 'How much better they do the task than before the training. 1 = no change, 5 = much better.' },
+    { name: 'productivityImprovement', label: 'Productivity Improvement (1–5)', type: 'select', options: ratingOpts, info: 'Do they get more done? Example: faster setups or fewer stoppages. Leave empty if it cannot be seen yet.' },
+    { name: 'qualityImprovement', label: 'Quality Improvement (1–5)', type: 'select', options: ratingOpts, info: 'Is their work of better quality? Example: fewer rejects or rework. Leave empty if it cannot be seen yet.' },
+    { name: 'effectivenessRating', label: 'Overall Effectiveness', type: 'select', options: ['EXCELLENT', 'GOOD', 'AVERAGE', 'POOR'].map((v) => ({ value: v, label: v })), info: 'Your overall verdict on whether the training worked for this trainee. Leave it empty and it is worked out from the 1–5 ratings above (average 4.5+ Excellent, 3.5+ Good, 2.5+ Average, else Poor).' },
     { name: 'evaluationDate', label: 'Evaluation Date', type: 'date' },
     { name: 'remarks', label: 'Comments', type: 'textarea' },
   ];
@@ -400,7 +410,7 @@ export default function MyTrainingsPage() {
         employeeId: evalTarget.employeeId,
         ...values,
         evaluationDate: values.evaluationDate || null,
-        effectivenessRating: values.effectivenessRating || null,
+        effectivenessRating: values.effectivenessRating || overallFromRatings(values),
       }),
     });
     if (!res.ok) {
@@ -413,9 +423,9 @@ export default function MyTrainingsPage() {
   };
 
   const requestFields: FieldDef[] = [
-    { name: 'competencyId', label: 'Competency', type: 'select', options: [{ value: 0, label: '— Select —' }, ...competencyOpts.map((c) => ({ value: c.id, label: c.name }))] },
-    { name: 'trainingProgramId', label: 'or Training Program', type: 'select', options: [{ value: 0, label: '— Select —' }, ...programOpts.map((p) => ({ value: p.id, label: p.name }))] },
-    { name: 'priority', label: 'Priority', type: 'select', defaultValue: 'MEDIUM', options: ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((v) => ({ value: v, label: v })) },
+    { name: 'competencyId', label: 'Competency', type: 'select', options: [{ value: 0, label: '— Select —' }, ...competencyOpts.map((c) => ({ value: c.id, label: c.name }))], info: 'The ability you want to build. Choose this or a training program below — one is enough.' },
+    { name: 'trainingProgramId', label: 'or Training Program', type: 'select', options: [{ value: 0, label: '— Select —' }, ...programOpts.map((p) => ({ value: p.id, label: p.name }))], info: 'A specific training you want to attend, if you know it. Example: Forklift safety. Leave as Select if you chose a competency.' },
+    { name: 'priority', label: 'Priority', type: 'select', defaultValue: 'MEDIUM', options: ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((v) => ({ value: v, label: v })), info: 'How soon you need it. High or Critical for something needed for your current job or a safety rule.' },
     { name: 'reason', label: 'Why do you need this training?', type: 'textarea', required: true },
   ];
 
@@ -579,9 +589,9 @@ export default function MyTrainingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Self Service"
+        eyebrow="Services"
         title="My Trainings"
-        description="Your nominations, upcoming sessions, assessments, induction and training history."
+        description={<>Your nominations, upcoming sessions, assessments, induction and training history. Need a training? Use Request Training — it goes for approval as a training need.<InfoTip text="After a session, give your feedback here. Tests set for your training are under My Assessments. Online courses are under My Courses." /></>}
         actions={
           <Button variant="primary" onClick={() => setRequestModal(true)}>
             + Request Training

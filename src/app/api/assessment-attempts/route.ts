@@ -253,7 +253,7 @@ export async function POST(request: NextRequest) {
       sourceEntityType: 'AssessmentAttempt',
       sourceEntityId: openAttempt.id,
       subjectEmpId: employeeId,
-      linkPath: '/learning/training-calendar',
+      linkPath: '/ess/my-trainings',
     });
     return NextResponse.json(updated);
   }

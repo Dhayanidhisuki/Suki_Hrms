@@ -8,11 +8,23 @@ export async function GET(request: NextRequest) {
   if ('error' in auth) return auth.error;
   const { companyId } = auth;
 
-  const data = await prisma.questionBankGroup.findMany({
+  const groups = await prisma.questionBankGroup.findMany({
     where: { companyId, deletedAt: null },
     orderBy: { createdAt: 'desc' },
     include: { _count: { select: { questions: { where: { deletedAt: null } } } } },
   });
+  // Online course lessons that take their test from each group ("Used in" on the Question Bank page).
+  const uses = groups.length
+    ? await prisma.courseModule.findMany({
+        where: { testGroupId: { in: groups.map((g) => g.id) }, course: { companyId, deletedAt: null } },
+        orderBy: [{ courseId: 'asc' }, { sortOrder: 'asc' }],
+        select: { testGroupId: true, title: true, contentType: true, course: { select: { id: true, title: true } } },
+      })
+    : [];
+  const data = groups.map((g) => ({
+    ...g,
+    usedIn: uses.filter((u) => u.testGroupId === g.id).map((u) => ({ courseId: u.course.id, course: u.course.title, lesson: u.title, isFinal: u.contentType === 'FINAL_TEST' })),
+  }));
 
   return NextResponse.json({ data });
 }

@@ -8,13 +8,14 @@
 
 import { useMemo, useState } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard } from '@/components/ui';
+import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PeriodFilter, PreviewButton, SearchableSelect, SectionCard, StatusPillTabs } from '@/components/ui';
+import { useReportPeriod } from '@/hooks/useReportPeriod';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import type { Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
 import { ReportChartCard, ReportLineChart, ReportBulletChart, ReportDonutChart } from '@/components/ui/ReportCharts';
 import { ReportRankedList, ReportShareBar } from '@/components/ui/ReportRanked';
-import DateInput from '@/components/ui/DateInput';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 type Cell = string | number | null;
@@ -43,10 +44,19 @@ const REPORTS = [
   { value: 'feedback', label: 'Feedback Report' },
 ];
 
+/** Text columns worth a dropdown when a report has them (first four present are shown). */
+const FILTER_COLUMNS = ['Department', 'Program', 'Method', 'Trainer', 'Type', 'Status', 'Result', 'Stage', 'Priority', 'Source', 'Competency', 'Nomination Status', 'Schedule Status', 'Line Status', 'Mandatory', 'Assessment', 'Year'];
+/** The first of these a report has is totalled in the fourth KPI card. */
+const TOTAL_COLUMNS = ['Training Hours', 'Person-Hours', 'Estimated Cost', 'Est. Cost', 'Utilized', 'Nominations', 'Attendees', 'Participants', 'Sessions Completed', 'Sessions'];
+const MONEY_COLUMNS = new Set(['Estimated Cost', 'Est. Cost', 'Utilized']);
+const DATE_SCOPES = [{ value: 'period', label: 'For period' }, { value: 'all', label: 'All dates' }];
+
 export default function TrainingReportsPage() {
   const [type, setType] = usePersistedState('type', 'schedule-list');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const { period, setPeriod, from, to, label: periodText, fileTag } = useReportPeriod();
+  const [dateScope, setDateScope] = usePersistedState<'period' | 'all'>('dateScope', 'period');
+  /** What the shown report was run for (the period may have changed since). */
+  const [ranFor, setRanFor] = useState('');
   const [report, setReport] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,11 +66,14 @@ export default function TrainingReportsPage() {
     setError(null);
     try {
       const params = new URLSearchParams({ type });
-      if (from) params.set('from', from);
-      if (to) params.set('to', to);
+      if (dateScope === 'period') {
+        params.set('from', from);
+        params.set('to', to);
+      }
       const res = await fetch(`/api/training-reports?${params}`);
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed');
       setReport(await res.json());
+      setRanFor(dateScope === 'period' ? periodText : 'All dates');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
       setReport(null);
@@ -69,6 +82,7 @@ export default function TrainingReportsPage() {
     }
   };
 
+  interface RowObj { [key: string]: Cell; id: number }
   const chart = useMemo(() => {
     if (!report || report.rows.length === 0) return null;
     const idx = (label: string) => report.columns.indexOf(label);
@@ -124,12 +138,36 @@ export default function TrainingReportsPage() {
     return null;
   }, [report]);
 
-  interface RowObj { [key: string]: Cell; id: number }
-  const tableData: RowObj[] = (report?.rows ?? []).map((r, i) => {
+  const allRows: RowObj[] = useMemo(() => (report?.rows ?? []).map((r, i) => {
     const o: RowObj = { id: i };
     report?.columns.forEach((c, ci) => { o[c] = r[ci]; });
     return o;
-  });
+  }), [report]);
+  // Dropdowns for the report's own text columns (Department, Program, Method, Status…).
+  const filterDefs = useMemo<FilterDef<RowObj>[]>(
+    () => FILTER_COLUMNS.filter((c) => report?.columns.includes(c)).slice(0, 4).map((c) => ({
+      key: `col:${c}`, label: c.endsWith('s') ? c : `${c}s`, get: (row: RowObj) => (row[c] == null ? '' : String(row[c])),
+    })),
+    [report],
+  );
+  const tf = useTableFilters(allRows, filterDefs);
+  // TOTAL rows (cost report) are summaries, not data — keep them out of the filtered view's counts.
+  const tableData = tf.filtered;
+  const kpi = useMemo(() => {
+    const cols = report?.columns ?? [];
+    const dataRows = tableData.filter((r) => !Object.values(r).some((v) => v === 'TOTAL'));
+    const distinct = (c: string) => (cols.includes(c) ? new Set(dataRows.map((r) => r[c]).filter((v) => v != null && v !== '')).size : null);
+    const totalCol = TOTAL_COLUMNS.find((c) => cols.includes(c)) ?? null;
+    const total = totalCol ? dataRows.reduce((s, r) => s + (typeof r[totalCol] === 'number' ? (r[totalCol] as number) : Number(r[totalCol]) || 0), 0) : null;
+    return {
+      rows: dataRows.length,
+      employees: distinct('Employee'),
+      programs: distinct('Program') ?? distinct('Schedule') ?? distinct('Department'),
+      programsLabel: cols.includes('Program') ? 'Programs' : cols.includes('Schedule') ? 'Sessions' : 'Departments',
+      totalCol,
+      total,
+    };
+  }, [report, tableData]);
   const cols: Column<RowObj>[] = (report?.columns ?? []).map((c) => ({
     key: c, label: c, sortable: c === EMP_ID_LABEL, render: (row) => String(row[c] ?? '—'),
   }));
@@ -140,8 +178,22 @@ export default function TrainingReportsPage() {
       <PageHeader
         eyebrow="Learning"
         title="Training Reports"
-        description="Pick a report type and an optional date range, then export the result."
+        description="Pick a report type and a period (Monthly, Weekly or Day — or all dates), then export the result."
       />
+
+      {report && (
+        <KPIGrid columns={4}>
+          <KPICard label="Rows" value={kpi.rows} tone="info" subtitle={ranFor} />
+          <KPICard label="Employees" value={kpi.employees ?? '—'} tone="accent" subtitle={kpi.employees == null ? 'Not in this report' : 'Distinct people'} />
+          <KPICard label={kpi.programsLabel} value={kpi.programs ?? '—'} tone="success" subtitle={kpi.programs == null ? 'Not in this report' : 'Distinct'} />
+          <KPICard
+            label={kpi.totalCol ? `Total ${kpi.totalCol.toLowerCase()}` : 'Total'}
+            value={kpi.total == null ? '—' : kpi.totalCol && MONEY_COLUMNS.has(kpi.totalCol) ? `₹${kpi.total.toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : kpi.total.toLocaleString('en-IN', { maximumFractionDigits: 1 })}
+            tone="warning"
+            subtitle={kpi.total == null ? 'No total column' : 'Sum of the rows shown'}
+          />
+        </KPIGrid>
+      )}
 
       <SectionCard title="Filters">
         <div className="flex flex-wrap items-end gap-3">
@@ -154,12 +206,11 @@ export default function TrainingReportsPage() {
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>From</label>
-            <DateInput value={from} onChange={(e) => setFrom(e.target.value)} className="form-control" />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>To</label>
-            <DateInput value={to} onChange={(e) => setTo(e.target.value)} className="form-control" />
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Period</label>
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusPillTabs items={DATE_SCOPES} value={dateScope} onChange={(v) => setDateScope(v as 'period' | 'all')} idPrefix="report-date-scope" />
+              <PeriodFilter value={period} onChange={setPeriod} disabled={dateScope === 'all'} />
+            </div>
           </div>
           <Button variant="primary" onClick={run} loading={loading}>
             {loading ? 'Running…' : 'Run Report'}
@@ -168,8 +219,8 @@ export default function TrainingReportsPage() {
             <>
               <PreviewButton
                 source={async () => xlsxBlob(exportRows(), String(type))} disabled={!tableData.length}
-                title={REPORTS.find((r) => r.value === type)?.label ?? 'Training Report'}
-                fileName={`${type}.xlsx`}
+                title={`${REPORTS.find((r) => r.value === type)?.label ?? 'Training Report'} — ${ranFor}`}
+                fileName={`${type}${dateScope === 'period' ? `-${fileTag}` : ''}.xlsx`}
                 size="md"
               />
               <Button
@@ -202,8 +253,8 @@ export default function TrainingReportsPage() {
       )}
 
       {report && (
-        <SectionCard title={REPORTS.find((r) => r.value === type)?.label} count={report.rows.length} flush>
-          <DataTable variant="card" clientPaging columns={cols} data={tableData} loading={loading} emptyMessage="No rows for this report." />
+        <SectionCard title={REPORTS.find((r) => r.value === type)?.label} description={ranFor} count={tableData.length} flush>
+          <DataTable variant="card" clientPaging columns={cols} data={tableData} loading={loading} filters={filterDefs.length ? tf.controls : undefined} emptyMessage={report.rows.length ? 'No rows match these filters.' : 'No rows for this report.'} />
         </SectionCard>
       )}
     </div>

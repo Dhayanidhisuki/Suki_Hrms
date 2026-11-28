@@ -5,7 +5,7 @@
  *   importLearningPreset   industry skill library, level scale, trainings, hours target
  *   createGapNeeds         skill-matrix gap        → training need (SKILL_GAP / COMPETENCY_GAP)
  *   createRecertNeeds      certificate expiring    → training need (REFRESHER); course certificate → course reopened
- *   createAppraisalNeeds   low appraisal rating    → training need (PERFORMANCE)
+ *   createAppraisalNeeds   low appraisal rating    → training need (PERFORMANCE); linked KPI / competency → skill gap + course (Phase 7)
  *   addNeedsToPlan         approved needs          → yearly plan lines (needs → PLANNED)
  *   scheduleFromPlanLine   approved plan line      → training session + approved nominations
  *   skillCoverage          qualified people per skill vs target (cross-training)
@@ -263,21 +263,57 @@ export async function createAppraisalNeeds(companyId: number, goalSetId: number)
       },
     });
     if (!set) return 0;
-    const weak: Array<{ ref: string; text: string }> = [];
+    const weak: Array<{ ref: string; text: string; type: 'KPI' | 'COMPETENCY'; code: string }> = [];
     for (const c of set.competencies) {
       const r = c.reviewerRating ?? c.managerRating ?? c.selfRating;
-      if (r != null && Number(r) <= 2) weak.push({ ref: `PMS-${set.id}-C-${c.code}`, text: `${c.name} rated ${Number(r)}/5` });
+      if (r != null && Number(r) <= 2) weak.push({ ref: `PMS-${set.id}-C-${c.code}`, text: `${c.name} rated ${Number(r)}/5`, type: 'COMPETENCY', code: c.code });
     }
     for (const kra of set.kras) for (const k of kra.kpis) {
       if (k.achievementPct != null && Number(k.achievementPct) < 60) {
-        weak.push({ ref: `PMS-${set.id}-K-${k.kpi.code}`, text: `${k.kpi.name} at ${Number(k.achievementPct)}% of target` });
+        weak.push({ ref: `PMS-${set.id}-K-${k.kpi.code}`, text: `${k.kpi.name} at ${Number(k.achievementPct)}% of target`, type: 'KPI', code: k.kpi.code });
       }
     }
+    if (!weak.length) return 0;
+
+    // Phase 7: weak items mapped to a skill level (Masters → Learning → Performance Link)
+    // become skill gaps — skill, current → required level, best program, suggested course.
+    const { performanceLinks, linkFor } = await import('./performanceLink');
+    const { bestTraining, autoAssignSettings } = await import('./skillGaps');
+    const links = await performanceLinks(companyId);
+    const [levels, mine, programs, courses, auto] = links.length
+      ? await Promise.all([
+          prisma.skillLevel.findMany({ where: { companyId, deletedAt: null }, select: { id: true, levelNumber: true } }),
+          prisma.employeeSkillLevel.findMany({ where: { companyId, employeeId: set.employeeId, deletedAt: null }, select: { skillId: true, currentLevelId: true } }),
+          prisma.trainingProgram.findMany({ where: { companyId, deletedAt: null, isActive: true, skillId: { not: null }, toLevelId: { not: null } }, select: { id: true, name: true, skillId: true, fromLevelId: true, toLevelId: true } }),
+          prisma.course.findMany({ where: { companyId, deletedAt: null, status: 'PUBLISHED', skillId: { not: null }, skillLevelOnCompletionId: { not: null } }, select: { id: true, title: true, skillId: true, skillFromLevelId: true, skillLevelOnCompletionId: true } }),
+          autoAssignSettings(companyId),
+        ])
+      : [[], [], [], [], null] as const;
+    const num = new Map(levels.map((l) => [l.id, l.levelNumber]));
+    const held = new Map(mine.map((m) => [m.skillId, m.currentLevelId]));
+    const toCourse: Array<{ courseId: number; title: string }> = [];
+
     let created = 0;
     for (const w of weak) {
       const ref = w.ref.slice(0, 50);
       const exists = await prisma.trainingNeedRequest.findFirst({ where: { companyId, employeeId: set.employeeId, tnaReference: ref, deletedAt: null }, select: { id: true } });
       if (exists) continue;
+      const link = linkFor(links, w.type, w.code);
+      const curId = link ? held.get(link.skillId) ?? null : null;
+      const cur = curId ? num.get(curId) ?? 0 : 0;
+      const req = link ? num.get(link.levelId) ?? 0 : 0;
+      const skillGap = !!link && req > cur;
+      let programId: number | null = null;
+      let suggestion = '';
+      if (skillGap && link) {
+        const program = bestTraining(programs.filter((p) => p.skillId === link.skillId).map((p) => ({ ...p, fromLevel: p.fromLevelId ? num.get(p.fromLevelId) ?? null : null, toLevel: num.get(p.toLevelId!) ?? 0 })), cur);
+        const course = bestTraining(courses.filter((c) => c.skillId === link.skillId).map((c) => ({ ...c, fromLevel: c.skillFromLevelId ? num.get(c.skillFromLevelId) ?? null : null, toLevel: num.get(c.skillLevelOnCompletionId!) ?? 0 })), cur);
+        programId = program?.id ?? null;
+        if (course) {
+          suggestion = ` — suggested course: ${course.title}`;
+          if (auto?.enabled) toCourse.push({ courseId: course.id, title: course.title });
+        } else if (program) suggestion = ` — suggested program: ${program.name}`;
+      }
       await prisma.trainingNeedRequest.create({
         data: {
           companyId,
@@ -288,10 +324,20 @@ export async function createAppraisalNeeds(companyId: number, goalSetId: number)
           tnaReference: ref,
           tnaYear: new Date().getFullYear(),
           category: 'Appraisal',
-          reason: `Appraisal ${set.cycle.code}: ${w.text}`.slice(0, 500),
+          reason: `Appraisal ${set.cycle.code}: ${w.text}${suggestion}`.slice(0, 500),
+          ...(skillGap && link ? { skillId: link.skillId, currentLevelId: curId, requiredLevelId: link.levelId, trainingProgramId: programId } : {}),
         },
       });
       created += 1;
+    }
+    // Auto-assign on: the suggested online course is assigned now (same as a skill-matrix gap).
+    if (toCourse.length && auto?.enabled) {
+      const { enrollEmployees } = await import('./courses');
+      const dueDate = new Date(Date.now() + auto.dueDays * 86_400_000);
+      for (const c of new Map(toCourse.map((x) => [x.courseId, x])).values()) {
+        const { newEmployeeIds } = await enrollEmployees(companyId, [c.courseId], [set.employeeId], { source: 'ASSIGNED', dueDate, assignedByUserId: null });
+        if (newEmployeeIds.length) notifyCourseEvent(companyId, 'COURSE_ASSIGNED', { employeeIds: newEmployeeIds, courseId: c.courseId, dueDate });
+      }
     }
     return created;
   } catch (err) {

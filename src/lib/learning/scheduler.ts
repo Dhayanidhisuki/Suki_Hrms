@@ -18,6 +18,9 @@
 import { prisma } from '@/lib/prisma';
 import { emitPlatformEvent } from '@/lib/platform/events';
 import { createRecertNeeds } from './automation';
+import { reopenRepeatingCoursesAll } from './courseRepeat';
+import { expireSkillLevels } from './skillFlow';
+import { autoAssignAllCompanies } from './skillGaps';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -103,7 +106,7 @@ async function fireTrainingReminders(now: Date): Promise<number> {
         sourceEntityType: 'TrainingSchedule',
         sourceEntityId: s.id,
         subjectEmpId: nom.employeeId,
-        linkPath: '/learning/training-calendar',
+        linkPath: '/ess/my-trainings',
         data: {
           Training: {
             Program: s.trainingProgram?.name ?? s.title ?? 'Training',
@@ -178,7 +181,7 @@ async function fireCertExpiryAlerts(now: Date): Promise<number> {
       sourceEntityType: 'TrainingCertificate',
       sourceEntityId: c.id,
       subjectEmpId: c.employeeId,
-      linkPath: '/learning/certificates',
+      linkPath: '/ess/my-trainings',
       data: {
         Certificate: {
           Number: c.certificateNumber ?? '—',
@@ -199,7 +202,7 @@ async function fireCertExpiryAlerts(now: Date): Promise<number> {
       sourceEntityType: 'EmployeeCompetency',
       sourceEntityId: c.id,
       subjectEmpId: c.employeeId,
-      linkPath: '/learning/skill-matrix',
+      linkPath: '/ess/my-skills',
       data: {
         Certificate: {
           Number: c.certificationNumber ?? '—',
@@ -279,7 +282,7 @@ async function autoAssignInductions(now: Date): Promise<number> {
       sourceEntityType: 'InductionAssignment',
       sourceEntityId: program.id,
       subjectEmpId: empId,
-      linkPath: '/learning/induction',
+      linkPath: '/ess/my-trainings',
       data: { Training: { Program: program.name } },
     }).catch(() => {});
     created++;
@@ -343,7 +346,7 @@ async function triggerEffectivenessEvals(now: Date): Promise<number> {
           sourceEntityType: 'TrainingEffectiveness',
           sourceEntityId: row.id,
           subjectEmpId: att.employeeId,
-          linkPath: '/learning/effectiveness',
+          linkPath: '/ess/my-trainings',
           data: { Training: { Program: s.trainingProgram?.name ?? 'Training' } },
         }).catch(() => {});
         created++;
@@ -379,8 +382,12 @@ async function tick(state: SchedulerState) {
     const inductions = await autoAssignInductions(now);
     const evals = await triggerEffectivenessEvals(now);
     const recert = await raiseRecertificationNeeds();
-    if (reminders || certs || inductions || evals || recert) {
-      console.log(`[learning/scheduler] reminders: ${reminders}, cert alerts: ${certs}, inductions: ${inductions}, evals: ${evals}, re-training needs: ${recert}`);
+    const repeats = await reopenRepeatingCoursesAll(now);
+    const expired = await expireSkillLevels(now);
+    // After expiry, so a level that just lapsed gets its refresher in the same pass.
+    const autoAssigned = await autoAssignAllCompanies(now);
+    if (reminders || certs || inductions || evals || recert || repeats || expired || autoAssigned) {
+      console.log(`[learning/scheduler] reminders: ${reminders}, cert alerts: ${certs}, inductions: ${inductions}, evals: ${evals}, re-training needs: ${recert}, repeating courses reopened: ${repeats}, skill levels expired: ${expired}, gap trainings auto-assigned: ${autoAssigned}`);
     }
   } catch (err) {
     console.error('[learning/scheduler] tick crashed', err);

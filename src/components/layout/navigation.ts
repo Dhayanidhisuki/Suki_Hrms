@@ -140,6 +140,7 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Employee Dashboard", href: "/ess/dashboard", ready: true },
           { label: "My Team", href: "/ess/team", ready: true, managerOnly: true },
+          { label: "Team Learning", href: "/ess/team-learning", ready: true, managerOnly: true },
           { label: "Announcements", href: "/ess/announcements", ready: true },
           // Chat opens from the Topbar icon as a side panel, not from the rail.
         ],
@@ -306,31 +307,40 @@ export const navigation: NavModule[] = [
         // the old /learning URLs keep working for links and notifications.
         label: "Learning",
         items: [
-          { label: "Skills & Competency", href: "/masters/learning/competencies", ready: true, tabs: [
-            { label: "Competencies", href: "/masters/learning/competencies" },
-            { label: "Skills", href: "/masters/learning/skills" },
+          // 2026-11-28 learning masters rework (docs/LEARNING_MASTERS_2026-11-28.md), in setup
+          // order, for online and classroom training alike: levels and skills → what each role
+          // needs → the trainings and their level steps → how a score / practical sets a level
+          // → who may assign, review and sign off → classroom resources → policy.
+          { label: "Skills & Levels", href: "/masters/learning/skill-levels", ready: true, tabs: [
             { label: "Skill Levels", href: "/masters/learning/skill-levels" },
-            { label: "Industry Setup", short: "Industry", href: "/masters/learning/industry-setup" },
+            { label: "Skills", href: "/masters/learning/skills" },
+            // Competencies plus Role Requirements (which role needs which level) — what creates a gap.
+            { label: "Competencies & Role Requirements", short: "Role Requirements", href: "/masters/learning/competencies" },
           ] },
-          { label: "Training Setup", href: "/masters/learning/programs", ready: true, tabs: [
-            { label: "Programs", href: "/masters/learning/programs" },
+          { label: "Training Catalogue", short: "Catalogue", href: "/masters/learning/training-catalogue", ready: true, tabs: [
+            { label: "Catalogue", href: "/masters/learning/training-catalogue" },
+            { label: "Classroom Programs", short: "Programs", href: "/masters/learning/programs" },
+            // A skill gap gets its matching training automatically (off by default).
+            { label: "Auto-assign", href: "/masters/learning/auto-assign" },
+          ] },
+          { label: "Assessment Setup", short: "Assessment", href: "/masters/learning/score-bands", ready: true, tabs: [
+            { label: "Score Bands", href: "/masters/learning/score-bands" },
+            { label: "Online Course Settings", short: "Course Settings", href: "/masters/learning/online-course-settings" },
+            { label: "Question Bank", href: "/masters/learning/question-bank" },
+            { label: "Checklists", href: "/masters/learning/checklists" },
+          ] },
+          { label: "Learning Roles", short: "Roles", href: "/masters/learning/learning-roles", ready: true },
+          // Phase 7: appraisal KPI / competency → skill level, so a weak result becomes a skill gap.
+          { label: "Performance Link", short: "Perf. Link", href: "/masters/learning/performance-link", ready: true },
+          { label: "Classroom Setup", short: "Classroom", href: "/masters/learning/trainers", ready: true, tabs: [
             { label: "Trainers", href: "/masters/learning/trainers" },
-            { label: "Mentors", href: "/masters/learning/mentors" },
             { label: "Venues", href: "/masters/learning/venues" },
             { label: "Providers", href: "/masters/learning/providers" },
             { label: "Methods", href: "/masters/learning/methods" },
+            { label: "Mentors", href: "/masters/learning/mentors" },
             { label: "Resources", href: "/masters/learning/resources" },
           ] },
-          { label: "Tests & Certificates", href: "/masters/learning/question-bank", ready: true, tabs: [
-            { label: "Question Bank", href: "/masters/learning/question-bank" },
-            { label: "Certification Types", short: "Certifications", href: "/masters/learning/certifications" },
-            { label: "Checklists", href: "/masters/learning/checklists" },
-          ] },
-          { label: "Policies & Budget", href: "/masters/learning/policies", ready: true, tabs: [
-            { label: "Policies", href: "/masters/learning/policies" },
-            { label: "Budgets", href: "/masters/learning/budgets" },
-            { label: "Documents", href: "/masters/learning/documents" },
-          ] },
+          { label: "Learning Policy", short: "Policy", href: "/masters/learning/policies", ready: true },
         ],
       },
       {
@@ -653,66 +663,49 @@ export const navigation: NavModule[] = [
     short: "Learning",
     href: "/learning",
     groups: [
+      // 2026-11-27 (Suresh: "too many menus — delete the unused ones"): the menu
+      // now holds only what the Online Learning BRD uses. The classroom-training
+      // pages (sessions, nominations, plans, assessments, effectiveness,
+      // certificates, induction, OJT, compliance, external, IDP, recommendations,
+      // reports, audit, skill coverage) are off the menu but not deleted — they
+      // still open by URL, and putting a line back here restores one.
+      // Setup lives under Masters → Learning; Test Review under Approvals → Learning.
       {
-        label: "Overview",
-        items: [{ label: "Training Dashboard", short: "Dashboard", href: "/learning/dashboard", ready: true }],
-      },
-      // The menu reads as the training cycle, in order (2026-11-17): find the
-      // gaps → plan → train → check the results. Setup (competencies, skills,
-      // programs, trainers, question bank, policies…) lives under Masters →
-      // Learning. The old /learning/operations and /learning/masters tab pages
-      // stay reachable by URL; every page they held has its own link here.
-      {
-        label: "1 · Find Gaps",
+        label: "Online Learning",
         items: [
-          // selfService + managerOnly + hrAlso: a plain-Employee reporting manager rates and reviews their own
-          // team here (the API scopes them to their direct reports); HR keeps it whether or not they manage anyone.
-          { label: "Skill Matrix", href: "/learning/skill-matrix", ready: true, selfService: true, managerOnly: true, hrAlso: true },
-          { label: "Training Needs", href: "/learning/training-needs", ready: true },
-          // Cross-training: qualified people per skill vs target, single points of failure.
-          { label: "Skill Coverage", short: "Coverage", href: "/learning/skill-coverage", ready: true, selfService: true, managerOnly: true, hrAlso: true },
-        ],
-      },
-      {
-        label: "2 · Plan",
-        items: [
-          { label: "Yearly Training Plan", short: "Yearly Plan", href: "/learning/training-plan", ready: true },
-          { label: "Monthly Training Plan", short: "Monthly Plan", href: "/learning/monthly-plan", ready: true },
-        ],
-      },
-      {
-        label: "3 · Train",
-        items: [
-          { label: "Training Calendar", short: "Sessions", href: "/learning/training-calendar", ready: true },
-          { label: "Nominations", href: "/learning/nominations", ready: true },
-          // E-learning content (video / document / link / text / quiz modules) and ordered learning paths.
+          { label: "Training Dashboard", short: "Dashboard", href: "/learning/dashboard", ready: true },
+          // Course builder (lessons, videos, tests, final test), learning paths, progress report (BRD FR-34).
           { label: "Online Courses", href: "/learning/courses", ready: true, tabs: [
             { label: "Courses", href: "/learning/courses" },
             { label: "Learning Paths", href: "/learning/learning-paths" },
+            { label: "Course Progress", short: "Progress", href: "/learning/course-progress" },
           ] },
-        ],
-      },
-      {
-        label: "4 · Results",
-        items: [
-          { label: "Assessments", short: "Tests", href: "/learning/assessments", ready: true },
-          { label: "Effectiveness", href: "/learning/effectiveness", ready: true },
-          { label: "Certificates", href: "/learning/certificates", ready: true },
-        ],
-      },
-      {
-        label: "More",
-        items: [
-          { label: "Other Programs", href: "/learning/induction", ready: true, tabs: [
-            { label: "Induction", href: "/learning/induction" },
-            { label: "On-the-Job Training", short: "OJT", href: "/learning/ojt" },
-            { label: "Mandatory Compliance", short: "Compliance", href: "/learning/compliance" },
-            { label: "External Training", short: "External", href: "/learning/external" },
-            { label: "Development Plans (IDP)", short: "IDP", href: "/learning/idp" },
-            { label: "Recommendations", href: "/learning/recommendations" },
+          // A course raises its linked skill when the final test is accepted (BRD FR-29).
+          // selfService + managerOnly + hrAlso: a reporting manager rates their own team here.
+          // The grid (employees × skills, click a gap to assign training) first; the old gap list stays as a tab.
+          { label: "Skill Matrix", short: "Skills", href: "/learning/skill-grid", ready: true, selfService: true, managerOnly: true, hrAlso: true, tabs: [
+            { label: "Grid", href: "/learning/skill-grid" },
+            { label: "Gap list", href: "/learning/skill-matrix" },
           ] },
-          { label: "Training Reports", short: "Reports", href: "/learning/reports", ready: true },
-          { label: "Audit Trail", short: "Audit", href: "/learning/audit", ready: true },
+          // Appraisals already raise training needs; BRD §7 (phase 6) turns them into course suggestions.
+          { label: "Training Needs", short: "Needs", href: "/learning/training-needs", ready: true },
+          // 2026-11-28: the client trains classroom + online, so the classroom cycle is back —
+          // one link, its steps as tabs (a skill gap's classroom training arrives here as an
+          // approved need → plan → session → nominations → assessment).
+          { label: "Classroom Training", short: "Classroom", href: "/learning/training-calendar", ready: true, tabs: [
+            { label: "Sessions", href: "/learning/training-calendar" },
+            { label: "Nominations", href: "/learning/nominations" },
+            { label: "Yearly Plan", href: "/learning/training-plan" },
+            { label: "Monthly Plan", href: "/learning/monthly-plan" },
+            { label: "Assessments", short: "Tests", href: "/learning/assessments" },
+            { label: "Effectiveness", href: "/learning/effectiveness" },
+            { label: "Certificates", href: "/learning/certificates" },
+          ] },
+          { label: "Training Reports", short: "Reports", href: "/learning/reports", ready: true, tabs: [
+            { label: "Reports", href: "/learning/reports" },
+            { label: "Skill Coverage", short: "Coverage", href: "/learning/skill-coverage" },
+            { label: "Audit Trail", short: "Audit", href: "/learning/audit" },
+          ] },
         ],
       },
     ],
@@ -861,7 +854,14 @@ export const navigation: NavModule[] = [
       },
       {
         label: "Learning",
-        items: [{ label: "Nomination Approval", short: "Nominations", href: "/approvals/learning/nominations", ready: true }],
+        items: [
+          // Classroom nominations (back 2026-11-28: the client trains classroom + online).
+          { label: "Nomination Approval", short: "Nominations", href: "/approvals/learning/nominations", ready: true },
+          // Online course test results: HR or the reporting manager accepts or orders a retest.
+          { label: "Test Review", href: "/approvals/learning/test-review", ready: true },
+          // Hands-on check before a skill that needs it moves up a level (Masters → Skills).
+          { label: "Practical Sign-off", short: "Sign-off", href: "/approvals/learning/practical-signoff", ready: true },
+        ],
       },
       {
         label: "Documents",
@@ -889,6 +889,11 @@ export const navigation: NavModule[] = [
           { label: "OT Requests", short: "OT Request", href: "/ess/ot-request", ready: true },
           { label: "Leave Encashment", short: "Encashment", href: "/ess/leave-encashment", ready: true },
           { label: "Holiday Calendar", short: "Holidays", href: "/ess/holiday-calendar", ready: true },
+          // Online learning start page: next step, paths, weekly hours, due dates, goals.
+          { label: "Learning", href: "/ess/learning", ready: true },
+          // The employee's skills: level vs what the job needs, and training under way.
+          { label: "My Skills", href: "/ess/my-skills", ready: true },
+          // Classroom sessions the employee is nominated for (back 2026-11-28: classroom + online).
           { label: "My Trainings", href: "/ess/my-trainings", ready: true },
           // E-learning: assigned and self-chosen courses, learning paths, quizzes.
           { label: "My Courses", href: "/ess/my-courses", ready: true },

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Field, { FieldDef, FieldValue } from './Field';
 import ConfirmDialog from './ConfirmDialog';
@@ -309,22 +309,28 @@ export default function FormModal({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {fields
               .filter((f) => !f.hidden && (!f.showIf || f.showIf(narrow(values))))
-              .map((f) => (
-                <div
-                  key={f.name}
-                  data-field={f.name}
-                  ref={(el) => {
-                    fieldRefs.current[f.name] = el;
-                  }}
-                  className={effectiveSpan(f, layout) === 'full' ? 'sm:col-span-2' : ''}
-                >
-                  <Field
-                    def={f.requiredIf ? { ...f, required: f.required || f.requiredIf(narrow(values)) } : f}
-                    value={values[f.name]}
-                    error={errors[f.name]}
-                    onChange={(v) => handleChange(f.name, v)}
-                  />
-                </div>
+              .map((f, i, shown) => (
+                <Fragment key={f.name}>
+                  {f.section && f.section !== shown[i - 1]?.section && (
+                    <div className={`sm:col-span-2 ${i > 0 ? 'mt-2 border-t pt-4' : ''}`} style={{ borderColor: 'var(--border-main)' }}>
+                      <h3 className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--primary)' }}>{f.section}</h3>
+                    </div>
+                  )}
+                  <div
+                    data-field={f.name}
+                    ref={(el) => {
+                      fieldRefs.current[f.name] = el;
+                    }}
+                    className={effectiveSpan(f, layout) === 'full' ? 'sm:col-span-2' : ''}
+                  >
+                    <Field
+                      def={f.requiredIf ? { ...f, required: f.required || f.requiredIf(narrow(values)) } : f}
+                      value={values[f.name]}
+                      error={errors[f.name]}
+                      onChange={(v) => handleChange(f.name, v)}
+                    />
+                  </div>
+                </Fragment>
               ))}
           </div>
 

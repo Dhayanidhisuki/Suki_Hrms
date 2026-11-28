@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -9,12 +9,15 @@ import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 interface Resource { id: number; name: string; resourceType: string | null; quantity: number; status: string; venueId: number | null; serialNumber: string | null; }
 
 const fields: FieldDef[] = [
-  { name: 'name', label: 'Resource Name', type: 'text', required: true },
-  { name: 'resourceType', label: 'Type', type: 'select', options: [{ label: 'Projector', value: 'PROJECTOR' }, { label: 'Laptop', value: 'LAPTOP' }, { label: 'Camera', value: 'CAMERA' }, { label: 'Microphone', value: 'MIC' }, { label: 'Lab Equipment', value: 'LAB' }, { label: 'Software License', value: 'SOFTWARE' }, { label: 'Other', value: 'OTHER' }] },
-  { name: 'venueId', label: 'Venue ID', type: 'number' },
-  { name: 'serialNumber', label: 'Serial / License No.', type: 'text' },
-  { name: 'quantity', label: 'Quantity', type: 'number', defaultValue: 1 },
-  { name: 'status', label: 'Status', type: 'select', options: [{ label: 'Available', value: 'AVAILABLE' }, { label: 'Booked', value: 'BOOKED' }, { label: 'Maintenance', value: 'MAINTENANCE' }, { label: 'Retired', value: 'RETIRED' }] },
+  { name: 'name', label: 'Resource Name', type: 'text', required: true, placeholder: 'e.g. Epson Projector 1' },
+  { name: 'resourceType', label: 'Type', type: 'select', info: 'What kind of item this is. Pick Other if none fits.', options: [{ label: 'Projector', value: 'PROJECTOR' }, { label: 'Laptop', value: 'LAPTOP' }, { label: 'Camera', value: 'CAMERA' }, { label: 'Microphone', value: 'MIC' }, { label: 'Lab Equipment', value: 'LAB' }, { label: 'Software License', value: 'SOFTWARE' }, { label: 'Other', value: 'OTHER' }] },
+  { name: 'venueId', label: 'Venue', type: 'select', typeToSearch: true, placeholder: 'Optional',
+    info: 'The training room where this item is kept. Leave empty if it moves around or is not tied to a room.' },
+  { name: 'serialNumber', label: 'Serial / License No.', type: 'text',
+    info: 'The serial number on the item, or the licence key for software. Helps tell two same items apart. Leave empty if none.' },
+  { name: 'quantity', label: 'Quantity', type: 'number', defaultValue: 1,
+    info: 'How many of this item you have. Example: 5 for five laptops of the same model.' },
+  { name: 'status', label: 'Status', type: 'select', info: 'Available can be booked for a session. Maintenance or Retired items cannot be booked.', options: [{ label: 'Available', value: 'AVAILABLE' }, { label: 'Booked', value: 'BOOKED' }, { label: 'Maintenance', value: 'MAINTENANCE' }, { label: 'Retired', value: 'RETIRED' }] },
   { name: 'notes', label: 'Notes', type: 'textarea' },
 ];
 
@@ -42,6 +45,17 @@ export default function ResourcesPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  const [venues, setVenues] = useState<{ value: number; label: string }[]>([]);
+  const venueText = (id: number | null) => (id == null ? '' : venues.find((v) => v.value === id)?.label ?? `#${id}`);
+  const formFields: FieldDef[] = useMemo(() => fields.map((fd) => (fd.name === 'venueId' ? { ...fd, options: venues } : fd)), [venues]);
+
+  useEffect(() => {
+    fetch('/api/training-venues?limit=500')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list: { id: number; name: string }[]) => setVenues(Array.isArray(list) ? list.map((v) => ({ value: v.id, label: v.name })) : []))
+      .catch(() => setVenues([]));
+  }, []);
 
   const tabs = useStatusTabs(records, getResourceStatus, { statuses: RESOURCE_STATUSES, tones: RESOURCE_TONES });
   const f = useTableFilters(tabs.filtered, RESOURCE_FILTERS);
@@ -82,6 +96,7 @@ export default function ResourcesPage() {
   const columns: Column<Resource>[] = [
     { key: 'name', label: 'Resource', sortable: true },
     { key: 'resourceType', label: 'Type', render: (r) => r.resourceType ?? '—' },
+    { key: 'venueId', label: 'Venue', render: (r) => venueText(r.venueId) || '—', sortValue: (r) => venueText(r.venueId) },
     { key: 'quantity', label: 'Qty' },
     { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'}>{r.status}</StatusBadge> },
     { key: 'serialNumber', label: 'Serial', render: (r) => r.serialNumber ?? '—' },
@@ -90,7 +105,7 @@ export default function ResourcesPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Learning"
+        eyebrow="Masters · Learning"
         title="Training Resources"
         description="Equipment, licences and venues used to deliver training."
         actions={
@@ -117,7 +132,7 @@ export default function ResourcesPage() {
 
       <FormModal
         title={editingId ? 'Edit Resource' : 'Add Resource'}
-        fields={fields}
+        fields={formFields}
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}

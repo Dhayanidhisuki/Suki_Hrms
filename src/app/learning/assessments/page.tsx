@@ -1,8 +1,13 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
-import { saveError, Alert, Button, Checkbox, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, SectionCard } from '@/components/ui';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
+import { useReportPeriod } from '@/hooks/useReportPeriod';
+import { usePersistedState } from '@/hooks/usePersistedState';
+import type { ReportPeriod } from '@/lib/reportPeriod';
+import { saveError, Alert, Button, Checkbox, DataTable, FormModal, ConfirmDialog, InfoTip, KPICard, KPIGrid, OverlayModal, PageHeader, PeriodFilter, SectionCard } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 
 interface Assessment {
@@ -18,6 +23,7 @@ interface Assessment {
   promoteOnPass: boolean;
   promoteToLevelId: number | null;
   questionIds: string | null;
+  createdAt?: string;
 }
 
 interface Question {
@@ -58,8 +64,45 @@ function parseIds(json: string | null): number[] {
   }
 }
 
+// ── Period: Monthly / Weekly / Day, or All time ────────────────────────────
+/** Calendar day ("YYYY-MM-DD") of a date-only value, or the local day of a timestamp. */
+function dayKey(v: string | null | undefined): string {
+  if (!v) return '';
+  if (/^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z)?$/.test(v)) return v.slice(0, 10);
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** "All time" pill + the shared PeriodFilter; picking a period turns All time off. */
+function PeriodControl({ basis, allTime, setAllTime, period, setPeriod }: {
+  basis: string; allTime: boolean; setAllTime: (v: boolean) => void; period: ReportPeriod; setPeriod: (p: ReportPeriod) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {basis && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{basis}</span>}
+      <button
+        type="button"
+        aria-pressed={allTime}
+        onClick={() => setAllTime(!allTime)}
+        className={`inline-flex h-7 items-center whitespace-nowrap rounded-full border px-3 text-[11px] font-medium transition-colors ${
+          allTime
+            ? 'border-transparent bg-[var(--primary)] text-white shadow-sm'
+            : 'border-[var(--border-main)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+        }`}
+      >
+        All time
+      </button>
+      <div className={allTime ? 'opacity-60' : undefined}>
+        <PeriodFilter value={period} onChange={(p) => { setPeriod(p); setAllTime(false); }} />
+      </div>
+    </div>
+  );
+}
+
 export default function AssessmentsPage() {
   const [records, setRecords] = useState<Assessment[]>([]);
+  const dir = useEmployeeDirectory();
+  const empLabel = (id: number) => { const e = dir.byId.get(id); return e ? `${e.name} (${e.employeeCode})` : `Employee ${id}`; };
   const [questions, setQuestions] = useState<Question[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
@@ -79,8 +122,22 @@ export default function AssessmentsPage() {
     ],
     [programs],
   );
-  const f = useTableFilters(records, filterDefs);
+  // Period: assessments by the date they were made, the grading queue by the
+  // date the attempt was submitted.
+  const { period, setPeriod, from, to } = useReportPeriod();
+  const [allTime, setAllTime] = usePersistedState('allTime', true);
+  const inPeriod = useCallback((v: string | null | undefined) => {
+    if (allTime) return true;
+    const k = dayKey(v);
+    return !!k && k >= from && k <= to;
+  }, [allTime, from, to]);
+  const periodRecords = useMemo(() => records.filter((r) => inPeriod(r.createdAt)), [records, inPeriod]);
+  const f = useTableFilters(periodRecords, filterDefs);
   const [pendingGrading, setPendingGrading] = useState<Attempt[]>([]);
+  // The grading queue is per employee: Department / Designation / Employee Type.
+  const periodGrading = useMemo(() => pendingGrading.filter((a) => inPeriod(a.submittedAt)), [pendingGrading, inPeriod]);
+  const gradingDefs = useMemo<FilterDef<Attempt>[]>(() => employeeOrgFilters<Attempt>(dir, (a) => dir.byId.get(a.employeeId)), [dir]);
+  const g = useTableFilters(periodGrading, gradingDefs);
   const [grading, setGrading] = useState<Attempt | null>(null);
   const [gradeScores, setGradeScores] = useState<Record<number, string>>({});
 
@@ -118,10 +175,11 @@ export default function AssessmentsPage() {
 
   const fields: FieldDef[] = [
     { name: 'title', label: 'Assessment Title', type: 'text', required: true },
-    { name: 'assessmentType', label: 'Type', type: 'select', options: TYPE_OPTIONS, required: true },
+    { name: 'assessmentType', label: 'Type', type: 'select', options: TYPE_OPTIONS, required: true, info: 'Pre-Training = taken before the session, to see what people already know. Post-Training = after it, to check what they learned. Periodic = a regular re-check. Certification = the test for a certificate.' },
     {
       name: 'trainingProgramId', label: 'Training Program', type: 'select',
       options: programs.map((p) => ({ label: p.name, value: p.id })),
+      info: 'The classroom program this test belongs to. Needed for "Promote proficiency on pass" — the skill comes from the program. Leave empty for a general test.',
     },
     {
       name: 'trainingScheduleId', label: 'Training Schedule', type: 'select',
@@ -129,14 +187,16 @@ export default function AssessmentsPage() {
         label: `${s.trainingProgram?.name ?? s.title ?? `Schedule #${s.id}`} — ${s.scheduledDate ? s.scheduledDate.slice(0, 10) : 'unscheduled'}`,
         value: s.id,
       })),
+      info: 'A single session (date) of the program, if the test is only for that batch. Leave empty to use it for every session.',
     },
-    { name: 'passingScore', label: 'Passing Score (%)', type: 'number', required: true, defaultValue: 70, min: 0, max: 100 },
-    { name: 'durationMinutes', label: 'Duration (minutes)', type: 'number' },
-    { name: 'maxAttempts', label: 'Max Attempts', type: 'number', defaultValue: 1, min: 1, max: 10 },
-    { name: 'promoteOnPass', label: 'Promote Proficiency on Pass', type: 'checkbox' },
+    { name: 'passingScore', label: 'Passing Score (%)', type: 'number', required: true, defaultValue: 70, min: 0, max: 100, info: 'The lowest % that counts as a pass. Example: 70 — 7 out of 10 right passes.' },
+    { name: 'durationMinutes', label: 'Duration (minutes)', type: 'number', info: 'Time allowed for the test. Example: 20. Leave empty if there is no time limit.' },
+    { name: 'maxAttempts', label: 'Max Attempts', type: 'number', defaultValue: 1, min: 1, max: 10, info: 'How many times an employee may take it, including the first try. Example: 2 to allow one retake.' },
+    { name: 'promoteOnPass', label: 'Promote Proficiency on Pass', type: 'checkbox', info: 'Tick to raise the employee\'s level in the program\'s skill or competency when they pass. For a skill, Score Bands and practical sign-off still apply.' },
     {
       name: 'promoteToLevelId', label: 'Promote To Level', type: 'select',
       options: levels.map((l) => ({ label: `${l.levelNumber} — ${l.name}`, value: l.id })),
+      info: 'The level given on a pass. Example: Level 2. For a skill, the program\'s own "to" level in the Training Catalogue is used first.',
     },
     { name: 'description', label: 'Description', type: 'textarea' },
   ];
@@ -209,7 +269,7 @@ export default function AssessmentsPage() {
       <PageHeader
         eyebrow="Learning"
         title="Assessments"
-        description="Pre/post-training tests and certifications, plus manual grading for descriptive answers."
+        description={<>Pre/post-training tests and certifications, plus manual grading for descriptive answers. Make the test, pick its questions from the Question Bank, and link it to a classroom program.<InfoTip text="Employees take the test from My Trainings. Objective answers are marked at once; descriptive answers wait here for manual grading. With Promote proficiency on pass, a pass can raise their level." /></>}
         actions={
           <Button
             variant="primary"
@@ -220,22 +280,33 @@ export default function AssessmentsPage() {
         }
       />
 
-      <KPIGrid columns={3}>
-        <KPICard label="Assessments" value={records.length} tone="info" />
-        <KPICard label="Pre-Training" value={records.filter((r) => r.assessmentType === 'PRE').length} tone="warning" />
-        <KPICard label="Post-Training" value={records.filter((r) => r.assessmentType === 'POST').length} tone="success" />
+      <KPIGrid columns={4}>
+        <KPICard label="Assessments" value={f.filtered.length} tone="info" subtitle={`${f.filtered.filter((r) => r.assessmentType === 'CERTIFICATION' || r.assessmentType === 'PERIODIC').length} periodic / certification`} />
+        <KPICard label="Pre-Training" value={f.filtered.filter((r) => r.assessmentType === 'PRE').length} tone="accent" />
+        <KPICard label="Post-Training" value={f.filtered.filter((r) => r.assessmentType === 'POST').length} tone="success" />
+        <KPICard label="Awaiting Grading" value={g.filtered.length} tone="warning" subtitle="Descriptive answers to mark" highlight={g.filtered.length > 0} />
       </KPIGrid>
 
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <PeriodControl basis="Created / submitted" allTime={allTime} setAllTime={setAllTime} period={period} setPeriod={setPeriod} />
+      </div>
+
       {pendingGrading.length > 0 && (
         <section className="rounded-xl border p-4" style={{ borderColor: 'var(--color-warning)', backgroundColor: 'var(--color-warning-bg)' }}>
-          <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--color-warning)' }}>Awaiting Manual Grading ({pendingGrading.length})</h2>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold" style={{ color: 'var(--color-warning)' }}>Awaiting Manual Grading ({g.filtered.length}{g.filtered.length !== pendingGrading.length ? ` of ${pendingGrading.length}` : ''})</h2>
+            <div className="flex flex-wrap items-center gap-2">{g.controls}</div>
+          </div>
+          {g.filtered.length === 0 && (
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>No attempts match the period or filters.</p>
+          )}
           <div className="space-y-2">
-            {pendingGrading.map((a) => (
+            {g.filtered.map((a) => (
               <div key={a.id} className="flex items-center justify-between text-sm" style={{ color: 'var(--text-primary)' }}>
                 <span>
-                  Attempt #{a.id} — {records.find((r) => r.id === a.assessmentId)?.title ?? `Assessment ${a.assessmentId}`} — Employee #{a.employeeId}
+                  Attempt #{a.id} — {records.find((r) => r.id === a.assessmentId)?.title ?? `Assessment ${a.assessmentId}`} — {empLabel(a.employeeId)}
                   {a.submittedAt && <em className="ml-2 text-xs" style={{ color: 'var(--text-muted)' }}>{new Date(a.submittedAt).toLocaleDateString()}</em>}
                 </span>
                 <Button

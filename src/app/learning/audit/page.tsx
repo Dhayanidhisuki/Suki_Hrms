@@ -5,10 +5,12 @@
  * Learning entities, backed by /api/platform/audit (platform.audit.view).
  */
 
-import { useState } from 'react';
-import { Alert, Button, DataTable, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
+import { useMemo, useState } from 'react';
+import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PeriodFilter, SearchableSelect, StatusBadge, StatusPillTabs } from '@/components/ui';
 import type { BadgeTone, Column } from '@/components/ui';
-import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useReportPeriod } from '@/hooks/useReportPeriod';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface AuditRow {
   id: number;
@@ -43,11 +45,19 @@ const ACTION_TONE: Record<string, BadgeTone> = {
   GRADE: 'info', PROMOTE: 'success', RESOLVE: 'success', VIEW: 'neutral',
 };
 
-// Entity type + record id already go to the API (limit 100); Action and Month slice what came back.
+// Entity type + record id already go to the API (latest 100); the period, Action and Source slice what came back.
 const AUDIT_FILTERS: FilterDef<AuditRow>[] = [
   { key: 'action', label: 'Actions', get: (r) => r.action, width: 'w-40' },
-  { key: 'month', label: 'Months', get: (r) => monthKey(r.createdAt), format: formatMonthKey, sort: 'desc' },
+  { key: 'source', label: 'Sources', get: (r) => r.actorSource, width: 'w-40' },
+  { key: 'actor', label: 'Actors', get: (r) => (r.actorUserId ? `User #${r.actorUserId}` : r.actorSource), width: 'w-40' },
 ];
+const DATE_SCOPES = [{ value: 'period', label: 'In period' }, { value: 'all', label: 'All loaded' }];
+const APPROVAL_ACTIONS = new Set(['SUBMIT', 'APPROVE', 'REJECT', 'RETURN']);
+/** An instant as the viewer's local calendar day ("YYYY-MM-DD"). */
+const localDay = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 export default function AuditTrailPage() {
   const [rows, setRows] = useState<AuditRow[]>([]);
@@ -56,7 +66,24 @@ export default function AuditTrailPage() {
   const [entityType, setEntityType] = useState('TrainingSchedule');
   const [entityId, setEntityId] = useState('');
   const [expanded, setExpanded] = useState<number | null>(null);
-  const f = useTableFilters(rows, AUDIT_FILTERS);
+  const { period, setPeriod, from: periodFrom, to: periodTo, label: periodText } = useReportPeriod();
+  const [dateScope, setDateScope] = usePersistedState<'period' | 'all'>('dateScope', 'period');
+  const inPeriod = useMemo(
+    () => (dateScope === 'all' ? rows : rows.filter((r) => { const d = localDay(r.createdAt); return d >= periodFrom && d <= periodTo; })),
+    [rows, dateScope, periodFrom, periodTo],
+  );
+  const f = useTableFilters(inPeriod, AUDIT_FILTERS);
+  const kpi = useMemo(() => {
+    const list = f.filtered;
+    return {
+      total: list.length,
+      creates: list.filter((r) => r.action === 'CREATE').length,
+      updates: list.filter((r) => r.action === 'UPDATE').length,
+      deletes: list.filter((r) => r.action === 'DELETE' || r.action === 'CANCEL').length,
+      approvals: list.filter((r) => APPROVAL_ACTIONS.has(r.action)).length,
+      records: new Set(list.map((r) => r.entityId)).size,
+    };
+  }, [f.filtered]);
 
   const load = async () => {
     setLoading(true);
@@ -96,21 +123,35 @@ export default function AuditTrailPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         eyebrow="Learning"
         title="Audit Trail"
         description="Per-record history for every Learning entity — pick an entity type and search."
       />
 
+      <KPIGrid columns={4}>
+        <KPICard label="Events" value={kpi.total} tone="info" subtitle={`${kpi.records} record${kpi.records === 1 ? '' : 's'} · ${dateScope === 'period' ? periodText : 'all loaded'}`} />
+        <KPICard label="Created" value={kpi.creates} tone="success" subtitle="CREATE" />
+        <KPICard label="Updated" value={kpi.updates} tone="accent" subtitle={`${kpi.approvals} submit / approve / reject / return`} />
+        <KPICard label="Deleted / cancelled" value={kpi.deletes} tone="danger" subtitle="DELETE, CANCEL" />
+      </KPIGrid>
+
       {error && <Alert tone="danger">{error}</Alert>}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <StatusPillTabs items={DATE_SCOPES} value={dateScope} onChange={(v) => setDateScope(v as 'period' | 'all')} idPrefix="audit-date-scope" />
+        <PeriodFilter value={period} onChange={setPeriod} disabled={dateScope === 'all'} />
+        <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Search loads the latest 100 entries; the period narrows them by event date.</span>
+      </div>
 
       <DataTable
         variant="card"
+        clientPaging
         columns={columns}
         data={f.filtered}
         loading={loading}
-        emptyMessage="No audit entries — pick an entity and search."
+        emptyMessage={rows.length === 0 ? 'No audit entries — pick an entity and search.' : 'No entries in this period or for these filters.'}
         filters={
           <>
             <div className="w-56">

@@ -13,16 +13,17 @@ interface Trainer {
   isExternal: boolean;
   vendor: string | null;
   commercialRate: string | number | null;
+  contractDetails?: string | null;
 }
 
 const fields: FieldDef[] = [
   { name: 'name', label: 'Trainer Name', type: 'text', required: true },
   { name: 'email', label: 'Email', type: 'email' },
   { name: 'phone', label: 'Phone', type: 'text' },
-  { name: 'isExternal', label: 'External Trainer', type: 'checkbox' },
-  { name: 'vendor', label: 'Vendor / Agency', type: 'text' },
-  { name: 'commercialRate', label: 'Commercial Rate', type: 'number' },
-  { name: 'contractDetails', label: 'Contract Details', type: 'textarea' },
+  { name: 'isExternal', label: 'External Trainer', type: 'checkbox', info: 'Tick when the trainer comes from outside the company, e.g. a supplier engineer or consultant. Leave unticked for your own staff, such as a line supervisor who trains operators.' },
+  { name: 'vendor', label: 'Vendor / Agency', type: 'text', info: 'The firm the external trainer comes from, e.g. the machine supplier or a safety training agency. Leave empty for internal trainers.' },
+  { name: 'commercialRate', label: 'Commercial Rate', type: 'number', info: 'The agreed fee in rupees for this trainer, as per the contract (for example per day or per session). Kept for reference. Leave empty for internal trainers.' },
+  { name: 'contractDetails', label: 'Contract Details', type: 'textarea', info: 'Short notes on the agreement, e.g. contract period, what the fee covers, travel paid or not. Leave empty if there is no contract.' },
 ];
 
 const TRAINER_FILTERS: FilterDef<Trainer>[] = [
@@ -77,6 +78,8 @@ export default function TrainersPage() {
       isExternal: row.isExternal,
       vendor: row.vendor ?? '',
       commercialRate: row.commercialRate != null ? Number(row.commercialRate) : '',
+      // Loaded so an edit doesn't send it back empty and wipe it.
+      contractDetails: row.contractDetails ?? '',
     });
     setModalOpen(true);
   };
@@ -114,9 +117,9 @@ export default function TrainersPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Learning"
-        title="Trainers & Mentors"
-        description="Internal and external trainers, with vendor and commercial details."
+        eyebrow="Masters · Learning"
+        title="Trainers"
+        description="Internal and external trainers, with vendor and commercial details. Trainers added here can be picked when you schedule a training."
         actions={
           <Button variant="primary" onClick={handleAdd}>
             + Add Trainer

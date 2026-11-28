@@ -14,6 +14,7 @@ import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 import { empId } from '@/lib/employeeId';
+import AppraisalLearningPanel from '@/components/learning/AppraisalLearningPanel';
 
 interface GoalKpi {
   id: number;
@@ -197,6 +198,8 @@ export default function HrFinalizationPage() {
               </tbody>
             </table>
           </div>
+
+          {opening.employee && <div className="mt-3"><AppraisalLearningPanel employeeId={opening.employee.id} /></div>}
 
           {(() => {
             const p = projectionOf(opening.id);

@@ -7,6 +7,7 @@
  *   node scripts/seed-performance-learning-mail.mjs                 dry run: lists what it would do
  *   node scripts/seed-performance-learning-mail.mjs --apply         writes, every company
  *   node scripts/seed-performance-learning-mail.mjs --apply --company=1   one company (id or code)
+ *   node scripts/seed-performance-learning-mail.mjs --apply --only=CODE,CODE   only these events
  *
  * Safe to re-run and never overwrites a company's own choices:
  *  - an event row that does not exist is created switched on (in-app + email);
@@ -33,6 +34,13 @@ for (const line of readFileSync(new URL('../.env', import.meta.url), 'utf8').spl
 
 const APPLY = process.argv.includes('--apply');
 const companyArg = process.argv.find((a) => a.startsWith('--company='))?.slice('--company='.length) ?? null;
+const onlyArg = process.argv.find((a) => a.startsWith('--only='))?.slice('--only='.length) ?? null;
+const ONLY = onlyArg ? new Set(onlyArg.split(',').map((c) => c.trim().toUpperCase()).filter(Boolean)) : null;
+const SELECTED = ONLY ? EVENTS.filter((e) => ONLY.has(e.code)) : EVENTS;
+if (ONLY && SELECTED.length !== ONLY.size) {
+  console.error(`Unknown event code(s) in --only: ${[...ONLY].filter((c) => !EVENTS.some((e) => e.code === c)).join(', ')}`);
+  process.exit(1);
+}
 
 const { PrismaClient } = await import('@prisma/client');
 const prisma = new PrismaClient();
@@ -53,11 +61,11 @@ try {
     select: { id: true, code: true },
   });
   if (companies.length === 0) throw new Error(`No company matches ${companyArg}`);
-  console.log(`${APPLY ? 'APPLYING' : 'DRY RUN (add --apply to write)'} — ${EVENTS.length} events × ${companies.length} company(ies)\n`);
+  console.log(`${APPLY ? 'APPLYING' : 'DRY RUN (add --apply to write)'} — ${SELECTED.length} events × ${companies.length} company(ies)\n`);
 
   for (const company of companies) {
     const counts = { created: 0, filled: 0, kept: 0 };
-    for (const e of EVENTS) {
+    for (const e of SELECTED) {
       const event = await prisma.notificationEvent.findFirst({ where: { companyId: company.id, code: e.code } });
       const hasWording = (await prisma.notificationTemplate.count({ where: { companyId: company.id, eventCode: e.code } })) > 0;
       if (event && hasWording) { counts.kept++; continue; } // the company's own — never touched

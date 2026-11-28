@@ -26,18 +26,18 @@ interface Policy {
 
 const fields: FieldDef[] = [
   { name: 'name', label: 'Policy Name', type: 'text', required: true },
-  { name: 'minAttendancePercent', label: 'Min Attendance % to Complete', type: 'number', min: 0, max: 100 },
-  { name: 'assessmentRequired', label: 'Assessment Required', type: 'checkbox', helpText: 'Training cannot close without an assessment' },
-  { name: 'feedbackRequired', label: 'Feedback Required', type: 'checkbox', helpText: 'Feedback form mandatory after training' },
-  { name: 'nominationCutoffDays', label: 'Nomination Cutoff (days before)', type: 'number' },
-  { name: 'externalBudgetCap', label: 'External Training Budget Cap (₹)', type: 'number', helpText: 'Costs above this require escalation' },
-  { name: 'mandatoryTrainingGraceDays', label: 'Mandatory Training Grace Days', type: 'number' },
-  { name: 'minTrainingHoursPerYear', label: 'Min Training Hours / Year', type: 'number', helpText: 'Minimum hours each employee must complete annually' },
-  { name: 'reimbursementRules', label: 'Reimbursement Rules', type: 'textarea', helpText: 'e.g. 80% on pass, travel at actuals' },
-  { name: 'cancellationRules', label: 'Cancellation Rules', type: 'textarea', helpText: 'Penalties / notice period for no-shows' },
-  { name: 'employeeObligations', label: 'Employee Obligations', type: 'textarea', helpText: 'Bond / service agreement terms' },
-  { name: 'effectiveFrom', label: 'Effective From', type: 'date' },
-  { name: 'effectiveTo', label: 'Effective To', type: 'date' },
+  { name: 'minAttendancePercent', label: 'Min Attendance % to Complete', type: 'number', min: 0, max: 100, info: 'When a session is closed, anyone who attended less than this share of it is marked Incomplete instead of Completed, e.g. 75. Leave empty to have no minimum.' },
+  { name: 'assessmentRequired', label: 'Assessment Required', type: 'checkbox', helpText: 'Training cannot close without an assessment', info: 'When ticked, a session cannot be closed until every person marked present has submitted its assessment.' },
+  { name: 'feedbackRequired', label: 'Feedback Required', type: 'checkbox', helpText: 'Feedback form mandatory after training', info: 'When ticked, a session cannot be closed until every person marked present has given feedback.' },
+  { name: 'nominationCutoffDays', label: 'Nomination Cutoff (days before)', type: 'number', info: 'Nominations are blocked when fewer than this many days are left before the session, e.g. 3. A learning admin can still override. Leave empty or 0 for no cutoff.' },
+  { name: 'externalBudgetCap', label: 'External Training Budget Cap (₹)', type: 'number', helpText: 'Costs above this require escalation', info: 'An external training whose PO amount is above this figure is stopped and needs a learning admin to override, e.g. 50000. Leave empty for no cap.' },
+  { name: 'mandatoryTrainingGraceDays', label: 'Mandatory Training Grace Days', type: 'number', info: 'Days allowed after a mandatory session date before it shows as overdue in the employee\'s My Trainings, e.g. 7. Leave empty to never flag overdue.' },
+  { name: 'minTrainingHoursPerYear', label: 'Min Training Hours / Year', type: 'number', helpText: 'Minimum hours each employee must complete annually', info: 'Shown to each employee in My Trainings against the hours they completed this calendar year, e.g. 24. Leave empty if there is no yearly target.' },
+  { name: 'reimbursementRules', label: 'Reimbursement Rules', type: 'textarea', helpText: 'e.g. 80% on pass, travel at actuals', info: 'Written rules for reference only; the system does not calculate reimbursements from this text.' },
+  { name: 'cancellationRules', label: 'Cancellation Rules', type: 'textarea', helpText: 'Penalties / notice period for no-shows', info: 'Written rules for reference only, e.g. inform 2 days before or the fee is recovered.' },
+  { name: 'employeeObligations', label: 'Employee Obligations', type: 'textarea', helpText: 'Bond / service agreement terms', info: 'Written terms for reference only, e.g. stay 1 year after a paid external course or repay the fee.' },
+  { name: 'effectiveFrom', label: 'Effective From', type: 'date', info: 'The date this policy started, for your records. The rules apply from the day it is saved, whatever this date says.' },
+  { name: 'effectiveTo', label: 'Effective To', type: 'date', info: 'The date this policy ended, for your records. It does not switch the policy off; delete it or add a newer one for that. Leave empty if it is current.' },
   { name: 'remarks', label: 'Remarks', type: 'textarea' },
 ];
 
@@ -112,9 +112,9 @@ export default function PoliciesPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Learning"
+        eyebrow="Masters · Learning"
         title="Training Policies"
-        description="Attendance, assessment and budget-cap rules that govern every training program."
+        description="Attendance, assessment and budget-cap rules that govern every training program. Only the newest policy is applied; older ones are kept for record."
         actions={
           <Button
             variant="primary"

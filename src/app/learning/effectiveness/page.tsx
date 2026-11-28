@@ -1,11 +1,14 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
-import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useReportPeriod } from '@/hooks/useReportPeriod';
+import { usePersistedState } from '@/hooks/usePersistedState';
+import type { ReportPeriod } from '@/lib/reportPeriod';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 import { empId } from '@/lib/employeeId';
-import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge } from '@/components/ui';
+import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, InfoTip, KPICard, KPIGrid, PageHeader, PeriodFilter, SectionCard, StatusBadge } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 
 interface Effectiveness {
@@ -34,6 +37,41 @@ const RATING_TONE: Record<string, BadgeTone> = {
   POOR: 'danger',
 };
 
+// ── Period: Monthly / Weekly / Day, or All time ────────────────────────────
+/** Calendar day ("YYYY-MM-DD") of a date-only value, or the local day of a timestamp. */
+function dayKey(v: string | null | undefined): string {
+  if (!v) return '';
+  if (/^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z)?$/.test(v)) return v.slice(0, 10);
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** "All time" pill + the shared PeriodFilter; picking a period turns All time off. */
+function PeriodControl({ basis, allTime, setAllTime, period, setPeriod }: {
+  basis: string; allTime: boolean; setAllTime: (v: boolean) => void; period: ReportPeriod; setPeriod: (p: ReportPeriod) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {basis && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{basis}</span>}
+      <button
+        type="button"
+        aria-pressed={allTime}
+        onClick={() => setAllTime(!allTime)}
+        className={`inline-flex h-7 items-center whitespace-nowrap rounded-full border px-3 text-[11px] font-medium transition-colors ${
+          allTime
+            ? 'border-transparent bg-[var(--primary)] text-white shadow-sm'
+            : 'border-[var(--border-main)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+        }`}
+      >
+        All time
+      </button>
+      <div className={allTime ? 'opacity-60' : undefined}>
+        <PeriodFilter value={period} onChange={(p) => { setPeriod(p); setAllTime(false); }} />
+      </div>
+    </div>
+  );
+}
+
 export default function EffectivenessPage() {
   const [records, setRecords] = useState<Effectiveness[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -46,17 +84,26 @@ export default function EffectivenessPage() {
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
+  // Period by evaluation date (replaces the old Months dropdown).
+  const { period, setPeriod, from, to } = useReportPeriod();
+  const [allTime, setAllTime] = usePersistedState('allTime', true);
+  const inPeriod = useCallback((v: string | null | undefined) => {
+    if (allTime) return true;
+    const k = dayKey(v);
+    return !!k && k >= from && k <= to;
+  }, [allTime, from, to]);
+  const periodRows = useMemo(() => records.filter((r) => inPeriod(r.evaluationDate)), [records, inPeriod]);
+
   const dir = useEmployeeDirectory();
   const filterDefs = useMemo<FilterDef<Effectiveness>[]>(
     () => [
-      { key: 'month', label: 'Months', get: (r) => monthKey(r.evaluationDate), format: formatMonthKey, sort: 'desc' },
       { key: 'rating', label: 'Ratings', get: (r) => r.effectivenessRating },
       { key: 'program', label: 'Programs', get: (r) => schedules.find((x) => x.id === r.trainingScheduleId)?.trainingProgram?.name, width: 'w-52' },
-      ...employeeOrgFilters<Effectiveness>(dir, (r) => dir.byId.get(r.employeeId), ['department', 'designation']),
+      ...employeeOrgFilters<Effectiveness>(dir, (r) => dir.byId.get(r.employeeId), ['department', 'designation', 'employeeType']),
     ],
     [dir, schedules],
   );
-  const f = useTableFilters(records, filterDefs);
+  const f = useTableFilters(periodRows, filterDefs);
 
   const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${empId(e)})`.trim();
   const empName = (id: number) => { const e = employees.find((x) => x.id === id); return e ? empLabel(e) : `#${id}`; };
@@ -98,14 +145,15 @@ export default function EffectivenessPage() {
         label: `${s.trainingProgram?.name ?? s.title ?? `Schedule #${s.id}`} — ${s.scheduledDate ? s.scheduledDate.slice(0, 10) : 'unscheduled'}`,
         value: s.id,
       })),
+      info: 'The training session being evaluated. Pick the date the employee attended.',
     },
     { name: 'employeeId', label: 'Employee', type: 'select', required: true, options: employees.map((e) => ({ label: empLabel(e), value: e.id })) },
-    { name: 'preScore', label: 'Pre-Training Score (%)', type: 'number', min: 0, max: 100 },
-    { name: 'postScore', label: 'Post-Training Score (%)', type: 'number', min: 0, max: 100 },
-    { name: 'level1Reaction', label: 'L1 Reaction (1–5)', type: 'number', min: 1, max: 5 },
-    { name: 'level2Learning', label: 'L2 Learning (%)', type: 'number', min: 0, max: 100 },
-    { name: 'level3Behavior', label: 'L3 Behavior (1–5)', type: 'number', min: 1, max: 5 },
-    { name: 'level4Results', label: 'L4 Results (1–5)', type: 'number', min: 1, max: 5 },
+    { name: 'preScore', label: 'Pre-Training Score (%)', type: 'number', min: 0, max: 100, info: 'Test score before the training. Example: 40. With the post score, it gives the improvement and the rating.' },
+    { name: 'postScore', label: 'Post-Training Score (%)', type: 'number', min: 0, max: 100, info: 'Test score after the training. Improvement = post − pre: 75+ points is Excellent, 50+ Good, 25+ Average, less is Poor.' },
+    { name: 'level1Reaction', label: 'L1 Reaction (1–5)', type: 'number', min: 1, max: 5, info: 'Level 1 — did the employee find the training useful and well run? 1 = poor, 5 = excellent. Usually from their feedback form.' },
+    { name: 'level2Learning', label: 'L2 Learning (%)', type: 'number', min: 0, max: 100, info: 'Level 2 — how much they learned, as a %. Example: 80 if they got 80% in the end-of-training test.' },
+    { name: 'level3Behavior', label: 'L3 Behavior (1–5)', type: 'number', min: 1, max: 5, info: 'Level 3 — does the employee now work differently? Rated by the supervisor a few weeks later. Example: 4 if they now follow the new setup steps.' },
+    { name: 'level4Results', label: 'L4 Results (1–5)', type: 'number', min: 1, max: 5, info: 'Level 4 — did work results improve? Example: fewer rejects or less downtime on their machine. Leave empty until results can be seen.' },
     { name: 'evaluationDate', label: 'Evaluation Date', type: 'date' },
     { name: 'remarks', label: 'Remarks', type: 'textarea' },
   ];
@@ -144,14 +192,21 @@ export default function EffectivenessPage() {
     },
   ];
 
-  const rated = records.filter((r) => r.effectivenessRating);
+  const shown = f.filtered;
+  const rated = shown.filter((r) => r.effectivenessRating);
+  const lifts = shown.map((r) => r.scoreImprovement).filter((n): n is number => n != null);
+  const avgLift = lifts.length ? Math.round((lifts.reduce((a, b) => a + b, 0) / lifts.length) * 10) / 10 : null;
+  const pct = (n: number) => (rated.length ? `${Math.round((n / rated.length) * 100)}% of rated` : undefined);
+  const good = rated.filter((r) => r.effectivenessRating === 'EXCELLENT' || r.effectivenessRating === 'GOOD').length;
+  const average = rated.filter((r) => r.effectivenessRating === 'AVERAGE').length;
+  const poor = rated.filter((r) => r.effectivenessRating === 'POOR').length;
 
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="Learning"
         title="Training Effectiveness"
-        description="Post-training evaluations — pre/post score lift and the Kirkpatrick L1–L4 ratings."
+        description={<>Post-training evaluations — pre/post score lift and the Kirkpatrick L1–L4 ratings. Enter the scores after a session; the improvement and rating are worked out for you.<InfoTip text="L1 = how they liked it, L2 = what they learned, L3 = whether they work differently, L4 = whether results improved. Fill L3 and L4 later, once the change can be seen on the job." /></>}
         actions={
           <Button
             variant="primary"
@@ -163,13 +218,17 @@ export default function EffectivenessPage() {
       />
 
       <KPIGrid columns={4}>
-        <KPICard label="Evaluations" value={records.length} tone="info" />
-        <KPICard label="Excellent / Good" value={rated.filter((r) => r.effectivenessRating === 'EXCELLENT' || r.effectivenessRating === 'GOOD').length} tone="success" />
-        <KPICard label="Average" value={rated.filter((r) => r.effectivenessRating === 'AVERAGE').length} tone="warning" />
-        <KPICard label="Poor" value={rated.filter((r) => r.effectivenessRating === 'POOR').length} tone="danger" />
+        <KPICard label="Evaluations" value={shown.length} tone="info" subtitle={avgLift != null ? `Average lift ${avgLift > 0 ? '+' : ''}${avgLift} points` : undefined} />
+        <KPICard label="Excellent / Good" value={good} tone="success" subtitle={pct(good)} />
+        <KPICard label="Average" value={average} tone="warning" subtitle={pct(average)} />
+        <KPICard label="Poor" value={poor} tone="danger" subtitle={pct(poor)} />
       </KPIGrid>
 
       {error && <Alert tone="danger">{error}</Alert>}
+
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <PeriodControl basis="Evaluated" allTime={allTime} setAllTime={setAllTime} period={period} setPeriod={setPeriod} />
+      </div>
 
       <SectionCard title="Evaluations" count={loading ? undefined : f.filtered.length} flush>
         <DataTable

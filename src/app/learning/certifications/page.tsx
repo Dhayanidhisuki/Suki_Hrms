@@ -8,10 +8,10 @@ interface Certification { id: number; name: string; issuingBody: string | null; 
 
 const fields: FieldDef[] = [
   { name: 'name', label: 'Certification Name', type: 'text', required: true },
-  { name: 'issuingBody', label: 'Issuing Body', type: 'text' },
-  { name: 'validityMonths', label: 'Validity (months)', type: 'number' },
-  { name: 'category', label: 'Category', type: 'text' },
-  { name: 'isMandatory', label: 'Mandatory', type: 'checkbox' },
+  { name: 'issuingBody', label: 'Issuing Body', type: 'text', info: 'Who gives the certificate, e.g. the state factory inspectorate, BIS, or your own company for an in-house licence.' },
+  { name: 'validityMonths', label: 'Validity (months)', type: 'number', info: 'How long the certificate stays valid after it is issued, e.g. 12 for a forklift licence. Leave empty if it never expires.' },
+  { name: 'category', label: 'Category', type: 'text', info: 'A group name to sort certifications, e.g. Safety, Quality, Machine Operation.' },
+  { name: 'isMandatory', label: 'Mandatory', type: 'checkbox', info: 'Tick when the job cannot be done without it, e.g. a crane operator licence. Leave unticked for nice-to-have certifications.' },
   { name: 'description', label: 'Description', type: 'textarea' },
 ];
 
@@ -71,7 +71,7 @@ export default function CertificationsPage() {
       <PageHeader
         eyebrow="Learning"
         title="Certification Types"
-        description="Certifications employees can hold — issuing body, validity and whether they're mandatory."
+        description="Certifications employees can hold — issuing body, validity and whether they're mandatory. This is the list of recognised certifications, kept for reference."
         actions={
           <Button variant="primary" onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}>
             + Add Certification

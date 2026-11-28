@@ -14,9 +14,9 @@ interface Venue {
 
 const fields: FieldDef[] = [
   { name: 'name', label: 'Venue Name', type: 'text', required: true },
-  { name: 'capacity', label: 'Capacity', type: 'number' },
-  { name: 'location', label: 'Location', type: 'text' },
-  { name: 'equipment', label: 'Equipment Available', type: 'textarea' },
+  { name: 'capacity', label: 'Capacity', type: 'number', info: 'How many people the room seats, e.g. 30 for the plant training hall. For reference when you plan a session; the seat limit itself is set on each session. Leave empty if not known.' },
+  { name: 'location', label: 'Location', type: 'text', info: 'Where to find the venue, e.g. Plant 2, first floor, near the canteen. Leave empty if the venue name already says it.' },
+  { name: 'equipment', label: 'Equipment Available', type: 'textarea', info: 'What the room has, e.g. projector, whiteboard, demo machine, PPE samples. Helps trainers pick the right room.' },
 ];
 
 export default function TrainingVenuesPage() {
@@ -97,9 +97,9 @@ export default function TrainingVenuesPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Learning"
+        eyebrow="Masters · Learning"
         title="Training Venues"
-        description="Rooms and places where classroom sessions are held."
+        description="Rooms and places where classroom sessions are held. Pick a venue here when you schedule an in-person session; online-only sessions do not need one."
         actions={<Button variant="primary" onClick={handleAdd}>+ Add Venue</Button>}
       />
 

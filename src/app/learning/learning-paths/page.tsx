@@ -6,16 +6,30 @@
 
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
-import { saveError, Alert, Button, FormModal, PageHeader, SectionCard, Spinner, StatusBadge, type BadgeTone, useConfirm } from '@/components/ui';
+import { saveError, Alert, Button, FormModal, InfoTip, KPICard, KPIGrid, PageHeader, PeriodFilter, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusPillTabs, type BadgeTone, useConfirm } from '@/components/ui';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import { useReportPeriod } from '@/hooks/useReportPeriod';
+import { usePersistedState } from '@/hooks/usePersistedState';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { empId } from '@/lib/employeeId';
 
 interface PathCourse { courseId: number; sortOrder: number; course: { id: number; code: string; title: string; status: string; estimatedMinutes: number } }
-interface Path { id: number; code: string; title: string; description: string | null; audience: string | null; status: string; courses: PathCourse[] }
-interface Course { id: number; code: string; title: string; status: string; estimatedMinutes: number }
+interface Path { id: number; code: string; title: string; description: string | null; audience: string | null; status: string; createdAt?: string; courses: PathCourse[] }
+interface Course { id: number; code: string; title: string; status: string; estimatedMinutes: number; category?: string | null; _count?: { modules: number; enrollments: number }; completedCount?: number }
 
 const TONE: Record<string, BadgeTone> = { DRAFT: 'neutral', PUBLISHED: 'success', ARCHIVED: 'danger' };
+const PATH_STATUSES = ['PUBLISHED', 'DRAFT', 'ARCHIVED'];
+const getPathStatus = (p: Path) => p.status;
+const DATE_SCOPES = [{ value: 'all', label: 'All time' }, { value: 'period', label: 'Created in period' }];
+/** An instant as the viewer's local calendar day ("YYYY-MM-DD"). */
+const localDay = (iso: string | null | undefined) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 export default function LearningPathsPage() {
   const [paths, setPaths] = useState<Path[]>([]);
@@ -92,6 +106,57 @@ export default function LearningPathsPage() {
     if (res.ok) { setNotice('Path archived.'); setEditing(null); await load(); }
   };
 
+  // ── List filters: period (created date) → audience / course / size → status pills. ──
+  const { period, setPeriod, from: periodFrom, to: periodTo, label: periodText } = useReportPeriod();
+  const [dateScope, setDateScope] = usePersistedState<'all' | 'period'>('dateScope', 'all');
+  const [courseFilter, setCourseFilter] = usePersistedState('courseFilter', '');
+  const inPeriod = useMemo(
+    () => (dateScope === 'all' ? paths : paths.filter((p) => { const d = localDay(p.createdAt); return d >= periodFrom && d <= periodTo; })),
+    [paths, dateScope, periodFrom, periodTo],
+  );
+  const withCourse = useMemo(
+    () => (courseFilter ? inPeriod.filter((p) => p.courses.some((c) => String(c.courseId) === courseFilter)) : inPeriod),
+    [inPeriod, courseFilter],
+  );
+  const filterDefs = useMemo<FilterDef<Path>[]>(() => [
+    { key: 'audience', label: 'Audiences', get: (p) => p.audience },
+    { key: 'size', label: 'Path sizes', width: 'w-40', options: [
+      { value: 'empty', label: 'No courses', test: (p) => p.courses.length === 0 },
+      { value: 'short', label: '1–3 courses', test: (p) => p.courses.length >= 1 && p.courses.length <= 3 },
+      { value: 'long', label: '4+ courses', test: (p) => p.courses.length >= 4 },
+    ] },
+  ], []);
+  const tf = useTableFilters(withCourse, filterDefs, { showReset: false });
+  const tabs = useStatusTabs(tf.filtered, getPathStatus, { statuses: PATH_STATUSES });
+  const courseById = useMemo(() => new Map(courses.map((c) => [c.id, c])), [courses]);
+  const kpi = useMemo(() => {
+    const list = tf.filtered;
+    const ids = new Set(list.flatMap((p) => p.courses.map((c) => c.courseId)));
+    let enrolled = 0;
+    let done = 0;
+    for (const id of ids) {
+      const c = courseById.get(id);
+      enrolled += c?._count?.enrollments ?? 0;
+      done += c?.completedCount ?? 0;
+    }
+    return {
+      published: list.filter((p) => p.status === 'PUBLISHED').length,
+      draft: list.filter((p) => p.status === 'DRAFT').length,
+      total: list.length,
+      courses: ids.size,
+      minutes: [...ids].reduce((s, id) => s + (courseById.get(id)?.estimatedMinutes ?? 0), 0),
+      enrolled,
+      done,
+      pct: enrolled ? Math.round((done / enrolled) * 100) : 0,
+    };
+  }, [tf.filtered, courseById]);
+  const pathCourseOptions = useMemo(() => {
+    const seen = new Map<number, string>();
+    for (const p of paths) for (const c of p.courses) seen.set(c.courseId, c.course.title);
+    return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1])).map(([id, title]) => ({ value: String(id), label: title }));
+  }, [paths]);
+  const resetCount = tf.activeCount + (courseFilter ? 1 : 0);
+
   const titleOf = (id: number) => courses.find((c) => c.id === id) ?? editing?.courses.find((c) => c.courseId === id)?.course;
 
   return (
@@ -99,7 +164,7 @@ export default function LearningPathsPage() {
       <PageHeader
         eyebrow="Learning"
         title="Learning Paths"
-        description="Ordered sets of courses — e.g. new-joiner induction or role onboarding — assigned in one go."
+        description={<>Ordered sets of courses — e.g. new-joiner induction or role onboarding — assigned in one go.<InfoTip text="Add published courses in the order they should be taken, publish the path, then assign it. Each person is enrolled in every course of the path." /></>}
         actions={editing ? <Button variant="ghost" onClick={() => setEditing(null)}>Back to list</Button> : <Button variant="primary" onClick={() => setCreateOpen(true)}>+ New Path</Button>}
       />
       {notice && <Alert tone="success" onDismiss={() => setNotice(null)}>{notice}</Alert>}
@@ -142,8 +207,31 @@ export default function LearningPathsPage() {
       ) : paths.length === 0 ? (
         <SectionCard title="No learning paths yet"><p className="text-sm" style={{ color: 'var(--text-muted)' }}>Create courses first, then click + New Path.</p></SectionCard>
       ) : (
+        <>
+        <KPIGrid columns={4}>
+          <KPICard label="Published paths" value={kpi.published} tone="success" subtitle={`${kpi.draft} draft · ${kpi.total} shown`} />
+          <KPICard label="Courses in paths" value={kpi.courses} tone="info" subtitle={`${Math.round(kpi.minutes / 60)} h of content`} />
+          <KPICard label="Learners enrolled" value={kpi.enrolled} tone="accent" subtitle="Enrolments in these paths’ courses" />
+          <KPICard label="Completion" value={`${kpi.pct}%`} tone="warning" subtitle={`${kpi.done} of ${kpi.enrolled} completed`} />
+        </KPIGrid>
+        <div className="flex flex-wrap items-center gap-3">
+          <StatusPillTabs items={DATE_SCOPES} value={dateScope} onChange={(v) => setDateScope(v as 'all' | 'period')} idPrefix="path-date-scope" />
+          <PeriodFilter value={period} onChange={setPeriod} disabled={dateScope === 'all'} />
+          {dateScope === 'period' && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Paths created in {periodText}</span>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="w-56">
+            <SearchableSelect value={courseFilter} options={[{ value: '', label: 'All Courses' }, ...pathCourseOptions]} onChange={(v) => setCourseFilter(String(v))} placeholder="All Courses" />
+          </div>
+          {tf.controls}
+          {resetCount > 0 && <ResetFiltersButton count={resetCount} onClick={() => { tf.reset(); setCourseFilter(''); }} />}
+        </div>
+        <StatusPillTabs items={tabs.items} value={tabs.value} onChange={tabs.setValue} idPrefix="path-status" />
+        {tabs.filtered.length === 0 ? (
+          <SectionCard title="No paths match these filters"><p className="text-sm" style={{ color: 'var(--text-muted)' }}>Change the filters above, or pick All time.</p></SectionCard>
+        ) : (
         <div className="grid gap-3 lg:grid-cols-2">
-          {paths.map((p) => (
+          {tabs.filtered.map((p) => (
             <SectionCard key={p.id} title={p.title} description={[p.code, p.audience].filter(Boolean).join(' · ')} actions={<StatusBadge tone={TONE[p.status] ?? 'neutral'} dot>{p.status}</StatusBadge>}>
               <ol className="list-decimal space-y-0.5 pl-5 text-sm">
                 {p.courses.map((c) => <li key={c.courseId}>{c.course.title} <span className="text-xs" style={{ color: 'var(--text-muted)' }}>({c.course.estimatedMinutes} min)</span></li>)}
@@ -155,6 +243,8 @@ export default function LearningPathsPage() {
             </SectionCard>
           ))}
         </div>
+        )}
+        </>
       )}
 
       <FormModal
@@ -162,7 +252,7 @@ export default function LearningPathsPage() {
         fields={[
           { name: 'title', label: 'Title', type: 'text', required: true, placeholder: 'e.g. New CNC operator induction' },
           { name: 'code', label: 'Code', type: 'text', helpText: 'Blank = next LP-001' },
-          { name: 'audience', label: 'Who it is for', type: 'text', placeholder: 'e.g. New joiners in Production' },
+          { name: 'audience', label: 'Who it is for', type: 'text', placeholder: 'e.g. New joiners in Production', info: 'A note on who should get this path. It is only shown as a label — you still pick the people when you assign it.' },
           { name: 'description', label: 'Description', type: 'textarea' },
         ]}
         initialValues={{}}
@@ -174,9 +264,9 @@ export default function LearningPathsPage() {
       <FormModal
         title={assigning ? `Assign — ${assigning.title}` : 'Assign'}
         fields={[
-          { name: 'employeeIds', label: 'Employees', type: 'multiselect', options: employees.map((e) => ({ label: `${empId(e)} — ${e.firstName} ${e.lastName}`, value: e.id })) },
-          { name: 'departmentId', label: 'And / or a whole department', type: 'select', options: [{ label: '— None —', value: 0 }, ...departments.map((d) => ({ label: d.name, value: d.id }))] },
-          { name: 'dueDate', label: 'Complete by', type: 'date' },
+          { name: 'employeeIds', label: 'Employees', type: 'multiselect', options: employees.map((e) => ({ label: `${empId(e)} — ${e.firstName} ${e.lastName}`, value: e.id })), info: 'Each person chosen is enrolled in every course of the path. Leave empty if you pick a department instead.' },
+          { name: 'departmentId', label: 'And / or a whole department', type: 'select', options: [{ label: '— None —', value: 0 }, ...departments.map((d) => ({ label: d.name, value: d.id }))], info: 'Enrol everyone in this department too. Example: Production for all new operators. Leave None to use only the people chosen above.' },
+          { name: 'dueDate', label: 'Complete by', type: 'date', info: 'The date by which all the path\'s courses should be finished. Leave empty if there is no deadline.' },
         ]}
         initialValues={{}}
         isOpen={assigning !== null}

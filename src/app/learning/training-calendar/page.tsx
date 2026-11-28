@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { saveError, Alert, Button, Checkbox, DataTable, EmptyState, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, Spinner, StatusBadge, StatusPillTabs, Tabs, toneColors, useConfirm } from '@/components/ui';
-import type { BadgeTone, Column, FieldDef } from '@/components/ui';
+import Link from 'next/link';
+import { saveError, FormSubmitError, Alert, Button, Checkbox, DataTable, EmptyState, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, Spinner, StatusBadge, StatusPillTabs, Tabs, toneColors, useConfirm } from '@/components/ui';
+import type { BadgeTone, Column, FieldDef, FieldValue } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import { usePageSize } from '@/hooks/usePageSize';
 import DateInput from '@/components/ui/DateInput';
 
@@ -23,6 +25,17 @@ interface TrainingSchedule {
   mentorEndDate: string | null;
   mentorOutcome: string | null;
   resourceIds: string | null;
+  // Returned by the list endpoint (full row) — seeded into the edit form so a
+  // save doesn't blank what the form didn't show before.
+  duration?: string | number | null;
+  venueId?: number | null;
+  meetingLink?: string | null;
+  trainerId?: number | null;
+  coTrainerId?: number | null;
+  coordinator?: string | null;
+  targetDepartmentId?: number | null;
+  targetEmployeeIds?: string | null;
+  trainingPlanLineId?: number | null;
   trainingProgram: { id: number; name: string };
 }
 
@@ -32,6 +45,8 @@ interface Venue { id: number; name: string; }
 interface Mentor { id: number; name: string; }
 interface TrainingResource { id: number; name: string; resourceType: string | null; quantity: number; status: string }
 interface ChecklistTemplate { id: number; name: string; }
+interface Department { id: number; name: string; }
+interface EmployeeOption { id: number; label: string; }
 interface ChecklistItem { itemId: number; label: string; isMandatory: boolean; auto: boolean; done: boolean; checkedAt: string | null; }
 interface ChecklistData { scheduleId: number; checklistId: number | null; checklistName: string | null; items: ChecklistItem[]; completedCount?: number; mandatoryPending?: number; }
 interface CostItem { id: number; head: string; amount: number; description: string | null; }
@@ -56,6 +71,41 @@ const SCHEDULE_STATUSES = ['PENDING', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', '
 const SCHEDULE_PILL_TONES = { cancelled: 'neutral' } as const;
 const getScheduleStatus = (r: TrainingSchedule) => r.status;
 const methods = ['CLASSROOM', 'ONLINE', 'OJT', 'SEMINAR', 'WORKSHOP'];
+// Where each built-in method happens. A TrainingMethod master row's own `mode`
+// (ONLINE | OFFLINE | BLENDED) wins over this for the same name.
+const STATIC_METHOD_MODES: Record<string, string> = { CLASSROOM: 'OFFLINE', OJT: 'OFFLINE', SEMINAR: 'OFFLINE', WORKSHOP: 'OFFLINE', ONLINE: 'ONLINE' };
+// No built-in mentoring method — a master method named like one counts.
+const isMentoringMethod = (m: unknown) => typeof m === 'string' && /mentor|coach/i.test(m);
+
+/** Any stored time ("9:00", "09:00:00", "3:00 PM") → "HH:mm" (24-hour), the
+ * format the time input gives and the overlap checks compare as text. */
+const toHHmm = (raw: string | null | undefined): string => {
+  const m = (raw ?? '').trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)?$/i);
+  if (!m) return '';
+  let h = Number(m[1]);
+  const ap = m[3]?.toLowerCase();
+  if (ap === 'pm' && h < 12) h += 12;
+  if (ap === 'am' && h === 12) h = 0;
+  if (h > 23) return '';
+  return `${String(h).padStart(2, '0')}:${m[2]}`;
+};
+const minutesOf = (t: unknown) => {
+  const v = toHHmm(typeof t === 'string' ? t : '');
+  if (!v) return null;
+  const [h, mm] = v.split(':').map(Number);
+  return h * 60 + mm;
+};
+/** Comma list or JSON array (both are stored today) → id strings. */
+const parseIdList = (raw: string | null | undefined): string[] => {
+  if (!raw) return [];
+  try {
+    const v = JSON.parse(raw);
+    if (Array.isArray(v)) return v.map(Number).filter((n) => Number.isInteger(n) && n > 0).map(String);
+  } catch { /* comma list */ }
+  return raw.split(',').map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0).map(String);
+};
+const idArray = (v: unknown): number[] =>
+  (Array.isArray(v) ? v : []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
 
 // Schedule-status → badge tone, shared by the Status column and every calendar view's colour coding.
 const SCHEDULE_TONE: Record<string, BadgeTone> = {
@@ -96,6 +146,11 @@ export default function TrainingCalendarPage() {
   const [mentors, setMentors] = useState<Mentor[]>([]);
   const [resources, setResources] = useState<TrainingResource[]>([]);
   const [methodOptions, setMethodOptions] = useState<string[]>([]);
+  const [methodModes, setMethodModes] = useState<Record<string, string>>({});
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [employeeOptions, setEmployeeOptions] = useState<EmployeeOption[]>([]);
+  // ?programId= from another screen: open "Add Schedule" with it chosen.
+  const [prefill, setPrefill] = useState<Record<string, FieldValue> | null>(null);
   const [checklistFor, setChecklistFor] = useState<TrainingSchedule | null>(null);
   const [checklistData, setChecklistData] = useState<ChecklistData | null>(null);
   const [checklistLoading, setChecklistLoading] = useState(false);
@@ -131,16 +186,27 @@ export default function TrainingCalendarPage() {
 
   useEffect(() => {
     const loadOptions = async () => {
-      const [p, t, v, c, e, m, r] = await Promise.all([
+      const [p, t, v, c, e, m, r, d] = await Promise.all([
         fetch('/api/training-programs'),
         fetch('/api/trainers'),
         fetch('/api/training-venues'),
         fetch('/api/training-checklists'),
-        fetch('/api/employees?limit=500'),
+        fetch('/api/employees?limit=1000'),
         fetch('/api/training-mentors'),
         fetch('/api/training-resources'),
+        fetch('/api/masters/departments?limit=500'),
       ]);
       if (p.ok) setPrograms(await p.json());
+      if (d.ok) { const j = await d.json(); setDepartments(j.data ?? []); }
+      const qs = new URLSearchParams(window.location.search);
+      const preProgram = Number(qs.get('programId'));
+      if (Number.isInteger(preProgram) && preProgram > 0) {
+        setPrefill({ trainingProgramId: preProgram });
+        setEditing(null);
+        setModalOpen(true);
+        // Drop the params so a refresh doesn't reopen the form.
+        window.history.replaceState(null, '', window.location.pathname);
+      }
       if (t.ok) setTrainers(await t.json());
       if (v.ok) setVenues(await v.json());
       if (m.ok) { const j = await m.json(); setMentors(j.data ?? []); }
@@ -150,8 +216,11 @@ export default function TrainingCalendarPage() {
         const mj = await fetch('/api/training-methods');
         if (mj.ok) {
           const list = (await mj.json()).data ?? [];
-          const names = list.filter((x: { isActive: boolean }) => x.isActive).map((x: { name: string }) => x.name);
-          setMethodOptions([...new Set([...methods, ...names])]);
+          const active = list.filter((x: { isActive: boolean }) => x.isActive) as { name: string; mode: string | null }[];
+          setMethodOptions([...new Set([...methods, ...active.map((x) => x.name)])]);
+          const modes: Record<string, string> = {};
+          for (const x of active) if (x.mode) modes[x.name] = x.mode.toUpperCase();
+          setMethodModes(modes);
         }
       } catch { /* master unavailable — fall back to static list */ }
       if (c.ok) {
@@ -162,8 +231,14 @@ export default function TrainingCalendarPage() {
         const j = await e.json();
         const list = Array.isArray(j) ? j : j.data ?? [];
         const map: Record<number, string> = {};
-        for (const emp of list) map[emp.id] = emp.fullName ?? emp.name ?? `#${emp.id}`;
+        const opts: EmployeeOption[] = [];
+        for (const emp of list) {
+          const name = [emp.firstName, emp.lastName].filter(Boolean).join(' ') || emp.fullName || emp.name || `#${emp.id}`;
+          map[emp.id] = name;
+          opts.push({ id: emp.id, label: emp.employeeCode ? `${name} (${emp.employeeCode})` : name });
+        }
         setEmpNames(map);
+        setEmployeeOptions(opts);
       }
     };
     void loadOptions();
@@ -377,6 +452,27 @@ export default function TrainingCalendarPage() {
     return () => { mounted = false; };
   }, [page, pager.limit, month, status, programFilter, trainerFilter, venueFilter, methodFilter, refresh]);
 
+  // KPI cards: the whole month with the same program / trainer / venue / method filters, every
+  // status — so the cards don't depend on the page or the status pill the list is showing.
+  const [kpiRecords, setKpiRecords] = useState<TrainingSchedule[]>([]);
+  useEffect(() => {
+    let mounted = true;
+    void (async () => {
+      const params = new URLSearchParams({ page: '1', limit: '500' });
+      if (month) params.set('month', month);
+      if (programFilter) params.set('programId', programFilter);
+      if (trainerFilter) params.set('trainerId', trainerFilter);
+      if (venueFilter) params.set('venueId', venueFilter);
+      if (methodFilter) params.set('method', methodFilter);
+      const res = await fetch(`/api/training-schedules?${params}`);
+      if (res.ok && mounted) {
+        const j: ApiResponse = await res.json();
+        setKpiRecords(j.data ?? []);
+      }
+    })();
+    return () => { mounted = false; };
+  }, [month, programFilter, trainerFilter, venueFilter, methodFilter, refresh]);
+
   // Non-list views need a wider unpaginated fetch for their range.
   useEffect(() => {
     if (view === 'list') return;
@@ -399,9 +495,29 @@ export default function TrainingCalendarPage() {
     return () => { mounted = false; };
   }, [view, month, refresh, weekAnchor, dayAnchor, yearAnchor]);
 
-  const handleSave = async (values: Record<string, string | number | boolean>) => {
+  const methodMode = (m: unknown): string | null => {
+    if (typeof m !== 'string' || !m) return null;
+    return methodModes[m] ?? STATIC_METHOD_MODES[m.toUpperCase()] ?? null;
+  };
+  // Venue unless the method is online-only; link unless it is in-person only.
+  // No method picked, BLENDED or unknown mode → both.
+  const showVenue = (v: Record<string, unknown>) => methodMode(v.method) !== 'ONLINE';
+  const showMeetingLink = (v: Record<string, unknown>) => methodMode(v.method) !== 'OFFLINE';
+  const showMentorDetails = (v: Record<string, unknown>) => isMentoringMethod(v.method) || Number(v.mentorId) > 0;
+
+  const handleSave = async (values: Record<string, FieldValue>) => {
+    const startTime = toHHmm(typeof values.startTime === 'string' ? values.startTime : '');
+    const endTime = toHHmm(typeof values.endTime === 'string' ? values.endTime : '');
+    const s0 = minutesOf(startTime);
+    const e0 = minutesOf(endTime);
+    if (s0 !== null && e0 !== null && e0 <= s0) {
+      throw new FormSubmitError('End Time must be after Start Time', { endTime: 'must be after the Start Time' });
+    }
+    const mentorDetails = showMentorDetails(values);
     const payload = {
       ...values,
+      startTime: startTime || null,
+      endTime: endTime || null,
       status: (values.status as string)?.toUpperCase() ?? 'PENDING',
       trainingProgramId: Number(values.trainingProgramId),
       trainerId: values.trainerId ? Number(values.trainerId) : null,
@@ -409,13 +525,18 @@ export default function TrainingCalendarPage() {
       venueId: values.venueId ? Number(values.venueId) : null,
       maxParticipants: values.maxParticipants ? Number(values.maxParticipants) : null,
       targetDepartmentId: values.targetDepartmentId ? Number(values.targetDepartmentId) : null,
+      // Same shape as before: a comma-separated id string.
+      targetEmployeeIds: idArray(values.targetEmployeeIds).join(',') || null,
       trainingPlanLineId: values.trainingPlanLineId ? Number(values.trainingPlanLineId) : null,
       checklistId: values.checklistId ? Number(values.checklistId) : null,
       mentorId: values.mentorId ? Number(values.mentorId) : null,
+      // Mentor window fields mean nothing without a mentor — don't keep stale ones.
+      mentorRole: mentorDetails ? values.mentorRole || null : null,
+      mentorStartDate: mentorDetails ? values.mentorStartDate || null : null,
+      mentorEndDate: mentorDetails ? values.mentorEndDate || null : null,
+      mentorOutcome: mentorDetails ? values.mentorOutcome || null : null,
       // §19: resourceIds is stored as a JSON array string.
-      resourceIds: values.resourceIds
-        ? JSON.stringify(String(values.resourceIds).split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0))
-        : null,
+      resourceIds: idArray(values.resourceIds).length ? JSON.stringify(idArray(values.resourceIds)) : null,
     };
 
     const url = editing ? `/api/training-schedules/${editing.id}` : '/api/training-schedules';
@@ -435,6 +556,7 @@ export default function TrainingCalendarPage() {
     setRefresh((n) => n + 1);
     setModalOpen(false);
     setEditing(null);
+    setPrefill(null);
   };
 
   const handleDelete = async (row: TrainingSchedule) => {
@@ -489,47 +611,94 @@ export default function TrainingCalendarPage() {
     },
   ];
 
+  const none = { label: '— None —', value: 0 };
   const fields: FieldDef[] = [
-    { name: 'trainingProgramId', label: 'Training Program', type: 'select', required: true, options: programs.map((p) => ({ label: p.name, value: p.id })) },
-    { name: 'title', label: 'Title', type: 'text' },
-    { name: 'scheduledDate', label: 'Date', type: 'date' },
-    { name: 'startTime', label: 'Start Time', type: 'text', placeholder: '09:00' },
-    { name: 'endTime', label: 'End Time', type: 'text', placeholder: '17:00' },
-    { name: 'duration', label: 'Duration (hours)', type: 'number' },
-    { name: 'method', label: 'Method', type: 'select', options: (methodOptions.length ? methodOptions : methods).map((m) => ({ label: m, value: m })) },
-    { name: 'venueId', label: 'Venue', type: 'select', options: [{ label: '— None —', value: 0 }, ...venues.map((v) => ({ label: v.name, value: v.id }))] },
-    { name: 'meetingLink', label: 'Meeting Link', type: 'text' },
-    { name: 'trainerId', label: 'Trainer', type: 'select', options: [{ label: '— None —', value: 0 }, ...trainers.map((t) => ({ label: t.name, value: t.id }))] },
-    { name: 'coTrainerId', label: 'Co-Trainer', type: 'select', options: [{ label: '— None —', value: 0 }, ...trainers.map((t) => ({ label: t.name, value: t.id }))] },
-    { name: 'coordinator', label: 'Coordinator', type: 'text' },
-    // §17: mentor master link + per-schedule engagement window.
-    { name: 'mentorId', label: 'Mentor (Master)', type: 'select', options: [{ label: '— None —', value: 0 }, ...mentors.map((m) => ({ label: m.name, value: m.id }))] },
-    { name: 'mentorRole', label: 'Mentor Role', type: 'text', placeholder: 'e.g. Coach, Guide' },
-    { name: 'mentorStartDate', label: 'Mentor Start', type: 'date' },
-    { name: 'mentorEndDate', label: 'Mentor End', type: 'date' },
-    { name: 'mentorOutcome', label: 'Mentor Expected Outcome', type: 'text' },
-    // §19: bookable resources (comma-separated TrainingResource ids).
-    { name: 'resourceIds', label: 'Resources', type: 'text', placeholder: 'comma-separated resource IDs', helpText: resources.length ? `Available: ${resources.filter((r) => r.status === 'AVAILABLE').map((r) => `${r.id}:${r.name}`).join(', ')}` : 'No resources configured' },
-    { name: 'maxParticipants', label: 'Max Participants', type: 'number' },
-    { name: 'targetDepartmentId', label: 'Target Department ID', type: 'number' },
-    { name: 'targetEmployeeIds', label: 'Target Employee IDs', type: 'text', placeholder: 'comma-separated IDs' },
-    { name: 'checklistId', label: 'Checklist', type: 'select', options: [{ label: '— None —', value: 0 }, ...checklistTemplates.map((c) => ({ label: c.name, value: c.id }))] },
+    // ── Session basics ──
+    { name: 'trainingProgramId', section: 'Session', label: 'Training Program', type: 'select', required: true, options: programs.map((p) => ({ label: p.name, value: p.id })),
+      info: 'The program this session runs. Its content, assessment and certificate rules come from the program.' },
+    { name: 'title', label: 'Session Title', type: 'text', placeholder: 'e.g. Fire Safety — Batch 3',
+      info: 'A short name people will see in the calendar. Leave empty to show the program name.' },
+    { name: 'scheduledDate', label: 'Date', type: 'date',
+      info: 'The day the session happens. Needed before you can book a venue or resources.' },
+    { name: 'startTime', label: 'Start Time', type: 'time',
+      info: 'When the session starts (24-hour clock, e.g. 14:30 for 2:30 PM).' },
+    { name: 'endTime', label: 'End Time', type: 'time',
+      info: 'When the session ends. Must be after the start time.' },
+    { name: 'duration', label: 'Duration (hours)', type: 'number', step: '0.25', min: 0,
+      info: 'Filled in for you from the start and end time (to the nearest quarter hour). You can type over it, e.g. to leave out a lunch break.' },
+    { name: 'method', section: 'Where and who runs it', label: 'Method', type: 'select', options: (methodOptions.length ? methodOptions : methods).map((m) => ({ label: m, value: m })),
+      info: 'How the session is delivered. Online methods ask for a meeting link; classroom-type methods ask for a venue.' },
+    { name: 'venueId', label: 'Venue', type: 'select', options: [none, ...venues.map((v) => ({ label: v.name, value: v.id }))], showIf: showVenue,
+      info: 'The room or place for an in-person session. The system stops a double booking of the same venue at the same time.' },
+    { name: 'meetingLink', label: 'Meeting Link', type: 'text', placeholder: 'https://…', showIf: showMeetingLink,
+      info: 'The Teams / Zoom / Meet link for an online session. Leave empty for a classroom session.' },
+    { name: 'trainerId', label: 'Trainer', type: 'select', options: [none, ...trainers.map((t) => ({ label: t.name, value: t.id }))],
+      info: 'The main trainer. A trainer cannot be booked for two sessions at the same time.' },
+    { name: 'coTrainerId', label: 'Co-Trainer', type: 'select', options: [none, ...trainers.map((t) => ({ label: t.name, value: t.id }))],
+      info: 'A second trainer who helps. Leave empty if there is only one trainer.' },
+    { name: 'coordinator', label: 'Coordinator', type: 'text', placeholder: 'e.g. HR — Priya',
+      info: 'The person who arranges the session (room, material, attendance). Free text.' },
+    { name: 'maxParticipants', label: 'Max Participants', type: 'number', min: 0,
+      info: 'The most people who can attend, e.g. 25. Leave empty for no limit.' },
+    // ── Mentoring (only for a mentoring arrangement) ──
+    { name: 'mentorId', section: 'Mentoring', label: 'Mentor', type: 'select', options: [none, ...mentors.map((m) => ({ label: m.name, value: m.id }))],
+      info: 'Only for a mentoring arrangement, not a classroom session. Pick a mentor from the Mentor master to show the mentoring details. Leave as None otherwise.' },
+    { name: 'mentorRole', label: 'Mentor Role', type: 'text', placeholder: 'e.g. Coach, Guide', showIf: showMentorDetails,
+      info: 'What the mentor does in this arrangement, e.g. Coach or Guide.' },
+    { name: 'mentorStartDate', label: 'Mentor Start', type: 'date', showIf: showMentorDetails,
+      info: 'Only for a mentoring arrangement — the day the mentor starts guiding. Leave empty for a classroom session.' },
+    { name: 'mentorEndDate', label: 'Mentor End', type: 'date', showIf: showMentorDetails,
+      info: 'The last day of the mentoring arrangement. Leave empty if it has no fixed end.' },
+    { name: 'mentorOutcome', label: 'Mentor Expected Outcome', type: 'text', span: 'full', showIf: showMentorDetails,
+      info: 'What the mentee should be able to do at the end, e.g. "Run the CNC line alone".' },
+    // ── Who attends ──
+    { name: 'targetDepartmentId', section: 'Who attends', label: 'Target Department', type: 'select', options: [none, ...departments.map((d) => ({ label: d.name, value: d.id }))],
+      info: 'The department this session is meant for. Leave as None if it is open to everyone.' },
+    { name: 'targetEmployeeIds', label: 'Target Employees', type: 'multiselect', placeholder: 'Pick employees…', options: employeeOptions.map((e) => ({ label: e.label, value: String(e.id) })),
+      info: 'Particular people this session is planned for. This is a plan only — use Nominate on the session row to actually enrol them. Leave empty if not decided yet.' },
+    // ── Resources ──
+    { name: 'resourceIds', section: 'Resources and checklist', label: 'Resources', type: 'multiselect', placeholder: resources.length ? 'Pick projector, laptops…' : 'No resources set up yet',
+      options: resources.map((r) => ({ value: String(r.id), label: `${r.name}${r.resourceType ? ` · ${r.resourceType}` : ''}${r.status !== 'AVAILABLE' ? ` — ${r.status.toLowerCase()}, not bookable` : ''}` })),
+      info: 'Equipment to book for this session (projector, laptops, lab). Needs a date. Items marked "not bookable" will be refused on save. Use Availability to see what is free.' },
+    // ── Checklist & status ──
+    { name: 'checklistId', label: 'Checklist', type: 'select', options: [none, ...checklistTemplates.map((c) => ({ label: c.name, value: c.id }))],
+      info: 'A to-do list to tick off for this session (e.g. room ready, material printed). Leave as None if not needed.' },
     {
       name: 'status', label: 'Status', type: 'select', defaultValue: 'PENDING',
       // A session that is already completed keeps showing its status; otherwise COMPLETED is reached only via "Close session".
       options: (editing?.status === 'COMPLETED' ? [...statuses, 'COMPLETED'] : statuses).map((s) => ({ label: s, value: s })),
-      helpText: 'To complete a session, use "Close session" in the list — it writes training history and certificates',
+      info: 'Pending = still being planned; Scheduled = confirmed. To complete a session, use "Close session" in the list — it writes training history and certificates.',
     },
   ];
 
-  const initialValues = editing
+  // Start/End changed → suggest Duration (nearest 0.25 h). Only on that change,
+  // so a typed-over duration stays put while other fields are edited.
+  const onFieldChange = (name: string, _value: string | number | boolean, v: Record<string, string | number | boolean | undefined>) => {
+    if (name !== 'startTime' && name !== 'endTime') return;
+    const s0 = minutesOf(v.startTime);
+    const e0 = minutesOf(v.endTime);
+    if (s0 === null || e0 === null || e0 <= s0) return;
+    return { duration: Math.round(((e0 - s0) / 60) * 4) / 4 };
+  };
+
+  const initialValues: Record<string, FieldValue | undefined> = editing
     ? {
         trainingProgramId: editing.trainingProgram.id,
+        trainingPlanLineId: editing.trainingPlanLineId ?? undefined,
         title: editing.title ?? '',
         scheduledDate: editing.scheduledDate ? new Date(editing.scheduledDate).toISOString().split('T')[0] : '',
-        startTime: editing.startTime ?? '',
-        endTime: editing.endTime ?? '',
+        startTime: toHHmm(editing.startTime),
+        endTime: toHHmm(editing.endTime),
+        duration: editing.duration != null && editing.duration !== '' ? Number(editing.duration) : '',
         method: editing.method ?? '',
+        venueId: editing.venueId ?? 0,
+        meetingLink: editing.meetingLink ?? '',
+        trainerId: editing.trainerId ?? 0,
+        coTrainerId: editing.coTrainerId ?? 0,
+        coordinator: editing.coordinator ?? '',
+        maxParticipants: editing.maxParticipants ?? '',
+        targetDepartmentId: editing.targetDepartmentId ?? 0,
+        targetEmployeeIds: parseIdList(editing.targetEmployeeIds),
         status: editing.status,
         checklistId: editing.checklistId ?? 0,
         mentorId: editing.mentorId ?? 0,
@@ -537,35 +706,39 @@ export default function TrainingCalendarPage() {
         mentorStartDate: editing.mentorStartDate ? editing.mentorStartDate.slice(0, 10) : '',
         mentorEndDate: editing.mentorEndDate ? editing.mentorEndDate.slice(0, 10) : '',
         mentorOutcome: editing.mentorOutcome ?? '',
-        resourceIds: (() => { try { return (JSON.parse(editing.resourceIds ?? '[]') as number[]).join(','); } catch { return ''; } })(),
+        resourceIds: parseIdList(editing.resourceIds),
       }
-    : { status: 'PENDING' };
+    : { status: 'PENDING', ...(prefill ?? {}) };
 
   const today = new Date().toISOString().split('T')[0];
   const kpis = {
-    upcoming: records.filter((r) => r.status === 'SCHEDULED' && r.scheduledDate && r.scheduledDate >= today).length,
-    completed: records.filter((r) => r.status === 'COMPLETED').length,
-    cancelled: records.filter((r) => r.status === 'CANCELLED').length,
-    pending: records.filter((r) => r.status === 'PENDING').length,
+    total: kpiRecords.length,
+    upcoming: kpiRecords.filter((r) => r.status === 'SCHEDULED' && r.scheduledDate && r.scheduledDate >= today).length,
+    completed: kpiRecords.filter((r) => r.status === 'COMPLETED').length,
+    cancelled: kpiRecords.filter((r) => r.status === 'CANCELLED').length,
+    pending: kpiRecords.filter((r) => r.status === 'PENDING').length,
   };
+  const kpiFilterCount = [programFilter, trainerFilter, venueFilter, methodFilter].filter(Boolean).length;
+  const kpiMonthLabel = month ? new Date(`${month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : 'All months';
+  const kpiScope = `${kpiMonthLabel} · ${kpis.total} session${kpis.total === 1 ? '' : 's'}${kpiFilterCount ? ` · ${kpiFilterCount} filter${kpiFilterCount === 1 ? '' : 's'}` : ''}`;
 
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="Learning"
-        title="Training Calendar"
+        title="Classroom Sessions"
         description="Schedule sessions, track checklists and costs, and mark attendance."
         actions={
-          <Button variant="primary" onClick={() => { setEditing(null); setModalOpen(true); }}>
+          <Button variant="primary" onClick={() => { setEditing(null); setPrefill(null); setModalOpen(true); }}>
             + Add Schedule
           </Button>
         }
       />
 
       <KPIGrid columns={4}>
-        <KPICard label="Upcoming" value={kpis.upcoming} tone="info" />
-        <KPICard label="Completed" value={kpis.completed} tone="success" />
-        <KPICard label="Pending" value={kpis.pending} tone="warning" />
+        <KPICard label="Upcoming" value={kpis.upcoming} tone="info" subtitle={kpiScope} />
+        <KPICard label="Completed" value={kpis.completed} tone="success" subtitle={kpis.total ? `${Math.round((kpis.completed / kpis.total) * 100)}% of sessions` : undefined} />
+        <KPICard label="Pending" value={kpis.pending} tone="warning" subtitle="Not yet scheduled" />
         <KPICard label="Cancelled" value={kpis.cancelled} tone="danger" />
       </KPIGrid>
 
@@ -614,6 +787,19 @@ export default function TrainingCalendarPage() {
             onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
             onEdit={(row) => { setEditing(row); setModalOpen(true); }}
             onDelete={handleDelete}
+            renderRowActions={(row) =>
+              row.status === 'COMPLETED' || row.status === 'CANCELLED' ? null : (
+                <Link
+                  href={`/learning/nominations?scheduleId=${row.id}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="text-xs font-medium hover:underline"
+                  style={{ color: 'var(--primary)' }}
+                  title="Nominate employees for this session"
+                >
+                  Nominate
+                </Link>
+              )
+            }
             emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} sessions.` : 'No sessions found.'}
             filters={
               <>
@@ -629,6 +815,9 @@ export default function TrainingCalendarPage() {
                 <div className="w-40">
                   <SearchableSelect value={methodFilter} options={[{ value: '', label: 'All Methods' }, ...methodOptions.map((m) => ({ value: m, label: m }))]} onChange={(v) => { setMethodFilter(String(v)); setPage(1); }} placeholder="All Methods" />
                 </div>
+                {kpiFilterCount > 0 && (
+                  <ResetFiltersButton count={kpiFilterCount} onClick={() => { setProgramFilter(''); setTrainerFilter(''); setVenueFilter(''); setMethodFilter(''); setPage(1); }} />
+                )}
               </>
             }
           />
@@ -652,8 +841,10 @@ export default function TrainingCalendarPage() {
         fields={fields}
         initialValues={initialValues}
         isOpen={modalOpen}
-        onClose={() => { setModalOpen(false); setEditing(null); }}
+        onClose={() => { setModalOpen(false); setEditing(null); setPrefill(null); }}
         onSubmit={handleSave}
+        onFieldChange={onFieldChange}
+        layout="two-column"
         submitLabel={editing ? 'Update' : 'Create'}
       />
 

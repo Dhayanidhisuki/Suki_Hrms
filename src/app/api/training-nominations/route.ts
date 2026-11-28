@@ -198,7 +198,7 @@ export async function POST(request: NextRequest) {
     sourceEntityType: 'TrainingNomination',
     sourceEntityId: record.id,
     subjectEmpId: record.employeeId,
-    linkPath: `/learning/nominations`,
+    linkPath: '/approvals/learning/nominations',
   });
 
   return NextResponse.json(record, { status: 201 });

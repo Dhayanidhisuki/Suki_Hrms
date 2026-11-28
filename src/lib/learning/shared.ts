@@ -541,11 +541,26 @@ export async function promoteOnAssessmentPass(opts: {
   if (!programId) return { promoted: false };
   const program = await prisma.trainingProgram.findFirst({
     where: { id: programId, companyId },
-    select: { competencyId: true, skillId: true },
+    select: { competencyId: true, skillId: true, toLevelId: true, name: true },
   });
   const itemType: 'COMPETENCY' | 'SKILL' | null = program?.competencyId ? 'COMPETENCY' : program?.skillId ? 'SKILL' : null;
   const itemId = program?.competencyId ?? program?.skillId ?? null;
   if (!itemType || !itemId) return { promoted: false };
+
+  // Skills follow the learning masters (2026-11-28): the score goes through Score Bands
+  // (else the program's "to" level, else this assessment's level), and a skill that needs
+  // practical sign-off waits for the supervisor. Competencies keep the direct promotion.
+  if (itemType === 'SKILL') {
+    const { applyTrainingResult } = await import('./skillFlow');
+    const attempt = await prisma.assessmentAttempt.findFirst({ where: { id: attemptId, companyId }, select: { scorePercent: true } });
+    const out = await applyTrainingResult({
+      companyId, employeeId, skillId: itemId, scorePct: attempt?.scorePercent ?? null,
+      toLevelId: program?.toLevelId ?? assessment.promoteToLevelId, source: 'CLASSROOM', sourceId: programId, sourceTitle: program?.name ?? 'Classroom training',
+    });
+    await auditLearning(companyId, actor, 'AssessmentAttempt', attemptId, out.action === 'SIGN_OFF' ? 'SIGN_OFF_PENDING' : 'PROMOTE', null,
+      { employeeId, itemType, itemId, levelId: out.levelId, action: out.action });
+    return { promoted: out.action === 'RAISED', itemType, itemId };
+  }
 
   const level = await prisma.skillLevel.findFirst({
     where: { id: assessment.promoteToLevelId, companyId, deletedAt: null },
@@ -638,6 +653,19 @@ export async function promoteOnEffectiveness(opts: {
     select: { id: true, name: true },
   });
   if (!nextLevel) return { promoted: false }; // already at top
+
+  // Skills: one level up, but a skill that needs practical sign-off waits for the
+  // supervisor first (learning masters 2026-11-28); the level date starts its validity.
+  if (itemType === 'SKILL') {
+    const { applyTrainingResult } = await import('./skillFlow');
+    const out = await applyTrainingResult({
+      companyId, employeeId, skillId: itemId, scorePct: null, toLevelId: nextLevel.id,
+      source: 'CLASSROOM', sourceId: schedule?.trainingProgramId ?? trainingScheduleId, sourceTitle: 'Manager evaluation after training',
+    });
+    await auditLearning(companyId, actor, 'TrainingEffectiveness', effectivenessId, out.action === 'SIGN_OFF' ? 'SIGN_OFF_PENDING' : 'PROMOTE', null,
+      { employeeId, itemType, itemId, levelId: nextLevel.id, avgRating: Math.round(avg * 100) / 100, action: out.action });
+    return { promoted: out.action === 'RAISED' };
+  }
 
   if (itemType === 'COMPETENCY') {
     await prisma.employeeCompetency.upsert({

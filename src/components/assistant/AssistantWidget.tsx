@@ -1,5 +1,6 @@
 'use client';
 
+import { useTestMode } from '@/lib/learning/testMode';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Bot, BookOpen, Send, Volume2, VolumeX, X } from 'lucide-react';
@@ -85,6 +86,7 @@ function answerFor(query: string, registry: RegistryEntry[], pathname: string): 
 export default function AssistantWidget() {
   const router = useRouter();
   const pathname = usePathname();
+  const testMode = useTestMode();
   const [me, setMe] = useState<CurrentUser | null>(null);
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -202,6 +204,9 @@ export default function AssistantWidget() {
   };
 
   const busy = lookingUp || reading !== null || speaking !== null;
+
+  // Switched off while an online course test is open (Learning BRD FR-15).
+  if (testMode) return null;
 
   return (
     <>

@@ -436,7 +436,9 @@ export default function DataTable<T extends object>({
     if (!q) return byStatus;
     return byStatus.filter((row) =>
       columns.some((col) => {
-        const raw = col.render ? undefined : (row as Record<string, unknown>)[col.key];
+        // A rendered column is searched through its sortValue when it has one (the
+        // rendered cell is JSX, not text); a plain column through its field.
+        const raw = col.render ? col.sortValue?.(row) : (row as Record<string, unknown>)[col.key];
         return raw != null && String(raw).toLowerCase().includes(q);
       }),
     );

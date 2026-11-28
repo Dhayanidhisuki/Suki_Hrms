@@ -24,10 +24,10 @@ interface ApiResponse {
 }
 
 const fields: FieldDef[] = [
-  { name: 'levelNumber', label: 'Level Number', type: 'number', required: true, helpText: 'e.g. 1 for Awareness, 5 for Expert' },
+  { name: 'levelNumber', label: 'Level Number', type: 'number', required: true, helpText: 'e.g. 1 for Awareness, 5 for Expert', info: 'The rank of this level on the scale. Higher number means more skill. Skill gaps are worked out by comparing these numbers, e.g. required 3 and current 1 is a gap of 2. Each number can be used only once.' },
   { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Beginner' },
   { name: 'description', label: 'Description', type: 'textarea', placeholder: 'Optional description of this level' },
-  { name: 'color', label: 'Color (hex)', type: 'text', placeholder: 'e.g. #22c55e' },
+  { name: 'color', label: 'Color (hex)', type: 'text', placeholder: 'e.g. #22c55e', info: 'Colour of the badge shown for this level on the Skill Matrix, e.g. green for Expert. Leave empty for a plain grey badge.' },
   { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
 ];
 
@@ -162,9 +162,9 @@ export default function SkillLevelsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Learning"
+        eyebrow="Masters · Learning"
         title="Skill Levels"
-        description="Proficiency levels used to rate employee skills and competencies."
+        description="Proficiency levels used to rate employee skills and competencies. Set up the scale once (for example 1 to 5); skills, requirements, score bands and courses then pick from it."
         actions={
           <Button variant="primary" onClick={handleAdd}>
             + Add Skill Level
