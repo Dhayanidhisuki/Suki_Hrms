@@ -27,6 +27,7 @@ import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 import { DashboardScopeBanner, useDashboardScope } from '@/components/approvals/useDashboardScope';
 import OtConversionApprovals from '@/components/approvals/OtConversionApprovals';
+import OtClaimApprovals from '@/components/approvals/OtClaimApprovals';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, Alert, StatusBadge, StatusFilterTabs, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import { empId } from '@/lib/employeeId';
 
@@ -101,6 +102,9 @@ function otEndLabel(r: OtRow): string {
 
 /** Checked out on the web the next day, saying they worked late — no real punch-out behind this OT. */
 const isLateCheckout = (r: OtRow) => r.outSourceRef?.startsWith('late-checkout') ?? false;
+
+/** What stops the OT minutes: the daily cap (late check-out) or the OT worked. */
+const limitName = (r: OtRow) => (isLateCheckout(r) && (r.otMaxPayMinutes ?? r.otMinutesCalculated) < r.otMinutesCalculated ? 'daily cap' : 'OT worked');
 
 /** The server's error message, or the fallback when a failed response has no JSON body (e.g. an unhandled 500). */
 async function apiError(res: Response, fallback: string): Promise<string> {
@@ -411,7 +415,7 @@ function OtQueueSection({
             <span className="mt-0.5 text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{formatHoursMinutes(r.workingMinutes ?? 0)} worked</span>
           </div>
         ) : r.finalStage ? (
-          <div className="flex items-center justify-end gap-2" title={`OT worked ${formatHoursMinutes(r.otMinutesCalculated)} · type any OT Pay minutes, up to ${r.otMaxPayMinutes ?? r.otMinutesCalculated}`}>
+          <div className="flex items-center justify-end gap-2" title={`OT worked ${formatHoursMinutes(r.otMinutesCalculated)} · type any OT Pay minutes, up to ${r.otMaxPayMinutes ?? r.otMinutesCalculated} (${limitName(r)})`}>
             <input
               type="number"
               min={0}
@@ -534,7 +538,7 @@ function OtQueueSection({
                   </div>
                 ) : (
                 <div className="col-span-2">
-                  <label className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }} htmlFor="ot-pay-edit">OT Pay (min) — editable, up to {approveRow.otMaxPayMinutes ?? approveRow.otMinutesCalculated} (OT worked)</label>
+                  <label className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }} htmlFor="ot-pay-edit">OT Pay (min) — editable, up to {approveRow.otMaxPayMinutes ?? approveRow.otMinutesCalculated} ({limitName(approveRow)})</label>
                   <div className="mt-1 flex items-center gap-2">
                     <input
                       id="ot-pay-edit"
@@ -724,6 +728,8 @@ function OvertimeApprovalInner() {
         onNoFlow={onNoFlow}
         highlightKey={openId}
       />
+
+      <OtClaimApprovals />
 
       <OtConversionApprovals />
 

@@ -21,7 +21,7 @@ import { prisma } from './prisma';
 import { empId } from './employeeId';
 import { loadChain } from './approvalChainEngine';
 import { loadOtPlanLite, otPayLimits } from './otPayable';
-import { alignWaitingOt } from './otFlow';
+import { alignWaitingOt, alignWaitingOtClaims, isFinalStage } from './otFlow';
 import { inbox } from './platform/workflow/engine';
 import { isReportingManagerRef } from './platform/workflow/resolve';
 import { SLOT_STATUS, WF_STATUS } from './platform/workflow/types';
@@ -37,6 +37,8 @@ export type WaitingFlow = (typeof WAITING_FLOWS)[number];
 export const isWaitingFlow = (v: string | null | undefined): v is WaitingFlow => (WAITING_FLOWS as readonly string[]).includes(v ?? '');
 
 export interface WaitingRow {
+  /** Set when approving ends the OT flow: the minutes offered, and the most that may be approved. */
+  approveMinutes?: { value: number; max: number };
   /** The request's id; 'request-<id>' for an OT claim raised by the employee (the other OT rows are attendance days). */
   key: string;
   id: number;
@@ -92,7 +94,7 @@ const clock = (d: Date | null | undefined) => {
 };
 const hm = (minutes: number) => (minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`);
 
-type RowParts = Partial<Pick<WaitingRow, 'key' | 'detail' | 'fromDate' | 'toDate' | 'reason' | 'requestedAt'>>;
+type RowParts = Partial<Pick<WaitingRow, 'key' | 'detail' | 'fromDate' | 'toDate' | 'reason' | 'requestedAt' | 'approveMinutes'>>;
 
 function toRow(id: number, e: EmployeeLite | null | undefined, parts: RowParts): WaitingRow {
   const m = e?.reportingManager ?? null;
@@ -330,8 +332,11 @@ const keepOwn = (r: WaitingRow, caller: WaitingCaller, opts: WaitingOptions) =>
  * page, so the admin's own team is kept for those.
  */
 async function waitingOvertime(companyId: number, notMine: Prisma.EmployeeWhereInput, inCompany: Prisma.EmployeeWhereInput): Promise<WaitingRow[]> {
-  // OT days follow Masters > Approval Chain only; with no flow set they wait for nobody.
-  const flowSet = (await alignWaitingOt(companyId)).length > 0;
+  // OT days and claims follow Masters > Approval Chain only; with no flow set they wait for nobody.
+  const flow = await alignWaitingOt(companyId);
+  await alignWaitingOtClaims(companyId);
+  const flowSet = flow.length > 0;
+  const finalAt = (stage: number | null, e: EmployeeLite) => isFinalStage(flow, stage, e.reportingManagerId != null);
   const { other } = await managerStages(companyId, 'OT');
   const [days, claims, plan] = await Promise.all([
     prisma.dailyAttendance.findMany({
@@ -340,7 +345,7 @@ async function waitingOvertime(companyId: number, notMine: Prisma.EmployeeWhereI
         ...(other.length ? { OR: [{ otApprovalStage: null }, { otApprovalStage: { notIn: other } }] } : {}),
       },
       select: {
-        id: true, date: true, employeeId: true, otMinutesCalculated: true, isWeeklyOffWorked: true, isHolidayWorked: true,
+        id: true, date: true, employeeId: true, otMinutesCalculated: true, isWeeklyOffWorked: true, isHolidayWorked: true, otApprovalStage: true, outSourceRef: true,
         shiftMaster: { select: { endTime: true } }, employee: { select: EMPLOYEE_SELECT },
       },
       orderBy: { date: 'asc' },
@@ -357,13 +362,18 @@ async function waitingOvertime(companyId: number, notMine: Prisma.EmployeeWhereI
 
   const out: WaitingRow[] = [];
   for (const d of flowSet ? days : []) {
-    const payable = otPayLimits(d.otMinutesCalculated, plan, d.shiftMaster?.endTime).payable;
+    const { payable, max } = otPayLimits(d.otMinutesCalculated, plan, d.shiftMaster?.endTime, d.outSourceRef);
     const compOffOnly = !eligible.has(d.employeeId) && (d.isWeeklyOffWorked || d.isHolidayWorked);
     if (payable <= 0 && !compOffOnly) continue;
-    out.push(toRow(d.id, d.employee, { detail: compOffOnly ? 'Comp-Off day' : `OT Pay ${hm(payable)}`, fromDate: day(d.date) }));
+    out.push(toRow(d.id, d.employee, {
+      detail: compOffOnly ? 'Comp-Off day' : `OT Pay ${hm(payable)}`,
+      fromDate: day(d.date),
+      approveMinutes: !compOffOnly && finalAt(d.otApprovalStage, d.employee) ? { value: payable, max } : undefined,
+    }));
   }
-  for (const c of claims) {
+  for (const c of flowSet ? claims : []) {
     out.push(toRow(c.id, c.employee, {
+      approveMinutes: finalAt(c.approvalStage, c.employee) ? { value: c.requestedMinutes, max: c.requestedMinutes } : undefined,
       key: `request-${c.id}`, detail: `OT claim ${hm(c.requestedMinutes)}`, fromDate: day(c.date), reason: c.reason, requestedAt: iso(c.appliedAt),
     }));
   }

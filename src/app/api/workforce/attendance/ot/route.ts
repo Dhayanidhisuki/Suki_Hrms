@@ -24,9 +24,9 @@ import { alignWaitingOt, isFinalStage } from '@/lib/otFlow';
 import { loadOtPlanLite, otPayLimits, type OtPlanLite } from '@/lib/otPayable';
 
 /** Adds otPayableMinutes (OT Pay) to each day; the approval queue works on that, not on raw OT. */
-function withOtPay<T extends { otMinutesCalculated: number; shiftMaster?: { endTime: string } | null }>(rows: T[], plan: OtPlanLite | null) {
+function withOtPay<T extends { otMinutesCalculated: number; outSourceRef: string | null; shiftMaster?: { endTime: string } | null }>(rows: T[], plan: OtPlanLite | null) {
   return rows.map((r) => {
-    const limits = otPayLimits(r.otMinutesCalculated, plan, r.shiftMaster?.endTime);
+    const limits = otPayLimits(r.otMinutesCalculated, plan, r.shiftMaster?.endTime, r.outSourceRef);
     return { ...r, otPayableMinutes: limits.payable, otMaxPayMinutes: limits.max };
   });
 }

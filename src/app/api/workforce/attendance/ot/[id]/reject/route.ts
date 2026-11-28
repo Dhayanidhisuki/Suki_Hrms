@@ -13,6 +13,8 @@ import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { decideChainReject } from '@/lib/approvalChainEngine';
 import { alignWaitingOt, NO_OT_FLOW_MESSAGE } from '@/lib/otFlow';
+import { applyLateCheckoutDecision } from '@/lib/lateCheckoutDecision';
+import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { getCompanyId } from '@/lib/companyScope';
 import { refuseSelfApproval } from '@/lib/selfApproval';
 
@@ -64,6 +66,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     where: { id: attendanceId },
     data: { otApprovalStatus: 'rejected', otRejectionReason: parsed.data.rejectionReason, ...actor },
   });
+  await applyLateCheckoutDecision(record, 0, 0, userId);
+  await refreshSummaryForDate(record.employeeId, record.date);
   await notifyEssRequest({
     kind: 'OT',
     action: 'REJECTED',

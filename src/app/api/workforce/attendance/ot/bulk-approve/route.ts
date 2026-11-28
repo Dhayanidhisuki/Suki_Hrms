@@ -23,6 +23,7 @@ import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { loadOtPlanLite, otPayLimits, isValidOtPayEdit } from '@/lib/otPayable';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { alignWaitingOt, NO_OT_FLOW_MESSAGE } from '@/lib/otFlow';
+import { applyLateCheckoutDecision } from '@/lib/lateCheckoutDecision';
 import { getCompanyId } from '@/lib/companyScope';
 import { isCallersOwnEmployee, SELF_APPROVAL_MESSAGE } from '@/lib/selfApproval';
 import { safeErrorMessage } from '@/lib/safeError';
@@ -140,7 +141,7 @@ export async function POST(request: NextRequest) {
           { userId, changedBySource: 'manual' }
         );
       } else {
-        const limits = otPayLimits(record.otMinutesCalculated, otPlan, record.shiftMaster?.endTime);
+        const limits = otPayLimits(record.otMinutesCalculated, otPlan, record.shiftMaster?.endTime, record.outSourceRef);
         const edited = editedMinutes?.[String(record.id)];
         if (edited !== undefined && !isValidOtPayEdit(edited, limits)) {
           results.push({ id: record.id, status: 'error', message: `OT Pay must be a whole number of minutes, at most ${limits.max}` });
@@ -162,6 +163,7 @@ export async function POST(request: NextRequest) {
           },
           { userId, changedBySource: 'manual' }
         );
+        await applyLateCheckoutDecision(record, payForRecord, limits.payable, userId);
       }
       await refreshSummaryForDate(record.employeeId, record.date);
       results.push({ id: record.id, status: 'ok' });

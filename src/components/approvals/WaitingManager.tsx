@@ -121,14 +121,14 @@ function Section({ flow, detailLabel = 'Details', employeeId, highlightKey, onCo
   }, [rows, scoped.length, onCount]);
   if (rows === null) return null;
 
-  const decide = async (row: WaitingRow, action: 'approve' | 'reject', reason?: string) => {
+  const decide = async (row: WaitingRow, action: 'approve' | 'reject', reason?: string, approvedMinutes?: number) => {
     setBusy(true);
     try {
       const res = await fetch(decideUrl(flow, row, action), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // The workflow engine's field is `reason`, the other routes' is `rejectionReason`.
-        body: JSON.stringify(reason === undefined ? {} : { reason, rejectionReason: reason }),
+        body: JSON.stringify(reason !== undefined ? { reason, rejectionReason: reason } : approvedMinutes !== undefined ? { approvedMinutes } : {}),
       });
       const body: DecideBody | null = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.error ?? `Could not ${action} (${res.status})`);
@@ -173,7 +173,7 @@ function Section({ flow, detailLabel = 'Details', employeeId, highlightKey, onCo
       />
 
       <ConfirmDialog
-        isOpen={approveRow !== null}
+        isOpen={approveRow !== null && !approveRow.approveMinutes}
         title="Approve on the manager's behalf"
         message={
           approveRow
@@ -188,6 +188,25 @@ function Section({ flow, detailLabel = 'Details', employeeId, highlightKey, onCo
           if (row) decide(row, 'approve').catch((err) => toast.error(err instanceof Error ? err.message : 'Approve failed'));
         }}
         onClose={() => setApproveRow(null)}
+      />
+      {/* The last approver of the OT flow may approve fewer minutes. */}
+      <FormModal
+        isOpen={Boolean(approveRow?.approveMinutes)}
+        title="Approve on the manager's behalf"
+        fields={[{ name: 'approvedMinutes', label: `OT minutes to approve (up to ${approveRow?.approveMinutes?.max ?? 0})`, type: 'number', required: true }]}
+        initialValues={{ approvedMinutes: approveRow?.approveMinutes?.value ?? 0 }}
+        submitLabel="Approve"
+        onClose={() => setApproveRow(null)}
+        onSubmit={async (values) => {
+          const row = approveRow;
+          if (!row?.approveMinutes) return;
+          const minutes = Number(values.approvedMinutes);
+          if (!Number.isInteger(minutes) || minutes < 0 || minutes > row.approveMinutes.max) {
+            throw new Error(`Enter whole minutes from 0 to ${row.approveMinutes.max}.`);
+          }
+          await decide(row, 'approve', undefined, minutes);
+          setApproveRow(null);
+        }}
       />
       <FormModal
         isOpen={rejectRow !== null}

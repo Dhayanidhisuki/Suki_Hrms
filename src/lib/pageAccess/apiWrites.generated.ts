@@ -547,6 +547,8 @@ export const API_WRITES: Record<string, string[]> = {
   '/api/workforce/ot-conversion-request/:/approve': ['/approvals/workforce/overtime'],
   '/api/workforce/ot-conversion-request/:/reject': ['/approvals/workforce/overtime'],
   '/api/workforce/ot-request': ['/ess/ot-request'],
+  '/api/workforce/ot-request/:/approve': ['/approvals/workforce/overtime'],
+  '/api/workforce/ot-request/:/reject': ['/approvals/workforce/overtime'],
   '/api/workforce/permission': ['/ess/permission'],
   '/api/workforce/permission/:/approve': ['/approvals/workforce/permission'],
   '/api/workforce/permission/:/reject': ['/approvals/workforce/permission'],

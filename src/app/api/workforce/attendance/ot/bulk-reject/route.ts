@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { decideChainReject } from '@/lib/approvalChainEngine';
 import { alignWaitingOt, NO_OT_FLOW_MESSAGE } from '@/lib/otFlow';
+import { applyLateCheckoutDecision } from '@/lib/lateCheckoutDecision';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { getCompanyId } from '@/lib/companyScope';
@@ -87,6 +88,7 @@ export async function POST(request: NextRequest) {
             : { otHrActionByUserId: userId, otHrActionAt: new Date() }),
         },
       });
+      await applyLateCheckoutDecision(record, 0, 0, userId);
       await refreshSummaryForDate(record.employeeId, record.date);
       results.push({ id: record.id, status: 'ok' });
       rejected++;

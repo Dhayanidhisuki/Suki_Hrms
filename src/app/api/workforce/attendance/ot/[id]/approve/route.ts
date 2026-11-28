@@ -33,6 +33,7 @@ import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { loadOtPlanLite, otPayLimits, isValidOtPayEdit } from '@/lib/otPayable';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { alignWaitingOt, NO_OT_FLOW_MESSAGE } from '@/lib/otFlow';
+import { applyLateCheckoutDecision } from '@/lib/lateCheckoutDecision';
 import { getCompanyId } from '@/lib/companyScope';
 import { refuseSelfApproval } from '@/lib/selfApproval';
 import { safeErrorMessage } from '@/lib/safeError';
@@ -154,11 +155,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
 
   const shiftRow = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId }, select: { shiftMaster: { select: { endTime: true } } } });
-  const limits = otPayLimits(record.otMinutesCalculated, await loadOtPlanLite(), shiftRow?.shiftMaster?.endTime);
+  const limits = otPayLimits(record.otMinutesCalculated, await loadOtPlanLite(), shiftRow?.shiftMaster?.endTime, record.outSourceRef);
   const payMinutes = limits.payable;
   if (parsed.data.approvedMinutes !== undefined && !isValidOtPayEdit(parsed.data.approvedMinutes, limits)) {
     return NextResponse.json(
-      { error: `OT Pay must be a whole number of minutes, at most ${limits.max} (the OT worked)` },
+      { error: `OT Pay must be a whole number of minutes, at most ${limits.max}` },
       { status: 400 }
     );
   }
@@ -176,6 +177,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     },
     { userId, changedBySource: 'manual' }
   );
+  // A "worked late" web check-out keeps its click time only when approved in full.
+  await applyLateCheckoutDecision(record, parsed.data.approvedMinutes ?? payMinutes, payMinutes, userId);
   await refreshSummaryForDate(record.employeeId, record.date);
   const updated = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId } });
   await notifyEssRequest({

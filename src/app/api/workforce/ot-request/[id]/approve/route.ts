@@ -1,25 +1,22 @@
 /**
  * POST /api/workforce/ot-request/[id]/approve
  *
- * Two-stage approval (Manager → HR), same shape as Mis-Punch:
- *   Stage 1 (pending_manager): only the employee's own Reporting Manager
- *     may act. Advances to pending_hr. No DailyAttendance write yet.
- *   Stage 2 (pending_hr): requires workforce.ot.approve — the same grant
- *     that already gates the biometric-flagged OT queue, since both paths
- *     end up crediting the same DailyAttendance OT fields. Writes via
- *     upsertDailyAttendanceWithHistory, touching only otMinutesCalculated/
- *     otMinutesApproved/otApprovalStatus — the day's own status, in/out
- *     times, and everything else on that row are left exactly as they are.
- *     Refuses if the employee's current JobInfo has overtimeAllowed=false,
- *     the same eligibility rule the biometric OT auto-queue already applies.
+ * Follows Masters > Approval Chain (src/lib/otFlow.ts); with no flow set the
+ * request waits. Approvers before the last one only forward it — no
+ * DailyAttendance write. The last approver decides, optionally with
+ * { approvedMinutes } (0 up to the minutes requested): written via
+ * upsertDailyAttendanceWithHistory, touching only otMinutesCalculated/
+ * otMinutesApproved/otApprovalStatus — the day's own status, in/out times,
+ * and everything else on that row are left exactly as they are. Refuses if
+ * the employee's current JobInfo has overtimeAllowed=false, the same
+ * eligibility rule the biometric OT auto-queue already applies.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { checkSpecificPermission } from '@/lib/rbac-employee';
+import { decideChainApproval } from '@/lib/approvalChainEngine';
+import { alignWaitingOtClaims, NO_OT_FLOW_MESSAGE } from '@/lib/otFlow';
 import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
-import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManager';
-import { isAdminRequest } from '@/lib/adminApproval';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshSummaryForDate } from '@/lib/biometricConversion';
@@ -47,121 +44,127 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const selfErr = await refuseSelfApproval(request, record.employeeId);
   if (selfErr) return selfErr;
 
-  // ── Stage 1: Manager approval ──────────────────────────────────────────
-  if (record.status === 'pending_manager') {
-    const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!isAdminRequest(request) && (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId)))) {
-      return NextResponse.json(
-        { error: "Forbidden — only this employee's Reporting Manager can approve this stage" },
-        { status: 403 }
-      );
-    }
+  // ── Masters > Approval Chain (the only flow OT follows) ────────────────
+  const notPending = () => NextResponse.json({ error: `Request is already ${record.status} — nothing to approve` }, { status: 409 });
+  if (!record.status.startsWith('pending')) return notPending();
+  if ((await alignWaitingOtClaims(scope.companyId, [record.id])).length === 0) {
+    return NextResponse.json({ error: NO_OT_FLOW_MESSAGE }, { status: 409 });
+  }
+  const queued = await prisma.oTRequest.findUniqueOrThrow({ where: { id: record.id }, select: { approvalStage: true, status: true } });
+  const step = await decideChainApproval(scope.companyId, 'OT', { currentStage: queued.approvalStage, status: queued.status }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.ot.approve', managerLevel: 'l1' as const });
+  if (step.kind === 'legacy') return notPending();
+  if (step.kind === 'forbidden') return NextResponse.json({ error: step.message }, { status: 403 });
+
+  const actor = queued.status === 'pending_manager'
+    ? { managerActionByUserId: userId, managerActionAt: new Date() }
+    : { hrActionByUserId: userId, hrActionAt: new Date() };
+  if (step.kind === 'advance') {
     const updated = await prisma.oTRequest.update({
       where: { id: requestId },
-      data: { status: 'pending_hr', managerActionByUserId: userId, managerActionAt: new Date() },
+      data: { status: step.status, approvalStage: step.stage, ...actor },
     });
-    return NextResponse.json({ message: 'Approved by manager, forwarded to HR', data: updated });
+    return NextResponse.json({ message: `Forwarded to ${step.label}`, data: updated });
   }
 
-  // ── Stage 2: HR approval ───────────────────────────────────────────────
-  if (record.status === 'pending_hr') {
-    const permErr = await checkSpecificPermission(request, 'workforce.ot.approve');
-    if (permErr) return permErr;
+  // ── Last approver: decide ──────────────────────────────────────────────
+  const body = (await request.json().catch(() => null)) as { approvedMinutes?: unknown } | null;
+  const edited = body?.approvedMinutes;
+  if (edited !== undefined && !(typeof edited === 'number' && Number.isInteger(edited) && edited >= 0 && edited <= record.requestedMinutes)) {
+    return NextResponse.json(
+      { error: `OT minutes must be a whole number from 0 to ${record.requestedMinutes} (the minutes requested)` },
+      { status: 400 }
+    );
+  }
+  const minutes = typeof edited === 'number' ? edited : record.requestedMinutes;
 
-    const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);
-    if (freezeErr) return freezeErr;
+  const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);
+  if (freezeErr) return freezeErr;
 
-    const jobInfo = await prisma.jobInfo.findFirst({
-      where: { employeeId: record.employeeId, effectiveTo: null },
-      select: { overtimeAllowed: true },
-    });
-    if (!jobInfo?.overtimeAllowed) {
-      return NextResponse.json(
-        { error: 'This employee is not eligible for overtime (JobInfo.overtimeAllowed is off) — approve their eligibility first.' },
-        { status: 400 }
-      );
-    }
+  const jobInfo = await prisma.jobInfo.findFirst({
+    where: { employeeId: record.employeeId, effectiveTo: null },
+    select: { overtimeAllowed: true },
+  });
+  if (!jobInfo?.overtimeAllowed) {
+    return NextResponse.json(
+      { error: 'This employee is not eligible for overtime (JobInfo.overtimeAllowed is off) — approve their eligibility first.' },
+      { status: 400 }
+    );
+  }
 
-    // A biometric-flagged OT claim can independently be sitting in the same
-    // date's row awaiting its own decision. Approving this request would
-    // silently mark that other claim 'approved' too, short-circuiting
-    // whatever review it was still under — resolve it on the OT Approval
-    // page first rather than let the two conflate.
-    const existingCheck = await prisma.dailyAttendance.findUnique({
+  // A biometric-flagged OT claim can independently be sitting in the same
+  // date's row awaiting its own decision. Approving this request would
+  // silently mark that other claim 'approved' too, short-circuiting
+  // whatever review it was still under — resolve it on the OT Approval
+  // page first rather than let the two conflate.
+  const existingCheck = await prisma.dailyAttendance.findUnique({
+    where: { employeeId_date: { employeeId: record.employeeId, date: record.date } },
+    select: { otApprovalStatus: true },
+  });
+  if (existingCheck?.otApprovalStatus === 'pending_manager' || existingCheck?.otApprovalStatus === 'pending_hr') {
+    return NextResponse.json(
+      {
+        error:
+          'This date already has a separate OT claim awaiting approval on the OT Approval page. Resolve that first, then approve this request.',
+      },
+      { status: 409 }
+    );
+  }
+
+  await prisma.$transaction(async (tx) => {
+    const existing = await tx.dailyAttendance.findUnique({
       where: { employeeId_date: { employeeId: record.employeeId, date: record.date } },
-      select: { otApprovalStatus: true },
-    });
-    if (existingCheck?.otApprovalStatus === 'pending_manager' || existingCheck?.otApprovalStatus === 'pending_hr') {
-      return NextResponse.json(
-        {
-          error:
-            'This date already has a separate OT claim awaiting approval on the OT Approval page. Resolve that first, then approve this request.',
-        },
-        { status: 409 }
-      );
-    }
-
-    await prisma.$transaction(async (tx) => {
-      const existing = await tx.dailyAttendance.findUnique({
-        where: { employeeId_date: { employeeId: record.employeeId, date: record.date } },
-      });
-
-      // Only decide the day's overall status when there is no row yet — a
-      // request against a day that already has one (the normal case: they
-      // worked their shift and some OT besides) must not have its status,
-      // in/out times, or anything else disturbed by an OT-only approval.
-      const freshDayValues = existing
-        ? {}
-        : {
-            status: (await isWeeklyOffForEmployee(scope.companyId, record.employeeId, record.date))
-              ? 'WeeklyOff'
-              : (await isHolidayOrYearlyLeave(scope.companyId, record.date))
-                ? 'Holiday'
-                : 'Present',
-          };
-
-      await upsertDailyAttendanceWithHistory(
-        tx,
-        record.employeeId,
-        record.date,
-        {
-          ...freshDayValues,
-          otMinutesCalculated: (existing?.otMinutesCalculated ?? 0) + record.requestedMinutes,
-          otMinutesApproved: (existing?.otMinutesApproved ?? 0) + record.requestedMinutes,
-          otApprovalStatus: 'approved',
-          otHrActionByUserId: userId,
-          otHrActionAt: new Date(),
-          remarks: existing?.remarks
-            ? `${existing.remarks} | OT Request #${record.id} approved: +${record.requestedMinutes}m`
-            : `OT Request #${record.id} approved: +${record.requestedMinutes}m — ${record.reason}`,
-        },
-        { userId, changedBySource: 'manual' }
-      );
-
-      await tx.oTRequest.update({
-        where: { id: requestId },
-        data: { status: 'approved', hrActionByUserId: userId, hrActionAt: new Date() },
-      });
     });
 
-    await refreshSummaryForDate(record.employeeId, record.date);
+    // Only decide the day's overall status when there is no row yet — a
+    // request against a day that already has one (the normal case: they
+    // worked their shift and some OT besides) must not have its status,
+    // in/out times, or anything else disturbed by an OT-only approval.
+    const freshDayValues = existing
+      ? {}
+      : {
+          status: (await isWeeklyOffForEmployee(scope.companyId, record.employeeId, record.date))
+            ? 'WeeklyOff'
+            : (await isHolidayOrYearlyLeave(scope.companyId, record.date))
+              ? 'Holiday'
+              : 'Present',
+        };
 
-    await notifyEssRequest({
-      companyId: scope.companyId,
-      kind: 'OT',
-      action: 'APPROVED',
-      employeeId: record.employeeId,
-      requestId: record.id,
-      period: formatPeriod(record.date),
-      linkPath: `/ess/ot-request?open=${record.id}`,
+    await upsertDailyAttendanceWithHistory(
+      tx,
+      record.employeeId,
+      record.date,
+      {
+        ...freshDayValues,
+        otMinutesCalculated: (existing?.otMinutesCalculated ?? 0) + record.requestedMinutes,
+        otMinutesApproved: (existing?.otMinutesApproved ?? 0) + minutes,
+        otApprovalStatus: 'approved',
+        otHrActionByUserId: userId,
+        otHrActionAt: new Date(),
+        remarks: existing?.remarks
+          ? `${existing.remarks} | OT Request #${record.id} approved: +${minutes}m`
+          : `OT Request #${record.id} approved: +${minutes}m — ${record.reason}`,
+      },
+      { userId, changedBySource: 'manual' }
+    );
+
+    await tx.oTRequest.update({
+      where: { id: requestId },
+      data: { status: 'approved', ...actor },
     });
+  });
 
-    const updated = await prisma.oTRequest.findUnique({ where: { id: requestId } });
-    return NextResponse.json(updated);
-  }
+  await refreshSummaryForDate(record.employeeId, record.date);
 
-  return NextResponse.json(
-    { error: `Request is already ${record.status} — nothing to approve` },
-    { status: 409 }
-  );
+  await notifyEssRequest({
+    companyId: scope.companyId,
+    kind: 'OT',
+    action: 'APPROVED',
+    employeeId: record.employeeId,
+    requestId: record.id,
+    period: formatPeriod(record.date),
+    linkPath: `/ess/ot-request?open=${record.id}`,
+  });
+
+  const updated = await prisma.oTRequest.findUnique({ where: { id: requestId } });
+  return NextResponse.json(updated);
 }
