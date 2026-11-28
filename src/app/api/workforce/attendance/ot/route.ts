@@ -1,5 +1,8 @@
 /**
  * GET /api/workforce/attendance/ot?scope=manager|hr
+ *   Queues follow Masters > Approval Chain only (src/lib/otFlow.ts). With no
+ *   flow set both answer { data: [], noFlow: true }. Each row carries
+ *   finalStage: approving it ends the flow, so OT minutes may be changed.
  *   — manager: DailyAttendance days with otApprovalStatus='pending_manager'
  *     where the logged-in employee is the requester's own Reporting
  *     Manager (hierarchy-gated, not RBAC — same pattern as Mispunch).
@@ -16,7 +19,8 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
-import { chainQueueStages } from '@/lib/approvalChainEngine';
+import { chainQueueStages, type ChainStage } from '@/lib/approvalChainEngine';
+import { alignWaitingOt, isFinalStage } from '@/lib/otFlow';
 import { loadOtPlanLite, otPayLimits, type OtPlanLite } from '@/lib/otPayable';
 
 /** Adds otPayableMinutes (OT Pay) to each day; the approval queue works on that, not on raw OT. */
@@ -25,6 +29,11 @@ function withOtPay<T extends { otMinutesCalculated: number; shiftMaster?: { endT
     const limits = otPayLimits(r.otMinutesCalculated, plan, r.shiftMaster?.endTime);
     return { ...r, otPayableMinutes: limits.payable, otMaxPayMinutes: limits.max };
   });
+}
+
+/** Marks the days whose approval ends the flow. */
+function withFinalStage<T extends { otApprovalStage: number | null; employee: { reportingManagerId: number | null } }>(rows: T[], chain: ChainStage[]) {
+  return rows.map((r) => ({ ...r, finalStage: isFinalStage(chain, r.otApprovalStage, r.employee.reportingManagerId != null) }));
 }
 
 /**
@@ -57,6 +66,9 @@ export async function GET(request: NextRequest) {
   const plan = await loadOtPlanLite();
 
   const roleId = Number(request.headers.get('x-role-id')) || null;
+  // Waiting days are placed on the current flow before the queues are read.
+  const chain = scopeParam === 'manager' || scopeParam === 'hr' ? await alignWaitingOt(scope.companyId) : [];
+
   if (scopeParam === 'manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
     // OT assigned to this caller's role / login by Masters > Approval Chain.
@@ -64,6 +76,7 @@ export async function GET(request: NextRequest) {
     if (!ownEmployeeId && assigned.length === 0) {
       return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
     }
+    if (chain.length === 0) return NextResponse.json({ data: [], noFlow: true });
     const mine: Record<string, unknown>[] = [];
     if (ownEmployeeId) mine.push({ otApprovalStatus: 'pending_manager', employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId } });
     if (assigned.length) mine.push({ otApprovalStatus: { in: ['pending_manager', 'pending_hr'] }, otApprovalStage: { in: assigned }, employee: { companyId: scope.companyId } });
@@ -74,13 +87,19 @@ export async function GET(request: NextRequest) {
     });
     // Only days with OT Pay > 0 are approvable — raw OT under the plan's threshold pays nothing.
     // Comp-off candidates are the exception: they pay nothing by design.
-    const flagged = await withCompOffFlag(withOtPay(data, plan));
+    const flagged = await withCompOffFlag(withOtPay(withFinalStage(data, chain), plan));
     return NextResponse.json({ data: flagged.filter((r) => r.otPayableMinutes > 0 || r.compOffOnly) });
   }
 
   if (scopeParam === 'hr') {
     const permErr = await checkSpecificPermission(request, 'workforce.ot.view');
     if (permErr) return permErr;
+    if (chain.length === 0) {
+      const waiting = await prisma.dailyAttendance.count({
+        where: { otApprovalStatus: { in: ['pending_manager', 'pending_hr'] }, employee: { companyId: scope.companyId } },
+      });
+      return NextResponse.json({ data: [], noFlow: true, waiting });
+    }
     const data = await prisma.dailyAttendance.findMany({
       where: await (async () => {
         // Stages the chain gives to a role / named person are theirs, not the HR queue's.
@@ -93,7 +112,7 @@ export async function GET(request: NextRequest) {
       include,
       orderBy: { date: 'asc' },
     });
-    const flagged = await withCompOffFlag(withOtPay(data, plan));
+    const flagged = await withCompOffFlag(withOtPay(withFinalStage(data, chain), plan));
     return NextResponse.json({ data: flagged.filter((r) => r.otPayableMinutes > 0 || r.compOffOnly) });
   }
 

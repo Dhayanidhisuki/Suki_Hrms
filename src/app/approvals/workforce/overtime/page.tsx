@@ -1,15 +1,14 @@
 /**
- * OT Approval — two queues, same shape as Mispunch Approval
- * (src/app/approvals/workforce/mispunch/page.tsx): "Pending My Approval
- * (Reporting Manager)" is hierarchy-gated, "Pending HR Approval" is
- * RBAC-gated (workforce.ot.approve). HR's Approve action additionally asks
- * how to settle it when the day is a Sunday or a declared holiday
+ * OT Approval — two queues: "Pending My Approval" and "Pending HR Approval".
+ * Who approves, and in what order, comes only from Masters > Approval Chain
+ * (no flow set = OT waits). The last approver of the flow may change the OT
+ * minutes, and is asked how to settle it when the day is a Sunday or a declared holiday
  * (HolidayMaster) — Paid OT or Comp-Off (BRD: "Either based on approval") —
  * the API silently forces "OT" for any other day regardless of what's
  * picked here.
  *
  * Bulk actions: select multiple rows, then Approve All or Reject All.
- * For HR scope, the settlement type (OT / COMP_OFF) applies to all
+ * For rows the approver decides, the settlement type (OT / COMP_OFF) applies to all
  * Sunday/Holiday rows in the selection; weekday rows are always OT.
  *
  * UI pass (2026-09): section cards with counts, KPI strip, radio-card
@@ -19,6 +18,7 @@
 'use client';
 
 import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
@@ -39,7 +39,7 @@ interface OtRow {
   otMinutesCalculated: number;
   /** OT Pay minutes — raw OT after the OT plan's threshold / slab / cap. Approval works on this. */
   otPayableMinutes?: number;
-  /** The most OT Pay that may be approved — the OT worked. HR edits OT Pay freely up to it. */
+  /** The most OT Pay that may be approved — the OT worked. The last approver edits OT Pay freely up to it. */
   otMaxPayMinutes?: number;
   /** Wall-clock punch-out (UTC fields) and the day's shift end "HH:mm" — OT runs from shift end to punch-out. */
   outTime?: string | null;
@@ -49,6 +49,8 @@ interface OtRow {
   workingMinutes?: number;
   /** Weekly-off / holiday work by an employee who is not OT-eligible: no overtime to pay, settled as Comp-Off only. */
   compOffOnly?: boolean;
+  /** Approving ends the flow, so this approver may change the OT minutes. */
+  finalStage?: boolean;
   shiftMaster?: { endTime: string } | null;
   employee: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
 }
@@ -135,6 +137,8 @@ function useOtQueue(scope: 'manager' | 'hr' | 'actioned') {
   const [records, setRecords] = useState<OtRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [visible, setVisible] = useState(true);
+  // Set when no approval flow is configured for Overtime; `waiting` is the company-wide count.
+  const [noFlow, setNoFlow] = useState<{ waiting?: number } | null>(null);
   const toast = useToast();
 
   const fetchData = useCallback(async () => {
@@ -146,8 +150,9 @@ function useOtQueue(scope: 'manager' | 'hr' | 'actioned') {
         return;
       }
       if (!res.ok) throw new Error(await apiError(res, 'Failed to fetch'));
-      const json: { data: OtRow[] } = await res.json();
+      const json: { data: OtRow[]; noFlow?: boolean; waiting?: number } = await res.json();
       setRecords(json.data);
+      setNoFlow(json.noFlow ? { waiting: json.waiting } : null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -161,7 +166,7 @@ function useOtQueue(scope: 'manager' | 'hr' | 'actioned') {
 
   // Opened from the dashboard's Pending Approvals dialog: only its selection.
   const scoped = useDashboardScope(records, otOrg);
-  return { records: scoped, loading, visible, refetch: fetchData };
+  return { records: scoped, loading, visible, noFlow, refetch: fetchData };
 }
 
 /** Two-option radio card for OT vs Comp-Off — same values the API expects. */
@@ -203,6 +208,7 @@ function OtQueueSection({
   description,
   holidaySet,
   onCount,
+  onNoFlow,
   highlightKey,
 }: {
   title: string;
@@ -210,12 +216,13 @@ function OtQueueSection({
   description: string;
   holidaySet: Set<string>;
   onCount?: (scope: 'manager' | 'hr', count: number, minutes: number) => void;
+  onNoFlow?: (info: { waiting?: number }) => void;
   highlightKey?: number;
 }) {
-  const { records, loading, visible, refetch } = useOtQueue(scope);
+  const { records, loading, visible, noFlow, refetch } = useOtQueue(scope);
   const toast = useToast();
   const [approveRow, setApproveRow] = useState<OtRow | null>(null);
-  // OT Pay minutes the approver edited, by attendance id (HR final stage only).
+  // OT Pay minutes the approver edited, by attendance id (last approver of the flow only).
   const [payEdits, setPayEdits] = useState<Record<number, string>>({});
   const payOf = (r: OtRow) => {
     const edited = payEdits[r.id];
@@ -241,6 +248,10 @@ function OtQueueSection({
     if (!loading) onCount?.(scope, records.length, records.reduce((a, r) => a + (r.otPayableMinutes ?? r.otMinutesCalculated), 0));
   }, [records, loading, scope, onCount]);
 
+  useEffect(() => {
+    if (noFlow) onNoFlow?.(noFlow);
+  }, [noFlow, onNoFlow]);
+
   if (!visible) return null;
 
   const toggleSelect = (id: number) => {
@@ -256,6 +267,8 @@ function OtQueueSection({
   // bulk action never touches a row the approver can't see.
   const visibleSelectedIds = f.filtered.filter((r) => selectedIds.has(r.id)).map((r) => r.id);
   const selectedCount = visibleSelectedIds.length;
+  // Selected rows this approver finally decides; the rest only move to the next approver.
+  const selectedFinal = f.filtered.filter((r) => selectedIds.has(r.id) && r.finalStage);
   const allSelected = f.filtered.length > 0 && selectedCount === f.filtered.length;
   const toggleSelectAll = () => {
     if (allSelected) setSelectedIds(new Set());
@@ -267,7 +280,7 @@ function OtQueueSection({
     const res = await fetch(`/api/workforce/attendance/ot/${approveRow.id}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: scope === 'hr' ? JSON.stringify({ settlementType: approveRow.compOffOnly ? 'COMP_OFF' : settlementType, approvedMinutes: payOf(approveRow) }) : undefined,
+      body: approveRow.finalStage ? JSON.stringify({ settlementType: approveRow.compOffOnly ? 'COMP_OFF' : settlementType, approvedMinutes: payOf(approveRow) }) : undefined,
     });
     if (!res.ok) {
       toast.error(await apiError(res, 'Approve failed'));
@@ -288,8 +301,8 @@ function OtQueueSection({
         body: JSON.stringify({
           ids,
           settlementType: bulkSettlementType,
-          ...(scope === 'hr'
-            ? { approvedMinutes: Object.fromEntries(records.filter((r) => selectedIds.has(r.id)).map((r) => [String(r.id), payOf(r)])) }
+          ...(selectedFinal.length > 0
+            ? { approvedMinutes: Object.fromEntries(selectedFinal.map((r) => [String(r.id), payOf(r)])) }
             : {}),
         }),
       });
@@ -397,7 +410,7 @@ function OtQueueSection({
             <StatusBadge tone="accent">Comp-Off</StatusBadge>
             <span className="mt-0.5 text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{formatHoursMinutes(r.workingMinutes ?? 0)} worked</span>
           </div>
-        ) : scope === 'hr' ? (
+        ) : r.finalStage ? (
           <div className="flex items-center justify-end gap-2" title={`OT worked ${formatHoursMinutes(r.otMinutesCalculated)} · type any OT Pay minutes, up to ${r.otMaxPayMinutes ?? r.otMinutesCalculated}`}>
             <input
               type="number"
@@ -437,7 +450,7 @@ function OtQueueSection({
             {selectedCount > 0 && (
               <>
                 <StatusBadge tone="accent">{selectedCount} selected</StatusBadge>
-                {scope === 'hr' && <SettlementPicker compact value={bulkSettlementType} onChange={setBulkSettlementType} />}
+                {selectedFinal.length > 0 && <SettlementPicker compact value={bulkSettlementType} onChange={setBulkSettlementType} />}
                 <Button variant="success" size="sm" onClick={() => setBulkApproveOpen(true)}>Approve selected</Button>
                 <Button variant="danger" size="sm" onClick={() => setBulkRejectOpen(true)}>Reject selected</Button>
               </>
@@ -469,9 +482,9 @@ function OtQueueSection({
       <ConfirmDialog
         title={`Bulk Approve ${selectedCount} OT Entries`}
         message={
-          scope === 'hr'
-            ? `Settle ${selectedCount} selected OT entries as ${bulkSettlementType === 'OT' ? 'Paid Overtime' : 'Comp-Off'}? Sunday/Holiday rows will use this settlement; weekday rows are always OT. Rows marked Comp-Off (employees not eligible for overtime) are always settled as Comp-Off.`
-            : `Forward ${selectedCount} selected OT entries to HR for final approval?`
+          selectedFinal.length === 0
+            ? `Forward ${selectedCount} selected OT entries to the next approver?`
+            : `Settle ${selectedFinal.length} selected OT entries as ${bulkSettlementType === 'OT' ? 'Paid Overtime' : 'Comp-Off'}? Sunday/Holiday rows will use this settlement; weekday rows are always OT. Rows marked Comp-Off (employees not eligible for overtime) are always settled as Comp-Off.${selectedCount > selectedFinal.length ? ` The other ${selectedCount - selectedFinal.length} go to their next approver.` : ''}`
         }
         confirmLabel="Approve All"
         tone="success"
@@ -480,13 +493,13 @@ function OtQueueSection({
         onClose={() => setBulkApproveOpen(false)}
       />
 
-      {scope === 'manager' ? (
+      {!approveRow?.finalStage ? (
         <ConfirmDialog
           title={approveRow?.compOffOnly ? 'Approve Comp-Off' : 'Approve Overtime'}
           message={
             approveRow?.compOffOnly
-              ? `${approveRow.employee.firstName} ${approveRow.employee.lastName} worked ${formatHoursMinutes(approveRow.workingMinutes ?? 0)} on ${new Date(approveRow.date).toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}, a weekly off / holiday. This sends it on to HR, who settle it as one Comp-Off day — no overtime pay. Continue?`
-              : 'This sends the OT on to HR for final approval. Continue?'
+              ? `${approveRow.employee.firstName} ${approveRow.employee.lastName} worked ${formatHoursMinutes(approveRow.workingMinutes ?? 0)} on ${new Date(approveRow.date).toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}, a weekly off / holiday. This sends it to the next approver; the last one settles it as one Comp-Off day — no overtime pay. Continue?`
+              : 'This sends the OT to the next approver. Continue?'
           }
           confirmLabel="Approve"
           tone="success"
@@ -647,6 +660,11 @@ function OtHistorySection({ highlightKey }: { highlightKey?: number }) {
 }
 
 function OvertimeApprovalInner() {
+  // Either queue reports it; the HR one also carries how many days are waiting.
+  const [noFlow, setNoFlow] = useState<{ waiting?: number } | null>(null);
+  const onNoFlow = useCallback((info: { waiting?: number }) => {
+    setNoFlow((prev) => ({ waiting: info.waiting ?? prev?.waiting }));
+  }, []);
   const searchParams = useSearchParams();
   const openId = Number(searchParams.get('open')) || undefined;
   const holidaySet = useHolidaySet();
@@ -667,8 +685,15 @@ function OvertimeApprovalInner() {
       <PageHeader
         eyebrow="Time Office · Approvals"
         title="OT Approval"
-        description="Overtime is queued automatically once a day has eligible minutes. Weekly-off / holiday work by employees who are not eligible for overtime is queued too, as a Comp-Off day. Reporting Managers review first, then HR settles it as Paid OT or Comp-Off."
+        description="Overtime is queued automatically once a day has eligible minutes. Weekly-off / holiday work by employees who are not eligible for overtime is queued too, as a Comp-Off day. Approvers follow Masters > Approval Chain; the last one may change the OT minutes."
       />
+
+      {noFlow && (
+        <Alert tone="warning">
+          No approval flow is set for Overtime, so {noFlow.waiting ? `${noFlow.waiting} overtime day${noFlow.waiting === 1 ? ' is' : 's are'}` : 'overtime is'} waiting. Nothing is approved or paid until approvers are set in{' '}
+          <Link href="/masters/approval-chain" className="font-semibold underline">Masters &gt; Approval Chain</Link>.
+        </Alert>
+      )}
 
       <DashboardScopeBanner />
 
@@ -679,11 +704,12 @@ function OvertimeApprovalInner() {
       </KPIGrid>
 
       <OtQueueSection
-        title="Pending My Approval (Reporting Manager)"
+        title="Pending My Approval"
         scope="manager"
-        description="Overtime worked by your direct reports, awaiting your review."
+        description="Overtime waiting for you in the approval flow."
         holidaySet={holidaySet}
         onCount={onCount}
+        onNoFlow={onNoFlow}
         highlightKey={openId}
       />
 
@@ -692,9 +718,10 @@ function OvertimeApprovalInner() {
       <OtQueueSection
         title="Pending HR Approval"
         scope="hr"
-        description="Overtime already reviewed by the Reporting Manager, awaiting final HR approval and settlement."
+        description="Overtime waiting at an HR step of the approval flow."
         holidaySet={holidaySet}
         onCount={onCount}
+        onNoFlow={onNoFlow}
         highlightKey={openId}
       />
 

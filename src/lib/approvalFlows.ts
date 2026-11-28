@@ -13,6 +13,8 @@ export interface ApprovalFlowDef {
   /** Built-in approvers in order: 'Reporting Manager', 'HR', or a role name. */
   defaults: string[];
   wired?: boolean;
+  /** No built-in approvers: with none set, requests wait (`defaults` only decides who sees the page). */
+  waitsUntilSet?: boolean;
 }
 
 const RM_HR = ['Reporting Manager', 'HR'];
@@ -26,7 +28,7 @@ export const APPROVAL_FLOWS: ApprovalFlowDef[] = [
   { code: 'ON_DUTY', label: 'On-Duty', group: 'Workforce', defaults: RM_HR, wired: true },
   { code: 'WFH', label: 'Work From Home', group: 'Workforce', defaults: RM_HR, wired: true },
   { code: 'PERMISSION', label: 'Permission', group: 'Workforce', defaults: RM_HR, wired: true },
-  { code: 'OT', label: 'Overtime', group: 'Workforce', defaults: RM_HR, wired: true },
+  { code: 'OT', label: 'Overtime', group: 'Workforce', defaults: RM_HR, wired: true, waitsUntilSet: true },
   { code: 'OT_CONVERSION', label: 'OT ↔ Comp-Off Conversion', group: 'Workforce', defaults: HR, wired: true },
   { code: 'COMP_OFF', label: 'Comp-Off Claim', group: 'Workforce', defaults: HR, wired: true },
   { code: 'LOM', label: 'LOM (Loss of Minutes)', group: 'Workforce', defaults: HR, wired: true },

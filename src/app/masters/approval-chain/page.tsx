@@ -121,7 +121,7 @@ export default function ApprovalChainConfigPage() {
   /** Open the editor on the flow's approvers — its built-in ones when none are set. `addOne` appends a new approver. */
   const openEdit = (flow: ApprovalFlowDef, addOne = false) => {
     const current = byFlow.get(flow.code) ?? [];
-    const base = current.length ? current.map(toDraft) : flow.defaults.map(draftFromDefault);
+    const base = current.length ? current.map(toDraft) : flow.waitsUntilSet ? [] : flow.defaults.map(draftFromDefault);
     setDrafts(addOne ? [...base, { who: 'HR', person: '' }] : base);
     setEditing(flow);
   };
@@ -151,7 +151,7 @@ export default function ApprovalChainConfigPage() {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error ?? 'Save failed');
-      toast.success(list.length ? `${editing.label}: ${list.length} approver${list.length === 1 ? '' : 's'} saved` : `${editing.label}: back to built-in approvers`);
+      toast.success(list.length ? `${editing.label}: ${list.length} approver${list.length === 1 ? '' : 's'} saved` : `${editing.label}: ${editing.waitsUntilSet ? 'no approvers — requests will wait' : 'back to built-in approvers'}`);
       setEditing(null);
       await fetchData();
     } catch (err) {
@@ -282,7 +282,7 @@ export default function ApprovalChainConfigPage() {
       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
         <StatusBadge tone="success">Connected</StatusBadge> the approval page shows to that flow's approvers and admin.{' '}
         <StatusBadge tone="danger">Blocked</StatusBadge> the approval page is hidden from everyone (admin too), the employee entry is hidden and no new requests can be raised; a flow with pending requests can't be blocked.{' '}
-        <span className="italic">Greyed</span> approvers are the built-in ones a flow uses until you set it.{' '}
+        <span className="italic">Greyed</span> approvers are the built-in ones a flow uses until you set it. <strong>Overtime</strong> has none: it waits until you set its approvers, and changing them sends waiting days back to Approver 1.{' '}
         <strong>Headcount Extension</strong> is different: Connected = the extension waits for its approvers; Blocked (or no approvers) = no approval needed, it applies at once. It can only be connected once it has an approver.
       </p>
 
@@ -389,6 +389,8 @@ export default function ApprovalChainConfigPage() {
                           {Array.from({ length: approverCols }, (_, i) =>
                             chain.length ? (
                               <td key={i} className={cell}>{chain[i] ? describe(chain[i]) : blank}</td>
+                            ) : f.waitsUntilSet ? (
+                              <td key={i} className={cell} style={{ color: 'var(--color-warning)' }}>{i === 0 ? 'Not set — waits' : blank}</td>
                             ) : (
                               <td key={i} className={`${cell} italic`} style={{ color: 'var(--text-muted)' }} title="Built-in approver — not set on this page yet">
                                 {f.defaults[i] ?? '—'}
@@ -401,7 +403,7 @@ export default function ApprovalChainConfigPage() {
                               onClick={() => openEdit(f, true)}
                               className="rounded-md border px-2.5 py-1 text-xs font-semibold transition hover:bg-[var(--bg-hover)]"
                               style={{ borderColor: 'var(--border-main)', color: 'var(--primary)' }}
-                              title={`Add Approver ${(chain.length || f.defaults.length) + 1}`}
+                              title={`Add Approver ${(chain.length || (f.waitsUntilSet ? 0 : f.defaults.length)) + 1}`}
                             >
                               Add +
                             </button>
@@ -438,7 +440,7 @@ export default function ApprovalChainConfigPage() {
             <div>
               <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>{editing.label} — approvers</h2>
               <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-                Approvals go in order: Approver 1, then Approver 2, and so on. Pick a role and leave the person empty to let anyone in that role approve. Built-in: {editing.defaults.join(' → ')}.{' '}
+                Approvals go in order: Approver 1, then Approver 2, and so on. Pick a role and leave the person empty to let anyone in that role approve. {editing.waitsUntilSet ? 'There are no built-in approvers: requests wait until you add one.' : `Built-in: ${editing.defaults.join(' → ')}.`}{' '}
                 {editing.wired
                   ? 'This flow uses the approvers you save here straight away.'
                   : 'This flow keeps its built-in approvers for now; what you save here is kept and used once the flow is wired to this page.'}
@@ -500,7 +502,9 @@ export default function ApprovalChainConfigPage() {
               })}
               {drafts.length === 0 && (
                 <p className="rounded-lg border border-dashed p-3 text-xs" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
-                  No approvers — this flow will keep its built-in approvers ({editing.defaults.join(' → ')}).
+                  {editing.waitsUntilSet
+                    ? 'No approvers — requests will wait until you add one.'
+                    : `No approvers — this flow will keep its built-in approvers (${editing.defaults.join(' → ')}).`}
                 </p>
               )}
               <Button size="sm" variant="secondary" onClick={() => setDrafts((prev) => [...prev, { who: 'HR', person: '' }])} disabled={drafts.length >= 10}>
@@ -509,7 +513,7 @@ export default function ApprovalChainConfigPage() {
             </div>
 
             <div className="flex flex-wrap justify-between gap-2 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
-              <Button variant="ghost" onClick={() => void save([])} disabled={saving}>Clear (use built-in)</Button>
+              <Button variant="ghost" onClick={() => void save([])} disabled={saving}>{editing.waitsUntilSet ? 'Clear (requests wait)' : 'Clear (use built-in)'}</Button>
               <div className="flex gap-2">
                 <Button onClick={() => setEditing(null)} disabled={saving}>Cancel</Button>
                 <Button variant="primary" onClick={() => void save(drafts)} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>

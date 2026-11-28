@@ -21,6 +21,7 @@ import { prisma } from './prisma';
 import { empId } from './employeeId';
 import { loadChain } from './approvalChainEngine';
 import { loadOtPlanLite, otPayLimits } from './otPayable';
+import { alignWaitingOt } from './otFlow';
 import { inbox } from './platform/workflow/engine';
 import { isReportingManagerRef } from './platform/workflow/resolve';
 import { SLOT_STATUS, WF_STATUS } from './platform/workflow/types';
@@ -329,6 +330,8 @@ const keepOwn = (r: WaitingRow, caller: WaitingCaller, opts: WaitingOptions) =>
  * page, so the admin's own team is kept for those.
  */
 async function waitingOvertime(companyId: number, notMine: Prisma.EmployeeWhereInput, inCompany: Prisma.EmployeeWhereInput): Promise<WaitingRow[]> {
+  // OT days follow Masters > Approval Chain only; with no flow set they wait for nobody.
+  const flowSet = (await alignWaitingOt(companyId)).length > 0;
   const { other } = await managerStages(companyId, 'OT');
   const [days, claims, plan] = await Promise.all([
     prisma.dailyAttendance.findMany({
@@ -353,7 +356,7 @@ async function waitingOvertime(companyId: number, notMine: Prisma.EmployeeWhereI
   const eligible = new Set(jobs.filter((j) => j.overtimeAllowed).map((j) => j.employeeId));
 
   const out: WaitingRow[] = [];
-  for (const d of days) {
+  for (const d of flowSet ? days : []) {
     const payable = otPayLimits(d.otMinutesCalculated, plan, d.shiftMaster?.endTime).payable;
     const compOffOnly = !eligible.has(d.employeeId) && (d.isWeeklyOffWorked || d.isHolidayWorked);
     if (payable <= 0 && !compOffOnly) continue;
