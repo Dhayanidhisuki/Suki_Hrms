@@ -20,11 +20,13 @@ export interface MoreProfile {
   job: Record<string, unknown> & { reportingManager: Person; secondReportingManager: Person };
   personalHr: Record<string, unknown> | null;
   emergencyContacts: { id: number; contactName: string; relationship: string; homePhone: string | null; alternatePhone: string | null; email: string | null; address: string | null; remarks: string | null }[];
+  /** False when the company hides salary details from ESS (salary is then null). */
+  salaryVisible?: boolean;
   salary: {
     revisions: { id: number; financialYear: string | null; grossSalary: number; netSalary: number | null; effectiveFrom: string; effectiveTo: string | null; components: { name: string; code: string; type: string; amount: number }[] }[];
     ctc: { id: number; effectiveFrom: string; effectiveTo: string | null; basic: number; monthlyCtc: number; annualCtc: number }[];
     ctcComponents: { id: number; name: string; amount: number }[];
-  };
+  } | null;
   benefits: { id: number; code: string; name: string; employeeType: string; amount: number }[];
   assets: { id: number; assetTypeName: string; serialNumber: string | null; model: string | null; assetValue: number | null; allocatedDate: string; expectedReturnDate: string | null; returnedDate: string | null; notes: string | null }[];
   projects: { id: number; projectCode: string; projectName: string; clientName: string | null; batchName: string | null; contributionPercent: number; effectiveFrom: string; effectiveTo: string | null; status: 'upcoming' | 'active' | 'ended'; remarks: string | null }[];
@@ -227,7 +229,7 @@ export function EmergencyExtras({ state }: { state: ReturnType<typeof useMorePro
 
 // ─── Salary ──────────────────────────────────────────────────────────────────
 
-export function SalaryTab({ salary }: { salary: MoreProfile['salary'] }) {
+export function SalaryTab({ salary }: { salary: NonNullable<MoreProfile['salary']> }) {
   const current = salary.revisions.find((r) => !r.effectiveTo) ?? null;
   const split = current ? splitSalaryComponents(current.components) : null;
   return (

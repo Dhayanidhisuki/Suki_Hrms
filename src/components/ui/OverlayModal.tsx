@@ -13,7 +13,7 @@ export type OverlayModalProps = {
   /** Footer actions (Cancel / Save) — sticky at bottom of modal */
   footer?: ReactNode;
   /** Max width class, default max-w-4xl */
-  size?: "md" | "lg" | "xl" | "5xl";
+  size?: "md" | "lg" | "xl" | "5xl" | "7xl";
   /** Optional header right slot (e.g. + Add new) */
   headerAction?: ReactNode;
   /** Stack above another overlay (ERP satellite dialogs) */
@@ -25,6 +25,8 @@ const SIZE: Record<NonNullable<OverlayModalProps["size"]>, string> = {
   lg: "max-w-2xl",
   xl: "max-w-4xl",
   "5xl": "max-w-5xl",
+  // Opt-in, for a form with a side panel (Salary Details revision dialog).
+  "7xl": "max-w-7xl",
 };
 
 /**

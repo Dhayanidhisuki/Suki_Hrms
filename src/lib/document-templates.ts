@@ -87,6 +87,13 @@ export const DOC_TEMPLATE_TYPES: DocTemplateTypeDef[] = [
       'Upload your landscape register design with {{placeholders}} (Incentive Month, Report Scope, Total Employees, Total PMS Net) and one sample employee row written as {{inc_N_code}} {{inc_N_name}} {{inc_N_net}} … — a column by name (sno, code, name, month, department, designation, doj, category, ctc, caldays, lop, paydays, earning, percent, incent, esi, employer, net, account, ifsc, bank, remarks) or by number {{inc_N_1}} … {{inc_N_22}}. Each employee prints in that row\'s cells, continuing past the design\'s rows. Without that row the built-in register prints.',
   },
   {
+    code: 'CTC_BREAKUP',
+    label: 'CTC Break-Up (Annexure)',
+    group: 'PAYROLL',
+    guide:
+      'Upload your CTC break-up / annexure design with {{placeholders}}: {{Employee Name}}, {{Emp ID}}, {{Designation}}, {{Effective From}}, {{Monthly CTC}}, {{Yearly CTC}}, {{Gross Monthly}}, {{Net Pay Monthly}}, {{Basic Monthly}} ... For the full break-up table, type one sample row {{ctc_1_name}}  {{ctc_1_month}}  {{ctc_1_year}} (three cells on one line, gaps between them) — it repeats for every earning, deduction, employer cost and the Total CTC line (about 15–25 lines). To keep them on the same page, repeat the sample row down the space you leave ({{ctc_2_name}} … {{ctc_20_name}}), or mark the table box to grow in the layout editor; otherwise the extra lines continue on a second page. Downloaded from Employee > Salary Details > CTC Break-Up.',
+  },
+  {
     code: 'BANK_LETTER',
     label: 'Bank Salary Letter',
     group: 'PAYROLL',

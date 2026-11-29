@@ -137,6 +137,19 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'salary.termInsuranceCover', label: 'Term insurance cover', group: 'Salary', aliases: ['term insurance coverage', 'term insurance cover', 'term cover'] },
   { code: 'salary.monthlyCtc', label: 'Monthly CTC', group: 'Salary', aliases: ['monthly ctc', 'ctc monthly', 'ctc per month'] },
   { code: 'salary.annualCtc', label: 'Annual CTC (from Salary Details)', group: 'Salary', aliases: ['yearly ctc', 'ctc yearly', 'ctc per annum'] },
+  // CTC Break-Up document (Employee profile > Salary Details). Common names such as
+  // {{Net Pay}}, {{Gross Earnings}}, {{Effective From}} also fill from it — see salary/breakup.
+  { code: 'salary.financialYear', label: 'Financial year of the revision', group: 'Salary', aliases: ['financial year', 'fy', 'salary financial year'] },
+  { code: 'salary.grossMonthly', label: 'Gross — monthly', group: 'Salary', aliases: ['gross monthly', 'monthly gross', 'gross per month', 'gross salary monthly'] },
+  { code: 'salary.grossYearly', label: 'Gross — yearly', group: 'Salary', aliases: ['gross yearly', 'annual gross', 'yearly gross', 'gross per annum', 'gross salary yearly'] },
+  { code: 'salary.deductionsMonthly', label: 'Total deductions — monthly', group: 'Salary', aliases: ['deductions monthly', 'total deductions monthly', 'monthly deductions'] },
+  { code: 'salary.deductionsYearly', label: 'Total deductions — yearly', group: 'Salary', aliases: ['deductions yearly', 'total deductions yearly', 'annual deductions'] },
+  { code: 'salary.netMonthly', label: 'Net pay — monthly', group: 'Salary', aliases: ['net monthly', 'net pay monthly', 'monthly net', 'net salary monthly', 'take home monthly'] },
+  { code: 'salary.netYearly', label: 'Net pay — yearly', group: 'Salary', aliases: ['net yearly', 'net pay yearly', 'annual net', 'net salary yearly', 'take home yearly'] },
+  { code: 'salary.employerEsiMonthly', label: 'ESI (employer) — monthly', group: 'Salary', aliases: ['employer esi monthly', 'esi employer monthly'] },
+  { code: 'salary.employerEsiYearly', label: 'ESI (employer) — yearly', group: 'Salary', aliases: ['employer esi yearly', 'esi employer yearly', 'employer esi annual'] },
+  { code: 'salary.bonusYearly', label: 'Bonus — yearly (in CTC)', group: 'Salary', aliases: ['bonus yearly', 'annual bonus', 'statutory bonus'] },
+  { code: 'salary.breakup', label: 'CTC break-up table (component, per month, per year)', group: 'Salary', aliases: ['ctc breakup', 'ctc break up', 'ctc breakup table', 'salary breakup', 'salary break up', 'breakup table'] },
 
   // Aliases follow the reference payslip template's placeholder names
   // (scripts/make-payslip-template-sample.mjs: {{month}}, {{uanNumber}},
@@ -284,6 +297,7 @@ const DOC_GROUPS: Record<string, Group[]> = {
   VISITOR_PASS: ['Company', 'Pass'],
   GATE_PASS: ['Company', 'Pass'],
   INCENTIVE_REGISTER: ['Company', 'Incentive'],
+  CTC_BREAKUP: ['Company', 'Person', 'Salary', 'Letter'],
   ...Object.fromEntries(LETTER_DOCS.map((d) => [d, ['Company', 'Person', 'Letter', 'Recruitment', 'Salary'] as Group[]])),
 };
 /** Words that mean a different field on a particular document (checked before the general aliases). */
@@ -301,6 +315,14 @@ const DOC_ALIASES: Record<string, Record<string, string>> = {
     'net payable': 'fnf.netAmount', 'date of joining': 'fnf.joinDate', 'earnings table': 'fnf.earnings', 'deductions table': 'fnf.deductions',
   },
   NO_DUE_FORM: { 'last working day': 'nodue.lastDay', 'date of joining': 'nodue.joinDate' },
+  CTC_BREAKUP: {
+    'emp id': 'person.code', 'employee id': 'person.code', 'date': 'letter.date', 'generated date': 'letter.date',
+    'effective from': 'letter.effectiveDate', 'effective date': 'letter.effectiveDate', 'with effect from': 'letter.effectiveDate', 'wef': 'letter.effectiveDate',
+    'gross': 'salary.grossMonthly', 'gross salary': 'salary.grossMonthly', 'gross earnings': 'salary.grossMonthly',
+    'net': 'salary.netMonthly', 'net pay': 'salary.netMonthly', 'net salary': 'salary.netMonthly', 'take home': 'salary.netMonthly',
+    'total deductions': 'salary.deductionsMonthly', 'ctc': 'salary.annualCtc', 'annual ctc': 'salary.annualCtc', 'total ctc': 'salary.annualCtc',
+    'ctc breakup': 'salary.breakup', 'ctc break up': 'salary.breakup', 'salary breakup': 'salary.breakup',
+  },
   BANK_LETTER: {
     'generated date': 'bank.date', 'date': 'bank.date', 'bank name': 'bank.name', 'branch name': 'bank.branch', 'branch': 'bank.branch',
     'month': 'bank.month', 'total amount': 'bank.total', 'total': 'bank.total',

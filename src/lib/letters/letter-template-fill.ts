@@ -68,11 +68,17 @@ export async function detectTemplateFields(bytes: Uint8Array, docType?: string):
  * prints one salary component per slot and continues past the design's rows
  * when the employee has more components.
  */
-const TABLE_CELL_RE = /^\{\{\s*(earn|earning|earnings|ded|deduction|deductions)[_\s-]*(?:n|\d+)[_\s-]*(name|label|fixed|actual|pay|paid|earned|amount|amt)\s*\}\}$/i;
-const TABLES: { group: 'earn' | 'ded'; key: string; label: string; source: string; cols: Record<string, number>; aligns: ('left' | 'right')[] }[] = [
+// CTC Break-Up rows follow the same convention: {{ctc_N_name}} {{ctc_N_month}} {{ctc_N_year}}.
+const TABLE_CELL_RE = /^\{\{\s*(earn|earning|earnings|ded|deduction|deductions|ctc)[_\s-]*(?:n|\d+)[_\s-]*(name|label|fixed|actual|pay|paid|earned|amount|amt|month|monthly|pm|year|yearly|annual|pa)\s*\}\}$/i;
+const TABLES: { group: 'earn' | 'ded' | 'ctc'; key: string; label: string; source: string; cols: Record<string, number>; aligns: ('left' | 'right')[] }[] = [
   { group: 'earn', key: 'earnings_table', label: 'Earnings table (rows)', source: 'payslip.earnings', cols: { name: 0, label: 0, fixed: 1, actual: 1, pay: 2, paid: 2, earned: 2, amount: 2, amt: 2 }, aligns: ['left', 'right', 'right'] },
   { group: 'ded', key: 'deductions_table', label: 'Deductions table (rows)', source: 'payslip.deductions', cols: { name: 0, label: 0, amount: 1, amt: 1, pay: 1, paid: 1, earned: 1, fixed: 1, actual: 1 }, aligns: ['left', 'right'] },
+  { group: 'ctc', key: 'ctc_breakup_table', label: 'CTC break-up table (rows)', source: 'salary.breakup', cols: { name: 0, label: 0, month: 1, monthly: 1, pm: 1, year: 2, yearly: 2, annual: 2, pa: 2 }, aligns: ['left', 'right', 'right'] },
 ];
+const tableGroupOf = (word: string): 'earn' | 'ded' | 'ctc' => {
+  const w = word.toLowerCase();
+  return w.startsWith('earn') ? 'earn' : w === 'ctc' ? 'ctc' : 'ded';
+};
 
 /**
  * Performance Incentive Register rows, same ghost-row idea: one design row of
@@ -105,7 +111,7 @@ export function detectTableFields(scan: TemplateScan): { field: TemplateField; c
     for (const line of scan.lines) {
       const m = line.text.trim().match(TABLE_CELL_RE);
       if (!m) continue;
-      const group = m[1].toLowerCase().startsWith('earn') ? 'earn' : 'ded';
+      const group = tableGroupOf(m[1]);
       if (group !== t.group) continue;
       const col = t.cols[m[2].toLowerCase()];
       if (col === undefined) continue;

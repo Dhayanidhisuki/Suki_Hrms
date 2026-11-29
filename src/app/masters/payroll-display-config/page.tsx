@@ -43,6 +43,13 @@ const fields: FieldDef[] = [
     defaultValue: false,
     helpText: 'Print the tax declaration and TDS. Built-in payslip layout only',
   },
+  {
+    name: 'showSalaryInEss',
+    label: 'Show Salary Details in Employee Self Service',
+    type: 'checkbox',
+    defaultValue: true,
+    helpText: 'Employees see their own salary structure and CTC on My Profile > Salary. Unticked = the Salary tab is hidden from employees (payslips are not affected)',
+  },
 ];
 
 /** Look only (Masters redesign 2026-11-28): what the payslip will show, from the form's current values. */

@@ -8,7 +8,7 @@
 import { loadCompanyProfile } from '@/lib/company-profile';
 import type { FormSettings } from './form-settings';
 import {
-  sampleBankLetter, sampleFnf, sampleIncentiveRows, sampleNoDue, samplePass, samplePayslip, type SampleCompany,
+  sampleBankLetter, sampleCtcBreakup, sampleFnf, sampleIncentiveRows, sampleNoDue, samplePass, samplePayslip, type SampleCompany,
 } from './form-samples';
 
 export async function renderFormPreview(companyId: number, docType: string, settings: FormSettings): Promise<Uint8Array | null> {
@@ -36,6 +36,10 @@ export async function renderFormPreview(companyId: number, docType: string, sett
     case 'BANK_LETTER': {
       const { generateBankLetterPdf } = await import('@/lib/payroll/bank-letter-pdf');
       return generateBankLetterPdf(sampleBankLetter(c), { settings });
+    }
+    case 'CTC_BREAKUP': {
+      const { generateCtcBreakupPdf } = await import('@/lib/payroll/ctc-breakup-pdf');
+      return generateCtcBreakupPdf(sampleCtcBreakup(c), { settings });
     }
     case 'VISITOR_PASS': {
       const { generateVisitorPassPdf } = await import('@/lib/visitor-pdf');

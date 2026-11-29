@@ -39,6 +39,7 @@ export const FORM_TITLES: Record<string, string> = {
   VISITOR_PASS: 'VISITOR PASS',
   GATE_PASS: 'GATE PASS',
   INCENTIVE_REGISTER: 'PMS Incentives Register (Performance Incentive Report)',
+  CTC_BREAKUP: 'ANNEXURE - I : CTC BREAK-UP',
 };
 
 /** Every label each form prints, in order; hideable ones can be left out. */
@@ -82,6 +83,13 @@ export const FORM_FIELDS: Record<string, FormField[]> = {
   ],
   NO_DUE_FORM: [],
   BANK_LETTER: [],
+  CTC_BREAKUP: [
+    ...f('Employee details', ['Name', 'Emp ID']),
+    ...f('Employee details', ['Designation', 'Department', 'Date of Joining', 'Effective From', 'Financial Year'], true),
+    ...f('Salary table', ['Component', 'Per Month', 'Per Annum', 'EARNINGS', 'Gross Salary', 'Total CTC']),
+    ...f('Salary table', ['DEDUCTIONS', 'Total Deductions', 'Net Pay', 'EMPLOYER CONTRIBUTION'], true),
+    ...f('Sign-off', ['Employee acknowledgement'], true),
+  ],
 };
 
 /** Clean a submitted / stored settings object. */

@@ -33,6 +33,7 @@ export async function GET(
     const data = await prisma.employeeCtc.findMany({
       where: { employeeId },
       orderBy: { effectiveFrom: 'desc' },
+      include: { components: { include: { salaryComponent: { select: { id: true, code: true, name: true, grossTier: true } } } } },
     });
     return NextResponse.json({ data });
   }

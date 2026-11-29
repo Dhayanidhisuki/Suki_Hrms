@@ -1,4 +1,8 @@
 @import "tailwindcss";
+/* Old git worktrees under .claude/ carry their own .next build caches; Tailwind
+   doesn't read .git/info/exclude, so without this it scans their binary cache
+   files and emits broken class names that fail the CSS build. */
+@source not "../../.claude";
 @import "../styles/themes.css";
 
 @custom-variant dark (&:where(.dark, .dark *));

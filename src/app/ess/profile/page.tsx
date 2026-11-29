@@ -88,6 +88,8 @@ const EMPTY_EMERGENCY = { contactName: '', relationship: '', mobile: '', isPrima
 /** What GET /api/ess/my-profile returns (sections edited through the new tabs). */
 interface ExtraProfile {
   selfEditEnabled: boolean;
+  /** False when the company hides salary details from ESS (Masters > Payroll Display Config). */
+  salaryVisible?: boolean;
   names: Record<string, unknown>;
   personal: Record<string, unknown> | null;
   bank: Record<string, unknown> | null;
@@ -435,7 +437,7 @@ export default function EssProfilePage() {
             </Alert>
           )}
 
-          <Tabs tabs={TABS} active={tab} onChange={setTab} />
+          <Tabs tabs={extra?.salaryVisible === false ? TABS.filter((t) => t.key !== 'salary') : TABS} active={tab} onChange={setTab} />
 
           {tab === 'overview' && (
             <>
@@ -455,7 +457,9 @@ export default function EssProfilePage() {
           )}
 
           {tab === 'job' && <MoreGate state={more}>{(d) => <JobEmploymentTab job={d.job} />}</MoreGate>}
-          {tab === 'salary' && <MoreGate state={more}>{(d) => <SalaryTab salary={d.salary} />}</MoreGate>}
+          {tab === 'salary' && extra?.salaryVisible !== false && (
+            <MoreGate state={more}>{(d) => (d.salary ? <SalaryTab salary={d.salary} /> : <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Salary details are not shown here. Contact HR for your salary structure.</p>)}</MoreGate>
+          )}
           {tab === 'benefits' && <MoreGate state={more}>{(d) => <BenefitsTab benefits={d.benefits} />}</MoreGate>}
           {tab === 'assets' && <MoreGate state={more}>{(d) => <AssetsTab assets={d.assets} />}</MoreGate>}
           {tab === 'projects' && <MoreGate state={more}>{(d) => <ProjectsTab projects={d.projects} />}</MoreGate>}

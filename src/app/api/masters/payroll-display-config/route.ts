@@ -15,6 +15,7 @@ const DEFAULTS = {
   showYTD: false,
   showLeaveBalance: false,
   showTaxBreakdown: false,
+  showSalaryInEss: true,
 };
 
 export async function GET(request: NextRequest) {

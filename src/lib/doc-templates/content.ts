@@ -28,7 +28,7 @@ export const LETTER_DOC_TYPES = [
 ] as const;
 export type LetterDocType = (typeof LETTER_DOC_TYPES)[number];
 
-export const FORM_DOC_TYPES = ['PAYSLIP', 'FNF_STATEMENT', 'NO_DUE_FORM', 'BANK_LETTER', 'INCENTIVE_REGISTER', 'VISITOR_PASS', 'GATE_PASS'] as const;
+export const FORM_DOC_TYPES = ['PAYSLIP', 'FNF_STATEMENT', 'NO_DUE_FORM', 'BANK_LETTER', 'INCENTIVE_REGISTER', 'CTC_BREAKUP', 'VISITOR_PASS', 'GATE_PASS'] as const;
 export type FormDocType = (typeof FORM_DOC_TYPES)[number];
 
 export type DocGroup = 'Recruitment' | 'Employment' | 'Exit and certificates' | 'Payroll' | 'Passes';
@@ -53,6 +53,7 @@ export const DOC_TYPE_INFO: Record<LetterDocType | FormDocType, { label: string;
   PAYSLIP: { label: 'Payslip', group: 'Payroll', kind: 'FORM' },
   BANK_LETTER: { label: 'Bank salary letter', group: 'Payroll', kind: 'FORM' },
   INCENTIVE_REGISTER: { label: 'Performance incentive report', group: 'Payroll', kind: 'FORM' },
+  CTC_BREAKUP: { label: 'CTC break-up (annexure)', group: 'Payroll', kind: 'FORM' },
   VISITOR_PASS: { label: 'Visitor pass', group: 'Passes', kind: 'FORM' },
   GATE_PASS: { label: 'Gate pass', group: 'Passes', kind: 'FORM' },
 };

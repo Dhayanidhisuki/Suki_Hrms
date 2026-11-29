@@ -335,6 +335,31 @@ export const salaryRevisionSchema = z.object({
       })
     )
     .default([]),
+  // Optional — when sent, the CTC row for this revision is written in the
+  // same transaction (Salary Details tab). Absent = old behaviour.
+  ctc: z
+    .object({
+      basic: z.coerce.number().nonnegative(),
+      monthlyCtc: z.coerce.number().nonnegative(),
+      annualCtc: z.coerce.number().nonnegative(),
+      employerPf: z.coerce.number().nonnegative().default(0),
+      employerEsi: z.coerce.number().nonnegative().default(0),
+      components: z
+        .array(z.object({ salaryComponentId: z.number().int().positive(), amount: z.coerce.number().nonnegative() }))
+        .default([]),
+    })
+    .optional()
+    .nullable(),
+});
+
+// Edit of an existing revision — same fields plus the reason, which goes to
+// the employee's Activity log.
+export const salaryRevisionEditSchema = salaryRevisionSchema.extend({
+  reason: z.string().trim().min(3, 'Enter a reason for the change').max(500),
+});
+
+export const salaryRevisionDeleteSchema = z.object({
+  reason: z.string().trim().min(3, 'Enter a reason for deleting').max(500),
 });
 
 // ─── Separation / Exit — the prerequisite Gratuity Phase 1 needed ───────────

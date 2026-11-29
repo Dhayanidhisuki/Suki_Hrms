@@ -5,6 +5,7 @@
  * name, address and branding come from the company the preview is for.
  */
 
+import type { CtcBreakupFields, CtcBreakupRow } from '@/lib/payroll/ctc-breakup-pdf';
 import type { PayslipData } from '@/lib/payroll/payslip-pdf';
 import type { KunFnfStatement } from '@/lib/fnf/kun-statement';
 import type { NoDueFormFields } from '@/lib/fnf/no-due-pdf';
@@ -159,6 +160,39 @@ export function sampleBankLetter(c: SampleCompany = SAMPLE_COMPANY): BankLetterF
       { code: 'E001', name: 'Anand Kumar R', accountNo: '50100223344556', ifsc: 'HDFC0001234', net: '37,442.00' },
       { code: 'E026', name: 'Azhaguvel K', accountNo: '50100223344557', ifsc: 'HDFC0001234', net: '32,903.00' },
       { code: 'E070', name: 'Abinesh J', accountNo: '50100223344558', ifsc: 'HDFC0001234', net: '12,391.00' },
+    ],
+  };
+}
+
+/** A sample CTC break-up for the settings preview (figures follow the Salary Details tab). */
+export function sampleCtcBreakup(c: SampleCompany = SAMPLE_COMPANY): CtcBreakupFields {
+  const row = (block: CtcBreakupRow['block'], kind: CtcBreakupRow['kind'], label: string, monthly: string, yearly: string): CtcBreakupRow => ({ block, kind, label, monthly, yearly });
+  return {
+    companyId: c.companyId > 0 ? c.companyId : undefined,
+    companyName: c.companyName,
+    companyAddress: c.companyAddress,
+    companyPhone: c.companyPhone,
+    companyEmail: c.companyEmail,
+    date: '29 Nov 2026',
+    employee: { name: 'Anand Kumar R', code: 'E001', designation: 'Senior Software Engineer', department: 'Product Engineering', joinDate: '01 Apr 2024' },
+    effectiveFrom: '01 Dec 2026',
+    financialYear: '2026-2027',
+    rows: [
+      row('EARNINGS', 'section', 'EARNINGS', '', ''),
+      row('EARNINGS', 'line', 'Basic Salary', '16,000.00', '1,92,000.00'),
+      row('EARNINGS', 'line', 'HRA', '6,400.00', '76,800.00'),
+      row('EARNINGS', 'line', 'Conveyance Allowance', '1,600.00', '19,200.00'),
+      row('EARNINGS', 'line', 'Special Allowance', '8,000.00', '96,000.00'),
+      row('EARNINGS', 'subtotal', 'Gross Salary', '32,000.00', '3,84,000.00'),
+      row('DEDUCTIONS', 'section', 'DEDUCTIONS', '', ''),
+      row('DEDUCTIONS', 'line', 'PF (Employee)', '1,800.00', '21,600.00'),
+      row('DEDUCTIONS', 'line', 'Professional Tax', '208.00', '2,496.00'),
+      row('DEDUCTIONS', 'subtotal', 'Total Deductions', '2,008.00', '24,096.00'),
+      row('DEDUCTIONS', 'subtotal', 'Net Pay', '29,992.00', '3,59,904.00'),
+      row('EMPLOYER CONTRIBUTION', 'section', 'EMPLOYER CONTRIBUTION', '', ''),
+      row('EMPLOYER CONTRIBUTION', 'line', 'PF (Employer)', '1,800.00', '21,600.00'),
+      row('EMPLOYER CONTRIBUTION', 'line', 'Variable Pay', '3,333.33', '40,000.00'),
+      row('TOTAL', 'total', 'Total CTC', '37,133.33', '4,45,600.00'),
     ],
   };
 }
