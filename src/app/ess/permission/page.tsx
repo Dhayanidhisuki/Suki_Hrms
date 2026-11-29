@@ -11,8 +11,9 @@ import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
-import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
+import { Alert, Button, CardSkeleton, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
 import DateInput from '@/components/ui/DateInput';
+import RequestDetailDrawer, { type RequestDetail } from '@/components/ess/RequestDetailDrawer';
 
 interface PermissionRow {
   id: number;
@@ -93,6 +94,8 @@ function PermissionRequestsInner() {
   const [eligible, setEligible] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  // The request whose details + approval progress panel is open.
+  const [detail, setDetail] = useState<RequestDetail | null>(null);
   const toast = useToast();
   const tabs = useStatusTabs(records, getPermissionStatus, { statuses: PERMISSION_STATUSES, labels: STATUS_LABEL });
   const f = useTableFilters(tabs.filtered, PERMISSION_FILTER_DEFS);
@@ -177,6 +180,13 @@ function PermissionRequestsInner() {
         </Alert>
       )}
 
+      {/* Hold the cards' space while loading so the table does not jump down. */}
+      {loading && !allowance && (
+        <KPIGrid columns={4}>
+          {[0, 1, 2, 3].map((i) => <CardSkeleton key={i} />)}
+        </KPIGrid>
+      )}
+
       {allowance && (
         <KPIGrid columns={4}>
           <KPICard
@@ -207,6 +217,26 @@ function PermissionRequestsInner() {
           data={f.filtered}
           loading={loading}
           highlightKey={highlightKey}
+          onRowClick={(r) =>
+            setDetail({
+              module: 'permission',
+              id: r.id,
+              title: `${new Date(r.date).toLocaleDateString()} · ${hrs(r.hours)}`,
+              status: r.status,
+              statusLabel: STATUS_LABEL[r.status],
+              fields: [
+                { label: 'Date', value: new Date(r.date).toLocaleDateString() },
+                { label: 'Duration', value: hrs(r.hours) },
+                { label: 'From', value: formatWallClockTime(r.fromTime) },
+                { label: 'To', value: formatWallClockTime(r.toTime) },
+                ...(r.status === 'approved' && r.exceedsAllowance
+                  ? [{ label: 'Allowance', value: `Exceeds by ${hrs(r.excessHours)}` }]
+                  : []),
+              ],
+              reason: r.reason,
+              rejectionReason: r.rejectionReason,
+            })
+          }
           emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} permission requests.` : 'No permission requests yet.'}
         />
       </div>
@@ -217,6 +247,8 @@ function PermissionRequestsInner() {
         onSubmit={handleSubmit}
         remainingHours={allowance?.remainingHours ?? null}
       />
+
+      <RequestDetailDrawer detail={detail} eyebrow="Permission request" onClose={() => setDetail(null)} />
     </div>
   );
 }

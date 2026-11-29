@@ -1,0 +1,304 @@
+/*
+ * 3D request track: a raised rail with station markers and mini Pluto, who runs
+ * from "Submitted" to where the request stands now. `--p` is the runner's
+ * position along the rail, 0–100, set inline.
+ */
+
+.wrap {
+  position: relative;
+  padding: 48px 11px 0;
+}
+
+/* The rail: a rounded groove with depth. */
+.rail {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--border-main) 80%, #000 6%), var(--bg-subtle));
+  box-shadow:
+    0 1px 0 color-mix(in srgb, #fff 60%, transparent),
+    0 2px 3px rgba(15, 23, 42, 0.18) inset;
+}
+
+/* Travelled part of the rail. */
+.fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--p) * 1%);
+  border-radius: inherit;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-success) 70%, #fff), var(--color-success) 55%, color-mix(in srgb, var(--color-success) 80%, #000));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--color-success) 55%, transparent);
+  transition: width 1.8s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+
+.fill.rejected {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-danger) 70%, #fff), var(--color-danger) 55%, color-mix(in srgb, var(--color-danger) 80%, #000));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--color-danger) 55%, transparent);
+}
+
+/* Station markers: small spheres sitting on the rail. */
+.station {
+  position: absolute;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--s) 55%, #fff), var(--s) 58%, color-mix(in srgb, var(--s) 75%, #000));
+  box-shadow:
+    0 3px 6px -1px color-mix(in srgb, var(--s) 70%, transparent),
+    0 1px 2px rgba(15, 23, 42, 0.25);
+}
+
+.station.todo {
+  color: var(--text-muted);
+  background: radial-gradient(circle at 32% 28%, var(--bg-card), var(--bg-subtle) 60%, var(--border-main));
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.2), 0 0 0 1px var(--border-main) inset;
+}
+
+/* The station the runner is heading to pulses gently. */
+.station.current {
+  animation: beacon 1.8s ease-in-out infinite;
+}
+
+@keyframes beacon {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--s) 45%, transparent), 0 1px 2px rgba(15, 23, 42, 0.25); }
+  50% { box-shadow: 0 0 0 6px transparent, 0 1px 2px rgba(15, 23, 42, 0.25); }
+}
+
+/* The runner: no badge behind — the figure itself stands on the rail. */
+.rider {
+  --shirt: #3aa0ff;
+  position: absolute;
+  top: 50%;
+  left: calc(var(--p) * 1%);
+  width: 36px;
+  height: 46px;
+  margin: -48px 0 0 -18px;
+  transition: left 1.8s cubic-bezier(0.3, 0.7, 0.3, 1);
+  pointer-events: none;
+}
+
+.arrived {
+  --shirt: var(--color-success);
+}
+
+.stopped {
+  --shirt: var(--color-danger);
+}
+
+/* Soft shadow on the rail under the feet. */
+.rider::after {
+  content: '';
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: -2px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.28);
+  filter: blur(2px);
+}
+
+.riding::after {
+  animation: shadow 0.36s ease-in-out infinite;
+}
+
+@keyframes shadow {
+  0%, 100% { transform: scaleX(1); opacity: 1; }
+  50% { transform: scaleX(0.7); opacity: 0.6; }
+}
+
+.person {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 1px 1px rgba(15, 23, 42, 0.25));
+}
+
+/* Pluto's parts — colours follow the mascot (dark shell, electric-blue trim). */
+.shell {
+  fill: #1b1f28;
+  stroke: #4aa3ff;
+  stroke-width: 0.9;
+}
+
+.panel {
+  fill: #0e1c3a;
+  stroke: #2f8cf5;
+  stroke-width: 0.8;
+}
+
+.visor {
+  fill: #2f8cf5;
+  opacity: 0.9;
+}
+
+.ear,
+.hand {
+  fill: #2f8cf5;
+  stroke: #0d3f9e;
+  stroke-width: 0.6;
+}
+
+.goggle {
+  fill: #2f8cf5;
+  stroke: #0d3f9e;
+  stroke-width: 0.7;
+}
+
+.pupil {
+  fill: #24124d;
+}
+
+.mouth,
+.mouthSad {
+  stroke: #7cc8ff;
+  stroke-width: 1.1;
+  fill: none;
+}
+
+/* Smile by default; the sad mouth shows only when the request was rejected. */
+.mouthSad { display: none; }
+.stopped .mouth { display: none; }
+.stopped .mouthSad { display: inline; }
+
+.antennaStem {
+  stroke: #0d3f9e;
+  stroke-width: 1.2;
+}
+
+/* Antenna light = the request's colour, softly glowing. */
+.antenna {
+  fill: var(--shirt);
+  stroke: #05070b;
+  stroke-width: 0.5;
+  filter: drop-shadow(0 0 2.5px var(--shirt));
+}
+
+.limb {
+  stroke: #2f8cf5;
+  stroke-width: 4;
+}
+
+.foot {
+  stroke: #1559d6;
+  stroke-width: 3.6;
+}
+
+.armLine {
+  stroke: #475569;
+  stroke-width: 3.4;
+}
+
+/* The far-side arm and leg sit a shade darker, for depth. */
+.far {
+  filter: brightness(0.72);
+}
+
+/* Joints (units of the drawing). */
+.thigh { transform-origin: 20px 30px; }
+.shin { transform-origin: 20px 37px; }
+.upperArm { transform-origin: 20px 23px; }
+.foreArm { transform-origin: 20px 28px; }
+.body { transform-origin: 20px 30px; }
+.headGroup { transform-origin: 21px 20px; }
+
+/* Standing pose once decided: arms relaxed, slight elbow bend. */
+.foreArm { transform: rotate(-12deg); }
+
+/* ── Run cycle (0.72 s per full stride; back limbs are half a stride behind) ── */
+.riding .body {
+  transform: rotate(9deg);
+  animation: bob 0.36s ease-in-out infinite;
+}
+
+.riding .headGroup { animation: nod 0.36s ease-in-out infinite; }
+.riding .antenna { animation: blink 0.9s ease-in-out infinite; }
+.riding .thigh { animation: thigh 0.72s linear infinite; }
+.riding .shin { animation: shin 0.72s linear infinite; }
+.riding .upperArm { animation: upperArm 0.72s ease-in-out infinite; }
+.riding .foreArm { animation: foreArm 0.72s ease-in-out infinite; }
+
+.riding .thigh.back,
+.riding .thigh.back .shin { animation-delay: -0.36s; }
+
+/* Arms swing opposite to the leg on the same side. */
+.riding .upperArm.front,
+.riding .upperArm.front .foreArm { animation-delay: -0.36s; }
+
+/* Thigh: reaches forward (negative = toward the right), then drives back. */
+@keyframes thigh {
+  0% { transform: rotate(-42deg); }
+  25% { transform: rotate(-8deg); }
+  50% { transform: rotate(28deg); }
+  75% { transform: rotate(-12deg); }
+  100% { transform: rotate(-42deg); }
+}
+
+/* Shin: nearly straight at landing, folds up behind on the way forward. */
+@keyframes shin {
+  0% { transform: rotate(22deg); }
+  25% { transform: rotate(12deg); }
+  50% { transform: rotate(58deg); }
+  75% { transform: rotate(104deg); }
+  100% { transform: rotate(22deg); }
+}
+
+@keyframes upperArm {
+  0%, 100% { transform: rotate(-44deg); }
+  50% { transform: rotate(38deg); }
+}
+
+/* Elbow stays bent, tighter when the hand comes forward. */
+@keyframes foreArm {
+  0%, 100% { transform: rotate(-96deg); }
+  50% { transform: rotate(-62deg); }
+}
+
+@keyframes nod {
+  0%, 100% { transform: rotate(-2deg); }
+  50% { transform: rotate(3deg); }
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@keyframes bob {
+  0%, 100% { transform: rotate(9deg) translateY(0); }
+  50% { transform: rotate(9deg) translateY(-1.8px); }
+}
+
+/* Arrived (approved): two small hops after the run-in. */
+.arrived .person {
+  animation: hop 0.5s ease-out 1.8s 2;
+}
+
+@keyframes hop {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fill,
+  .rider {
+    transition: none;
+  }
+
+  .riding .body,
+  .riding .thigh,
+  .riding .shin,
+  .riding .upperArm,
+  .riding .foreArm,
+  .riding .headGroup,
+  .riding .antenna,
+  .riding::after,
+  .arrived .person,
+  .station.current {
+    animation: none;
+  }
+}

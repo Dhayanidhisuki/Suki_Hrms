@@ -12,7 +12,7 @@ import { Fragment, useState, useEffect, useCallback, useMemo } from 'react';
 import { Plus } from 'lucide-react';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { Button, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { Button, DataTable, EmptyState, FormModal, KPICard, KPIGrid, PageHeader, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import PetrolClaimForm from '@/components/benefits/PetrolClaimForm';
 import { AttachmentLink, ClaimDaysTable, ClaimStatusBadge, claimRangeLabel, fmtDate, vehicleLabel, type PetrolClaim } from '@/components/benefits/petrolClaimShared';
 
@@ -299,12 +299,11 @@ export default function EssBenefitsPage() {
           <Spinner />
         </div>
       ) : benefits.length === 0 ? (
-        <div
-          className="card p-6 text-center text-sm"
-          style={{ color: 'var(--text-muted)' }}
-        >
-          You are not enrolled in any benefits yet.{' '}
-          {canRequest ? 'Use “Request a benefit” to ask HR for one.' : 'Contact HR if you think this is wrong.'}
+        <div className="card">
+          <EmptyState
+            title="You are not enrolled in any benefits yet"
+            description={canRequest ? 'Use “Request a benefit” to ask HR for one.' : 'Contact HR if you think this is wrong.'}
+          />
         </div>
       ) : (
         <>

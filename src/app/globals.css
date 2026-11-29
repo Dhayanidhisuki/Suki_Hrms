@@ -1154,7 +1154,8 @@ textarea.form-control {
 }
 
 .assistant-launcher::after {
-  content: "Pluto";
+  /* What Pluto is showing right now, e.g. "3 requests waiting for approval". */
+  content: attr(data-label);
   position: absolute;
   right: calc(100% + 0.65rem);
   top: 50%;

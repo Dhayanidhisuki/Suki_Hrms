@@ -14,6 +14,20 @@
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
+import { isSingleLinkModule, leafHrefs, navigation } from './navigation';
+
+/**
+ * Pages reached from a single-link module's overview (Services → its tiles):
+ * Back always returns to that overview, whatever the browser history holds.
+ */
+function overviewFor(pathname: string): { href: string; label: string } | null {
+  for (const mod of navigation) {
+    if (!isSingleLinkModule(mod) || pathname === mod.href) continue;
+    const holds = mod.groups.some((g) => g.items.some((leaf) => leafHrefs(leaf).some((h) => pathname === h || pathname.startsWith(`${h}/`))));
+    if (holds) return { href: mod.href, label: mod.label };
+  }
+  return null;
+}
 
 /** Landing pages: nothing to go back to. */
 function isLanding(pathname: string): boolean {
@@ -51,8 +65,10 @@ export default function PageBackButton() {
 
   if (isLanding(pathname) || hasOwn) return null;
 
+  const overview = overviewFor(pathname);
   const goBack = () => {
-    if (window.history.length > 1) router.back();
+    if (overview) router.push(overview.href);
+    else if (window.history.length > 1) router.back();
     else router.push('/');
   };
 
@@ -62,12 +78,12 @@ export default function PageBackButton() {
         type="button"
         data-global-back
         onClick={goBack}
-        title="Back to the previous page"
+        title={overview ? `Back to ${overview.label}` : 'Back to the previous page'}
         className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition hover:bg-[var(--bg-hover)]"
         style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-card)' }}
       >
         <ArrowLeft size={13} aria-hidden="true" />
-        Back
+        {overview ? overview.label : 'Back'}
       </button>
     </div>
   );

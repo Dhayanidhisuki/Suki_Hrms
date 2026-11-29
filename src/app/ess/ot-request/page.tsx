@@ -16,7 +16,8 @@ import { useSearchParams } from 'next/navigation';
 import OtConversionPanel from '@/components/ess/OtConversionPanel';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
-import { DataTable, FormModal, Button, PageBreadcrumb, StatusFilterTabs, useToast, type Column, type FieldDef } from '@/components/ui';
+import { Alert, DataTable, FormModal, Button, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column, type FieldDef } from '@/components/ui';
+import RequestDetailDrawer, { type RequestDetail } from '@/components/ess/RequestDetailDrawer';
 
 interface OTRequestRow {
   id: number;
@@ -28,12 +29,6 @@ interface OTRequestRow {
   hrRejectionReason: string | null;
 }
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  pending_manager: { bg: '#fef9c3', fg: '#854d0e' },
-  pending_hr: { bg: '#dbeafe', fg: '#1e40af' },
-  approved: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
-};
 const STATUS_LABEL: Record<string, string> = {
   pending_manager: 'Pending Manager',
   pending_hr: 'Pending HR',
@@ -56,6 +51,8 @@ function OTRequestsInner() {
   const [overtimeAllowed, setOvertimeAllowed] = useState(true);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  // The request whose details + approval progress panel is open.
+  const [detail, setDetail] = useState<RequestDetail | null>(null);
   const toast = useToast();
   const tabs = useStatusTabs(records, getOtStatus, { statuses: OT_STATUSES, labels: STATUS_LABEL });
   const f = useTableFilters(tabs.filtered, OT_FILTER_DEFS);
@@ -111,14 +108,7 @@ function OTRequestsInner() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => {
-        const tone = STATUS_TONE[r.status] ?? { bg: '#f3f4f6', fg: '#4b5563' };
-        return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-            {STATUS_LABEL[r.status] ?? r.status}
-          </span>
-        );
-      },
+      render: (r) => <StatusBadge tone={statusTone(r.status)}>{STATUS_LABEL[r.status] ?? r.status}</StatusBadge>,
     },
     {
       key: 'rejectionReason',
@@ -129,21 +119,16 @@ function OTRequestsInner() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <PageBreadcrumb items={[{ label: 'Dashboard', href: '/ess/dashboard' }, { label: 'OT Requests' }]} />
-        <h1 className="mt-1 text-2xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>OT Requests</h1>
-        <p className="mt-0.5 text-sm" style={{ color: 'var(--text-muted)' }}>
-          Worked overtime that your punches don&apos;t already show? Claim it here — your Reporting Manager reviews it first, then HR gives final approval.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Self Service"
+        title="OT Requests"
+        description="Worked overtime that your punches don't already show? Claim it here — your Reporting Manager reviews it first, then HR gives final approval."
+      />
 
       {!loading && !overtimeAllowed && (
-        <div
-          className="rounded-xl border px-4 py-3 text-sm"
-          style={{ borderColor: '#fde68a', backgroundColor: '#fffbeb', color: '#854d0e' }}
-        >
+        <Alert tone="warning">
           Your job profile is not marked eligible for overtime, so an OT request from you cannot be approved. Contact HR if you believe this is incorrect.
-        </div>
+        </Alert>
       )}
 
       <div className="card p-5">
@@ -163,8 +148,26 @@ function OTRequestsInner() {
           loading={loading}
           emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} OT requests.` : 'No OT requests yet.'}
           highlightKey={openId}
+          onRowClick={(r) => {
+            const day = new Date(r.date).toLocaleDateString('en-IN', { timeZone: 'UTC' });
+            setDetail({
+              module: 'ot',
+              id: r.id,
+              title: `${day} · ${hrs(r.requestedMinutes)}`,
+              status: r.status,
+              statusLabel: STATUS_LABEL[r.status],
+              fields: [
+                { label: 'Date', value: day },
+                { label: 'Requested', value: hrs(r.requestedMinutes) },
+              ],
+              reason: r.reason,
+              rejectionReason: r.managerRejectionReason ?? r.hrRejectionReason,
+            });
+          }}
         />
       </div>
+
+      <RequestDetailDrawer detail={detail} eyebrow="OT request" onClose={() => setDetail(null)} />
 
       <OtConversionPanel />
 

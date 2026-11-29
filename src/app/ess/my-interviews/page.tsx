@@ -25,7 +25,7 @@ function MyInterviewsContent() {
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Services"
+        eyebrow="Self Service"
         title="My Interviews"
         description="Interviews assigned to you. After the interview, open it and submit your evaluation."
         actions={scheduleId ? <Button type="button" onClick={() => router.push('/ess/my-interviews')}>← Back to my interviews</Button> : undefined}

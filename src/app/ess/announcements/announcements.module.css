@@ -1,0 +1,39 @@
+/* Announcements list: gentle, one-time motion. */
+
+/* Rows rise in one after another when the list loads. */
+.row {
+  animation: rise 0.42s cubic-bezier(0.22, 0.9, 0.3, 1) both;
+  animation-delay: calc(var(--i, 0) * 55ms);
+  transition: transform 0.16s ease-out, box-shadow 0.16s ease-out;
+}
+
+.row:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 22px -14px color-mix(in srgb, var(--primary) 55%, transparent), 0 2px 4px rgba(15, 23, 42, 0.06);
+}
+
+/* Unread marker breathes so new items catch the eye without shouting. */
+.unread {
+  animation: breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes breathe {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 45%, transparent); }
+  50% { box-shadow: 0 0 0 5px transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row,
+  .unread {
+    animation: none;
+  }
+
+  .row:hover {
+    transform: none;
+  }
+}

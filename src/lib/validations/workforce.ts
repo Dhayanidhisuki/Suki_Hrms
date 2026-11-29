@@ -35,6 +35,10 @@ const ATTENDANCE_STATUSES = [
   'OnDuty',
   'MissingPunch',
   'LOP',
+  // Different-shift check-in waiting for approval (src/lib/shiftMismatchRules.ts).
+  // Written by the sync, never picked by hand — accepted so editing such a
+  // row's punches or remarks can keep it as it is.
+  'ShiftPending',
 ] as const;
 
 export const dailyAttendanceSchema = z.object({
@@ -190,6 +194,8 @@ export const onDutyRequestSchema = z
     customerProject: z.string().max(200).optional().nullable(),
     remarks: z.string().max(500).optional().nullable(),
     durationType: z.enum(['half_day', '3_hours', '4_hours', 'full_day']).optional().nullable(),
+    // Masters > Sites entry; null/absent = "Others" (any location on those dates).
+    siteId: z.number().int().positive().optional().nullable(),
     latitude: z.number().min(-90).max(90).optional().nullable(),
     longitude: z.number().min(-180).max(180).optional().nullable(),
   })

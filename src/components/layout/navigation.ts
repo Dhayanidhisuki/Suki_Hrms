@@ -93,7 +93,16 @@ export type NavModule = {
   icon: IconName;
   href: string;
   groups: NavGroup[];
+  /**
+   * Sidebar shows the module as one link to `href` (its overview page)
+   * instead of expanding its groups. The groups still drive menu search,
+   * role visibility (Admin > Roles) and the overview's tiles.
+   */
+  singleLink?: boolean;
 };
+
+/** Modules drawn as a single sidebar link (see NavModule.singleLink). */
+export const isSingleLinkModule = (mod: Pick<NavModule, 'singleLink'>) => mod.singleLink === true;
 
 export const navigation: NavModule[] = [
   {
@@ -881,10 +890,14 @@ export const navigation: NavModule[] = [
     label: "Services",
     icon: "services",
     href: "/ess/services",
+    // One sidebar link to the Services overview, whose tiles open each page.
+    singleLink: true,
     groups: [
       {
         label: "Request & Approval",
         items: [
+          // Services home: balances, one tile per service below, open requests.
+          { label: "All Services", short: "Overview", href: "/ess/services", ready: true },
           { label: "Attendance", href: "/ess/attendance", ready: true },
           { label: "Attendance Punch", short: "Clock In/Out", href: "/ess/attendance-punch", ready: true },
           { label: "Leave Management", short: "Leave", href: "/ess/leave", ready: true },

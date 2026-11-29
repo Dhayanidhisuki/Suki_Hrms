@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Folder, LayoutGrid, LogOut, Search, X } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { navIcon } from "./navIconMap";
-import { allNavLeaves, leafHrefs, reportFolderHref, REPORTS_MODULE_KEY, REPORTS_OVERVIEW_GROUP, type NavModule, type NavLeaf } from "./navigation";
+import { allNavLeaves, isSingleLinkModule, leafHrefs, reportFolderHref, REPORTS_MODULE_KEY, REPORTS_OVERVIEW_GROUP, type NavModule, type NavLeaf } from "./navigation";
 import { navigationFor, canSeeLeaf as canSeeLeafFor } from "./navAccess";
 import { clearCurrentUser, fetchCurrentUser } from "@/lib/currentUser";
 import { signOut as signOutEverywhere } from "@/lib/sessionClient";
@@ -186,7 +186,10 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
   const isModuleActive = (mod: NavModule) =>
     mod.href === "/"
       ? pathname === "/"
-      : pathname === mod.href || pathname.startsWith(`${mod.href}/`);
+      : pathname === mod.href ||
+        pathname.startsWith(`${mod.href}/`) ||
+        // A single-link module (Services) stays lit on every page it holds.
+        (isSingleLinkModule(mod) && mod.groups.some((g) => g.items.some((leaf) => leafHrefs(leaf).some(matchesPath))));
 
   // The module holding the current route opens by default until the user picks another.
   const activeModule = visibleNavigation.find(isModuleActive)?.href ?? null;
@@ -386,6 +389,44 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     const active = isModuleActive(mod);
     const expanded = expandedModule === mod.href && !collapsed;
     const isApprovalsModule = mod.href === "/approvals";
+
+    // Services: one link to its overview page, no drop-down of every page.
+    if (isSingleLinkModule(mod)) {
+      return collapsed ? (
+        <div key={mod.href} className="group/tip relative mb-1.5">
+          <Link
+            href={mod.href}
+            onClick={onClose}
+            aria-label={mod.label}
+            aria-current={active ? "page" : undefined}
+            className={`relative flex h-10 w-full items-center justify-center rounded-xl transition-all duration-150 ${
+              active
+                ? "bg-[var(--primary)] text-white shadow-sm"
+                : "text-slate-400 hover:bg-[var(--sidebar-hover)] hover:text-white"
+            }`}
+          >
+            <ModIcon className="h-5 w-5 shrink-0" />
+          </Link>
+          <CollapsedTooltip label={mod.label} />
+        </div>
+      ) : (
+        <div key={mod.href} className="mb-1">
+          <Link
+            href={mod.href}
+            onClick={onClose}
+            aria-current={active ? "page" : undefined}
+            className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[12.5px] font-semibold transition-all duration-150 ${
+              active
+                ? "bg-[var(--primary)] text-white shadow-sm"
+                : "text-slate-400 hover:bg-[var(--sidebar-hover)] hover:text-slate-200"
+            }`}
+          >
+            <ModIcon className="h-4 w-4 shrink-0 opacity-80" />
+            <span className="truncate">{mod.short ?? mod.label}</span>
+          </Link>
+        </div>
+      );
+    }
 
     if (collapsed) {
       return (

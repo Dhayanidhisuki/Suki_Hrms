@@ -27,6 +27,7 @@ import { cycleDates, salaryCycle } from '@/lib/salaryCycle';
 import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 import { getApprovedPermissionMinutes, excusedMinutesFor, permissionWindowsFor } from '@/lib/permissionExcuse';
 import { dayLomMinutes } from '@/lib/dayLom';
+import { getApprovedWfhDays, isWfhDay } from '@/lib/wfhDays';
 import { loadLeaveBalances } from '@/lib/leave/balanceSummary';
 
 export async function GET(request: NextRequest) {
@@ -132,11 +133,14 @@ export async function GET(request: NextRequest) {
   // LOM and permission per day, as Daily Attendance and payroll count them.
   const ids = employees.map((e) => e.id);
   const canSeeLeave = !(await checkSpecificPermission(request, 'workforce.leave.view'));
-  const [permission, lomConfig, shifts, leaveBalances] = await Promise.all([
+  const [permission, lomConfig, shifts, leaveBalances, wfhDays] = await Promise.all([
     ids.length ? getApprovedPermissionMinutes(ids, monthStart, monthEnd) : Promise.resolve(new Map<string, number>()),
     prisma.lomConfig.findUnique({ where: { companyId: scope.companyId }, select: { graceMinutesExempt: true, dailyLomCap: true } }),
     prisma.shiftMaster.findMany({ select: { id: true, startTime: true, endTime: true, graceMinutes: true } }),
     canSeeLeave ? loadLeaveBalances(ids, new Date(monthEnd.getTime() - 1).getUTCFullYear()) : Promise.resolve(new Map<number, never>()),
+    // Days covered by an approved WFH request — read-only flag so the grid can
+    // show WFH instead of P (the row itself stays Present for payroll).
+    getApprovedWfhDays(ids, monthStart, monthEnd),
   ]);
   const shiftById = new Map(shifts.map((s) => [s.id, s]));
   // Corner flags of a Present day.
@@ -168,6 +172,7 @@ export async function GET(request: NextRequest) {
           inMark: marks.in,
           outMark: marks.out,
           permissionMinutes,
+          wfh: isWfhDay(wfhDays, e.id, d.date),
           lomMinutes: dayLomMinutes(d, (d.shiftMasterId && shiftById.get(d.shiftMasterId)) || null, lomConfig, permissionMinutes, permissionWindowsFor(permission, e.id, d.date)),
         };
       }),

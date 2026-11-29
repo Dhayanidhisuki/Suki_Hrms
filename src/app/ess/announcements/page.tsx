@@ -13,6 +13,7 @@ import { useSearchParams } from 'next/navigation';
 import { Alert, EmptyState, PageHeader, SectionCard, Spinner, useToast } from '@/components/ui';
 import { Pin } from 'lucide-react';
 import { AnnouncementBadge, CategoryIcon } from '@/components/ess/AnnouncementBadge';
+import motion from './announcements.module.css';
 import { AnnouncementViewModal } from '@/components/ess/AnnouncementPopup';
 
 interface Announcement {
@@ -146,13 +147,14 @@ function AnnouncementsList() {
         </SectionCard>
       ) : (
         <div className="space-y-3">
-          {items.map((a) => {
+          {items.map((a, index) => {
             const isUnread = canMarkRead && !a.readAt;
             return (
               <div
                 key={a.id}
-                className="card"
+                className={`card ${motion.row}`}
                 style={{
+                  ['--i' as string]: Math.min(index, 12),
                   borderColor: a.priority === 'IMPORTANT' ? 'var(--text-primary)' : 'var(--border-main)',
                   borderWidth: a.priority === 'IMPORTANT' ? '2px' : '1px',
                 }}
@@ -166,7 +168,7 @@ function AnnouncementsList() {
                       so it comes first rather than trailing the row. Filled when
                       unread, an outline ring when read (not invisible). */}
                   <span
-                    className="h-2 w-2 shrink-0 rounded-full"
+                    className={`h-2 w-2 shrink-0 rounded-full ${isUnread ? motion.unread : ''}`}
                     style={
                       isUnread
                         ? { background: 'var(--text-primary)' }

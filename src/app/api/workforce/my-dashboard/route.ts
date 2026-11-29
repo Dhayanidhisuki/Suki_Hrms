@@ -76,7 +76,7 @@ export async function GET(request: NextRequest) {
       reportingManager: {
         select: { firstName: true, middleName: true, lastName: true, employeeCode: true, oldEmployeeCode: true },
       },
-      personalDetails: { select: { personalEmail: true } },
+      personalDetails: { select: { personalEmail: true, dateOfBirth: true } },
       contactDetails: { select: { presentMobile: true, permanentMobile: true } },
       jobInfos: {
         where: { effectiveTo: null },
@@ -286,6 +286,13 @@ export async function GET(request: NextRequest) {
     const lateShown = await loadLateAfterGrace(scope.companyId, [...monthDays.map(own), ...(today ? [own(today)] : [])]);
 
     return NextResponse.json({
+      // Read-only flag for the assistant's birthday greeting — the date itself is not sent.
+      birthdayToday: (() => {
+        const dob = employee.personalDetails?.dateOfBirth;
+        if (!dob) return false;
+        const ist = new Date(Date.now() + 5.5 * 3_600_000);
+        return dob.getUTCMonth() === ist.getUTCMonth() && dob.getUTCDate() === ist.getUTCDate();
+      })(),
       profile: {
         employeeCode: empId(employee),
         oldEmployeeCode: employee.oldEmployeeCode,

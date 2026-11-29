@@ -54,6 +54,8 @@ const REACTIONS: Reaction[] = [
   { seg: SPIN_SEG, spin: 'roll', emojis: ['🌀', '💫', '✨', '😄'] },
   { seg: SPIN_SEG, spin: 'roll-back', emojis: ['🔄', '⭐', '🎡', '😎'] },
 ];
+/** Emojis are off: the product is used in business settings. The motions still play. */
+const SHOW_EMOJIS = false;
 const HOVER: Reaction = { seg: JUMP, emojis: ['👋', '😄', '💬', '✨'] };
 /**
  * Where each of the four emojis starts, relative to the launcher box. They
@@ -189,7 +191,7 @@ export default function AssistantRobot({ className, excited, reading = false, bu
       {/* 530 / 400 of the button's height: the extra third is headroom for the jump. */}
       <div ref={box} className="assistant-launcher__ball pointer-events-none absolute bottom-0 left-0 w-full" style={{ height: '132.5%' }} />
       {reading && <PlutoBook busy={busy} />}
-      {!reading && emojis?.map((e, i) => (
+      {SHOW_EMOJIS && !reading && emojis?.map((e, i) => (
         <span key={`${e}${i}`} className="assistant-emo" style={{ ...SPOTS[i], animationDelay: `${i * 0.45}s` }}>
           {e}
         </span>

@@ -15,7 +15,7 @@ import OtConversionPanel from '@/components/ess/OtConversionPanel';
 import CompOffDaysPanel from '@/components/ess/CompOffDaysPanel';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
-import { DataTable, KPICard, KPIGrid, PageBreadcrumb, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
+import { DataTable, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
 
 interface CompOffRow {
   id: number;
@@ -117,14 +117,16 @@ function EssCompOffInner() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <PageBreadcrumb items={[{ label: 'Dashboard', href: '/ess/dashboard' }, { label: 'Comp-Off' }]} />
-        <h1 className="mt-1 text-2xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>Comp-Off</h1>
-        <p className="mt-0.5 text-sm" style={{ color: 'var(--text-muted)' }}>
-          To take a comp-off day, apply through <strong>Leave</strong> and pick <strong>Compensatory Off</strong> as the leave type,
-          once it&apos;s been credited to your balance. This page shows your balance and comp-off history only.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Self Service"
+        title="Comp-Off"
+        description={
+          <>
+            To take a comp-off day, apply through <strong>Leave</strong> and pick <strong>Compensatory Off</strong> as the leave type,
+            once it&apos;s been credited to your balance. This page shows your balance and comp-off history only.
+          </>
+        }
+      />
 
       {!loading && balance && balance.earned > 0 && (
         <KPIGrid columns={3}>

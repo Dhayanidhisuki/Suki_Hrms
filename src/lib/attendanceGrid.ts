@@ -25,6 +25,7 @@ export interface CodeStyle {
 /** One colour per code, shared by both files so a code reads the same everywhere. */
 export const CODE_STYLE: Record<string, CodeStyle> = {
   P: { label: 'Present', fill: '#EAF3DE', color: '#27500A' },
+  WFH: { label: 'Work from home', fill: '#EDE9FE', color: '#4C1D95' },
   EO: { label: 'Early out', fill: '#FAEEDA', color: '#633806' },
   HD: { label: 'Half day', fill: '#FAEEDA', color: '#633806' },
   '½': { label: 'Half day', fill: '#FAEEDA', color: '#633806' },

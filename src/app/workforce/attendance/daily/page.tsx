@@ -16,6 +16,7 @@ import { computeAttendanceMetrics, deriveAttendanceStatus } from '@/lib/attendan
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId } from '@/lib/employeeId';
+import { ON_DUTY_COLOR, WFH_COLOR } from '@/lib/attendanceTypeColors';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import DateInput from '@/components/ui/DateInput';
 import { POSE_LABEL } from '@/lib/faceScoring';
@@ -85,6 +86,8 @@ interface AttendanceRow {
   permissionExcusedMinutes?: number;
   permissionOverrideMinutes?: number | null;
   metricsManual?: boolean;
+  /** An approved Work From Home request covers this day (the row itself stays Present). */
+  wfh?: boolean;
   /** Days left per leave type; null without leave types or the leave permission. */
   leaveBalance?: { total: number; text: string } | null;
   remarks: string | null;
@@ -1137,7 +1140,14 @@ export default function DailyAttendancePage() {
       label: 'Status',
       render: (r) => (
         <span className="inline-flex max-w-[190px] flex-col items-start gap-0.5">
-          <StatusBadge tone={attendanceStatusTone(r.status)} dot>{STATUS_LABELS[r.status] ?? r.status}</StatusBadge>
+          {/* An approved WFH day is stored as Present (payroll reads it so); show it as WFH. */}
+          {r.wfh && r.status === 'Present' ? (
+            <StatusBadge color={WFH_COLOR} dot title="Approved Work From Home — counted as Present">Work from home</StatusBadge>
+          ) : r.status === 'OnDuty' ? (
+            <StatusBadge color={ON_DUTY_COLOR} dot title="Approved On-Duty — counted as Present">{STATUS_LABELS.OnDuty}</StatusBadge>
+          ) : (
+            <StatusBadge tone={attendanceStatusTone(r.status)} dot>{STATUS_LABELS[r.status] ?? r.status}</StatusBadge>
+          )}
           {r.remarks && (
             <span className="max-w-full truncate text-xs" style={{ color: 'var(--text-muted)' }} title={r.remarks}>
               {r.remarks}

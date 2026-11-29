@@ -27,6 +27,8 @@ interface OnDutyRow {
   fromDate: string;
   toDate: string;
   location: string;
+  /** Masters > Sites entry; null = Others (any location on the OD days). */
+  site?: { id: number; code: string; name: string } | null;
   purpose: string;
   customerProject: string | null;
   remarks: string | null;
@@ -38,6 +40,16 @@ const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection R
 // Department / Designation / Employee Type come from the employee directory;
 // Month comes from the request itself.
 const onDutyOrg = (dir: EmployeeDirectory, r: OnDutyRow) => dir.byCode.get(r.employee.employeeCode);
+
+/** A picked site shows its name; "Others" shows the typed place plus what approving it allows. */
+const locationCell = (r: OnDutyRow) =>
+  r.site ? (
+    r.site.name
+  ) : (
+    <span>
+      {r.location} <span style={{ color: 'var(--text-muted)' }}>(any location)</span>
+    </span>
+  );
 const ONDUTY_FILTERS: FilterDef<OnDutyRow>[] = [
   { key: 'month', label: 'Months', get: (r) => monthKey(r.fromDate), format: formatMonthKey, sort: 'desc' },
 ];
@@ -106,7 +118,7 @@ function OnDutyQueueSection({ title, scope, description, highlightKey }: { title
     { key: 'employee', label: 'Employee', render: (r) => `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
-    { key: 'location', label: 'Location' },
+    { key: 'location', label: 'Location', render: (r) => locationCell(r) },
     { key: 'purpose', label: 'Purpose' },
     { key: 'customerProject', label: 'Customer/Project', render: (r) => r.customerProject ?? '—' },
   ];
@@ -210,7 +222,7 @@ function OnDutyHistorySection({ highlightKey }: { highlightKey?: number }) {
     { key: 'employee', label: 'Employee', render: (r) => `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
-    { key: 'location', label: 'Location', render: (r) => r.location },
+    { key: 'location', label: 'Location', render: (r) => locationCell(r) },
     {
       key: 'status',
       label: 'Status',

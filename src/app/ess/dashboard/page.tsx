@@ -1,9 +1,11 @@
 'use client';
 
 import { cycleDates, salaryCycle, type CycleRule } from '@/lib/salaryCycle';
-import { useState, useEffect, useMemo } from 'react';
+import { Suspense, useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ReportBarChart, ReportMultiLineChart } from '@/components/ui/ReportCharts';
+import { ReportBarChart } from '@/components/ui/ReportCharts';
+import { FlagBars } from './FlagBars';
 import { Button, KPICard, OverlayModal, PageHeader, PreviewButton, SearchableSelect, SectionCard, StatusBadge, Tabs, useToast } from '@/components/ui';
 import { MyTeamTodayPanel } from '@/components/ess/MyTeamTodayPanel';
 import Icon from '@/components/layout/NavIcons';
@@ -13,6 +15,7 @@ import { Pin, Megaphone } from 'lucide-react';
 import { AnnouncementBadge, CategoryIcon } from '@/components/ess/AnnouncementBadge';
 import { CelebrationsCard } from '@/components/ess/CelebrationsCard';
 import { empId } from '@/lib/employeeId';
+import { MyAttendancePanel } from '@/components/ess/attendance/MyAttendancePanel';
 
 // ── Types matching /api/workforce/my-dashboard ────────────────────────────────
 
@@ -243,7 +246,7 @@ const DONUT_COLORS = ['#4f7df3', '#f5a623', '#22b573', '#a855f7', '#ef5a3c'];
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-export default function EssDashboardPage() {
+function DashboardOverview() {
   const toast = useToast();
   const now = new Date();
   const [year, setYear] = useState(now.getUTCFullYear());
@@ -518,18 +521,6 @@ export default function EssDashboardPage() {
     <div className="space-y-5">
       {/* AnnouncementPopup lives in AppShell now — it pops on every
           authenticated page, not just this dashboard. */}
-      {/* Tabs + greeting header */}
-      <div className="flex gap-6 border-b" style={{ borderColor: 'var(--border-main)' }}>
-        <span
-          className="border-b-2 pb-2 text-sm font-semibold"
-          style={{ borderColor: 'var(--primary)', color: 'var(--primary)' }}
-        >
-          ESS Dashboard
-        </span>
-        <Link href="/ess/attendance" className="pb-2 text-sm font-medium hover:opacity-80" style={muted}>
-          Attendance Dashboard
-        </Link>
-      </div>
 
       <PageHeader
         eyebrow="Self Service"
@@ -631,19 +622,12 @@ export default function EssDashboardPage() {
             </>
           }
         >
-          <div className="mt-2 transition-opacity" style={{ height: 240, opacity: refreshing || loading ? 0.45 : 1 }}>
-            {/* Days counted per attendance flag, one line per flag. The
+          <div className="mt-2 transition-opacity" style={{ minHeight: 240, opacity: refreshing || loading ? 0.45 : 1 }}>
+            {/* Days counted per attendance flag, one stacked bar per period. The
                 per-day hours bar chart moved below — it answers a different
                 question (how long did I work) than this one (how did my days
                 break down). */}
-            <ReportMultiLineChart
-              columns={flagSeries.columns}
-              series={flagSeries.series}
-              valueFormatter={(v) => `${v} day${v === 1 ? '' : 's'}`}
-              filled={isManager}
-              onPointClick={setSelectedPeriod}
-              legendToggle
-            />
+            <FlagBars columns={flagSeries.columns} series={flagSeries.series} onSelect={setSelectedPeriod} />
           </div>
         </SectionCard>
       </div>
@@ -801,7 +785,7 @@ export default function EssDashboardPage() {
               </Link>
             ) : (
               <Link
-                href="/ess/attendance"
+                href="/ess/dashboard?tab=attendance"
                 className="mt-5 w-full rounded-xl py-2.5 text-center text-sm font-semibold text-white"
                 style={{ background: 'var(--color-info)' }}
               >
@@ -1168,7 +1152,7 @@ export default function EssDashboardPage() {
         <SectionCard title="Quick Access">
           <div className="grid grid-cols-3 gap-2.5">
             {[
-              { label: 'Attendance', href: '/ess/attendance' },
+              { label: 'Attendance', href: '/ess/dashboard?tab=attendance' },
               { label: 'Leave', href: '/ess/leave' },
               { label: 'Payslip', href: '/ess/payslip' },
               { label: 'Profile', href: '/ess/profile' },
@@ -1235,5 +1219,61 @@ export default function EssDashboardPage() {
 
       <CelebrationsCard />
     </div>
+  );
+}
+
+// ── Tabs: Overview | My Attendance ──────────────────────────────────────────
+
+const DASH_TABS = [
+  { key: 'overview', label: 'Overview', href: '/ess/dashboard' },
+  { key: 'attendance', label: 'My Attendance', href: '/ess/dashboard?tab=attendance' },
+] as const;
+
+function EssDashboardTabs() {
+  const requested = useSearchParams().get('tab');
+  // Admin > Roles can hide Attendance for a role — then the tab goes too.
+  const [attendanceHidden, setAttendanceHidden] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    fetchCurrentUser().then((me) => {
+      if (!cancelled) setAttendanceHidden((me?.essServicesHidden ?? []).includes('/ess/attendance'));
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  const tabs = DASH_TABS.filter((t) => t.key !== 'attendance' || !attendanceHidden);
+  const active = tabs.some((t) => t.key === requested) ? requested : 'overview';
+
+  return (
+    <div className="space-y-5">
+      <div role="tablist" aria-label="Dashboard sections" className="flex gap-6 border-b" style={{ borderColor: 'var(--border-main)' }}>
+        {tabs.map((t) => {
+          const on = t.key === active;
+          return (
+            <Link
+              key={t.key}
+              href={t.href}
+              role="tab"
+              aria-selected={on}
+              scroll={false}
+              className={`-mb-px border-b-2 pb-2 text-sm transition-colors ${on ? 'font-semibold' : 'font-medium hover:opacity-80'}`}
+              style={on ? { borderColor: 'var(--primary)', color: 'var(--primary)' } : { borderColor: 'transparent', color: 'var(--text-muted)' }}
+            >
+              {t.label}
+            </Link>
+          );
+        })}
+      </div>
+      {active === 'attendance' ? <MyAttendancePanel /> : <DashboardOverview />}
+    </div>
+  );
+}
+
+export default function EssDashboardPage() {
+  // useSearchParams needs a Suspense boundary for static prerendering.
+  return (
+    <Suspense fallback={null}>
+      <EssDashboardTabs />
+    </Suspense>
   );
 }

@@ -258,7 +258,7 @@ function EncashModal({
       <form onSubmit={handleSubmit} className="space-y-4 pb-2">
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-            Leave Type <span className="text-red-500">*</span>
+            Leave Type <span style={{ color: 'var(--color-danger)' }}>*</span>
           </label>
           <SearchableSelect
             value={form.leaveMasterId}
@@ -273,7 +273,7 @@ function EncashModal({
 
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-            Days to Encash <span className="text-red-500">*</span>
+            Days to Encash <span style={{ color: 'var(--color-danger)' }}>*</span>
           </label>
           <input
             type="number"

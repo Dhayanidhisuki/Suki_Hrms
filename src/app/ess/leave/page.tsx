@@ -21,7 +21,7 @@ import {
   GaugeCard,
   GAUGE_TONES,
   OverlayModal,
-  PageBreadcrumb,
+  PageHeader,
   PreviewButton,
   SectionCard,
   StatusBadge,
@@ -482,10 +482,11 @@ function EssLeavePageInner() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <PageBreadcrumb items={[{ label: 'Dashboard', href: '/ess/dashboard' }, { label: 'My Requests' }]} />
-        <h1 className="mt-1 text-2xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>My Requests</h1>
-      </div>
+      <PageHeader
+        eyebrow="Self Service"
+        title="Leave"
+        description="Apply for leave, check your balances, and track your requests."
+      />
 
       {gaugeCards.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">{gaugeCards}</div>

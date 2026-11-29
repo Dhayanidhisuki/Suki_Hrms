@@ -26,7 +26,12 @@ interface OnDutyRow {
   durationType: string | null;
   latitude: number | null;
   longitude: number | null;
+  /** Masters > Sites entry; null = Others (any location on the OD days). */
+  site?: { id: number; code: string; name: string } | null;
 }
+
+/** Site picker value for "not in the list" — no site, any location on the OD days. */
+const OTHERS = 'others';
 
 const DURATION_LABEL: Record<string, string> = {
   full_day: 'Full Day',
@@ -81,7 +86,16 @@ export function OnDutyPanel() {
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [formDurationType, setFormDurationType] = useState('full_day');
+  // Masters > Sites for the Site picker; "Others" = any location on those dates.
+  const [sites, setSites] = useState<{ id: number; code: string; name: string; city: string | null }[]>([]);
   const toast = useToast();
+
+  useEffect(() => {
+    fetch('/api/ess/site-visits/sites')
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((j: { data?: { id: number; code: string; name: string; city: string | null }[] }) => setSites(j.data ?? []))
+      .catch(() => setSites([]));
+  }, []);
   const tabs = useStatusTabs(records, getOnDutyStatus, { statuses: ONDUTY_STATUSES, labels: STATUS_LABEL });
   const f = useTableFilters(tabs.filtered, ONDUTY_FILTER_DEFS);
 
@@ -120,13 +134,34 @@ export function OnDutyPanel() {
         { value: '4_hours', label: '4 Hours' },
       ],
     },
-    { name: 'location', label: 'Location', type: 'text', required: true },
+    {
+      name: 'siteId',
+      label: 'Site',
+      type: 'select',
+      required: true,
+      options: [
+        ...sites.map((s) => ({ value: String(s.id), label: s.city ? `${s.name} — ${s.city}` : s.name })),
+        { value: OTHERS, label: 'Others (any location)' },
+      ],
+      helpText: 'On the approved days you can check in at this site as well as your usual location. Pick Others if the place is not in the list — you can then check in from anywhere on those days.',
+    },
+    {
+      name: 'location',
+      label: 'Location',
+      type: 'text',
+      required: true,
+      placeholder: 'Where you will be working',
+      showIf: (v) => v.siteId === OTHERS,
+    },
     { name: 'purpose', label: 'Purpose', type: 'textarea', required: true },
     { name: 'customerProject', label: 'Customer / Project', type: 'text' },
     { name: 'remarks', label: 'Remarks', type: 'textarea' },
   ];
 
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
+    const others = values.siteId === OTHERS;
+    const site = others ? null : sites.find((s) => String(s.id) === String(values.siteId));
+    if (!others && !site) throw new Error('Pick a site, or Others.');
     const location = await captureLocation();
     const res = await fetch('/api/workforce/on-duty', {
       method: 'POST',
@@ -135,7 +170,9 @@ export function OnDutyPanel() {
         fromDate: values.fromDate,
         toDate: values.toDate,
         durationType: values.durationType || 'full_day',
-        location: values.location,
+        siteId: site ? site.id : null,
+        // A picked site is the location; Others keeps what the employee typed.
+        location: site ? site.name : values.location,
         purpose: values.purpose,
         customerProject: values.customerProject || null,
         remarks: values.remarks || null,
@@ -159,7 +196,11 @@ export function OnDutyPanel() {
     { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     { key: 'durationType', label: 'Duration', render: (r) => DURATION_LABEL[r.durationType ?? 'full_day'] ?? 'Full Day' },
-    { key: 'location', label: 'Location' },
+    {
+      key: 'location',
+      label: 'Location',
+      render: (r) => (r.site ? r.site.name : <span>{r.location} <span style={{ color: 'var(--text-muted)' }}>(any location)</span></span>),
+    },
     { key: 'purpose', label: 'Purpose' },
     { key: 'customerProject', label: 'Customer/Project', render: (r) => r.customerProject ?? '—' },
     {

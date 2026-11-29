@@ -19,6 +19,7 @@ import { dailyAttendanceSchema } from '@/lib/validations/workforce';
 import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime, earlyInCreditMinutes } from '@/lib/attendanceCalc';
 import { loadLateAfterGrace } from '@/lib/lateGrace';
 import { getApprovedPermissionMinutes, excusedMinutesFor, permissionWindowsFor } from '@/lib/permissionExcuse';
+import { getApprovedWfhDays, isWfhDay } from '@/lib/wfhDays';
 import { buildWeeklyOffResolver, buildHolidayLookup } from '@/lib/weeklyOff';
 import { istWallClock, utcMidnight } from '@/lib/attendancePunch';
 import { sourceResolver, sourceTags } from '@/lib/attendanceSourceGroups';
@@ -174,11 +175,18 @@ export async function GET(request: NextRequest) {
 
   // Load OT plan + LOM config so the API can return computed LOM (after shift
   // grace) and OT payable (after threshold) for each row — matching payroll.
-  const [otPlan, lomConfig, permissionExcused] = await Promise.all([
+  const [otPlan, lomConfig, permissionExcused, wfhDays] = await Promise.all([
     prisma.oTPlan.findFirst({ where: { isActive: true, deletedAt: null } }),
     prisma.lomConfig.findUnique({ where: { companyId: scope.companyId } }),
     // Approved permission on this date excuses that much late/early time.
     getApprovedPermissionMinutes(
+      employees.map((e) => e.id),
+      date,
+      new Date(date.getTime() + 24 * 60 * 60 * 1000)
+    ),
+    // Read-only: which of these employees have an approved WFH request for
+    // this date, so the row can show WFH (it stays Present for payroll).
+    getApprovedWfhDays(
       employees.map((e) => e.id),
       date,
       new Date(date.getTime() + 24 * 60 * 60 * 1000)
@@ -239,6 +247,7 @@ export async function GET(request: NextRequest) {
     const lateAfterGraceMinutes = lateShown({ employeeId: r.employeeId, date: r.date, shiftMasterId: r.shiftMaster?.id ?? r.shiftMasterId, lateMinutes: r.lateMinutes });
     return {
       ...rest, lomMinutes, earlyInCreditMinutes: earlyInCredit, lateAfterGraceMinutes, otPayableMinutes: otEligible ? otPayableMinutes : 0, otEligible, permissionExcusedMinutes,
+      wfh: isWfhDay(wfhDays, r.employeeId, r.date),
       inPhotoCheck: pc?.inPhotoCheck ?? null, inPhotoScore: pc?.inPhotoScore ?? null,
       outPhotoCheck: pc?.outPhotoCheck ?? null, outPhotoScore: pc?.outPhotoScore ?? null,
       leaveBalance: leaveBalances.get(r.employeeId) ?? null,

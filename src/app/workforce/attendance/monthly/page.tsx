@@ -16,6 +16,7 @@ import { ConfirmDialog, DateInput, FormModal, PersonPhoto, KPICard, OverlayModal
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { dayCode, type DayCode, type InMark, type OutMark } from '@/lib/attendanceDayMarks';
+import { ON_DUTY_COLOR, WFH_COLOR } from '@/lib/attendanceTypeColors';
 import { saveBlob } from '@/lib/downloadUrl';
 import { cycleDates, cycleLabel, salaryCycle, type CycleRule } from '@/lib/salaryCycle';
 import { attendanceGridFileName, attendanceGridXlsxBlob, type AttendanceGridSheet } from '@/lib/attendanceGrid';
@@ -53,6 +54,8 @@ interface DayRecord {
   inMark?: InMark;
   outMark?: OutMark;
   shiftMasterId?: number | null;
+  /** An approved Work From Home request covers this day (the row itself stays Present). */
+  wfh?: boolean;
 }
 
 /** What Freeze will do (its preview): past days with no record become LOP. */
@@ -128,19 +131,27 @@ const PERIOD_LABEL: Record<PeriodStatus, string> = {
  * Cell look per day code (attendanceDayMarks.ts). Days that cost salary —
  * absent, LOP, missing punch — carry a solid base line so they stand out.
  */
-const CELL: Record<Exclude<DayCode, ''>, { label: string; color: string; solid?: boolean }> = {
+/**
+ * The shared day codes plus WFH, which this grid shows on its own: an approved
+ * Work From Home day is stored as Present (P) and flagged `wfh` by the
+ * monthly API. It is a paid day, counted as present.
+ */
+type GridCode = DayCode | 'WFH';
+
+const CELL: Record<Exclude<GridCode, ''>, { label: string; color: string; solid?: boolean }> = {
   P: { label: 'Present', color: 'var(--color-success)' },
+  WFH: { label: 'Work from home', color: WFH_COLOR },
   A: { label: 'Absent', color: 'var(--color-danger)', solid: true },
   LOP: { label: 'Loss of pay', color: '#db2777', solid: true },
   MP: { label: 'Missing punch', color: '#ea580c', solid: true },
   HD: { label: 'Half day', color: '#d97706' },
   L: { label: 'Paid leave', color: '#8b5cf6' },
-  OD: { label: 'On duty', color: '#0d9488' },
+  OD: { label: 'On duty', color: ON_DUTY_COLOR },
   WO: { label: 'Week off', color: 'var(--text-muted)' },
   H: { label: 'Holiday', color: 'var(--color-info)' },
 };
 
-const LEGEND: Exclude<DayCode, ''>[] = ['P', 'A', 'LOP', 'MP', 'HD', 'L', 'OD', 'WO', 'H'];
+const LEGEND: Exclude<GridCode, ''>[] = ['P', 'WFH', 'A', 'LOP', 'MP', 'HD', 'L', 'OD', 'WO', 'H'];
 
 /** Corner flags on a Present day: top left is about coming in, bottom right about going out. */
 const FLAG = {
@@ -430,7 +441,7 @@ export default function MonthlyAttendancePage() {
       const iso = isoAt(d);
       const dayStart = `${iso}T00:00:00.000Z`;
       const today = isCurrentMonth && d === todayPos;
-      const code = dayCode(rec, {
+      const base = dayCode(rec, {
         holiday: holidays.has(iso),
         // This employee's own weekly off (department setting); none when nothing is set.
         weeklyOff: !!emp.weeklyOffDates?.includes(iso),
@@ -439,8 +450,10 @@ export default function MonthlyAttendancePage() {
         // Same comparison as finalise: the day against the stored join / exit date.
         employed: (!emp.joinDate || dayStart >= emp.joinDate) && (!emp.exitDate || dayStart <= emp.exitDate),
       });
-      const inFlag: InMark = code === 'P' ? rec?.inMark ?? null : null;
-      const outFlag: OutMark | 'ot' = (code === 'P' ? rec?.outMark : null) ?? (rec && otMinutes(rec) > 0 ? 'ot' : null);
+      const inFlag: InMark = base === 'P' ? rec?.inMark ?? null : null;
+      const outFlag: OutMark | 'ot' = (base === 'P' ? rec?.outMark : null) ?? (rec && otMinutes(rec) > 0 ? 'ot' : null);
+      // A Present day covered by approved WFH shows as WFH.
+      const code: GridCode = base === 'P' && rec?.wfh ? 'WFH' : base;
       return { code, inFlag, outFlag };
     },
     [isoAt, holidays, elapsedDays, isCurrentMonth, todayPos],
@@ -460,7 +473,7 @@ export default function MonthlyAttendancePage() {
         const working = d <= elapsedDays && !wo && !holidays.has(isoAt(d));
         if (working) t.workingDays++;
         const { code } = cellOf(emp, rec, d);
-        if (code === 'P' || code === 'OD') t.present += 1;
+        if (code === 'P' || code === 'OD' || code === 'WFH') t.present += 1;
         else if (code === 'HD') t.present += 0.5;
         else if (code === 'A') {
           t.absent++;
@@ -915,7 +928,7 @@ export default function MonthlyAttendancePage() {
 
   const optionList = (opts: MasterOption[]) => opts.map((o) => ({ label: o.name, value: o.name }));
 
-  const cellVisual = (code: DayCode): { bg: string; fg: string; solid: boolean } => {
+  const cellVisual = (code: GridCode): { bg: string; fg: string; solid: boolean } => {
     if (!code) return { bg: 'transparent', fg: 'var(--text-muted)', solid: false };
     const c = CELL[code];
     return { bg: code === 'WO' ? 'var(--bg-subtle)' : `color-mix(in srgb, ${c.color} ${c.solid ? 17 : 10}%, transparent)`, fg: c.color, solid: !!c.solid };
@@ -1743,7 +1756,7 @@ function CornerFlag({ corner, color }: { corner: 'tl' | 'br'; color: string }) {
   );
 }
 
-function PopBody({ rec, cell, live }: { rec: DayRecord | undefined; cell: { code: DayCode; inFlag: InMark; outFlag: OutMark | 'ot' }; live: boolean }) {
+function PopBody({ rec, cell, live }: { rec: DayRecord | undefined; cell: { code: GridCode; inFlag: InMark; outFlag: OutMark | 'ot' }; live: boolean }) {
   if (!rec) {
     const msg =
       cell.code === 'WO'

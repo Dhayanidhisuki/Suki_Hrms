@@ -12,6 +12,7 @@ import VoiceSearchButton from './VoiceSearchButton';
 import AssistantRobot from './AssistantRobot';
 import ReadingText from './ReadingText';
 import './pluto.css';
+import { usePlutoStatus } from './usePlutoStatus';
 
 interface ChatMessage {
   id: number;
@@ -127,19 +128,31 @@ export default function AssistantWidget() {
 
   useEffect(() => () => clearTimeout(pending.current?.timer), []);
 
-  // "Pluto is here!!!" bubble: pops up every 10 seconds, stays ~4s, fades out.
-  // (Hidden while the chat is open — see the render below.)
+  // What Pluto knows about the signed-in employee right now (pending
+  // requests, a fresh decision, clock-in/out, the next holiday).
+  const pluto = usePlutoStatus(me);
+  const [tipIndex, setTipIndex] = useState(0);
+  const tip = pluto.tips[tipIndex % pluto.tips.length];
+  // Hover label: explains what Pluto is pointing at, else just its name.
+  const waiting = pluto.pending;
+  const hoverLabel = waiting > 0 ? `Pluto · ${waiting} request${waiting === 1 ? '' : 's'} waiting for approval` : 'Pluto';
+
+  // Tip bubble: pops up every 25 seconds with the next tip, stays ~7s, fades
+  // out. (Hidden while the chat is open — see the render below.)
   useEffect(() => {
     let fade: ReturnType<typeof setTimeout>;
     let gone: ReturnType<typeof setTimeout>;
+    let first = true;
     const show = () => {
+      if (!first) setTipIndex((i) => i + 1);
+      first = false;
       setTeaserFading(false);
       setTeaserVisible(true);
-      fade = setTimeout(() => setTeaserFading(true), 4_000);
-      gone = setTimeout(() => setTeaserVisible(false), 4_500);
+      fade = setTimeout(() => setTeaserFading(true), 7_000);
+      gone = setTimeout(() => setTeaserVisible(false), 7_500);
     };
     show();
-    const every = setInterval(show, 10_000);
+    const every = setInterval(show, 25_000);
     return () => {
       clearInterval(every);
       clearTimeout(fade);
@@ -218,20 +231,22 @@ export default function AssistantWidget() {
         onBlur={() => setHovered(false)}
         type="button"
         onClick={() => (open ? close() : setOpen(true))}
-        aria-label={open ? 'Close Pluto' : 'Pluto'}
+        aria-label={open ? 'Close Pluto' : hoverLabel}
+        data-label={hoverLabel}
         className="assistant-launcher assistant-launcher--robot fixed bottom-2 right-0 z-50 flex items-center justify-center transition-transform duration-300 ease-out"
       >
         <AssistantRobot className="assistant-launcher__robot" excited={hovered} reading={open} busy={open && busy} />
       </button>
 
-      {!open && teaserVisible && (
+      {!open && teaserVisible && tip && (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => (tip.href ? router.push(tip.href) : setOpen(true))}
+          title={tip.href ? 'Open' : 'Ask Pluto'}
           className={`assistant-teaser fixed bottom-[6.25rem] right-4 z-50${teaserFading ? ' assistant-teaser--hide' : ''}`}
         >
           <span className="assistant-teaser__dot" aria-hidden="true" />
-          Pluto is here!!!
+          {tip.text}
         </button>
       )}
 

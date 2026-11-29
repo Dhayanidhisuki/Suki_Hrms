@@ -89,32 +89,68 @@ export async function loadEffectiveIn(employeeId: number, date: Date): Promise<{
 
 const DEFAULT_SITE_RADIUS_M = 200;
 
+type SiteGeo = { name: string; latitude: unknown; longitude: unknown; radiusMeters: number | null };
+const SITE_GEO = { name: true, latitude: true, longitude: true, radiusMeters: true } as const;
+
 /**
  * Web punch geofence. An employee with no attendance sites (Employees > Job Profile),
- * or with "punch from anywhere" ticked, may punch from anywhere; with one or more, the punch must be within a site's
- * radiusMeters (default 200 m). Sites without coordinates are skipped. Returns the
- * reason when the punch is outside every site, otherwise null.
+ * or with "punch from anywhere" ticked, may punch from anywhere; with one or more,
+ * the punch must be within a site's radiusMeters (default 200 m). Sites without
+ * coordinates are skipped.
+ *
+ * Approved requests covering `day` (the IST punch date) relax that, for
+ * geofenced employees only:
+ *   - Work From Home: any location.
+ *   - On-Duty with no site ("Others"): any location.
+ *   - On-Duty with a site: that site is accepted as well as the assigned ones.
+ * Pending or rejected requests change nothing, and once the dates pass the
+ * normal geofence applies again. Returns the reason when the punch is outside
+ * every allowed place, otherwise null.
  */
-export async function checkPunchGeofence(employeeId: number, latitude: number, longitude: number): Promise<string | null> {
+export async function checkPunchGeofence(
+  employeeId: number,
+  latitude: number,
+  longitude: number,
+  day: Date = utcMidnight(istWallClock()),
+): Promise<string | null> {
   // "Punch from anywhere" (Job Profile > Web Attendance Location): no location check.
   const employee = await prisma.employee.findUnique({ where: { id: employeeId }, select: { webPunchAnywhere: true } });
   if (employee?.webPunchAnywhere) return null;
   const links = await prisma.employeeAttendanceSite.findMany({
     where: { employeeId, site: { isActive: true, deletedAt: null } },
-    select: { site: { select: { name: true, latitude: true, longitude: true, radiusMeters: true } } },
+    select: { site: { select: SITE_GEO } },
   });
-  const sites = links
-    .map((l) => l.site)
-    .filter((s) => s.latitude != null && s.longitude != null)
-    .map((s) => {
-      const radius = s.radiusMeters ?? DEFAULT_SITE_RADIUS_M;
-      return { name: s.name, radius, distance: distanceMeters(latitude, longitude, Number(s.latitude), Number(s.longitude)) };
-    });
-  if (sites.length === 0) return null;
+  const withCoords = (s: SiteGeo) => s.latitude != null && s.longitude != null;
+  const assigned = links.map((l) => l.site).filter(withCoords);
+  // No geofence of their own: unchanged, any location (OD days still show as OD).
+  if (assigned.length === 0) return null;
+
+  const covering = { employeeId, status: 'approved', fromDate: { lte: day }, toDate: { gte: day } };
+  const [wfh, onDuty] = await Promise.all([
+    prisma.wfhRequest.findFirst({ where: covering, select: { id: true } }),
+    prisma.onDutyRequest.findMany({
+      where: covering,
+      select: { siteId: true, site: { select: { ...SITE_GEO, isActive: true, deletedAt: true } } },
+    }),
+  ]);
+  if (wfh) return null;
+  if (onDuty.some((o) => o.siteId == null)) return null;
+  const odSites = onDuty
+    .map((o) => o.site)
+    .filter((s): s is NonNullable<typeof s> => !!s && s.isActive && s.deletedAt == null)
+    .filter(withCoords);
+
+  const sites = [...assigned, ...odSites].map((s) => {
+    const radius = s.radiusMeters ?? DEFAULT_SITE_RADIUS_M;
+    return { name: s.name, radius, distance: distanceMeters(latitude, longitude, Number(s.latitude), Number(s.longitude)) };
+  });
   if (sites.some((s) => s.distance <= s.radius)) return null;
   const nearest = sites.reduce((a, b) => (b.distance - b.radius < a.distance - a.radius ? b : a));
   const away = nearest.distance >= 1000 ? `${(nearest.distance / 1000).toFixed(1)} km` : `${Math.round(nearest.distance)} m`;
-  return `You are ${away} from ${nearest.name}. Web punch is allowed only within ${nearest.radius} m of your assigned site${sites.length > 1 ? 's' : ''}.`;
+  const where = odSites.length
+    ? `your assigned site${assigned.length > 1 ? 's' : ''} or today's On-Duty site`
+    : `your assigned site${assigned.length > 1 ? 's' : ''}`;
+  return `You are ${away} from ${nearest.name}. Web punch is allowed only within ${nearest.radius} m of ${where}.`;
 }
 
 /** Whether this company has opted in to the in-app punch feature. */

@@ -13,7 +13,8 @@ import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
-import { Alert, Button, Checkbox, ConfirmDialog, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, leaveStatusTone, useToast, type Column } from '@/components/ui';
+import { Alert, Button, CardSkeleton, Checkbox, ConfirmDialog, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, leaveStatusTone, useToast, type Column } from '@/components/ui';
+import RequestDetailDrawer, { type RequestDetail } from '@/components/ess/RequestDetailDrawer';
 
 interface MispunchRow {
   id: number;
@@ -136,6 +137,8 @@ function MisPunchRequestsPageInner() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalStart, setModalStart] = useState<{ date: string; type: CorrectionType } | null>(null);
   const [withdrawId, setWithdrawId] = useState<number | null>(null);
+  // The request whose details + approval progress panel is open.
+  const [detail, setDetail] = useState<RequestDetail | null>(null);
   const toast = useToast();
   const tabs = useStatusTabs(records, getMispunchStatus, { statuses: MISPUNCH_STATUSES, labels: STATUS_LABEL, tones: MISPUNCH_PILL_TONES });
   const f = useTableFilters(tabs.filtered, MISPUNCH_FILTER_DEFS);
@@ -246,9 +249,12 @@ function MisPunchRequestsPageInner() {
       label: '',
       render: (r) =>
         r.status === 'pending_manager' || r.status === 'pending_hr' ? (
-          <Button variant="secondary" size="sm" onClick={() => setWithdrawId(r.id)}>
-            Withdraw
-          </Button>
+          // Stop the click here so Withdraw does not also open the row's detail panel.
+          <span onClick={(e) => e.stopPropagation()}>
+            <Button variant="secondary" size="sm" onClick={() => setWithdrawId(r.id)}>
+              Withdraw
+            </Button>
+          </span>
         ) : null,
     },
   ];
@@ -318,6 +324,13 @@ function MisPunchRequestsPageInner() {
         </div>
       )}
 
+      {/* Hold the cards' space while loading so the table does not jump down. */}
+      {loading && !usage && (
+        <KPIGrid columns={4}>
+          {[0, 1, 2, 3].map((i) => <CardSkeleton key={i} />)}
+        </KPIGrid>
+      )}
+
       {usage && (
         <KPIGrid columns={4}>
           <KPICard
@@ -371,8 +384,29 @@ function MisPunchRequestsPageInner() {
           loading={loading}
           emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} mis-punch requests.` : 'No mis-punch requests yet.'}
           highlightKey={openId}
+          onRowClick={(r) =>
+            setDetail({
+              module: 'mispunch',
+              id: r.id,
+              title: new Date(r.date).toLocaleDateString(),
+              status: r.status,
+              statusLabel: STATUS_LABEL[r.status],
+              fields: [
+                { label: 'Date', value: new Date(r.date).toLocaleDateString() },
+                { label: 'Type', value: TYPE_LABEL[r.correctionType ?? ''] ?? '—' },
+                { label: 'Requested in', value: formatWallClockTime(r.requestedInTime) },
+                { label: 'Requested out', value: formatWallClockTime(r.requestedOutTime) },
+                { label: 'Applied on', value: new Date(r.appliedAt).toLocaleDateString() },
+              ],
+              reason: r.reason,
+              rejectionReason: r.managerRejectionReason ?? r.hrRejectionReason,
+              appliedAt: r.appliedAt,
+            })
+          }
         />
       </div>
+
+      <RequestDetailDrawer detail={detail} eyebrow="Mis-punch request" onClose={() => setDetail(null)} />
 
       <MisPunchModal
         isOpen={modalOpen}

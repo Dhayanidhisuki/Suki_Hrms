@@ -32,7 +32,10 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   const scopeParam = request.nextUrl.searchParams.get('scope') ?? 'mine';
-  const include = { employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } } };
+  const include = {
+    employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
+    site: { select: { id: true, code: true, name: true } },
+  };
 
   if (scopeParam === 'mine') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
@@ -117,8 +120,21 @@ export async function POST(request: NextRequest) {
   const freezeErr = await checkRangeNotFrozen(ownEmployeeId, parsed.data.fromDate, parsed.data.toDate);
   if (freezeErr) return freezeErr;
 
+  const companyId = (await prisma.employee.findUnique({ where: { id: ownEmployeeId }, select: { companyId: true } }))?.companyId ?? 0;
+
+  // A picked site must be an active site of the employee's own company.
+  let siteId: number | null = null;
+  if (parsed.data.siteId != null) {
+    const site = await prisma.site.findFirst({
+      where: { id: parsed.data.siteId, companyId, isActive: true, deletedAt: null },
+      select: { id: true },
+    });
+    if (!site) return NextResponse.json({ error: 'Site not found' }, { status: 400 });
+    siteId = site.id;
+  }
+
   // Masters > Approval Chain: with approvers set for this flow, start at Approver 1.
-  const chain = await chainStart((await prisma.employee.findUnique({ where: { id: ownEmployeeId }, select: { companyId: true } }))?.companyId ?? 0, 'ON_DUTY', ownEmployeeId);
+  const chain = await chainStart(companyId, 'ON_DUTY', ownEmployeeId);
   const record = await prisma.onDutyRequest.create({
     data: {
       ...(chain ? { status: chain.status, approvalStage: chain.stage } : {}),
@@ -130,6 +146,7 @@ export async function POST(request: NextRequest) {
       customerProject: parsed.data.customerProject ?? null,
       remarks: parsed.data.remarks ?? null,
       durationType: parsed.data.durationType ?? null,
+      siteId,
       latitude: parsed.data.latitude ?? null,
       longitude: parsed.data.longitude ?? null,
       locationCapturedAt: parsed.data.latitude != null && parsed.data.longitude != null ? new Date() : null,

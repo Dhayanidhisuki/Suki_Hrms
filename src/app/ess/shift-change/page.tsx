@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Button, PageHeader, SectionCard, Spinner, StatusBadge, StatusFilterTabs, statusTone, useToast } from '@/components/ui';
+import { Button, EmptyState, PageHeader, SectionCard, Spinner, StatusBadge, StatusFilterTabs, statusTone, useToast } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface ShiftChangeRequest {
@@ -54,7 +54,7 @@ export default function ShiftChangePage() {
     <div className="space-y-6">
       <PageHeader
         eyebrow="Self Service"
-        title="My Shift Change Requests"
+        title="Shift Change Requests"
         description="Requests to change your assigned work shift."
         actions={
           <Button variant={showForm ? 'secondary' : 'primary'} onClick={() => setShowForm(!showForm)}>
@@ -76,15 +76,15 @@ export default function ShiftChangePage() {
           <Spinner />
         </div>
       ) : requests.length === 0 ? (
-        <div className="card p-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-          {showForm ? 'Create your first shift change request' : 'No shift change requests yet. Create one to change your work shift.'}
+        <div className="card">
+          <EmptyState title="No shift change requests yet" description="Requests to change your work shift show here." />
         </div>
       ) : (
         <div className="space-y-4">
           <StatusFilterTabs tabs={tabs} className="mb-0" />
           {tabs.filtered.length === 0 && (
-            <div className="card p-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-              No {tabs.value} shift change requests.
+            <div className="card">
+              <EmptyState compact title={`No ${tabs.value} shift change requests`} />
             </div>
           )}
           {tabs.filtered.map((req) => (

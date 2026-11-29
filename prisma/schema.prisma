@@ -245,6 +245,7 @@ model Site {
   requisitions   ManpowerRequisition[] @relation("RequisitionLocation")
   siteVisitLogs  SiteVisitLog[]
   attendanceEmployees EmployeeAttendanceSite[]
+  onDutyRequests OnDutyRequest[]
 
   @@index([companyId])
   @@index([unitId])
@@ -8585,6 +8586,10 @@ model OnDutyRequest {
   latitude           Float?
   longitude          Float?
   locationCapturedAt DateTime?
+  // Masters > Sites entry the employee picked (migration 20261129120000).
+  // Set: on the approved dates the web punch is also accepted at this site.
+  // Null ("Others"): on the approved dates the web punch is accepted anywhere.
+  siteId Int?
 
   // pending_manager | pending_hr | approved | rejected
   status                 String    @default("pending_manager") @db.NVarChar(20)
@@ -8602,9 +8607,11 @@ model OnDutyRequest {
   updatedAt DateTime @updatedAt
 
   employee Employee @relation(fields: [employeeId], references: [id])
+  site     Site?    @relation(fields: [siteId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([employeeId])
   @@index([status])
+  @@index([siteId])
   @@map("OnDutyRequest")
 }
 
