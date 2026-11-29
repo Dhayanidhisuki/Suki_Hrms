@@ -6,10 +6,10 @@
  * what was needed. Then PermissionRequest.usedHours is set:
  *
  *   - MORNING permission (starts at or before shift start + grace): covers
- *     lateness. Used = the late minutes beyond grace, up to the applied
- *     minutes (the same order LOM uses). 09:30–10:00 on a 09:30 shift (grace
- *     10): in 10:00 → 20 used, 10 back; in 09:28 → 0 used, 30 back; in
- *     10:15 → 30 used (LOM 5).
+ *     lateness. Used = the late minutes, NO grace (rule 2026-11-29), up to
+ *     the applied minutes. 09:30–10:00 on a 09:30 shift (grace 10): in 10:00
+ *     → 30 used, 0 back; in 09:50 → 20 used, 10 back; in 09:28 → 0 used,
+ *     30 back; in 10:15 → 30 used (LOM 15).
  *   - EVENING permission (runs to the shift end or later): covers an early
  *     exit. Used = the early-out minutes, up to the applied minutes; settled
  *     only once the out-punch exists. 17:30–18:30, out 18:00 → 30 used, 30 back.
@@ -59,8 +59,9 @@ export function computePermissionUsage(input: {
   const out = new Map<number, number | null>();
   if (!input.hasIn) return out; // nothing to judge by yet
   const grace = Math.max(0, input.graceMinutes || 0);
-  // Same order as LOM: grace first, then permission minute for minute.
-  let lateLeft = Math.max(0, (input.lateMinutes || 0) - grace);
+  // No grace on a permission day (2026-11-29): a morning permission covers the
+  // lateness from the first minute. Grace only decides what counts as morning.
+  let lateLeft = Math.max(0, input.lateMinutes || 0);
   let earlyLeft = Math.max(0, input.earlyOutMinutes || 0);
 
   // The day's requests share the lateness / early exit in time order.

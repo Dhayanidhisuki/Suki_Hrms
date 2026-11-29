@@ -263,7 +263,8 @@ export async function GET(request: NextRequest) {
       shiftMasterForCalc,
       lomCfg,
       Math.round((perm?.approvedHours ?? 0) * 60),
-      rec?.workingMinutes ?? null
+      rec?.workingMinutes ?? null,
+      approvedWindowsByIso.get(iso) ?? []
     );
     const shiftEndTod = shiftMasterForCalc ? parseShiftTime(shiftMasterForCalc.endTime) : undefined;
     const otPayableMinutes = computeOtPayableMinutes(rec?.otMinutesCalculated ?? 0, otCfg, shiftEndTod);

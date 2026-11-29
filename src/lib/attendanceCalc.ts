@@ -94,10 +94,26 @@ export function permissionOverlapWithLate(
 }
 
 /**
- * Late-in to SHOW: raw late − grace − approved permission inside the late
- * window, never below 0. In 10:00 on a 09:30 shift (grace 10) with 09:30–10:00
- * approved → 30 − 10 − 30 = 0; in 10:15 → 45 − 10 − 30 = 5. Same order as LOM
- * (grace first, then permission). Display only.
+ * True when an approved permission overlaps the late window (shift start →
+ * punch-in). On such a day NO grace applies (rule agreed 2026-11-29): the
+ * permission covers the late minutes, and every late minute it does not
+ * cover counts. An evening permission (early exit) never matches, so a day
+ * with only that keeps its grace for the morning.
+ */
+export function permissionCoversLate(
+  shiftStartMinutes: number | null,
+  lateMinutes: number | null | undefined,
+  permissionWindows: Array<{ from: number; to: number }> | null | undefined,
+): boolean {
+  if (shiftStartMinutes == null || !(lateMinutes && lateMinutes > 0) || !permissionWindows?.length) return false;
+  return permissionOverlapWithLate(shiftStartMinutes, lateMinutes, permissionWindows) > 0;
+}
+
+/**
+ * Late-in to SHOW. Without a permission in the late window: raw late − grace.
+ * With one: raw late − the permission inside the late window, NO grace
+ * (2026-11-29). 09:30 shift, grace 10, 09:30–10:00 approved: in 10:00 → 0;
+ * in 10:05 → 35 − 30 = 5; in 09:50 → 0. Display only.
  */
 export function lateShownMinutes(
   lateMinutes: number | null | undefined,
@@ -105,9 +121,11 @@ export function lateShownMinutes(
   shiftStartMinutes: number | null,
   permissionWindows: Array<{ from: number; to: number }>,
 ): number {
-  const afterGrace = lateAfterGrace(lateMinutes, graceMinutes);
-  if (!afterGrace || shiftStartMinutes == null) return afterGrace;
-  return Math.max(0, afterGrace - permissionOverlapWithLate(shiftStartMinutes, lateMinutes || 0, permissionWindows));
+  if (shiftStartMinutes == null || !permissionCoversLate(shiftStartMinutes, lateMinutes, permissionWindows)) {
+    return lateAfterGrace(lateMinutes, graceMinutes);
+  }
+  const late = Math.max(0, lateMinutes || 0);
+  return Math.max(0, late - permissionOverlapWithLate(shiftStartMinutes, late, permissionWindows));
 }
 
 /**
@@ -314,9 +332,12 @@ export function lomDayParts(
   shift: ShiftMasterLite | null,
   lomConfig: LomConfigLite | null,
   permissionExcusedMinutes = 0,
-  workedMinutes: number | null = null
+  workedMinutes: number | null = null,
+  /** The day's approved permission times (minutes from midnight). One inside the late window switches grace off (2026-11-29). */
+  permissionWindows: Array<{ from: number; to: number }> | null = null
 ): { late: number; early: number } {
-  const shiftGrace = shift?.graceMinutes ?? lomConfig?.graceMinutesExempt ?? 0;
+  const noGrace = !!shift && permissionCoversLate(parseShiftTime(shift.startTime), lateMinutes, permissionWindows);
+  const shiftGrace = noGrace ? 0 : shift?.graceMinutes ?? lomConfig?.graceMinutesExempt ?? 0;
   let late = Math.max(0, (lateMinutes || 0) - shiftGrace);
   // Partial make-up: minutes stayed after the shift end cover the lateness minute for minute.
   if (shift && workedMinutes != null) {
@@ -349,9 +370,13 @@ export function lomDayParts(
  * Permission is granted precisely so the employee can arrive late or leave
  * early without penalty, so those minutes are deducted from the day's LOM —
  * but only as many as were granted, so a short request cannot excuse a long
- * absence. It is deducted after grace rather than before, so grace and
- * permission both count in the employee's favour instead of one swallowing
- * the other. Pending requests excuse nothing; callers pass approved only.
+ * absence. Pending requests excuse nothing; callers pass approved only.
+ *
+ * No grace on a permission day (2026-11-29): when `permissionWindows` holds
+ * an approved permission inside the late window, grace is 0 — the
+ * permission covers the lateness and the rest counts from the first minute.
+ * 09:30 shift, grace 10, 09:30–10:00 approved: in 10:15 → 45 − 30 = 15 LOM
+ * (was 5). Without windows (or with only an evening permission) grace stays.
  */
 export function computeLomMinutes(
   lateMinutes: number,
@@ -360,9 +385,11 @@ export function computeLomMinutes(
   lomConfig: LomConfigLite | null,
   permissionExcusedMinutes = 0,
   /** The day's worked minutes. When given (with a shift), time stayed after the shift end is credited against the late minutes. */
-  workedMinutes: number | null = null
+  workedMinutes: number | null = null,
+  /** The day's approved permission times; one inside the late window means no grace (2026-11-29). */
+  permissionWindows: Array<{ from: number; to: number }> | null = null
 ): number {
-  const { late, early } = lomDayParts(lateMinutes, earlyOutMinutes, shift, lomConfig, permissionExcusedMinutes, workedMinutes);
+  const { late, early } = lomDayParts(lateMinutes, earlyOutMinutes, shift, lomConfig, permissionExcusedMinutes, workedMinutes, permissionWindows);
   const lom = late + early;
   const cap = lomConfig?.dailyLomCap;
   return cap && cap > 0 && lom > cap ? cap : lom;

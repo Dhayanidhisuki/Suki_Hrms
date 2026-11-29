@@ -20,7 +20,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime } from '@/lib/attendanceCalc';
-import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import { getApprovedPermissionMinutes, excusedMinutesFor, permissionWindowsFor } from '@/lib/permissionExcuse';
 import { effectivePermissionHours } from '@/lib/permissionUsage';
 import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
 
@@ -123,7 +123,7 @@ export async function GET(request: NextRequest) {
     const shift = d.shiftMaster
       ? { startTime: d.shiftMaster.startTime, endTime: d.shiftMaster.endTime, graceMinutes: d.shiftMaster.graceMinutes }
       : null;
-    const lom = computeLomMinutes(d.lateMinutes, d.earlyOutMinutes, shift, lomConfig ? { graceMinutesExempt: lomConfig.graceMinutesExempt, dailyLomCap: lomConfig.dailyLomCap } : null, excusedMinutesFor(permissionExcused, d.employeeId, d.date), d.workingMinutes);
+    const lom = computeLomMinutes(d.lateMinutes, d.earlyOutMinutes, shift, lomConfig ? { graceMinutesExempt: lomConfig.graceMinutesExempt, dailyLomCap: lomConfig.dailyLomCap } : null, excusedMinutesFor(permissionExcused, d.employeeId, d.date), d.workingMinutes, permissionWindowsFor(permissionExcused, d.employeeId, d.date));
     lomByEmp.set(d.employeeId, (lomByEmp.get(d.employeeId) ?? 0) + lom);
     const otPay = computeOtPayableMinutes(
       d.otMinutesCalculated,

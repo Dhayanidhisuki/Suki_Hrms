@@ -20,6 +20,7 @@ import {
   lateAfterGrace,
   lateShownMinutes,
   parseShiftTime,
+  permissionCoversLate,
   permissionOverlapWithLate,
   shiftCrossesMidnight,
   type ShiftMasterLite,
@@ -126,7 +127,7 @@ export function dayMarks(i: DayMarkInput): { in: InMark; out: OutMark } {
 
   let mark: InMark = null;
   if (lateShownMinutes(i.lateMinutes, i.graceMinutes, start, i.permissions) > 0) mark = 'late';
-  else if (lateAfterGrace(i.lateMinutes, i.graceMinutes) > 0) mark = 'late-permission';
+  else if (permissionCoversLate(start, i.lateMinutes, i.permissions) || lateAfterGrace(i.lateMinutes, i.graceMinutes) > 0) mark = 'late-permission';
   else if (cameEarly >= EARLY_IN_FLAG_MINUTES) mark = 'early-in';
   return { in: mark, out };
 }

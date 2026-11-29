@@ -27,6 +27,24 @@ function key(employeeId: number, iso: string): string {
 
 export type PermissionExcuseMap = Map<string, number>;
 
+export type PermissionWindow = { from: number; to: number };
+
+/**
+ * The approved requests' times behind a map from getApprovedPermissionMinutes,
+ * kept beside it so existing callers of excusedMinutesFor are unchanged. LOM
+ * needs them for the no-grace-on-a-permission-day rule (2026-11-29).
+ */
+const windowsOf = new WeakMap<PermissionExcuseMap, Map<string, PermissionWindow[]>>();
+
+/** Approved permission times (minutes from midnight) for this employee on this date; [] when none. */
+export function permissionWindowsFor(map: PermissionExcuseMap, employeeId: number, date: Date | string): PermissionWindow[] {
+  const iso = typeof date === 'string' ? date.slice(0, 10) : date.toISOString().slice(0, 10);
+  return windowsOf.get(map)?.get(key(employeeId, iso)) ?? [];
+}
+
+/** Stored wall-clock times read as minutes from midnight (their UTC digits are the local time). */
+const minutesOfDay = (d: Date) => d.getUTCHours() * 60 + d.getUTCMinutes();
+
 /** Minutes excused for this employee on this date; 0 when there are none. */
 export function excusedMinutesFor(
   map: PermissionExcuseMap,
@@ -56,16 +74,19 @@ export async function getApprovedPermissionMinutes(
       date: { gte: from, lt: to },
       ...(employeeIds.length ? { employeeId: { in: employeeIds } } : {}),
     },
-    select: { employeeId: true, date: true, hours: true },
+    select: { employeeId: true, date: true, hours: true, fromTime: true, toTime: true },
   });
 
   const map: PermissionExcuseMap = new Map();
+  const windows = new Map<string, PermissionWindow[]>();
   for (const r of rows) {
     // More than one approved request can land on the same day (an hour in
     // the morning, half an hour in the evening) — they add up.
     const k = key(r.employeeId, r.date.toISOString().slice(0, 10));
     map.set(k, (map.get(k) ?? 0) + Math.round(Number(r.hours) * 60));
+    if (r.fromTime && r.toTime) windows.set(k, [...(windows.get(k) ?? []), { from: minutesOfDay(r.fromTime), to: minutesOfDay(r.toTime) }]);
   }
+  windowsOf.set(map, windows);
   const typed = await prisma.dailyAttendance.findMany({
     where: {
       permissionOverrideMinutes: { not: null },

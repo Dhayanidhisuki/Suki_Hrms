@@ -25,7 +25,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { buildHolidayLookup, buildWeeklyOffResolver } from '@/lib/weeklyOff';
 import { cycleDates, salaryCycle } from '@/lib/salaryCycle';
 import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
-import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import { getApprovedPermissionMinutes, excusedMinutesFor, permissionWindowsFor } from '@/lib/permissionExcuse';
 import { dayLomMinutes } from '@/lib/dayLom';
 import { loadLeaveBalances } from '@/lib/leave/balanceSummary';
 
@@ -168,7 +168,7 @@ export async function GET(request: NextRequest) {
           inMark: marks.in,
           outMark: marks.out,
           permissionMinutes,
-          lomMinutes: dayLomMinutes(d, (d.shiftMasterId && shiftById.get(d.shiftMasterId)) || null, lomConfig, permissionMinutes),
+          lomMinutes: dayLomMinutes(d, (d.shiftMasterId && shiftById.get(d.shiftMasterId)) || null, lomConfig, permissionMinutes, permissionWindowsFor(permission, e.id, d.date)),
         };
       }),
       leaveBalance: leaveBalances.get(e.id) ?? null,

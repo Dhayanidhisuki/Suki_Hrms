@@ -8,6 +8,26 @@ import {
 
 const shift = { startTime: '09:00', endTime: '17:30', graceMinutes: 15 };
 
+describe('computeLomMinutes — no grace on a permission day (2026-11-29)', () => {
+  // 09:00 shift, grace 15; morning permission 09:00–09:30 (30 min approved)
+  const morning = [{ from: 9 * 60, to: 9 * 60 + 30 }];
+  it('late beyond the permission counts from the first minute', () => {
+    expect(computeLomMinutes(35, 0, shift, null, 30, null, morning)).toBe(5); // in 09:35 (was 0 with grace)
+    expect(computeLomMinutes(50, 0, shift, null, 30, null, morning)).toBe(20); // in 09:50 (was 5)
+  });
+  it('late inside the permission costs nothing', () => {
+    expect(computeLomMinutes(10, 0, shift, null, 30, null, morning)).toBe(0);
+    expect(computeLomMinutes(30, 0, shift, null, 30, null, morning)).toBe(0);
+  });
+  it('an evening permission keeps the morning grace', () => {
+    const evening = [{ from: 16 * 60 + 30, to: 17 * 60 + 30 }];
+    expect(computeLomMinutes(10, 60, shift, null, 60, null, evening)).toBe(0); // late within grace, early-out covered
+  });
+  it('without permission times the old rule stands', () => {
+    expect(computeLomMinutes(35, 0, shift, null, 30, null)).toBe(0);
+  });
+});
+
 describe('computeLomMinutes', () => {
   it('applies shift grace to late only: 09:40 on a 09:00/15m shift is 25 raw late -> 10 LOM', () => {
     // Raw late is stored as inTime - shiftStart (25), grace is applied here once.

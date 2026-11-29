@@ -16,7 +16,7 @@ import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { computeLomMinutes, earlyInCreditMinutes, type LomConfigLite } from '@/lib/attendanceCalc';
-import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import { getApprovedPermissionMinutes, excusedMinutesFor, permissionWindowsFor } from '@/lib/permissionExcuse';
 import { getCompanyId } from '@/lib/companyScope';
 import { isCallersOwnEmployee, SELF_APPROVAL_MESSAGE } from '@/lib/selfApproval';
 import { safeErrorMessage } from '@/lib/safeError';
@@ -105,7 +105,8 @@ export async function POST(request: NextRequest) {
         record.shiftMaster,
         lomConfigByCompany.get(record.employee.companyId) ?? null,
         excusedMinutesFor(permissionExcused, record.employeeId, record.date),
-        record.workingMinutes
+        record.workingMinutes,
+        permissionWindowsFor(permissionExcused, record.employeeId, record.date)
       ) - earlyInCreditMinutes(record.inTime, record.earlyOutMinutes, record.shiftMaster));
 
       await prisma.dailyAttendance.update({

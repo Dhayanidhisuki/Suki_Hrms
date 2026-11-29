@@ -25,7 +25,7 @@
 import { prisma } from '@/lib/prisma';
 import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime } from '@/lib/attendanceCalc';
 import { loadLateAfterGrace } from '@/lib/lateGrace';
-import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import { getApprovedPermissionMinutes, excusedMinutesFor, permissionWindowsFor } from '@/lib/permissionExcuse';
 import { buildHolidayLookup, buildWeeklyOffResolver } from '@/lib/weeklyOff';
 import { istWallClock, utcMidnight } from '@/lib/attendancePunch';
 import { empId } from '@/lib/employeeId';
@@ -245,7 +245,7 @@ export async function buildAttendanceRange(
         if (r.lomApprovalStatus === 'approved') lom = r.lomApprovedMinutes ?? 0;
         else if (r.lomApprovalStatus !== 'rejected') {
           const excused = r.permissionOverrideMinutes ?? excusedMinutesFor(permission, e.id, iso);
-          lom = computeLomMinutes(r.lateMinutes, r.earlyOutMinutes, sh, lomLite, excused, r.workingMinutes);
+          lom = computeLomMinutes(r.lateMinutes, r.earlyOutMinutes, sh, lomLite, excused, r.workingMinutes, permissionWindowsFor(permission, e.id, iso));
         }
         if (job?.overtimeAllowed) {
           if (r.otApprovalStatus === 'approved' && r.otMinutesApproved != null) ot = r.otMinutesApproved;

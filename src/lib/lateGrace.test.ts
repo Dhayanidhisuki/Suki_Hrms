@@ -40,11 +40,17 @@ describe('partial make-up (agreed 2026-11-12)', () => {
 describe('late-in after approved permission', () => {
   const start = 9 * 60 + 30; // 09:30 shift start
   const morning = [{ from: 9 * 60 + 30, to: 10 * 60 }]; // 09:30–10:00
-  it('morning permission 09:30–10:00 covers the late window', () => {
+  it('morning permission 09:30–10:00 covers the late window, with no grace on top (2026-11-29)', () => {
+    expect(lateShownMinutes(8, 10, start, morning)).toBe(0); // in 09:38 — covered by the permission
     expect(lateShownMinutes(30, 10, start, morning)).toBe(0); // in 10:00
-    expect(lateShownMinutes(40, 10, start, morning)).toBe(0); // in 10:10
-    expect(lateShownMinutes(45, 10, start, morning)).toBe(5); // in 10:15
-    expect(lateShownMinutes(70, 10, start, morning)).toBe(30); // in 10:40
+    expect(lateShownMinutes(35, 10, start, morning)).toBe(5); // in 10:05 — no grace after the permission
+    expect(lateShownMinutes(40, 10, start, morning)).toBe(10); // in 10:10
+    expect(lateShownMinutes(45, 10, start, morning)).toBe(15); // in 10:15
+    expect(lateShownMinutes(70, 10, start, morning)).toBe(40); // in 10:40
+  });
+  it('no permission: grace as before', () => {
+    expect(lateShownMinutes(8, 10, start, [])).toBe(0);
+    expect(lateShownMinutes(35, 10, start, [])).toBe(25);
   });
   it('evening permission does not hide morning lateness', () => {
     expect(lateShownMinutes(30, 10, start, [{ from: 17 * 60 + 30, to: 18 * 60 + 30 }])).toBe(20);

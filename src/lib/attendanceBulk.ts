@@ -41,7 +41,7 @@ import { validateLeaveSubmission } from '@/lib/leave/submission';
 import { createApprovedLeave } from '@/lib/leave/hrLeave';
 import { refreshSummariesForCalendarMonth, resolveEmployeeShiftConfig, resolveDailyShiftWithOverride } from '@/lib/biometricConversion';
 import { saveAttendanceDay } from '@/lib/attendanceSaveDay';
-import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import { getApprovedPermissionMinutes, excusedMinutesFor, permissionWindowsFor } from '@/lib/permissionExcuse';
 import { chainStart } from '@/lib/approvalChainEngine';
 import { dayLomMinutes } from '@/lib/dayLom';
 
@@ -352,13 +352,13 @@ export async function processAttendanceBulk(
       const same: number[] = [];
       if (!existing) same.push(0);
       else {
-        same.push(dayLomMinutes(existing, (existing.shiftMasterId && lomShifts.get(existing.shiftMasterId)) || null, lomConfig, savedPermission));
+        same.push(dayLomMinutes(existing, (existing.shiftMasterId && lomShifts.get(existing.shiftMasterId)) || null, lomConfig, savedPermission, permissionWindowsFor(permissionOf, emp.id, date)));
         if (!existing.shiftMasterId) {
           // Daily Attendance shows such a day by its roster shift.
           let cfg = shiftConfigs.get(emp.id);
           if (!cfg) { cfg = await resolveEmployeeShiftConfig(emp.id); shiftConfigs.set(emp.id, cfg); }
           const roster = (await resolveDailyShiftWithOverride(emp.id, date, cfg)).shiftMasterId;
-          same.push(dayLomMinutes(existing, (roster && lomShifts.get(roster)) || null, lomConfig, savedPermission));
+          same.push(dayLomMinutes(existing, (roster && lomShifts.get(roster)) || null, lomConfig, savedPermission, permissionWindowsFor(permissionOf, emp.id, date)));
         }
       }
       const decided = existing && (typed.lom > 0

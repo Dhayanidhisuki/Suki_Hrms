@@ -23,7 +23,7 @@ import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { LOCKED_SUMMARY_STATUSES, getAttendanceLock, getPayrollMonthLock } from '@/lib/attendanceFreeze';
 import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { computeLomMinutes, earlyInCreditMinutes } from '@/lib/attendanceCalc';
-import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import { getApprovedPermissionMinutes, excusedMinutesFor, permissionWindowsFor } from '@/lib/permissionExcuse';
 import { loadLateAfterGrace } from '@/lib/lateGrace';
 import { isCallersOwnEmployee, SELF_APPROVAL_MESSAGE } from '@/lib/selfApproval';
 import { safeErrorMessage } from '@/lib/safeError';
@@ -58,7 +58,7 @@ async function loadLomDays(companyId: number, start: Date, endExclusive: Date, e
     .map((r) => {
       const calculated = Math.max(
         0,
-        computeLomMinutes(r.lateMinutes, r.earlyOutMinutes, r.shiftMaster, lomConfig, excusedMinutesFor(excused, r.employeeId, r.date), r.workingMinutes) -
+        computeLomMinutes(r.lateMinutes, r.earlyOutMinutes, r.shiftMaster, lomConfig, excusedMinutesFor(excused, r.employeeId, r.date), r.workingMinutes, permissionWindowsFor(excused, r.employeeId, r.date)) -
           earlyInCreditMinutes(r.inTime, r.earlyOutMinutes, r.shiftMaster),
       );
       const approved = r.lomApprovalStatus === 'approved' ? r.lomApprovedMinutes ?? 0 : 0;

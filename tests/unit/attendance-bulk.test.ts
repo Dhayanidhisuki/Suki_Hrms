@@ -75,6 +75,7 @@ vi.mock('@/lib/approvalChainEngine', () => ({ chainStart: vi.fn(async () => (lom
 vi.mock('@/lib/permissionExcuse', () => ({
   getApprovedPermissionMinutes: vi.fn(async () => permission),
   excusedMinutesFor: (m: Map<string, number>, id: number, d: Date) => m.get(`${id}|${d.toISOString().slice(0, 10)}`) ?? 0,
+  permissionWindowsFor: () => [],
 }));
 
 import { normalizeStatus, parseDate, parseMinutes, parseTime, processAttendanceBulk } from '@/lib/attendanceBulk';

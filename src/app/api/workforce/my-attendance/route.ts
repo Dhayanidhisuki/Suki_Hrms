@@ -11,7 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { loadLateAfterGrace } from '@/lib/lateGrace';
 import { computeLomMinutes } from '@/lib/attendanceCalc';
-import { excusedMinutesFor, getApprovedPermissionMinutes } from '@/lib/permissionExcuse';
+import { excusedMinutesFor, getApprovedPermissionMinutes, permissionWindowsFor } from '@/lib/permissionExcuse';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 
@@ -109,7 +109,7 @@ export async function GET(request: NextRequest) {
     if (d.lomApprovalStatus === 'approved') return d.lomApprovedMinutes ?? 0;
     if (d.lomApprovalStatus === 'rejected') return 0;
     const excused = d.permissionOverrideMinutes ?? excusedMinutesFor(permissionExcused, ownEmployeeId, d.date);
-    return computeLomMinutes(d.lateMinutes, d.earlyOutMinutes, d.shiftMaster, lomConfig, excused, d.workingMinutes);
+    return computeLomMinutes(d.lateMinutes, d.earlyOutMinutes, d.shiftMaster, lomConfig, excused, d.workingMinutes, permissionWindowsFor(permissionExcused, ownEmployeeId, d.date));
   };
 
   const daysWithLeaveFlag = days.map((d) => {

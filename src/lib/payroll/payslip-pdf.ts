@@ -26,7 +26,7 @@ import { fillTemplateFormFields, hasTemplateFormFields, loadTemplateWithLayout }
 import { expandLayout } from '@/lib/document-template-layout';
 import { fillDocumentTemplate } from '@/lib/document-template-fill';
 import { computeLomMinutes } from '@/lib/attendanceCalc';
-import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import { getApprovedPermissionMinutes, excusedMinutesFor, permissionWindowsFor } from '@/lib/permissionExcuse';
 import { lomDaysByCounts } from '@/lib/lomByCounts';
 import type { PayslipDisplay } from '@/lib/payroll/payslipDisplay';
 
@@ -283,7 +283,7 @@ async function lomMinutesFor(d: PayslipData): Promise<number> {
     const excused = await getApprovedPermissionMinutes([d.employeeId], start, end);
     let minutes = 0;
     for (const day of days) {
-      minutes += computeLomMinutes(Number(day.lateMinutes ?? 0), Number(day.earlyOutMinutes ?? 0), day.shiftMaster, lite, excusedMinutesFor(excused, d.employeeId, day.date), day.workingMinutes);
+      minutes += computeLomMinutes(Number(day.lateMinutes ?? 0), Number(day.earlyOutMinutes ?? 0), day.shiftMaster, lite, excusedMinutesFor(excused, d.employeeId, day.date), day.workingMinutes, permissionWindowsFor(excused, d.employeeId, day.date));
     }
     return minutes;
   } catch {

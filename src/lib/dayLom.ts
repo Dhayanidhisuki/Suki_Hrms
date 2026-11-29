@@ -17,8 +17,15 @@ export interface LomDay {
   lomApprovedMinutes: number | null;
 }
 
-export function dayLomMinutes(d: LomDay, shift: Shift, config: Config, permissionMinutes: number): number {
+export function dayLomMinutes(
+  d: LomDay,
+  shift: Shift,
+  config: Config,
+  permissionMinutes: number,
+  /** The day's approved permission times; one inside the late window means no grace. */
+  permissionWindows: Array<{ from: number; to: number }> | null = null,
+): number {
   if (d.lomApprovalStatus === 'rejected') return 0;
-  const calculated = computeLomMinutes(d.lateMinutes, d.earlyOutMinutes, shift, config, permissionMinutes, d.workingMinutes);
+  const calculated = computeLomMinutes(d.lateMinutes, d.earlyOutMinutes, shift, config, permissionMinutes, d.workingMinutes, permissionWindows);
   return d.lomApprovalStatus === 'approved' ? d.lomApprovedMinutes ?? calculated : calculated;
 }

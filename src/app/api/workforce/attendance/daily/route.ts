@@ -18,7 +18,7 @@ import { findLinkedLeaveDates, linkedLeaveMessage } from '@/lib/leave/leaveDays'
 import { dailyAttendanceSchema } from '@/lib/validations/workforce';
 import { computeLomMinutes, computeOtPayableMinutes, parseShiftTime, earlyInCreditMinutes } from '@/lib/attendanceCalc';
 import { loadLateAfterGrace } from '@/lib/lateGrace';
-import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import { getApprovedPermissionMinutes, excusedMinutesFor, permissionWindowsFor } from '@/lib/permissionExcuse';
 import { buildWeeklyOffResolver, buildHolidayLookup } from '@/lib/weeklyOff';
 import { istWallClock, utcMidnight } from '@/lib/attendancePunch';
 import { sourceResolver, sourceTags } from '@/lib/attendanceSourceGroups';
@@ -225,7 +225,7 @@ export async function GET(request: NextRequest) {
     // An HR-set override replaces the approved-request sum for the day.
     const permissionExcusedMinutes =
       r.permissionOverrideMinutes ?? excusedMinutesFor(permissionExcused, r.employeeId, r.date);
-    const lomMinutes = computeLomMinutes(r.lateMinutes, r.earlyOutMinutes, shift, lomConfig ? { graceMinutesExempt: lomConfig.graceMinutesExempt, dailyLomCap: lomConfig.dailyLomCap } : null, permissionExcusedMinutes, r.workingMinutes);
+    const lomMinutes = computeLomMinutes(r.lateMinutes, r.earlyOutMinutes, shift, lomConfig ? { graceMinutesExempt: lomConfig.graceMinutesExempt, dailyLomCap: lomConfig.dailyLomCap } : null, permissionExcusedMinutes, r.workingMinutes, permissionWindowsFor(permissionExcused, r.employeeId, r.date));
     const otPayableMinutes = computeOtPayableMinutes(
       r.otMinutesCalculated,
       otPlan ? { applicableAfterMinutes: otPlan.applicableAfterMinutes, maxOtHoursPerDay: otPlan.maxOtHoursPerDay, roundingSlabMinutes: otPlan.roundingSlabMinutes } : null,

@@ -17,7 +17,7 @@ import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { computeLomMinutes, earlyInCreditMinutes } from '@/lib/attendanceCalc';
-import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import { getApprovedPermissionMinutes, excusedMinutesFor, permissionWindowsFor } from '@/lib/permissionExcuse';
 import { getCompanyId } from '@/lib/companyScope';
 import { refuseSelfApproval } from '@/lib/selfApproval';
 
@@ -90,7 +90,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     record.shiftMaster,
     lomConfig ? { graceMinutesExempt: lomConfig.graceMinutesExempt, dailyLomCap: lomConfig.dailyLomCap } : null,
     excusedMinutesFor(permissionExcused, record.employeeId, record.date),
-    record.workingMinutes
+    record.workingMinutes,
+    permissionWindowsFor(permissionExcused, record.employeeId, record.date)
   ) - earlyInCreditMinutes(record.inTime, record.earlyOutMinutes, record.shiftMaster);
   // Came in before the shift start: approving credits those minutes against the early-out.
   const approvedMinutes = parsed.data.approvedMinutes ?? Math.max(0, defaultApproved);

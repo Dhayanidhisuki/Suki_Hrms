@@ -10,7 +10,7 @@ import type { LomConfig } from '@prisma/client';
 import { prisma } from './prisma';
 import { earlyInCreditMinutes, lomDayParts } from './attendanceCalc';
 import { countLomDays, lomDaysFromCounts, type LomCountMethod, type LomCountRule } from './lomCounts';
-import { excusedMinutesFor, getApprovedPermissionMinutes } from './permissionExcuse';
+import { excusedMinutesFor, getApprovedPermissionMinutes, permissionWindowsFor } from './permissionExcuse';
 
 export function lomCountRule(cfg: LomConfig): LomCountRule {
   return {
@@ -55,7 +55,8 @@ export async function lomDaysByCounts(
       d.shiftMaster,
       lite,
       excusedMinutesFor(permission, employeeId, d.date),
-      d.workingMinutes
+      d.workingMinutes,
+      permissionWindowsFor(permission, employeeId, d.date)
     );
     // Approving credits an early arrival against the early-out.
     const early = Math.max(0, p.early - earlyInCreditMinutes(d.inTime, Number(d.earlyOutMinutes ?? 0), d.shiftMaster));
