@@ -1,98 +1,59 @@
 /**
- * Attendance Statement Report — per-employee daily attendance detail
- * for a selected month. Shows date, shift, in/out times, working hours,
- * late/early-out minutes, OT minutes (calc + approved), approval status,
- * settlement type, LOM status, day-type flags, and attendance status.
- * Monthly summary header per employee.
+ * Attendance Statement Report — per-employee daily attendance for a month,
+ * week or day.
+ *
+ * Two views of the same rows:
+ *  - Muster (default): dates across the top, one block of lines per employee
+ *    (Status, In, Out, Hrs, Late, Early, OT …) and the totals after the days.
+ *  - List: one row per employee with the totals; a row opens the day-by-day
+ *    detail (shift, OT approval, settlement, LOM, day-type flags).
+ * Export Excel and Preview follow the view on screen.
  */
 
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { PeriodFilter, Button, DataTable, PageHeader, PreviewButton, SectionCard, Spinner, StatusBadge, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
+import { PeriodFilter, Button, Checkbox, DataTable, EmptyState, PageHeader, PreviewButton, SectionCard, Spinner, StatusBadge, TablePager, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
 import { exportMatch } from '@/lib/reportXlsx';
 import { useReportExportOrder } from '@/components/ui/ReportColumnPicker';
 import Icon from '@/components/layout/NavIcons';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
+import { saveBlob } from '@/lib/downloadUrl';
 import { useReportPeriod } from '@/hooks/useReportPeriod';
+import StatementMuster, { StatementLegend } from '@/components/reports/StatementMuster';
+import {
+  DEFAULT_LINES,
+  OPTIONAL_LINES,
+  STATEMENT_LEGEND,
+  datesBetween,
+  lateMinOf,
+  otMinOf,
+  statementMusterFileName,
+  statementMusterXlsxBlob,
+  type StatementLineKey,
+  type StatementMusterSheet,
+  type StatementRow,
+} from '@/lib/attendanceStatementMuster';
 
-interface DailyRow {
-  id: number;
-  date: string;
-  dayOfWeek: string;
-  shiftCode: string;
-  shiftName: string;
-  shiftTime: string;
-  status: string;
-  inTime: string;
-  outTime: string;
-  workingMinutes: number;
-  workingHours: number;
-  lateMinutes: number;
-  earlyOutMinutes: number;
-  otMinutesCalculated: number;
-  otMinutesApproved: number | null;
-  otApprovalStatus: string;
-  otSettlementType: string;
-  lomApprovalStatus: string;
-  lomApprovedMinutes: number | null;
-  isHolidayWorked: boolean;
-  isWeeklyOffWorked: boolean;
-  source: string;
-  remarks: string | null;
-}
-
-interface EmpRow {
-  id: number;
-  employeeCode: string;
-  oldEmployeeCode: string | null;
-  employeeName: string;
-  department: string;
-  designation: string;
-  summary: {
-    totalWorkingDays: number;
-    payableDays: number;
-    presentDays: number;
-    absentDays: number;
-    leaveDays: number;
-    lopDays: number;
-    otMinutesTotal: number;
-    lateMinutesTotal: number;
-    earlyOutMinutesTotal: number;
-    holidayWorkedDays: number;
-    permissionHours: number;
-    permissionExcessHours: number;
-    elDays: number;
-    clDays: number;
-    slDays: number;
-    mlDays: number;
-    plDays: number;
-    compOffDays: number;
-    otherLeaveDays: number;
-    status: string;
-  } | null;
-  dailyBreakdown: DailyRow[];
-  totalDays: number;
-  presentDays: number;
-  absentDays: number;
-  halfDays: number;
-  weeklyOffDays: number;
-  holidayDays: number;
-  leaveDays: number;
-  onDutyDays: number;
-  lopDays: number;
-  missingPunchDays: number;
-  permissionDays: number;
-}
+type EmpRow = StatementRow;
 
 interface ReportData {
-  period: { year: number; month: number };
+  period: { year: number; month: number; from?: string; to?: string; label?: string };
   employees: number;
   rows: EmpRow[];
 }
 
+type StatementView = 'muster' | 'list';
+const VIEWS: { key: StatementView; label: string }[] = [
+  { key: 'muster', label: 'Muster' },
+  { key: 'list', label: 'List' },
+];
+/** Employees per page in the muster (each one is several lines tall). */
+const MUSTER_PAGE = 50;
+const LINE_KEYS = new Set<string>(OPTIONAL_LINES.map((l) => l.key));
 
 const statusColor: Record<string, string> = {
   Present: '#166534',
@@ -107,12 +68,16 @@ const statusColor: Record<string, string> = {
   Permission: '#b45309',
 };
 
-type RowWithDays = { summary: { otMinutesTotal: number; lateMinutesTotal: number } | null; dailyBreakdown: Array<{ otMinutesCalculated: number; lateMinutes: number }> };
-const otMinOf = (r: RowWithDays) => r.summary?.otMinutesTotal ?? r.dailyBreakdown.reduce((a, d) => a + (d.otMinutesCalculated ?? 0), 0);
-const lateMinOf = (r: RowWithDays) => r.summary?.lateMinutesTotal ?? r.dailyBreakdown.reduce((a, d) => a + (d.lateMinutes ?? 0), 0);
-
 export default function AttendanceStatementReportPage() {
-  const { period, setPeriod, query: periodQs, label: periodText, fileTag: periodTag } = useReportPeriod();
+  const { period, setPeriod, query: periodQs, label: periodText, fileTag: periodTag, from: periodFrom, to: periodTo } = useReportPeriod();
+  // Muster or List, and which lines the muster shows — remembered for the tab like the period.
+  const [storedView, setView] = usePersistedState<StatementView>('view', 'muster');
+  const view: StatementView = storedView === 'list' ? 'list' : 'muster';
+  const [storedLines, setLines] = usePersistedState<StatementLineKey[]>('lines', DEFAULT_LINES);
+  const lines = useMemo(() => (Array.isArray(storedLines) ? storedLines.filter((k) => LINE_KEYS.has(k)) : DEFAULT_LINES), [storedLines]);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
   // Excel drops the columns hidden on screen (the file's own names differ for two of them).
   const arrangeCsv = useReportExportOrder().csv({ aliases: { 'Employee Name': 'Name', Department: 'Dept' } });
   const [data, setData] = useState<ReportData | null>(null);
@@ -164,6 +129,46 @@ export default function AttendanceStatementReportPage() {
   ], [directory]);
   const tableFilters = useTableFilters(data?.rows ?? [], filterDefs);
   const shownRows = tableFilters.filtered;
+
+  // ── Muster view ──
+  // The day columns: the dates the server reported on (a salary cycle may not be the calendar month).
+  const dates = useMemo(
+    () => datesBetween(data?.period.from ?? periodFrom, data?.period.to ?? periodTo),
+    [data, periodFrom, periodTo],
+  );
+  const musterRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return shownRows;
+    return shownRows.filter((r) => `${r.employeeCode} ${r.oldEmployeeCode ?? ''} ${r.employeeName}`.toLowerCase().includes(q));
+  }, [shownRows, search]);
+  const musterPage = Math.min(page, Math.max(1, Math.ceil(musterRows.length / MUSTER_PAGE)));
+  const pageRows = useMemo(() => musterRows.slice((musterPage - 1) * MUSTER_PAGE, musterPage * MUSTER_PAGE), [musterRows, musterPage]);
+  const toggleLine = (key: StatementLineKey, on: boolean) => setLines(on ? [...lines.filter((k) => k !== key), key] : lines.filter((k) => k !== key));
+
+  /** The file holds every employee left after the search and filters (not just this page), with the lines ticked. */
+  const musterSheet = (): StatementMusterSheet => ({
+    title: `Attendance Statement — ${periodText}`,
+    subtitle: data?.period.label && data.period.label !== periodText ? data.period.label : undefined,
+    filters: [...(search.trim() ? [{ label: 'Search', value: search.trim() }] : []), ...tableFilters.active],
+    dates,
+    lines,
+    rows: musterRows,
+  });
+  const exportMuster = async () => {
+    if (!musterRows.length) {
+      toast.error('There is nothing to export for this selection.');
+      return;
+    }
+    setExporting(true);
+    try {
+      const s = musterSheet();
+      saveBlob(await statementMusterXlsxBlob(s), statementMusterFileName(s));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Export failed');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const toggleRow = (id: number) => {
     setExpandedRows((prev) => {
@@ -280,17 +285,32 @@ export default function AttendanceStatementReportPage() {
     </>
   );
 
+  const listTitle = `Attendance Statement — ${periodText}`;
+  const listFile = `attendance-statement-${periodTag}.xlsx`;
+  const listCsv = `/api/reports/attendance/statement?${periodQs}&format=csv`;
+
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="Attendance Reports"
         title="Attendance Statement"
-        description="Per-employee daily attendance for a month, week or day — shift, in/out times, late and early-out minutes, OT and approval status, with the monthly summary per employee when a month is picked."
+        description="Per-employee daily attendance for a month, week or day. Muster shows the dates across the top with status, in/out times, hours, late, early-out and OT for each day; List shows one row per employee with the day-by-day detail and approval status."
         actions={
           <>
             <PeriodFilter value={period} onChange={setPeriod} />
-            <PreviewButton size="md" source={xlsxPreviewSource(`/api/reports/attendance/statement?${periodQs}&format=csv`, { title: `Attendance Statement — ${periodText}`, fileName: `attendance-statement-${periodTag}.xlsx` , filters: tableFilters.active, match: exportMatch(data?.rows ?? [], tableFilters.filtered), arrange: arrangeCsv })} title={`Attendance Statement — ${periodText}`} fileName={`attendance-statement-${periodTag}.xlsx`} />
-            <ExportExcelButton source={`/api/reports/attendance/statement?${periodQs}&format=csv`} title={`Attendance Statement — ${periodText}`} fileName={`attendance-statement-${periodTag}.xlsx`} variant="primary" size="md" filters={tableFilters.active} match={exportMatch(data?.rows ?? [], tableFilters.filtered)} arrange={arrangeCsv} />
+            {view === 'muster' ? (
+              <>
+                <PreviewButton size="md" disabled={loading || !musterRows.length} source={() => statementMusterXlsxBlob(musterSheet())} title={listTitle} fileName={statementMusterFileName(musterSheet())} />
+                <Button data-tour-auto="export" variant="primary" size="md" loading={exporting} disabled={loading || !musterRows.length} onClick={() => void exportMuster()} leftIcon={<Icon name="export" size={14} />}>
+                  Export Excel
+                </Button>
+              </>
+            ) : (
+              <>
+                <PreviewButton size="md" source={xlsxPreviewSource(listCsv, { title: listTitle, fileName: listFile, filters: tableFilters.active, match: exportMatch(data?.rows ?? [], tableFilters.filtered), arrange: arrangeCsv })} title={listTitle} fileName={listFile} />
+                <ExportExcelButton source={listCsv} title={listTitle} fileName={listFile} variant="primary" size="md" filters={tableFilters.active} match={exportMatch(data?.rows ?? [], tableFilters.filtered)} arrange={arrangeCsv} />
+              </>
+            )}
           </>
         }
       />
@@ -298,26 +318,93 @@ export default function AttendanceStatementReportPage() {
       {loading ? <div className="flex justify-center p-8"><Spinner /></div> : data ? (
         <SectionCard
           title="Statement"
-          count={shownRows.length}
+          count={view === 'muster' ? musterRows.length : shownRows.length}
           flush
           actions={
             <>
-              <Button variant="secondary" size="xs" onClick={expandAll}>Expand All</Button>
-              <Button variant="secondary" size="xs" onClick={collapseAll}>Collapse All</Button>
+              <div
+                role="radiogroup"
+                aria-label="View"
+                className="inline-flex items-center rounded-full border p-0.5"
+                style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-main)' }}
+              >
+                {VIEWS.map((v) => {
+                  const active = view === v.key;
+                  return (
+                    <button
+                      key={v.key}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setView(v.key)}
+                      className={`inline-flex h-7 items-center whitespace-nowrap rounded-full px-3 text-[11px] font-medium transition-colors ${
+                        active
+                          ? 'bg-[var(--primary)] text-white shadow-sm'
+                          : 'cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {v.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {view === 'list' && (
+                <>
+                  <Button variant="secondary" size="xs" onClick={expandAll}>Expand All</Button>
+                  <Button variant="secondary" size="xs" onClick={collapseAll}>Collapse All</Button>
+                </>
+              )}
             </>
           }
         >
-          <DataTable
-            columns={columns}
-            data={shownRows}
-            rowKey={(r) => r.id}
-            filters={tableFilters.controls}
-            clientPaging
-            zebra
-            onRowClick={(r) => toggleRow(r.id)}
-            renderExpandedRow={(r) => (expandedRows.has(r.id) ? <div className="px-3 py-2">{renderDetail(r)}</div> : null)}
-            emptyMessage={data.rows.length === 0 ? 'No attendance records for this period.' : 'No employees match the selected filters.'}
-          />
+          {view === 'muster' ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2.5" style={{ borderColor: 'var(--border-main)' }}>
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                  placeholder={`Search name or ${EMP_ID_LABEL}`}
+                  aria-label="Search employees"
+                  className="h-9 w-56 rounded-lg border px-3 text-sm focus:outline-none"
+                  style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+                />
+                {tableFilters.controls}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+                <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Lines shown</span>
+                {OPTIONAL_LINES.map((l) => (
+                  <Checkbox key={l.key} label={l.label} checked={lines.includes(l.key)} onChange={(on) => toggleLine(l.key, on)} />
+                ))}
+                <span className="ml-auto"><StatementLegend codes={STATEMENT_LEGEND} /></span>
+              </div>
+              {!musterRows.length ? (
+                <EmptyState
+                  title={data.rows.length === 0 ? 'No attendance records for this period' : 'No employees match these filters'}
+                  description={data.rows.length === 0 ? 'Pick another period, or sync attendance first.' : 'Clear the search or filters to see everyone.'}
+                />
+              ) : (
+                <>
+                  <StatementMuster rows={pageRows} dates={dates} lines={lines} />
+                  <div className="px-3 pb-3">
+                    <TablePager page={musterPage} pageSize={MUSTER_PAGE} total={musterRows.length} onPageChange={setPage} idPrefix="statement-muster" />
+                  </div>
+                </>
+              )}
+            </>
+          ) : (
+            <DataTable
+              columns={columns}
+              data={shownRows}
+              rowKey={(r) => r.id}
+              filters={tableFilters.controls}
+              clientPaging
+              zebra
+              onRowClick={(r) => toggleRow(r.id)}
+              renderExpandedRow={(r) => (expandedRows.has(r.id) ? <div className="px-3 py-2">{renderDetail(r)}</div> : null)}
+              emptyMessage={data.rows.length === 0 ? 'No attendance records for this period.' : 'No employees match the selected filters.'}
+            />
+          )}
         </SectionCard>
       ) : null}
     </div>
