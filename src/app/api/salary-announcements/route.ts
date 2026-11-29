@@ -79,7 +79,8 @@ export async function GET(request: NextRequest) {
   const rows = revisions
     .map((r) => {
       const mine = ctcRows.filter((c) => c.employeeId === r.employeeId);
-      const ctc = mine.find((c) => DAY(c.effectiveFrom) === DAY(r.effectiveFrom)) ?? (r.effectiveTo === null ? mine.find((c) => c.effectiveTo === null) : undefined);
+      // Only the CTC row saved with this revision (same start day) — an older stored row can be stale.
+      const ctc = mine.find((c) => DAY(c.effectiveFrom) === DAY(r.effectiveFrom));
       const job = r.employee.jobInfos[0];
       return {
         revisionId: r.id,
