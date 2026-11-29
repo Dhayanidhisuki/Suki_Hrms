@@ -29,6 +29,8 @@ import { refreshSummariesForCalendarMonth } from '@/lib/biometricConversion';
 import { debitCompOff } from '@/lib/compOffTransactions';
 import { getAttendanceLockInRange } from '@/lib/attendanceFreeze';
 import { computeLeaveDays, describeDates, datesBetween, LEAVE_TX_OPTS, type LeavePlan } from '@/lib/leave/leaveDays';
+import { balanceHandledByPolicy, toPolicyFields } from '@/lib/leave/policy';
+import { settleShortBalanceAsLop } from '@/lib/leave/splitToLop';
 
 export { datesBetween };
 
@@ -78,6 +80,7 @@ export function planFor(target: LeaveApprovalTarget): Promise<LeavePlan> {
     to: target.toDate,
     isHalfDay: target.isHalfDay,
     excludeApplicationId: target.id || undefined,
+    leaveMasterId: target.leaveMasterId,
   });
 }
 
@@ -154,6 +157,13 @@ export async function checkSufficientBalance(
   });
   const available = (leaveBalance ? Number(leaveBalance.closingBalance) : 0) - alreadyReserved;
   if (available < target.numberOfDays) {
+    // Leave Policy: "can go below zero (up to N)" or "extra days become LOP"
+    // let it through — the LOP part is settled right after the commit.
+    const lm = await prisma.leaveMaster.findUnique({
+      where: { id: target.leaveMasterId },
+      select: { code: true, name: true, isPaid: true, policyEffectiveFrom: true, negativeMode: true, negativeLimitDays: true },
+    });
+    if (lm && balanceHandledByPolicy(toPolicyFields(lm), target.fromDate, available, target.numberOfDays)) return null;
     return {
       reason: 'INSUFFICIENT_BALANCE',
       message: `Insufficient ${target.leaveCode} balance: ${available.toFixed(2)} day(s) available, ${target.numberOfDays} requested`,
@@ -296,6 +306,11 @@ export async function commitLeaveApproval(
   for (const key of touchedMonths) {
     const [y, m] = key.split('-').map(Number);
     await refreshSummariesForCalendarMonth(target.employeeId, y, m);
+  }
+
+  // Leave Policy "extra days become LOP": move the short days to LOP now.
+  if (target.isPaid && target.leaveCode !== 'COMPOFF') {
+    await settleShortBalanceAsLop(target.id, target.companyId, userId);
   }
 
   if (target.leaveCode === 'COMPOFF') {

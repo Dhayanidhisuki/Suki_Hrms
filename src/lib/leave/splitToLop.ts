@@ -22,6 +22,7 @@ import { getAttendanceLockInRange } from '@/lib/attendanceFreeze';
 import { LEAVE_TX_OPTS, utcMidnight } from '@/lib/leave/leaveDays';
 import { audit } from '@/lib/platform/audit/service';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
+import { policyActive } from '@/lib/leave/policy';
 
 export type SplitToLopResult =
   | { ok: true; original: LeaveApplication; lopApplication: LeaveApplication }
@@ -173,4 +174,93 @@ export async function splitLeaveDaysToLop(
   });
 
   return { ok: true, original: result.updatedOriginal, lopApplication: result.lopApp };
+}
+
+/**
+ * Leave Policy "extra days become LOP" (LeaveMaster.negativeMode = LOP): run
+ * right after an approval commits. When the approval left this year's balance
+ * below zero, the last whole days of the leave move to LOP until it is back to
+ * zero or above — through splitLeaveDaysToLop, so the trail is the same as an
+ * HR split. When every day is short, the whole leave becomes LOP.
+ * Does nothing unless the type's policy is on for the leave's start date.
+ */
+export async function settleShortBalanceAsLop(applicationId: number, companyId: number, userId: number | null): Promise<void> {
+  const app = await prisma.leaveApplication.findUnique({
+    where: { id: applicationId },
+    include: { leaveMaster: { select: { code: true, name: true, isPaid: true, negativeMode: true, policyEffectiveFrom: true } } },
+  });
+  if (!app || app.status !== 'approved' || !app.leaveMaster.isPaid || app.leaveMaster.code === 'COMPOFF') return;
+  if (app.leaveMaster.negativeMode !== 'LOP' || !policyActive(app.leaveMaster, app.fromDate)) return;
+  const balance = await prisma.leaveBalance.findUnique({
+    where: { employeeId_leaveMasterId_year: { employeeId: app.employeeId, leaveMasterId: app.leaveMasterId, year: app.fromDate.getUTCFullYear() } },
+  });
+  const closing = balance ? Number(balance.closingBalance) : 0;
+  if (closing >= 0) return;
+
+  const rows = await prisma.dailyAttendance.findMany({
+    where: { leaveApplicationId: app.id, employeeId: app.employeeId, status: { in: ['Leave', 'HalfDay'] } },
+    orderBy: { date: 'desc' },
+    select: { date: true, status: true },
+  });
+  const reason = `Balance short — extra days are LOP (Leave Policy, leave #${app.id})`;
+  let need = -closing;
+  const pick: Date[] = [];
+  for (const r of rows) {
+    if (need <= 0) break;
+    pick.push(r.date);
+    need -= r.status === 'HalfDay' ? 0.5 : 1;
+  }
+  if (pick.length === 0) return;
+  if (pick.length < rows.length) {
+    const res = await splitLeaveDaysToLop(app.id, companyId, userId, pick, reason);
+    if (!res.ok) console.error(`[leave-policy] LOP split for leave #${app.id} failed: ${res.error}`);
+    return;
+  }
+  await convertWholeLeaveToLop(app.id, companyId, userId, reason);
+}
+
+/** Every day of an approved paid leave becomes LOP: balance refunded, the application moves to the LOP type. */
+async function convertWholeLeaveToLop(applicationId: number, companyId: number, userId: number | null, reason: string): Promise<void> {
+  const app = await prisma.leaveApplication.findUnique({ where: { id: applicationId }, include: { leaveMaster: { select: { name: true } } } });
+  const lop = await prisma.leaveMaster.findFirst({ where: { code: 'LOP', isActive: true, deletedAt: null } });
+  if (!app || !lop) {
+    console.error(`[leave-policy] leave #${applicationId}: no active LOP leave type — balance left negative`);
+    return;
+  }
+  const days = Number(app.numberOfDays);
+  const year = app.fromDate.getUTCFullYear();
+  const rows = await prisma.dailyAttendance.findMany({ where: { leaveApplicationId: app.id, employeeId: app.employeeId } });
+  const touchedMonths = new Set<string>();
+  await prisma.$transaction(async (tx) => {
+    await tx.leaveBalance.updateMany({
+      where: { employeeId: app.employeeId, leaveMasterId: app.leaveMasterId, year },
+      data: { availed: { decrement: days }, closingBalance: { increment: days } },
+    });
+    await tx.leaveApplication.update({ where: { id: app.id }, data: { leaveMasterId: lop.id, reversalNote: reason.slice(0, 500) } });
+    for (const row of rows) {
+      if (!['Leave', 'HalfDay'].includes(row.status)) continue;
+      await upsertDailyAttendanceWithHistory(
+        tx,
+        app.employeeId,
+        row.date,
+        { status: 'LOP', source: 'manual', remarks: `LOP — ${app.leaveMaster.name} balance short (leave #${app.id})` },
+        { userId, changedBySource: 'manual' }
+      );
+      touchedMonths.add(`${row.date.getUTCFullYear()}-${row.date.getUTCMonth() + 1}`);
+    }
+  }, LEAVE_TX_OPTS);
+  for (const key of touchedMonths) {
+    const [y, m] = key.split('-').map(Number);
+    await refreshSummariesForCalendarMonth(app.employeeId, y, m);
+  }
+  await audit({
+    companyId,
+    entityType: 'LeaveApplication',
+    entityId: app.id,
+    action: 'POLICY_SHORT_BALANCE_LOP',
+    actor: { userId, source: 'user', onBehalfOfEmployeeId: app.employeeId },
+    before: { leaveMasterId: app.leaveMasterId, numberOfDays: days },
+    after: { leaveMasterId: lop.id },
+    remark: reason,
+  });
 }

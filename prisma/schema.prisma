@@ -852,6 +852,26 @@ model LeaveMaster {
   cutOffDay                   Int?     @default(15)
   displayOrder                Int?
 
+  // ── Leave Policy page (2026-11-27). policyEffectiveFrom is the switch: while
+  // it is NULL this leave type behaves exactly as before (none of the rules
+  // above that were stored-but-ignored, nor the ones below, are checked). Once
+  // HR saves the type on the Leave Policy page with a date, every rule is
+  // followed for leave dated on/after it and by the credit run. See
+  // src/lib/leave/policy.ts.
+  policyEffectiveFrom   DateTime? @db.Date
+  minServiceDays        Int?
+  applicableCategoryIds String?   @db.NVarChar(300) // comma list of Category.id; empty = all
+  applicableUnitIds     String?   @db.NVarChar(300) // comma list of Unit.id; empty = all
+  maxDaysPerMonth       Decimal?  @db.Decimal(6, 2)
+  noticeAction          String?   @db.NVarChar(8) // WARN | BLOCK (null = WARN)
+  sandwichPaid          Boolean   @default(false) // paid leave also counts week-offs/holidays between two leave days
+  negativeMode          String?   @db.NVarChar(8) // BLOCK | LIMIT | LOP (null = BLOCK)
+  negativeLimitDays     Decimal?  @db.Decimal(6, 2)
+  maxBalanceDays        Decimal?  @db.Decimal(6, 2) // balance never grows past this
+  yearEndPay            Boolean   @default(false) // pay unused days at year end (after carry forward)
+  yearEndPayMaxDays     Decimal?  @db.Decimal(6, 2)
+  payAtExit             Boolean   @default(false) // Full & Final pays the balance
+
   isActive  Boolean   @default(true)
   deletedAt DateTime?
   createdAt DateTime  @default(now())
@@ -3307,6 +3327,9 @@ model LeaveApplication {
   // page, auto-approved) or HR_EDIT (an existing record HR changed). NULL for
   // employee self-service and bulk import.
   entryMode              String?   @db.NVarChar(12)
+  // Policy notes worked out when the leave was applied (late notice, document
+  // needed, short balance going to LOP ...), shown to the approver. "|" separated.
+  policyFlags            String?   @db.NVarChar(500)
   createdByUserId        Int?
 
   createdAt DateTime @default(now())
@@ -3380,6 +3403,8 @@ model OTRequest {
 
   // pending_manager | pending_hr | approved | rejected
   status String @default("pending_manager") @db.NVarChar(20)
+  // Masters > Approval Chain step the request is at (null = not placed on a flow yet).
+  approvalStage Int?
 
   managerActionByUserId  Int?
   managerActionAt        DateTime?
@@ -3585,6 +3610,9 @@ model CompOffPolicy {
   unusedAction         String   @default("LEAVE_ONLY") @db.NVarChar(12)
   // GROSS | BASIC = one day's gross / basic (monthly ÷ days in the month); FLAT = encashmentRatePerDay.
   encashRateBasis      String   @default("GROSS") @db.NVarChar(10)
+  // Comp-off days earned by hours worked on an off day, JSON [[hours, days], ...]
+  // ascending, e.g. [[4,0.5],[8,1]]. NULL = 1 day per qualifying day (as before).
+  hourSlabs            String?  @db.NVarChar(400)
   isActive             Boolean  @default(true)
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt

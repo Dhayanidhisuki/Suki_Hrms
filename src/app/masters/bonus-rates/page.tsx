@@ -3,6 +3,7 @@
 import SlabPage from '@/components/SlabPage';
 import type { Column, FieldDef } from '@/components/ui';
 import { codeField } from '@/components/ui/codeField';
+import { Card, StatTiles, PlainWords, SideCard, inr } from '@/components/masters-ui/SideCards';
 
 // Code is optional on Add — blank lets the server assign the next BONUS-<n>
 // (the same auto-code convention as PF Rates and ESI Rates). Editable on Edit.
@@ -97,6 +98,104 @@ const EyeIcon = ({ open }: { open: boolean }) =>
     </svg>
   );
 
+const typeLabel = (t: string) => (t === 'ACTUAL_NET_PAY' ? 'Actual net pay' : 'Basic projection');
+
+/** 2026-04-01… → 1 Apr 2026 (date-only, no time-zone shift). */
+function niceDate(v: string | null | undefined): string {
+  if (!v) return '';
+  const [y, m, d] = String(v).slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** Look only (Masters redesign 2026-11-28): the rate in force today, above the history table. */
+function CurrentRate({ current, canEdit, changeFrom }: { current: BonusRateRow[]; canEdit: boolean; changeFrom: (row: BonusRateRow) => void }) {
+  const row = current[0];
+  return (
+    <Card
+      title="Current bonus rate"
+      right={
+        <>
+          {row && (
+            <span className="rounded-full px-2.5 py-0.5 text-xs font-medium" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success-text)' }}>
+              Current · from {niceDate(row.effectiveFrom)}
+            </span>
+          )}
+          {canEdit && current.length === 1 && (
+            <button
+              type="button"
+              onClick={() => changeFrom(row)}
+              className="rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:opacity-80"
+              style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
+            >
+              Change from a date
+            </button>
+          )}
+        </>
+      }
+    >
+      {!row ? (
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No bonus rate is in force today. Add one, or check the dates in History.</p>
+      ) : (
+        <div className="space-y-3">
+          {current.length > 1 && (
+            <p className="text-xs" style={{ color: 'var(--color-warning)' }}>
+              {current.length} rates are in force today; showing {row.code}. Check the dates in History.
+            </p>
+          )}
+          <StatTiles
+            items={[
+              { label: 'Rate', value: `${Number(row.ratePercent)}%` },
+              { label: 'Worked out on', value: typeLabel(row.calculationType) },
+              { label: 'Min working days', value: Number(row.minWorkingDays) },
+              { label: 'Code', value: row.code },
+            ]}
+          />
+          <div className="rounded-xl border p-3" style={{ borderColor: 'var(--border-main)' }}>
+            <div className="mb-2 flex flex-wrap items-baseline gap-2">
+              <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Statutory limits</span>
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>set automatically</span>
+            </div>
+            <StatTiles
+              items={[
+                { label: 'Min %', value: Number(row.minRatePercent) },
+                { label: 'Max %', value: Number(row.maxRatePercent) },
+                { label: 'Eligible up to wage', value: inr(Number(row.wageEligibilityCeiling)) },
+                { label: 'Calculated on wage up to', value: inr(Number(row.calculationWageCeiling)) },
+              ]}
+            />
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function sideFor(current: BonusRateRow[]) {
+  const row = current[0];
+  return (
+    <>
+      <PlainWords
+        items={
+          row
+            ? [
+                row.calculationType === 'ACTUAL_NET_PAY'
+                  ? `Bonus = the year's real monthly net pay added up × ${Number(row.ratePercent)}%.`
+                  : `Bonus = smaller of Basic or ${inr(Number(row.calculationWageCeiling))} × 12 × ${Number(row.ratePercent)}%.`,
+                `Only for people earning up to ${inr(Number(row.wageEligibilityCeiling))} and working at least ${Number(row.minWorkingDays)} days.`,
+                'The rate cannot go below the statutory 8.33%.',
+              ]
+            : []
+        }
+      />
+      <SideCard title="Change from a date">
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          Opens the same form for the new rate. On save, the current rate gets an end date the day before the new one starts. No more editing old rows by hand.
+        </p>
+      </SideCard>
+    </>
+  );
+}
+
 export default function BonusRatesPage() {
   return (
     <SlabPage<BonusRateRow>
@@ -106,6 +205,9 @@ export default function BonusRatesPage() {
       fields={buildFields}
       columns={columns}
       itemLabel="Bonus Rate"
+      summary={(current, { canEdit, changeFrom }) => <CurrentRate current={current} canEdit={canEdit} changeFrom={changeFrom} />}
+      side={(current) => sideFor(current)}
+      tableTitle="History"
       renderRowActions={(row, refetch) => (
         <button
           type="button"

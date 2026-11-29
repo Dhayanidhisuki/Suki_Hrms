@@ -101,13 +101,25 @@ export async function gatherFnfFreeze(employeeId: number, exitInterviewId: numbe
     where: { employeeId, leaveMaster: { deletedAt: null } },
     include: { leaveMaster: true },
   });
-  const leave = leaveBalances.map((b) => {
+  // Leave Policy on (policyEffectiveFrom set): the type's own "pay at exit"
+  // tick and exit limit decide, on its latest year's balance only. Off: the
+  // old rule (EL / PL codes, every balance row).
+  const latestYear = new Map<number, number>();
+  for (const b of leaveBalances) latestYear.set(b.leaveMasterId, Math.max(latestYear.get(b.leaveMasterId) ?? 0, b.year));
+  const leave = leaveBalances.flatMap((b) => {
     const code = (b.leaveMaster?.code ?? '').toUpperCase();
-    return {
+    const lm = b.leaveMaster;
+    if (lm?.policyEffectiveFrom) {
+      if (b.year !== latestYear.get(b.leaveMasterId)) return [];
+      const cap = lm.maxEncashableDaysAtExit != null ? Number(lm.maxEncashableDaysAtExit) : null;
+      const closing = Number(b.closingBalance);
+      return [{ typeCode: code, closingBalance: cap != null ? Math.min(closing, cap) : closing, encashable: lm.payAtExit }];
+    }
+    return [{
       typeCode: code,
       closingBalance: Number(b.closingBalance),
       encashable: code === 'EL' || code === 'PL' || code === 'EL/PL',
-    };
+    }];
   });
 
   const gratuityRecord = await prisma.gratuityRecord.findFirst({

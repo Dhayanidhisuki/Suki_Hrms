@@ -16,6 +16,7 @@
  */
 
 import { prisma } from './prisma';
+import { joinYearCredit, yearEndSplit } from './leave/policy';
 
 export interface AccrualRunResult {
   year: number;
@@ -49,7 +50,8 @@ async function daysWorkedInYear(employeeId: number, year: number): Promise<numbe
  * the simplest reading until the client specifies otherwise). Adds onto
  * whatever balance already exists for the year rather than overwriting it.
  */
-export async function grantCompOff(employeeId: number, earnedOn: Date): Promise<void> {
+export async function grantCompOff(employeeId: number, earnedOn: Date, days = 1): Promise<void> {
+  if (days <= 0) return;
   const compOff = await prisma.leaveMaster.findUnique({ where: { code: 'COMPOFF' } });
   if (!compOff) throw new Error('COMPOFF leave type is not configured — run scripts/seed-compoff-leave-type.mjs');
 
@@ -58,7 +60,7 @@ export async function grantCompOff(employeeId: number, earnedOn: Date): Promise<
     where: { employeeId_leaveMasterId_year: { employeeId, leaveMasterId: compOff.id, year } },
   });
 
-  const accrued = (existing ? Number(existing.accrued) : 0) + 1;
+  const accrued = (existing ? Number(existing.accrued) : 0) + days;
   const availed = existing ? Number(existing.availed) : 0;
   const adjusted = existing ? Number(existing.adjusted) : 0;
   const openingBalance = existing ? Number(existing.openingBalance) : 0;
@@ -189,16 +191,29 @@ export async function runAnnualLeaveCredit(
         where: { employeeId_leaveMasterId_year: { employeeId: employee.id, leaveMasterId: leaveMaster.id, year: year - 1 } },
       });
 
-      let carryForwardIn = 0;
-      if (leaveMaster.carryForwardAllowed && prior) {
-        const priorClosing = Math.max(0, Number(prior.closingBalance));
-        carryForwardIn = leaveMaster.carryForwardMaxDays != null ? Math.min(priorClosing, Number(leaveMaster.carryForwardMaxDays)) : priorClosing;
-      }
+      // Leave Policy page switch (src/lib/leave/policy.ts): off = the credit
+      // rules exactly as before this page existed.
+      const policyOn = leaveMaster.policyEffectiveFrom != null;
 
       const periodic =
         leaveMaster.accrualType === 'FIXED_ANNUAL' && (leaveMaster.accrualBasis === 'MONTHLY' || leaveMaster.accrualBasis === 'QUARTERLY')
           ? leaveMaster.accrualBasis
           : null;
+
+      let carryForwardIn = 0;
+      // Year end with the policy on: last year's unused days carry (up to the
+      // limit), then are paid in salary (up to the pay limit), the rest lapse.
+      let yearEndPayDays = 0;
+      if (prior) {
+        const split = yearEndSplit(Number(prior.closingBalance), {
+          carryAllowed: leaveMaster.carryForwardAllowed,
+          carryMax: leaveMaster.carryForwardMaxDays != null ? Number(leaveMaster.carryForwardMaxDays) : null,
+          pay: policyOn && leaveMaster.yearEndPay && !periodic,
+          payMax: leaveMaster.yearEndPayMaxDays != null ? Number(leaveMaster.yearEndPayMaxDays) : null,
+        });
+        carryForwardIn = split.carry;
+        yearEndPayDays = split.pay;
+      }
 
       // Re-running for a year that already has applied/approved leave must not
       // erase that — carry the existing availed/adjusted forward and only
@@ -217,6 +232,7 @@ export async function runAnnualLeaveCredit(
       let accrued: number;
       if (leaveMaster.accrualType === 'EARNED_PER_DAYS_WORKED' && leaveMaster.daysWorkedPerAccrualUnit) {
         accrued = Math.floor((await daysWorkedInYear(employee.id, year)) / leaveMaster.daysWorkedPerAccrualUnit);
+        if (policyOn && leaveMaster.annualCeilingDays != null) accrued = Math.min(accrued, Number(leaveMaster.annualCeilingDays));
       } else if (periodic) {
         const joinDate = employee.jobInfos[0]?.joinDate;
         const joinedThisYear = joinDate && joinDate.getUTCFullYear() === year;
@@ -273,11 +289,26 @@ export async function runAnnualLeaveCredit(
           }
           payableLapsedDays = Math.round(payableLapsedDays * 100) / 100;
         }
+      } else if (policyOn) {
+        // Joiners: pro-rata / nothing / full, by the Leave Policy joiner rule.
+        accrued = joinYearCredit(
+          Number(leaveMaster.defaultAnnualDays),
+          employee.jobInfos[0]?.joinDate,
+          year,
+          leaveMaster.midPeriodJoinRule,
+          leaveMaster.cutOffDay,
+          leaveMaster.roundingRule
+        );
       } else {
         accrued = Number(leaveMaster.defaultAnnualDays);
       }
 
       const openingBalance = carryForwardIn;
+      // "Holds at most N days": the credit stops where the balance would pass N.
+      if (policyOn && leaveMaster.maxBalanceDays != null) {
+        const room = Number(leaveMaster.maxBalanceDays) - (openingBalance - availed + adjusted - lapsed - encashed);
+        accrued = Math.max(0, Math.min(accrued, Math.round(room * 100) / 100));
+      }
       const closingBalance = openingBalance + accrued - availed + adjusted - lapsed - encashed;
 
       await prisma.leaveBalance.upsert({
@@ -288,6 +319,11 @@ export async function runAnnualLeaveCredit(
 
       if (payableLapsedDays > 0) {
         await queueLapsedLeavePay(companyId, employee.id, leaveMaster.id, year, throughMonth, payableLapsedDays);
+      }
+      // Year-end pay for last year's days that did not carry: due in the first
+      // payroll after December (the payout is keyed to last year, so re-runs add nothing).
+      if (yearEndPayDays > 0) {
+        await queueLapsedLeavePay(companyId, employee.id, leaveMaster.id, year - 1, 12, yearEndPayDays);
       }
       balancesWritten++;
     }

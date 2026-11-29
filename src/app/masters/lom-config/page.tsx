@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { IndianRupee, ListChecks } from 'lucide-react';
 import SingleConfigPage, { type ConfigSection } from '@/components/SingleConfigPage';
-import { Field, SectionCard, type FieldDef } from '@/components/ui';
+import type { FieldDef } from '@/components/ui';
+import { CalcRow, PlainWords, TryInput, TryIt } from '@/components/masters-ui/SideCards';
 import { cycleLabel, cycleOf, makeCycleRule, type CycleRule } from '@/lib/salaryCycle';
 import { lomDaysFromCounts, type LomCountMethod, type LomCountRule } from '@/lib/lomCounts';
 
@@ -232,7 +233,11 @@ function ruleText(r: LomCountRule): string {
   return r.maxDaysPerMonth ? `${main} Not more than ${dayText(r.maxDaysPerMonth)} in a month.` : main;
 }
 
-/** "What would this month cost?" — worked with the settings on screen, saved or not. */
+/**
+ * "What would this month cost?" — worked with the settings on screen, saved or
+ * not. Masters redesign 2026-11-28: same example, now the "Try it" card in the
+ * right-hand column; the rule sentence ("Your rule") heads the plain words.
+ */
 function CountExample({ values }: { values: Values }) {
   const [late, setLate] = useState(3);
   const [early, setEarly] = useState(3);
@@ -243,20 +248,43 @@ function CountExample({ values }: { values: Values }) {
   const int = (v: string | number | boolean) => Math.max(0, Math.min(31, Math.floor(Number(v) || 0)));
 
   return (
-    <SectionCard title="Your rule" description={ruleText(rule)}>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Field def={{ name: 'exLate', label: 'Example: times late', type: 'number', min: 0, max: 31 }} value={late} onChange={(v) => setLate(int(v))} />
-        <Field def={{ name: 'exEarly', label: 'Example: times early', type: 'number', min: 0, max: 31 }} value={early} onChange={(v) => setEarly(int(v))} />
-        {rule.countMethod === 'SAME_DAY' && (
-          <Field def={{ name: 'exBoth', label: 'Example: days both late and early', type: 'number', min: 0, max: 31 }} value={sameDay} onChange={(v) => setBoth(int(v))} />
-        )}
+    <TryIt>
+      <TryInput label="Times late" value={String(late)} onChange={(v) => setLate(int(v))} />
+      <TryInput label="Times early" value={String(early)} onChange={(v) => setEarly(int(v))} />
+      {rule.countMethod === 'SAME_DAY' && (
+        <TryInput label="Days both late and early" value={String(sameDay)} onChange={(v) => setBoth(int(v))} />
+      )}
+      <div aria-live="polite">
+        <CalcRow label="Counted as" value={`${counts} time${counts === 1 ? '' : 's'}`} />
+        <CalcRow label="Salary cut" value={days === 0 ? 'none' : dayText(days)} strong />
       </div>
-      <p className="mt-4 text-sm" style={{ color: 'var(--text-primary)' }} aria-live="polite">
-        Counted as <strong>{counts} time{counts === 1 ? '' : 's'}</strong>. Salary cut:{' '}
-        <strong>{days === 0 ? 'none' : dayText(days)}</strong>
-      </p>
-    </SectionCard>
+    </TryIt>
   );
+}
+
+const BASIS_WORDS: Record<string, string> = { GROSS: 'gross', BASIC: 'basic' };
+
+/** The settings on screen (saved or not) as short sentences. */
+function lomWords(v: Values): string[] {
+  const out: string[] = [];
+  if (v.isActive === false) out.push('Switched off — payroll cuts no LOM.');
+  const basis = BASIS_WORDS[String(v.calculationBasis ?? 'GROSS')] ?? String(v.calculationBasis ?? '');
+  const days = v.payrollDaysDenominator === 'FIXED_26' ? '26' : 'the salary cycle days';
+  const mult = Number(v.multiplier);
+  const times = Number.isFinite(mult) && mult > 0 && mult !== 1 ? `, × ${mult}` : '';
+  if (byCounts(v)) {
+    out.push(`Your rule: ${ruleText(ruleFrom(v))}`);
+    out.push(`One day's pay = ${basis} ÷ ${days}${times}.`);
+  } else {
+    const hours = v.shiftDurationSource === 'SHIFT_MASTER' ? "the shift's hours less its break" : '8 hours';
+    out.push('Every late or early minute is cut.');
+    out.push(`One minute's pay = ${basis} ÷ ${days} ÷ ${hours} ÷ 60${times}.`);
+    const grace = Number(v.graceMinutesExempt) || 0;
+    if (grace > 0) out.push(`${grace} late minutes are not counted on a day with no shift; a shift's own grace is used otherwise.`);
+    const cap = v.dailyLomCap === '' || v.dailyLomCap == null ? null : Number(v.dailyLomCap);
+    out.push(cap !== null && Number.isFinite(cap) ? `At most ${cap} minutes are cut in a day.` : 'No daily limit on minutes cut.');
+  }
+  return out;
 }
 
 export default function LomConfigPage() {
@@ -294,7 +322,14 @@ export default function LomConfigPage() {
       apiPath="/api/masters/lom-config"
       sections={sections}
       defaults={COUNT_DEFAULTS}
-      renderBelow={(values) => (byCounts(values) ? <CountExample values={values} /> : null)}
+      stacked
+      cards={{ deductionMode: { MINUTES: 'Every late or early minute is cut', COUNTS: 'e.g. 3 lates = ½ day cut' } }}
+      side={(values) => (
+        <>
+          <PlainWords items={lomWords(values)} />
+          {byCounts(values) && <CountExample values={values} />}
+        </>
+      )}
     />
   );
 }

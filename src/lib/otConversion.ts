@@ -18,6 +18,7 @@
 import { prisma } from './prisma';
 import { upsertDailyAttendanceWithHistory } from './attendanceHistory';
 import { creditCompOff, debitCompOff } from './compOffTransactions';
+import { compOffDaysEarned } from './compOffCredits';
 import { grantCompOff } from './leaveAccrual';
 import { employeePayrollLock } from './attendanceFreeze';
 import { cycleMonthOf } from './salaryCycle';
@@ -140,8 +141,10 @@ export async function approveConversion(requestId: number, userId: number): Prom
   const actor = { userId, changedBySource: 'manual' };
 
   if (direction === 'OT_TO_COMPOFF') {
-    await grantCompOff(req.employeeId, req.workedDate);
-    await creditCompOff(req.employeeId, 1, req.workedDate, 'OT_CONVERSION', req.id, `OT converted to comp-off for ${iso(req.workedDate)}`);
+    const emp = await prisma.employee.findUnique({ where: { id: req.employeeId }, select: { companyId: true } });
+    const coDays = emp ? await compOffDaysEarned(emp.companyId, req.employeeId, req.workedDate) : 1;
+    await grantCompOff(req.employeeId, req.workedDate, coDays);
+    await creditCompOff(req.employeeId, coDays, req.workedDate, 'OT_CONVERSION', req.id, `OT converted to comp-off for ${iso(req.workedDate)}`);
     await upsertDailyAttendanceWithHistory(
       prisma,
       req.employeeId,
@@ -150,9 +153,12 @@ export async function approveConversion(requestId: number, userId: number): Prom
       actor
     );
   } else {
-    const debited = await debitCompOff(req.employeeId, 1, req.workedDate, 'OT_CONVERSION', req.id, `Comp-off converted to OT for ${iso(req.workedDate)}`);
-    if (debited < 1) return { error: 'The comp-off day has already been used, so it cannot be converted to OT', status: 409 };
-    await revokeCompOffLeaveBalance(req.employeeId, req.workedDate);
+    // The days this day earned (Leave Policy hour slabs; 1 without slabs).
+    const emp = await prisma.employee.findUnique({ where: { id: req.employeeId }, select: { companyId: true } });
+    const coDays = emp ? await compOffDaysEarned(emp.companyId, req.employeeId, req.workedDate) : 1;
+    const debited = coDays > 0 ? await debitCompOff(req.employeeId, coDays, req.workedDate, 'OT_CONVERSION', req.id, `Comp-off converted to OT for ${iso(req.workedDate)}`) : 0;
+    if (coDays > 0 && debited < coDays) return { error: 'The comp-off day has already been used, so it cannot be converted to OT', status: 409 };
+    await revokeCompOffLeaveBalance(req.employeeId, req.workedDate, coDays);
     await upsertDailyAttendanceWithHistory(
       prisma,
       req.employeeId,
@@ -181,7 +187,7 @@ export async function rejectConversion(requestId: number, userId: number, reason
 }
 
 /** Reverse of grantCompOff: take one day off the COMPOFF leave balance that leave applications read. */
-async function revokeCompOffLeaveBalance(employeeId: number, earnedOn: Date): Promise<void> {
+async function revokeCompOffLeaveBalance(employeeId: number, earnedOn: Date, days = 1): Promise<void> {
   const compOff = await prisma.leaveMaster.findUnique({ where: { code: 'COMPOFF' } });
   if (!compOff) return;
   const year = earnedOn.getUTCFullYear();
@@ -189,7 +195,7 @@ async function revokeCompOffLeaveBalance(employeeId: number, earnedOn: Date): Pr
     where: { employeeId_leaveMasterId_year: { employeeId, leaveMasterId: compOff.id, year } },
   });
   if (!existing) return;
-  const accrued = Math.max(0, Number(existing.accrued) - 1);
+  const accrued = Math.max(0, Number(existing.accrued) - days);
   const closingBalance = Number(existing.openingBalance) + accrued - Number(existing.availed) + Number(existing.adjusted);
   await prisma.leaveBalance.update({ where: { id: existing.id }, data: { accrued, closingBalance } });
 }

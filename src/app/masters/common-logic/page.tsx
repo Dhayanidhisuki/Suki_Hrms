@@ -17,6 +17,10 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { Checkbox, PageHeader, useToast } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { WithSide, PlainWords, inr } from '@/components/masters-ui/SideCards';
+
+/** Split bar segment colours — theme tokens, so it follows the company colour. */
+const SPLIT_COLOURS = ['var(--primary)', 'var(--color-success)', 'var(--color-warning)', 'var(--color-info, var(--primary))', 'var(--color-danger)', 'var(--text-muted)'];
 
 interface Row {
   salaryComponentId: number;
@@ -60,6 +64,7 @@ export default function CommonLogicPage() {
   }, [toast]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchData();
   }, [fetchData]);
 
@@ -101,6 +106,29 @@ export default function CommonLogicPage() {
     }
   };
 
+  // Look only (Masters redesign 2026-11-28): the split bar and the side card
+  // read the same unsaved edit state the Total line uses.
+  const activeSplit = rows
+    .filter((r) => actives[r.salaryComponentId] !== false && Number(percents[r.salaryComponentId] || 0) > 0)
+    .map((r) => ({ id: r.salaryComponentId, name: r.name, pct: Number(percents[r.salaryComponentId] || 0) }));
+  const sample = 30000;
+  const side = rows.length === 0 ? undefined : (
+    <PlainWords
+      items={[
+        activeSplit.length > 0
+          ? `${inr(sample)} gross → ${activeSplit.map((s) => `${s.name} ${inr((sample * s.pct) / 100)}`).join(', ')}.`
+          : 'No split set: every earning is entered per employee.',
+        totalPercent === 0
+          ? 'All at 0% switches the split off.'
+          : balanced
+            ? 'The active rows add up to 100%, so this can be saved.'
+            : `The active rows add up to ${totalPercent}%. Make it 100% (or 0% to switch off) to save.`,
+        'Salary Revision, offers and appointment letters split the gross by these %.',
+        'An unticked row is left out of the split.',
+      ]}
+    />
+  );
+
   return (
     <div className="space-y-4">
       <MasterGroupTabs groupLabel="Payroll & Statutory" />
@@ -122,7 +150,39 @@ export default function CommonLogicPage() {
           . Add earning components there first, then come back here to set their Gross % split.
         </div>
       ) : (
+        <WithSide side={side}>
         <div className="card overflow-hidden">
+          <div className="space-y-2 p-4">
+            <div>
+              <div className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>How gross is split</div>
+              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                One row per active earning. The total must be 100% (or 0% to switch off).
+              </div>
+            </div>
+            {activeSplit.length > 0 && (
+              <div className="flex h-9 overflow-hidden rounded-lg text-[11px] font-medium text-white" aria-label="Gross split">
+                {activeSplit.map((s, i) => (
+                  <div
+                    key={s.id}
+                    className="flex min-w-0 items-center justify-center px-1.5"
+                    style={{ flex: s.pct, backgroundColor: SPLIT_COLOURS[i % SPLIT_COLOURS.length], borderRight: '2px solid var(--bg-card)' }}
+                    title={`${s.name} ${s.pct}%`}
+                  >
+                    <span className="truncate">{s.name} {s.pct}%</span>
+                  </div>
+                ))}
+                {totalPercent < 100 && (
+                  <div
+                    className="flex min-w-0 items-center justify-center px-1.5"
+                    style={{ flex: 100 - totalPercent, backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                    title={`Not split ${Math.round((100 - totalPercent) * 100) / 100}%`}
+                  >
+                    <span className="truncate">Not split {Math.round((100 - totalPercent) * 100) / 100}%</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
@@ -199,6 +259,7 @@ export default function CommonLogicPage() {
             </button>
           </div>
         </div>
+        </WithSide>
       )}
     </div>
   );

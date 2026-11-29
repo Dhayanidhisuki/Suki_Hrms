@@ -10,6 +10,8 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { Field, useToast, type FieldDef } from '@/components/ui';
 import { CircleCheck } from 'lucide-react';
+import { WithSide } from '@/components/masters-ui/SideCards';
+import { ChoiceCards } from '@/components/leave-policy/controls';
 
 /** A named group of fields, rendered as its own card with a heading. */
 export interface ConfigSection {
@@ -37,6 +39,16 @@ interface SingleConfigPageProps {
   defaults?: Record<string, string | number | boolean | null>;
   /** Shown under the fields with the form's current (unsaved) values, e.g. a worked example. */
   renderBelow?: (values: Record<string, string | number | boolean | null>) => ReactNode;
+  /**
+   * Opt-in (Masters redesign 2026-11-28). Omit all three = page unchanged.
+   * side: right-hand column (plain words, try it) from the current values.
+   * cards: select fields drawn as choice cards — name → a line under each
+   *   option (by option value); same value saved as the dropdown.
+   * stacked: sections one under another instead of two-up.
+   */
+  side?: (values: Record<string, string | number | boolean | null>) => ReactNode;
+  cards?: Record<string, Record<string, string>>;
+  stacked?: boolean;
 }
 
 export default function SingleConfigPage({
@@ -49,6 +61,9 @@ export default function SingleConfigPage({
   statusLabel,
   defaults,
   renderBelow,
+  side,
+  cards,
+  stacked,
 }: SingleConfigPageProps) {
   const [values, setValues] = useState<Record<string, string | number | boolean | null>>({});
   const [loading, setLoading] = useState(true);
@@ -100,6 +115,35 @@ export default function SingleConfigPage({
     setValues((prev) => ({ ...prev, [name]: value }));
   };
 
+  /** A select listed in `cards` is drawn as choice cards, otherwise the usual field. */
+  const renderField = (field: FieldDef) => {
+    const hints = cards?.[field.name];
+    if (hints && field.type === 'select' && field.options) {
+      return (
+        <div key={field.name} className="sm:col-span-2 md:col-span-2">
+          <div className="mb-1.5 text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
+            {field.label}{field.required ? ' *' : ''}
+          </div>
+          <ChoiceCards
+            name={field.name}
+            value={String(values[field.name] ?? '')}
+            onChange={(v) => updateField(field.name, v)}
+            options={field.options.map((o) => ({ value: String(o.value), label: o.label, hint: hints[String(o.value)] }))}
+          />
+          {field.helpText && <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>{field.helpText}</p>}
+        </div>
+      );
+    }
+    return (
+      <Field
+        key={field.name}
+        def={field}
+        value={values[field.name] ?? undefined}
+        onChange={(v) => updateField(field.name, v)}
+      />
+    );
+  };
+
   const shown = (list: FieldDef[]) =>
     list.filter((f) => !f.showIf || f.showIf(values as Record<string, string | number | boolean | undefined>));
 
@@ -132,8 +176,9 @@ export default function SingleConfigPage({
       </div>
       <p className="-mt-3 text-sm" style={{ color: 'var(--text-muted)' }}>{description}</p>
 
+      <WithSide side={side?.(values)}>
       {sections ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className={stacked ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-1 gap-4 lg:grid-cols-2'}>
           {sections.map((section) => (
             <div
               key={section.title}
@@ -157,14 +202,7 @@ export default function SingleConfigPage({
                 </div>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {shown(section.fields).map((field) => (
-                  <Field
-                    key={field.name}
-                    def={field}
-                    value={values[field.name] ?? undefined}
-                    onChange={(v) => updateField(field.name, v)}
-                  />
-                ))}
+                {shown(section.fields).map(renderField)}
               </div>
             </div>
           ))}
@@ -172,19 +210,13 @@ export default function SingleConfigPage({
       ) : (
         <div className="rounded-xl border p-6" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {shown(fields ?? []).map((field) => (
-              <Field
-                key={field.name}
-                def={field}
-                value={values[field.name] ?? undefined}
-                onChange={(v) => updateField(field.name, v)}
-              />
-            ))}
+            {shown(fields ?? []).map(renderField)}
           </div>
         </div>
       )}
 
       {renderBelow?.(values)}
+      </WithSide>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>

@@ -120,6 +120,8 @@ interface LeavePreview {
   punchedDates: string[];
   workedFullDayDates: string[];
   sandwichDates: string[];
+  /** Leave Policy check: warnings for the approver, LOP days, or why it will be refused. */
+  policy?: { flags: string[]; lopDays: number; problem: string | null };
 }
 
 function fmtShort(ymd: string): string {
@@ -594,7 +596,7 @@ function EssLeavePageInner() {
               <> ({serverPreview.skippedDates.map((d) => `${fmtShort(d.date)} ${d.reason === 'WeeklyOff' ? 'weekly off' : 'holiday'}`).join(', ')} skipped)</>
             )}
             {serverPreview && serverPreview.sandwichDates.length > 0 && (
-              <> — {serverPreview.sandwichDates.map((d) => fmtShort(d)).join(', ')} counted as LOP (sandwiched)</>
+              <> — {serverPreview.sandwichDates.map((d) => fmtShort(d)).join(', ')} counted (week-off/holiday between leave days)</>
             )}
             .
             {remainingAfter !== undefined && (
@@ -603,6 +605,12 @@ function EssLeavePageInner() {
                 : ` ${remainingAfter} will remain after this request.`
             )}
           </div>
+        )}
+        {serverPreview?.policy?.flags.map((f) => (
+          <div key={f} className="text-xs" style={{ color: 'var(--color-warning-text)' }}>{f}</div>
+        ))}
+        {serverPreview?.policy?.problem && serverPreview.count > 0 && (formHalfDay ? serverPreview.workedFullDayDates : serverPreview.punchedDates).length === 0 && (
+          <div className="text-xs" style={{ color: 'var(--color-danger-text)' }}>{serverPreview.policy.problem}</div>
         )}
         {serverPreview && serverPreview.count === 0 && (
           <div className="text-xs" style={{ color: 'var(--color-danger-text)' }}>Every date in this range is a weekly off or holiday — nothing to apply for.</div>

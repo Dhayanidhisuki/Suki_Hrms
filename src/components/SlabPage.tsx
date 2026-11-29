@@ -14,6 +14,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useColumnFilters, type FilterColumn } from '@/components/MasterFilterColumns';
 import type { MasterGroup } from '@/lib/rbac-masters';
 import { usePageSize } from '@/hooks/usePageSize';
+import { WithSide } from '@/components/masters-ui/SideCards';
 
 /** One KPI card, computed client-side from the loaded rows — see `kpis`. */
 export interface MasterKpi {
@@ -30,7 +31,7 @@ const KPI_TONE: Record<NonNullable<MasterKpi['tone']>, KPITone> = {
   danger: 'danger',
 };
 
-interface SlabRecord {
+export interface SlabRecord {
   id: number;
   code: string;
   effectiveFrom: string;
@@ -46,7 +47,7 @@ function todayKey(): string {
 }
 
 /** Version state of a slab row, derived from isActive + the effective window. */
-function getSlabStatus(r: SlabRecord): 'current' | 'upcoming' | 'expired' | 'inactive' {
+export function getSlabStatus(r: SlabRecord): 'current' | 'upcoming' | 'expired' | 'inactive' {
   if (!r.isActive) return 'inactive';
   const today = todayKey();
   if (r.effectiveFrom && String(r.effectiveFrom).slice(0, 10) > today) return 'upcoming';
@@ -101,6 +102,23 @@ interface SlabPageProps<T extends SlabRecord> {
    * Client-side, so only offered when the whole list is loaded. Omit for none.
    */
   filterColumns?: FilterColumn[];
+  /**
+   * Opt-in (Masters redesign 2026-11-28): a card above the table built from
+   * the rows in force today, e.g. "Current PF rate". `ctx.changeFrom(row)`
+   * opens "New rate from a date" — see saveReplacement. Omit = page unchanged.
+   */
+  summary?: (current: T[], ctx: { canEdit: boolean; changeFrom: (row: T) => void; all: T[] }) => ReactNode;
+  /** Opt-in right-hand column (plain words, try it), given today's rows. */
+  side?: (current: T[], all: T[]) => ReactNode;
+  /** Heading over the table when a summary is shown, e.g. "History". */
+  tableTitle?: string;
+}
+
+/** YYYY-MM-DD minus one day, as YYYY-MM-DD (date-only, no time zone). */
+function dayBefore(ymd: string): string {
+  const d = new Date(ymd.slice(0, 10) + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
 }
 
 export default function SlabPage<T extends SlabRecord>({
@@ -114,6 +132,9 @@ export default function SlabPage<T extends SlabRecord>({
   renderRowActions,
   deleteDialog,
   filterColumns,
+  summary,
+  side,
+  tableTitle,
 }: SlabPageProps<T>) {
   const [records, setRecords] = useState<T[]>([]);
   const [loading, setLoading] = useState(true);
@@ -176,11 +197,10 @@ export default function SlabPage<T extends SlabRecord>({
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const handleAdd = () => { setEditingId(null); setInitialValues({ isActive: true }); setModalOpen(true); };
-  const handleEdit = (row: T) => {
-    setEditingId(row.id);
+  const handleAdd = () => { setReplacing(null); setEditingId(null); setInitialValues({ isActive: true }); setModalOpen(true); };
+  const rowToValues = (row: T, fieldList: FieldDef[]) => {
     const vals: Record<string, FieldValue | undefined> = {};
-    for (const f of resolveFields(true)) {
+    for (const f of fieldList) {
       const raw = row[f.name];
       if (f.type === 'repeater') {
         // The API returns child rows with their own id/FK/relation objects —
@@ -199,6 +219,26 @@ export default function SlabPage<T extends SlabRecord>({
       if (f.type === 'date' && typeof v === 'string' && v) v = v.slice(0, 10);
       vals[f.name] = v;
     }
+    return vals;
+  };
+  // "New rate from a date": the row being replaced (null = ordinary Add/Edit).
+  const [replacing, setReplacing] = useState<T | null>(null);
+  const handleEdit = (row: T) => {
+    setReplacing(null);
+    setEditingId(row.id);
+    setInitialValues(rowToValues(row, resolveFields(true)));
+    setModalOpen(true);
+  };
+  const handleChangeFrom = (row: T) => {
+    if (!canEdit) return;
+    const vals = rowToValues(row, resolveFields(false));
+    // A new record: fresh code (auto), new dates, active.
+    vals.code = '';
+    vals.effectiveFrom = '';
+    vals.effectiveTo = '';
+    vals.isActive = true;
+    setEditingId(null);
+    setReplacing(row);
     setInitialValues(vals);
     setModalOpen(true);
   };
@@ -208,9 +248,24 @@ export default function SlabPage<T extends SlabRecord>({
     // regardless; this just avoids a confusing error toast if a stale UI
     // state somehow lets a read-only user reach submit.
     if (!canEdit) throw new Error('You do not have permission to edit this.');
+    const payload = toPayload(values, resolveFields(editingId !== null));
+    if (replacing && editingId === null) {
+      await saveReplacement(payload, replacing);
+      return;
+    }
+    const url = editingId ? `${apiPath}/${editingId}` : apiPath;
+    const method = editingId ? 'PUT' : 'POST';
+    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    if (!res.ok) { const err = await res.json(); throw new Error(err.error ?? 'Save failed'); }
+    fetchData();
+    toast.success(editingId ? 'Updated successfully.' : 'Created successfully.');
+  };
+
+  /** Same shaping the form always did before sending: empty optional → null, blank repeater rows dropped. */
+  const toPayload = (values: Record<string, unknown>, fieldList: FieldDef[]) => {
     const payload: Record<string, unknown> = { ...values };
     // Convert empty strings to null for optional fields
-    for (const f of resolveFields(editingId !== null)) {
+    for (const f of fieldList) {
       if (f.type === 'repeater') {
         // A "+ Add row" the user never filled in shouldn't fail validation
         // server-side — drop rows where every visible column is still empty.
@@ -221,12 +276,37 @@ export default function SlabPage<T extends SlabRecord>({
       }
       if (!f.required && payload[f.name] === '') payload[f.name] = null;
     }
-    const url = editingId ? `${apiPath}/${editingId}` : apiPath;
-    const method = editingId ? 'PUT' : 'POST';
-    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    if (!res.ok) { const err = await res.json(); throw new Error(err.error ?? 'Save failed'); }
+    return payload;
+  };
+
+  /**
+   * "New rate from a date" = the two saves HR did by hand before, in order:
+   * 1) end the old row the day before the new date (an ordinary Edit/PUT),
+   * 2) add the new row (an ordinary Add/POST).
+   * Step 1 goes first because the server refuses overlapping dates. If step 2
+   * fails, step 1 is put back so nothing is left half-done.
+   */
+  const saveReplacement = async (payload: Record<string, unknown>, old: T) => {
+    const newFrom = String(payload.effectiveFrom ?? '').slice(0, 10);
+    const oldFrom = String(old.effectiveFrom ?? '').slice(0, 10);
+    if (!newFrom) throw new Error('Pick the date the new rate starts.');
+    if (newFrom <= oldFrom) throw new Error(`The new rate must start after ${oldFrom}, when the current one started.`);
+    const editFields = resolveFields(true);
+    const oldPayload = toPayload(rowToValues(old, editFields) as Record<string, unknown>, editFields);
+    const put = (body: Record<string, unknown>) =>
+      fetch(`${apiPath}/${old.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const r1 = await put({ ...oldPayload, effectiveTo: dayBefore(newFrom) });
+    if (!r1.ok) { const err = await r1.json().catch(() => ({})); throw new Error(err.error ?? 'Could not end the current rate'); }
+    const r2 = await fetch(apiPath, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    if (!r2.ok) {
+      const err = await r2.json().catch(() => ({}));
+      const back = await put(oldPayload);
+      fetchData();
+      throw new Error((err.error ?? 'Save failed') + (back.ok ? ' — the current rate was left as it was.' : ' — and the current rate could not be put back; please check its end date.'));
+    }
+    setReplacing(null);
     fetchData();
-    toast.success(editingId ? 'Updated successfully.' : 'Created successfully.');
+    toast.success(`New ${itemLabel.toLowerCase()} saved from ${newFrom}; the old one ends ${dayBefore(newFrom)}.`);
   };
 
   const handleDelete = async (id: number) => {
@@ -266,8 +346,10 @@ export default function SlabPage<T extends SlabRecord>({
   ];
 
   const kpiCards = kpis?.(records) ?? [];
+  const currentRows = records.filter((r) => getSlabStatus(r) === 'current');
 
   return (
+    <WithSide side={side?.(currentRows, records)}>
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>{title}</h1>
@@ -285,6 +367,11 @@ export default function SlabPage<T extends SlabRecord>({
         </KPIGrid>
       )}
 
+      {summary?.(currentRows, { canEdit, changeFrom: handleChangeFrom, all: records })}
+      {summary && tableTitle && (
+        <h2 className="pt-1 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{tableTitle}</h2>
+      )}
+
       <DataTable columns={allColumns} data={visibleRows} pagination={pagination} loading={loading}
         filtersLead={fitsOnOnePage === true}
         filters={fitsOnOnePage === true ? (
@@ -299,14 +386,15 @@ export default function SlabPage<T extends SlabRecord>({
         onEdit={canEdit ? handleEdit : undefined} onDelete={canEdit ? (row) => setDeleteId(row.id) : undefined}
         renderRowActions={canEdit && renderRowActions ? (row) => renderRowActions(row, fetchData) : undefined}
         clientPaging={fitsOnOnePage === true} clientPageSize={20} />
-      <FormModal title={editingId ? `Edit ${itemLabel}` : `Add ${itemLabel}`} fields={resolveFields(editingId !== null)}
-        initialValues={initialValues} isOpen={modalOpen} onClose={() => setModalOpen(false)}
-        onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} layout="two-column" />
+      <FormModal title={editingId ? `Edit ${itemLabel}` : replacing ? `New ${itemLabel} from a date` : `Add ${itemLabel}`} fields={resolveFields(editingId !== null)}
+        initialValues={initialValues} isOpen={modalOpen} onClose={() => { setModalOpen(false); setReplacing(null); }}
+        onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : replacing ? 'Save new rate' : 'Create'} layout="two-column" />
       <ConfirmDialog
         title={deleteDialog?.title ?? `Deactivate ${itemLabel}`}
         message={deleteDialog?.message ?? `Are you sure you want to deactivate this ${itemLabel.toLowerCase()}? This will set it as inactive.`}
         confirmLabel={deleteDialog?.confirmLabel ?? 'Deactivate'}
         isOpen={deleteId !== null} onConfirm={() => deleteId && handleDelete(deleteId)} onClose={() => setDeleteId(null)} />
     </div>
+    </WithSide>
   );
 }

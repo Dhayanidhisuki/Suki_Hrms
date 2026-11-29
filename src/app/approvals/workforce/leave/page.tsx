@@ -27,6 +27,8 @@ interface LeaveRow {
   numberOfDays: string;
   isHalfDay: boolean;
   reason: string | null;
+  /** Leave Policy notes from when it was applied ("Late notice: …", "2 day(s) will be LOP …"), "|" separated. */
+  policyFlags?: string | null;
   status: string;
   employee: { id: number; oldEmployeeCode: string | null; firstName: string; lastName: string };
   leaveMaster: { code: string; name: string };
@@ -192,7 +194,16 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
     {
       key: 'reason',
       label: 'Reason',
-      render: (r) => r.reason || '—',
+      render: (r) => (
+        <div className="space-y-1">
+          <div>{r.reason || '—'}</div>
+          {r.policyFlags?.split(' | ').filter(Boolean).map((f) => (
+            <span key={f} className="mr-1 inline-block rounded-full px-2 py-0.5 text-[11px]" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text)' }}>
+              {f}
+            </span>
+          ))}
+        </div>
+      ),
     },
     { key: 'usage', label: 'Balance · availed · pending · left', render: (r) => <UsageCell usage={r.usage} /> },
   ];

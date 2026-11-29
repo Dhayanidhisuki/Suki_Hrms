@@ -2,6 +2,7 @@
 
 import SingleConfigPage from '@/components/SingleConfigPage';
 import type { FieldDef } from '@/components/ui';
+import { PlainWords } from '@/components/masters-ui/SideCards';
 
 const fields: FieldDef[] = [
   {
@@ -44,6 +45,30 @@ const fields: FieldDef[] = [
   },
 ];
 
+/** Look only (Masters redesign 2026-11-28): what the payslip will show, from the form's current values. */
+function displaySide(values: Record<string, string | number | boolean | null>) {
+  const dp = values.decimalPlaces === null || values.decimalPlaces === undefined || values.decimalPlaces === '' ? null : Number(values.decimalPlaces);
+  const shows = [
+    values.showDeductionPercent && 'each deduction with its % of gross',
+    values.showYTD && 'year-to-date totals',
+    values.showLeaveBalance && 'leave balance',
+    values.showTaxBreakdown && 'tax declaration and TDS (built-in layout only)',
+  ].filter(Boolean) as string[];
+  const sample = 24567.4;
+  return (
+    <PlainWords
+      items={[
+        dp !== null && Number.isFinite(dp)
+          ? `Amounts print with ${dp} decimal place${dp === 1 ? '' : 's'}, e.g. ₹${sample.toLocaleString('en-IN', { minimumFractionDigits: Math.max(0, Math.min(4, dp)), maximumFractionDigits: Math.max(0, Math.min(4, dp)) })}.`
+          : null,
+        shows.length > 0 ? `The payslip also shows ${shows.join(', ')}.` : 'None of the optional extras are printed.',
+        !values.showLeaveBalance ? 'Leave cells stay empty.' : null,
+        values.showYTD ? 'An uploaded payslip design needs the year-to-date placeholders.' : null,
+      ]}
+    />
+  );
+}
+
 export default function PayrollDisplayConfigPage() {
   return (
     <SingleConfigPage
@@ -51,6 +76,7 @@ export default function PayrollDisplayConfigPage() {
       description="Controls what information is shown on the employee payslip — deduction percentages, decimal places, YTD totals, leave balance, and tax breakdown."
       apiPath="/api/masters/payroll-display-config"
       fields={fields}
+      side={displaySide}
     />
   );
 }

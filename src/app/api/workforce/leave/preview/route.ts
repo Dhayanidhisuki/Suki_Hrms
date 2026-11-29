@@ -44,6 +44,7 @@ export async function GET(request: NextRequest) {
     from: new Date(`${from}T00:00:00.000Z`),
     to: new Date(`${to}T00:00:00.000Z`),
     isHalfDay,
+    leaveMasterId,
   });
   return NextResponse.json(planSummary(plan));
 }

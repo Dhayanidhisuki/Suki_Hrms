@@ -142,6 +142,39 @@ export const leaveMasterSchema = simpleMasterSchema
     accrualBasis: z.enum(['ANNUAL', 'QUARTERLY', 'MONTHLY']).nullable().optional(),
     carryForwardAllowed: z.boolean().default(false),
     carryForwardMaxDays: z.coerce.number().min(0).nullable().optional(),
+
+    // ── Leave Policy page (src/lib/leave/policy.ts). All optional: a caller
+    // that leaves a field out (the old Leave Master form) does not change it.
+    policyEffectiveFrom: z.coerce.date().nullable().optional(),
+    annualCeilingDays: z.coerce.number().min(0).nullable().optional(),
+    midPeriodJoinRule: z.enum(['PRORATA_DAYS', 'FULL_PERIOD', 'NO_CREDIT_FIRST_PERIOD']).nullable().optional(),
+    cutOffDay: z.coerce.number().int().min(1).max(31).nullable().optional(),
+    roundingRule: z.enum(['NEAREST_HALF', 'UP_HALF', 'DOWN_HALF', 'NONE']).nullable().optional(),
+    minServiceDays: z.coerce.number().int().min(0).max(3650).nullable().optional(),
+    probationEligible: z.boolean().optional(),
+    probationMaxDays: z.coerce.number().min(0).nullable().optional(),
+    applicableGender: z.enum(['ALL', 'MALE', 'FEMALE']).nullable().optional(),
+    applicableEmployeeTypes: z.string().max(300).nullable().optional(),
+    applicableCategoryIds: z.string().max(300).nullable().optional(),
+    applicableUnitIds: z.string().max(300).nullable().optional(),
+    halfDayAllowed: z.boolean().optional(),
+    minDaysPerApplication: z.coerce.number().min(0).nullable().optional(),
+    maxDaysPerApplication: z.coerce.number().min(0).nullable().optional(),
+    maxDaysPerMonth: z.coerce.number().min(0).nullable().optional(),
+    noticeDays: z.coerce.number().int().min(0).max(365).nullable().optional(),
+    noticeAction: z.enum(['WARN', 'BLOCK']).nullable().optional(),
+    backDatedAllowed: z.boolean().optional(),
+    backDatedLimitDays: z.coerce.number().int().min(0).max(365).nullable().optional(),
+    documentRequiredBeyondDays: z.coerce.number().min(0).nullable().optional(),
+    countSandwichedNonWorking: z.boolean().optional(),
+    sandwichPaid: z.boolean().optional(),
+    negativeMode: z.enum(['BLOCK', 'LIMIT', 'LOP']).nullable().optional(),
+    negativeLimitDays: z.coerce.number().min(0).nullable().optional(),
+    maxBalanceDays: z.coerce.number().min(0).nullable().optional(),
+    yearEndPay: z.boolean().optional(),
+    yearEndPayMaxDays: z.coerce.number().min(0).nullable().optional(),
+    payAtExit: z.boolean().optional(),
+    maxEncashableDaysAtExit: z.coerce.number().min(0).nullable().optional(),
   })
   .refine((v) => v.accrualType !== 'EARNED_PER_DAYS_WORKED' || !!v.daysWorkedPerAccrualUnit, {
     message: 'daysWorkedPerAccrualUnit is required when accrualType is EARNED_PER_DAYS_WORKED',
@@ -641,6 +674,21 @@ export const compOffPolicySchema = z.object({
   allowEncashment: z.boolean().default(false),
   encashmentRatePerDay: optionalNumber(z.coerce.number().min(0)),
   autoCreditOnApproval: z.boolean().default(true),
+  // Leave Policy hour slabs, JSON [[hours, days], ...]; null/blank = 1 day per qualifying day.
+  hourSlabs: z
+    .string()
+    .max(400)
+    .nullable()
+    .optional()
+    .refine((v) => {
+      if (!v) return true;
+      try {
+        const a = JSON.parse(v);
+        return Array.isArray(a) && a.every((r) => Array.isArray(r) && Number(r[0]) > 0 && Number(r[1]) > 0);
+      } catch {
+        return false;
+      }
+    }, 'Hour slabs must be rows of hours and days, both above 0'),
   // Unused comp-off (src/lib/compOffCredits.ts). Blank use-by days = nothing lapses.
   useWithinDays: optionalNumber(z.coerce.number().int().min(1).max(730)),
   requestCloseDays: z.coerce.number().int().min(0).max(60).default(0),

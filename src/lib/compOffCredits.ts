@@ -14,6 +14,7 @@
 
 import { prisma } from './prisma';
 import { expireCompOff } from './compOffTransactions';
+import { compOffDaysForMinutes, parseHourSlabs } from './leave/policy';
 import { allocate, canEncash, requestDeadline, useByOf, type CompOffRule, type CreditDay, type RateBasis, type UnusedAction } from './compOffRules';
 
 export const PENDING_CASH = ['pending_manager', 'pending_hr'];
@@ -202,4 +203,23 @@ export function compOffDayRate(
   if (wageType === 'daily') return base;
   if (wageType === 'hourly') return base * 8;
   return daysInMonth > 0 ? base / daysInMonth : 0;
+}
+
+/**
+ * Comp-off days earned for working `date` (Leave Policy hour slabs, e.g.
+ * 4 h = ½ day, 8 h = 1 day). Without slabs it is 1 day — the rule before the
+ * slabs existed — and nothing else is read. Hours = the day's worked minutes;
+ * below the first slab = 0 days.
+ */
+export async function compOffDaysEarned(companyId: number, employeeId: number, date: Date): Promise<number> {
+  const policy = await prisma.compOffPolicy.findUnique({ where: { companyId }, select: { hourSlabs: true } });
+  if (!parseHourSlabs(policy?.hourSlabs)) return 1;
+  const day = await prisma.dailyAttendance.findUnique({
+    where: { employeeId_date: { employeeId, date } },
+    select: { workingMinutes: true },
+  });
+  // No worked time on record (e.g. an employee comp-off request for a day the
+  // device missed): the old 1 day, rather than silently crediting nothing.
+  if (!day?.workingMinutes) return 1;
+  return compOffDaysForMinutes(policy?.hourSlabs, day.workingMinutes);
 }

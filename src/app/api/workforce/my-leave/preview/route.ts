@@ -12,7 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { computeLeaveDays } from '@/lib/leave/leaveDays';
-import { planSummary } from '@/lib/leave/submission';
+import { planSummary, validateLeaveSubmission } from '@/lib/leave/submission';
 
 export async function GET(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -40,6 +40,19 @@ export async function GET(request: NextRequest) {
     from: new Date(`${from}T00:00:00.000Z`),
     to: new Date(`${to}T00:00:00.000Z`),
     isHalfDay,
+    leaveMasterId,
   });
-  return NextResponse.json(planSummary(plan));
+  // The same check the submit runs (Leave Policy rules, balance, overlap), so
+  // the employee sees a warning or the refusal before pressing Submit.
+  const check = await validateLeaveSubmission({
+    companyId: employee.companyId,
+    employeeId: ownEmployeeId,
+    leaveMasterId,
+    fromDate: new Date(`${from}T00:00:00.000Z`),
+    toDate: new Date(`${to}T00:00:00.000Z`),
+    isHalfDay,
+    actor: 'EMPLOYEE',
+  });
+  const policy = check.ok ? { flags: check.flags, lopDays: check.lopDays, problem: null } : { flags: [], lopDays: 0, problem: check.error };
+  return NextResponse.json({ ...planSummary(plan), policy });
 }

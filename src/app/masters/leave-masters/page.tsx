@@ -1,88 +1,283 @@
 'use client';
 
 /**
- * Leave Masters — moved off the generic SimpleMasterPage once it needed a
- * field (defaultAnnualDays) none of the other 7 masters sharing that
- * component use. A stepper for that field, everything else identical
- * to the generic simple-master modal it replaced.
+ * Leave Policy (was Leave Masters) — one page for every leave rule: how a
+ * leave type is credited, who can take it, how it is applied, what happens to
+ * unused days and when it is paid in cash. Comp-off's policy and the company's
+ * leave cash rate live here too (their old pages redirect here).
+ *
+ * The switch for the new rules is "Rules apply from" (LeaveMaster.
+ * policyEffectiveFrom): blank = the type behaves exactly as before this page;
+ * see src/lib/leave/policy.ts for what each rule does.
  */
 
-import { useState, useEffect, useCallback } from 'react';
-import { usePersistedState } from '@/hooks/usePersistedState';
-import { usePageSize } from '@/hooks/usePageSize';
-import { DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, Alert, Button, StatusPillTabs, useToast, type Column, type FieldDef } from '@/components/ui';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { PageHeader, Button, Alert, FormModal, ConfirmDialog, useToast, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
+import { Label, Hint, NumberUnit, Select, ChoiceCards, TickRow, Pills, Box } from '@/components/leave-policy/controls';
+import { joinYearCredit, compOffDaysForMinutes } from '@/lib/leave/policy';
 
-interface LeaveMaster {
-  id: number;
-  code: string;
+type Row = Record<string, unknown> & { id: number; code: string; name: string; isActive: boolean };
+type Opt = { value: string; label: string };
+
+type CreditKind = 'FIXED' | 'EARNED' | 'MANUAL' | 'NONE';
+type Freq = 'ANNUAL' | 'QUARTERLY' | 'MONTHLY';
+
+/** Everything the editor holds, as strings/booleans for the inputs. '' = blank. */
+interface Form {
   name: string;
-  description: string | null;
-  defaultAnnualDays: number;
-  accrualType: 'FIXED_ANNUAL' | 'EARNED_PER_DAYS_WORKED' | 'MANUAL' | 'NONE';
-  isPaid: boolean;
-  /** Unused days that lapse are paid in salary (monthly / quarterly leave without carry forward). */
-  isEncashable: boolean;
-  /** Employee may ask for cash for unused days (ESS > Leave Encashment). */
-  encashOnRequest?: boolean;
-  maxEncashableDaysPerYear: number | null;
-  /** How often a fixed-amount type is credited; null on older rows = yearly. */
-  accrualBasis: string | null;
-  daysWorkedPerAccrualUnit: number | null;
-  carryForwardAllowed: boolean;
-  carryForwardMaxDays: number | null;
+  description: string;
   isActive: boolean;
-  deletedAt: string | null;
+  credit: CreditKind;
+  freq: Freq;
+  perPeriod: string;
+  earnPer: string;
+  earnMax: string;
+  joinRule: 'PRORATA_DAYS' | 'FULL_PERIOD' | 'NO_CREDIT_FIRST_PERIOD';
+  cutOffDay: string;
+  rounding: string;
+  minServiceDays: string;
+  probation: 'YES' | 'NO' | 'LIMIT';
+  probationMaxDays: string;
+  gender: 'ALL' | 'MALE' | 'FEMALE';
+  empTypes: string[];
+  categories: string[];
+  units: string[];
+  halfDay: boolean;
+  minPerReq: string;
+  maxPerReq: string;
+  maxPerMonth: string;
+  docBeyond: string;
+  noticeDays: string;
+  noticeAction: 'WARN' | 'BLOCK';
+  backDated: boolean;
+  backDays: string;
+  sandwich: boolean;
+  negative: 'BLOCK' | 'LIMIT' | 'LOP';
+  negativeLimit: string;
+  maxBalance: string;
+  carry: boolean;
+  carryMax: string;
+  yearEndPay: boolean;
+  yearEndPayMax: string;
+  payLapsed: boolean;
+  payLapsedMax: string;
+  cashOnRequest: boolean;
+  payAtExit: boolean;
+  exitMax: string;
+  effectiveFrom: string;
 }
 
-interface ApiResponse { data: LeaveMaster[]; pagination: { page: number; limit: number; total: number; totalPages: number } }
+const num = (v: unknown) => (v === null || v === undefined || v === '' ? '' : String(Number(v)));
+const orNull = (v: string) => (v.trim() === '' ? null : Number(v));
+const csv = (v: unknown) => (typeof v === 'string' && v.trim() ? v.split(',').map((x) => x.trim()).filter(Boolean) : []);
+const ymd = (v: unknown) => (v ? String(v).slice(0, 10) : '');
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const PERIODS: Record<Freq, number> = { ANNUAL: 1, QUARTERLY: 4, MONTHLY: 12 };
+const isCompOff = (r: Row | undefined) => r?.code === 'COMPOFF';
 
-type Frequency = 'ANNUAL' | 'QUARTERLY' | 'MONTHLY';
-const MONTH_LABELS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function firstOfNextMonth(): string {
+  const ist = new Date(Date.now() + 330 * 60 * 1000);
+  const d = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() + 1, 1));
+  return d.toISOString().slice(0, 10);
+}
 
-/** Stored basis -> form frequency: anything that isn't monthly/quarterly (null, legacy) is yearly. */
-const frequencyOf = (basis: string | null): Frequency => (basis === 'MONTHLY' || basis === 'QUARTERLY' ? basis : 'ANNUAL');
-const PERIODS_PER_YEAR: Record<Frequency, number> = { ANNUAL: 1, QUARTERLY: 4, MONTHLY: 12 };
-const round2 = (n: number) => Math.round(n * 100) / 100;
+function toForm(r: Row): Form {
+  const paid = r.isPaid !== false;
+  const accrual = String(r.accrualType ?? 'FIXED_ANNUAL');
+  const credit: CreditKind = !paid || accrual === 'NONE' ? 'NONE' : accrual === 'EARNED_PER_DAYS_WORKED' ? 'EARNED' : accrual === 'MANUAL' ? 'MANUAL' : 'FIXED';
+  const freq: Freq = r.accrualBasis === 'MONTHLY' || r.accrualBasis === 'QUARTERLY' ? (r.accrualBasis as Freq) : 'ANNUAL';
+  return {
+    name: r.name,
+    description: String(r.description ?? ''),
+    isActive: r.isActive,
+    credit,
+    freq,
+    perPeriod: num(r2(Number(r.defaultAnnualDays ?? 0) / PERIODS[freq])),
+    earnPer: num(r.daysWorkedPerAccrualUnit),
+    earnMax: num(r.annualCeilingDays),
+    joinRule: (r.midPeriodJoinRule as Form['joinRule']) ?? 'FULL_PERIOD',
+    cutOffDay: num(r.cutOffDay ?? 15),
+    rounding: String(r.roundingRule ?? 'NEAREST_HALF'),
+    minServiceDays: num(r.minServiceDays),
+    probation: r.probationEligible === false ? 'NO' : r.probationMaxDays != null ? 'LIMIT' : 'YES',
+    probationMaxDays: num(r.probationMaxDays),
+    gender: (String(r.applicableGender ?? 'ALL').toUpperCase() as Form['gender']) || 'ALL',
+    empTypes: csv(r.applicableEmployeeTypes),
+    categories: csv(r.applicableCategoryIds),
+    units: csv(r.applicableUnitIds),
+    halfDay: r.halfDayAllowed !== false,
+    minPerReq: num(r.minDaysPerApplication),
+    maxPerReq: num(r.maxDaysPerApplication),
+    maxPerMonth: num(r.maxDaysPerMonth),
+    docBeyond: num(r.documentRequiredBeyondDays),
+    noticeDays: num(r.noticeDays),
+    noticeAction: r.noticeAction === 'BLOCK' ? 'BLOCK' : 'WARN',
+    backDated: r.backDatedAllowed !== false,
+    backDays: num(r.backDatedLimitDays),
+    sandwich: paid ? r.sandwichPaid === true : r.countSandwichedNonWorking !== false,
+    negative: r.negativeMode === 'LIMIT' || r.negativeMode === 'LOP' ? r.negativeMode : 'BLOCK',
+    negativeLimit: num(r.negativeLimitDays),
+    maxBalance: num(r.maxBalanceDays),
+    carry: r.carryForwardAllowed === true,
+    carryMax: num(r.carryForwardMaxDays),
+    yearEndPay: r.yearEndPay === true,
+    yearEndPayMax: num(r.yearEndPayMaxDays),
+    payLapsed: r.isEncashable === true,
+    payLapsedMax: num(r.maxEncashableDaysPerYear),
+    cashOnRequest: r.encashOnRequest === true,
+    payAtExit: r.payAtExit === true,
+    exitMax: num(r.maxEncashableDaysAtExit),
+    effectiveFrom: ymd(r.policyEffectiveFrom),
+  };
+}
 
-// Paid leave has an allotted balance (fixed, earned or manually credited);
-// unpaid leave (Loss of Pay) has none and can be taken any time.
-const isUnpaid = (v: Record<string, unknown>) => v.leaveCategory === 'UNPAID';
-const isFixedPaid = (v: Record<string, unknown>) => !isUnpaid(v) && v.accrualType === 'FIXED_ANNUAL';
-// Carry forward is per credit period: monthly leave carries to the next month,
-// quarterly to the next quarter, yearly (and earned / manual) to the next year.
-// Three form fields, one stored flag — whichever matches the frequency is used.
-const isMonthly = (v: Record<string, unknown>) => isFixedPaid(v) && v.creditFrequency === 'MONTHLY';
-const isQuarterly = (v: Record<string, unknown>) => isFixedPaid(v) && v.creditFrequency === 'QUARTERLY';
-// Yes / No questions are selects (not tick boxes) so each one reads as a
-// question the admin has to answer while creating the leave type.
-const YES_NO = [
-  { label: 'No', value: 'NO' },
-  { label: 'Yes', value: 'YES' },
-];
-const yes = (x: unknown) => x === 'YES' || x === true;
-const carriesForward = (v: Record<string, unknown>) =>
-  yes(isMonthly(v) ? v.carryForwardMonthly : isQuarterly(v) ? v.carryForwardQuarterly : v.carryForwardAllowed);
-// Days only lapse (and so can be paid out) on a monthly / quarterly type that does not carry forward.
-const lapses = (v: Record<string, unknown>) => (isMonthly(v) || isQuarterly(v)) && !carriesForward(v);
+function toPayload(row: Row, f: Form, effectiveFrom: string | null) {
+  const unpaid = f.credit === 'NONE';
+  const fixed = f.credit === 'FIXED';
+  const periodic = fixed && f.freq !== 'ANNUAL';
+  const lapses = periodic && !f.carry;
+  return {
+    code: row.code,
+    name: f.name.trim(),
+    description: f.description.trim() || null,
+    isActive: f.isActive,
+    isPaid: !unpaid,
+    accrualType: unpaid ? 'NONE' : f.credit === 'EARNED' ? 'EARNED_PER_DAYS_WORKED' : f.credit === 'MANUAL' ? 'MANUAL' : 'FIXED_ANNUAL',
+    accrualBasis: fixed ? f.freq : null,
+    defaultAnnualDays: fixed ? r2((Number(f.perPeriod) || 0) * PERIODS[f.freq]) : 0,
+    daysWorkedPerAccrualUnit: f.credit === 'EARNED' ? orNull(f.earnPer) : null,
+    annualCeilingDays: f.credit === 'EARNED' ? orNull(f.earnMax) : null,
+    midPeriodJoinRule: fixed && !periodic ? f.joinRule : null,
+    cutOffDay: orNull(f.cutOffDay),
+    roundingRule: f.rounding,
+    minServiceDays: orNull(f.minServiceDays),
+    probationEligible: f.probation !== 'NO',
+    probationMaxDays: f.probation === 'LIMIT' ? orNull(f.probationMaxDays) : null,
+    applicableGender: f.gender,
+    applicableEmployeeTypes: f.empTypes.join(',') || null,
+    applicableCategoryIds: f.categories.join(',') || null,
+    applicableUnitIds: f.units.join(',') || null,
+    halfDayAllowed: f.halfDay,
+    minDaysPerApplication: orNull(f.minPerReq),
+    maxDaysPerApplication: orNull(f.maxPerReq),
+    maxDaysPerMonth: orNull(f.maxPerMonth),
+    documentRequiredBeyondDays: orNull(f.docBeyond),
+    noticeDays: orNull(f.noticeDays),
+    noticeAction: f.noticeAction,
+    backDatedAllowed: f.backDated,
+    backDatedLimitDays: f.backDated ? orNull(f.backDays) : null,
+    // Unpaid leave keeps its own sandwich switch; paid leave has the new one.
+    countSandwichedNonWorking: unpaid ? f.sandwich : row.countSandwichedNonWorking !== false,
+    sandwichPaid: !unpaid && f.sandwich,
+    negativeMode: unpaid || isCompOff(row) ? null : f.negative,
+    negativeLimitDays: f.negative === 'LIMIT' ? orNull(f.negativeLimit) : null,
+    maxBalanceDays: unpaid ? null : orNull(f.maxBalance),
+    carryForwardAllowed: !unpaid && !isCompOff(row) && f.carry,
+    carryForwardMaxDays: !unpaid && f.carry ? orNull(f.carryMax) : null,
+    yearEndPay: !unpaid && !periodic && !isCompOff(row) && f.yearEndPay,
+    yearEndPayMaxDays: f.yearEndPay ? orNull(f.yearEndPayMax) : null,
+    isEncashable: lapses && f.payLapsed,
+    maxEncashableDaysPerYear: lapses && f.payLapsed ? orNull(f.payLapsedMax) : null,
+    encashOnRequest: !unpaid && !isCompOff(row) && f.credit !== 'MANUAL' && !lapses && f.cashOnRequest,
+    payAtExit: !unpaid && !isCompOff(row) && f.payAtExit,
+    maxEncashableDaysAtExit: f.payAtExit ? orNull(f.exitMax) : null,
+    policyEffectiveFrom: effectiveFrom,
+  };
+}
 
-const ACCRUAL_HELP: Record<LeaveMaster['accrualType'], string> = {
-  NONE: 'Unpaid leave has no allotted balance.',
-  FIXED_ANNUAL: 'Credited in full at the start of each year — automatically, no one needs to run it.',
-  EARNED_PER_DAYS_WORKED:
-    'e.g. Earned Leave at 1 day per 20 working days worked — the annual run sums each employee’s present days for the year and divides by this number.',
-  MANUAL:
-    'Not credited by the annual run — balance only changes when something explicitly grants it (e.g. OT worked on a weekly-off/holiday approved as Comp-Off instead of paid overtime).',
-};
+/** "In plain words" — what the saved rules mean, one line each. */
+function summary(row: Row, f: Form, co: CompOffPolicy | null): string[] {
+  const L: string[] = [];
+  const n = (s: string) => Number(s);
+  if (f.credit === 'NONE') L.push('Unpaid — salary is cut for each day taken.');
+  if (f.credit === 'FIXED') {
+    const per = { ANNUAL: 'a year, credited on 1 Jan', QUARTERLY: 'a quarter', MONTHLY: 'a month' }[f.freq];
+    L.push(`${f.perPeriod || 0} day(s) ${per}.`);
+    if (f.freq === 'ANNUAL') {
+      if (f.joinRule === 'PRORATA_DAYS') L.push(`Joiners get days × months left ÷ 12 (join month counts if joined by the ${f.cutOffDay || 31}th).`);
+      if (f.joinRule === 'NO_CREDIT_FIRST_PERIOD') L.push('Joiners get nothing in the year they join.');
+    }
+  }
+  if (f.credit === 'EARNED') L.push(`1 day for every ${f.earnPer || '?'} days worked${f.earnMax ? `, at most ${f.earnMax} a year` : ''}.`);
+  if (f.credit === 'MANUAL' && isCompOff(row)) {
+    const slabs = co?.hourSlabs ? safeSlabs(co.hourSlabs) : null;
+    L.push(slabs?.length ? `Earned for work on a week-off or holiday: ${slabs.map(([h, d]) => `${h} h = ${d}`).join(', ')} day.` : 'Earned for work on a week-off or holiday: 1 day per qualifying day.');
+  } else if (f.credit === 'MANUAL') L.push('Credited only when HR or an approval adds days.');
+  if (n(f.minServiceDays)) L.push(`Can be taken after ${f.minServiceDays} days of service.`);
+  L.push(f.probation === 'NO' ? 'Not during probation.' : f.probation === 'LIMIT' ? `Up to ${f.probationMaxDays || 0} day(s) during probation.` : 'Allowed during probation.');
+  if (f.credit !== 'NONE') {
+    L.push(f.halfDay ? 'Half day allowed.' : 'Full days only.');
+    if (n(f.noticeDays)) L.push(`Apply ${f.noticeDays} day(s) before — ${f.noticeAction === 'BLOCK' ? 'later is refused' : 'later is allowed but flagged'}.`);
+    if (!f.backDated) L.push('Not for past dates.');
+    else if (f.backDays) L.push(`Past dates up to ${f.backDays} day(s) back.`);
+  }
+  L.push(f.sandwich ? 'Week-offs/holidays between two leave days are counted.' : 'Week-offs/holidays inside the leave are not counted.');
+  if (f.credit !== 'NONE' && !isCompOff(row)) {
+    L.push({ BLOCK: 'Cannot go below 0.', LIMIT: `Can go down to −${f.negativeLimit || 0}.`, LOP: 'Extra days become LOP.' }[f.negative]);
+    if (f.maxBalance) L.push(`Holds at most ${f.maxBalance} days.`);
+    const periodic = f.credit === 'FIXED' && f.freq !== 'ANNUAL';
+    if (periodic) L.push(f.carry ? 'Unused days carry to the next period.' : `Unused days lapse each period${f.payLapsed ? ' and are paid in salary' : ''}.`);
+    else {
+      const ye: string[] = [];
+      if (f.carry) ye.push(`carry ${f.carryMax || 'all'}`);
+      if (f.yearEndPay) ye.push(`pay ${f.yearEndPayMax || 'all'} in salary`);
+      L.push(`Year end: ${ye.length ? `${ye.join(', then ')}, the rest lapses` : 'all unused days lapse'}.`);
+    }
+    if (f.cashOnRequest) L.push('Employee can ask for cash.');
+    if (f.payAtExit) L.push(`Balance paid at exit${f.exitMax ? ` (up to ${f.exitMax})` : ''}.`);
+  }
+  if (isCompOff(row)) L.push(co?.useWithinDays ? `Use within ${co.useWithinDays} days, then it lapses.` : 'Never expires.');
+  return L;
+}
 
-// On create, the code is optional — a typed one (SL, CL …) is kept, a blank
-// one is auto-allocated by the server (LOP / COMPOFF / LT-001 …). On edit,
-// the existing code stays required and editable.
-const editCodeField: FieldDef = { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. SL' };
-const addCodeField: FieldDef = codeField({ helpText: `e.g. SL. ${AUTO_CODE_HELP}` });
+function safeSlabs(json: string): [number, number][] | null {
+  try {
+    const v = JSON.parse(json);
+    return Array.isArray(v) ? v.map((r) => [Number(r[0]), Number(r[1])] as [number, number]) : null;
+  } catch {
+    return null;
+  }
+}
 
-const fields: FieldDef[] = [
+interface CompOffPolicy {
+  minQualifyingHours: number;
+  qualifyingDayTypes: string;
+  requiresApproval: boolean;
+  autoCreditOnApproval: boolean;
+  expiryMonths: number;
+  allowEncashment: boolean;
+  encashmentRatePerDay: number | null;
+  useWithinDays: number | null;
+  requestCloseDays: number;
+  unusedAction: string;
+  encashRateBasis: string;
+  hourSlabs: string | null;
+  isActive: boolean;
+}
+
+interface CashConfig {
+  calculationBasis: string;
+  denominator: number;
+  minServiceMonths: number;
+  maxEncashableDays: number;
+  includeEarnedOnly: boolean;
+  prorateByLop: boolean;
+  isActive: boolean;
+}
+
+const STEPS = [
+  { k: '1', label: 'Credit' },
+  { k: '2', label: 'Who can take it' },
+  { k: '3', label: 'Applying' },
+  { k: '4', label: 'Unused days' },
+  { k: '5', label: 'Cash' },
+] as const;
+
+const addFields: FieldDef[] = [
+  codeField({ helpText: `e.g. SL. ${AUTO_CODE_HELP}` }),
   { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Sick Leave' },
   {
     name: 'leaveCategory',
@@ -91,511 +286,836 @@ const fields: FieldDef[] = [
     required: true,
     span: 'full',
     options: [
-      { label: 'Paid leave — has an allotted balance', value: 'PAID' },
-      { label: 'Unpaid leave (Loss of Pay) — no balance, can be taken any time', value: 'UNPAID' },
+      { label: 'Paid leave — has a balance', value: 'PAID' },
+      { label: 'Unpaid leave (Loss of Pay) — no balance', value: 'UNPAID' },
     ],
-    helpText: 'Unpaid leave has no count to allot or run out of, and the days are deducted from pay.',
   },
-  {
-    name: 'accrualType',
-    label: 'How is this leave credited?',
-    type: 'select',
-    required: true,
-    span: 'full',
-    options: [
-      { label: 'Fixed amount (monthly / quarterly / yearly)', value: 'FIXED_ANNUAL' },
-      { label: 'Earned per days worked', value: 'EARNED_PER_DAYS_WORKED' },
-      { label: 'Manually credited only (e.g. Comp-Off)', value: 'MANUAL' },
-    ],
-    showIf: (v) => !isUnpaid(v),
-  },
-  {
-    name: 'creditFrequency',
-    label: 'How often is it credited?',
-    type: 'select',
-    required: true,
-    span: 'full',
-    options: [
-      { label: 'Yearly', value: 'ANNUAL' },
-      { label: 'Quarterly', value: 'QUARTERLY' },
-      { label: 'Monthly', value: 'MONTHLY' },
-    ],
-    showIf: isFixedPaid,
-  },
-  // One amount field per frequency — the label and unit must say which period
-  // the number is for. The form converts it to the yearly total on save.
-  {
-    name: 'defaultAnnualDays',
-    label: 'How many days per year?',
-    type: 'stepper',
-    required: true,
-    span: 'full',
-    min: 0,
-    max: 365,
-    unit: 'days / year',
-    helpText: ACCRUAL_HELP.FIXED_ANNUAL,
-    showIf: (v) => isFixedPaid(v) && (v.creditFrequency ?? 'ANNUAL') === 'ANNUAL',
-  },
-  {
-    name: 'daysPerQuarter',
-    label: 'How many days per quarter?',
-    type: 'stepper',
-    required: true,
-    span: 'full',
-    min: 0,
-    max: 91,
-    unit: 'days / quarter',
-    helpText: 'Credited at the start of each quarter (Jan, Apr, Jul, Oct). The yearly total is this × 4.',
-    showIf: (v) => isFixedPaid(v) && v.creditFrequency === 'QUARTERLY',
-  },
-  {
-    name: 'daysPerMonth',
-    label: 'How many days per month?',
-    type: 'stepper',
-    required: true,
-    span: 'full',
-    min: 0,
-    max: 30,
-    unit: 'days / month',
-    helpText: 'Credited at the start of each month. The yearly total is this × 12.',
-    showIf: (v) => isFixedPaid(v) && v.creditFrequency === 'MONTHLY',
-  },
-  {
-    name: 'daysWorkedPerAccrualUnit',
-    label: 'Days worked per 1 day earned',
-    type: 'number',
-    span: 'full',
-    min: 1,
-    placeholder: 'e.g. 20',
-    helpText: ACCRUAL_HELP.EARNED_PER_DAYS_WORKED,
-    showIf: (v) => !isUnpaid(v) && v.accrualType === 'EARNED_PER_DAYS_WORKED',
-    requiredIf: (v) => !isUnpaid(v) && v.accrualType === 'EARNED_PER_DAYS_WORKED',
-  },
-  {
-    name: 'carryForwardAllowed',
-    label: 'Carry unused days forward to next year?',
-    type: 'select',
-    options: YES_NO,
-    span: 'full',
-    helpText: 'Yes: what is left at the year end is added to next year. No: it is removed.',
-    showIf: (v) => !isUnpaid(v) && !isMonthly(v) && !isQuarterly(v),
-  },
-  {
-    name: 'carryForwardMonthly',
-    label: 'Carry unused days forward to next month?',
-    type: 'select',
-    options: YES_NO,
-    span: 'full',
-    helpText:
-      'Yes: days not used this month are added to next month (1 a month, none taken = 2 next month). No: unused days are removed at the end of the month, so only that month’s leave can be taken.',
-    showIf: isMonthly,
-  },
-  {
-    name: 'carryForwardQuarterly',
-    label: 'Carry unused days forward to next quarter?',
-    type: 'select',
-    options: YES_NO,
-    span: 'full',
-    helpText:
-      'Yes: days not used this quarter are added to next quarter. No: unused days are removed at the end of the quarter, so only that quarter’s leave can be taken.',
-    showIf: isQuarterly,
-  },
-  {
-    name: 'payLapsed',
-    label: 'Leave encashment — pay the unused days in salary?',
-    type: 'select',
-    options: YES_NO,
-    span: 'full',
-    helpText:
-      'Yes: the days removed unused at the end of each month (or quarter) are paid with the next salary, every month, until this is changed. Paid at the rate in the company’s Leave Encashment setting — not for the period the employee joined, or while on probation.',
-    showIf: lapses,
-  },
-  {
-    name: 'maxPaidDaysPerYear',
-    label: 'Most days paid per year',
-    type: 'number',
-    min: 0,
-    placeholder: 'Leave blank for no limit',
-    span: 'full',
-    showIf: (v) => lapses(v) && yes(v.payLapsed),
-  },
-  {
-    name: 'encashOnRequest',
-    label: 'Can the employee ask for cash for unused days?',
-    type: 'select',
-    options: YES_NO,
-    span: 'full',
-    helpText:
-      'Yes: from ESS > Leave Encashment the employee can ask to be paid for days they have left. Once HR approves, the days come off the balance and are paid in the next salary.',
-    showIf: (v) => !isUnpaid(v) && v.accrualType !== 'MANUAL' && !lapses(v),
-  },
-  {
-    name: 'carryForwardMaxDays',
-    label: 'Max days to carry forward',
-    type: 'number',
-    min: 0,
-    placeholder: 'Leave blank for uncapped',
-    helpText: 'Caps the balance carried over into the next year.',
-    span: 'full',
-    showIf: (v) => !isUnpaid(v) && carriesForward(v),
-  },
-  { name: 'description', label: 'Description', type: 'textarea', placeholder: 'Optional' },
-  { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
 ];
 
-export default function LeaveMastersPage() {
+export default function LeavePolicyPageWrapper() {
+  return (
+    <Suspense fallback={null}>
+      <LeavePolicyPage />
+    </Suspense>
+  );
+}
+
+function LeavePolicyPage() {
   const toast = useToast();
-  const [records, setRecords] = useState<LeaveMaster[]>([]);
+  const params = useSearchParams();
+  const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = usePersistedState('search', '');
-  const [status, setStatus] = usePersistedState<'' | 'active' | 'inactive'>('status', '');
-  const [page, setPage] = useState(1);
-  // Rows per page for the server-paged fallback only (whole-list mode uses DataTable's own picker).
-  const pager = usePageSize(20);
-  const [pagination, setPagination] = useState({ page: 1, limit: pager.limit, total: 0, totalPages: 0 });
-  const [fitsOnOnePage, setFitsOnOnePage] = useState<boolean | null>(null);
+  const [selId, setSelId] = useState<number | null>(null);
+  const [form, setForm] = useState<Form | null>(null);
+  const [step, setStep] = useState<string>(params.get('step') ?? '1');
+  const [saving, setSaving] = useState(false);
+  const [co, setCoState] = useState<CompOffPolicy | null>(null);
+  const [cash, setCashState] = useState<CashConfig | null>(null);
+  // Only what HR actually edited is saved — an untouched company never gets a
+  // comp-off / cash-rate row written just by saving a leave type.
+  const [coDirty, setCoDirty] = useState(false);
+  const [cashDirty, setCashDirty] = useState(false);
+  const setCo = (c: CompOffPolicy) => { setCoState(c); setCoDirty(true); };
+  const setCash = (c: CashConfig) => { setCashState(c); setCashDirty(true); };
+  const [empTypes, setEmpTypes] = useState<Opt[]>([]);
+  const [categories, setCategories] = useState<Opt[]>([]);
+  const [units, setUnits] = useState<Opt[]>([]);
+  const [addOpen, setAddOpen] = useState(false);
+  const [deactivateOpen, setDeactivateOpen] = useState(false);
+  const [tryValue, setTryValue] = useState('');
+  const [creditOpen, setCreditOpen] = useState(false);
+  const [crediting, setCrediting] = useState(false);
 
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
-  const [deleteId, setDeleteId] = useState<number | null>(null);
+  const sel = rows.find((r) => r.id === selId);
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
 
-  const [accrualYear, setAccrualYear] = useState(new Date().getFullYear());
-  const [accrualMonth, setAccrualMonth] = useState(new Date().getMonth() + 1);
-  const [accrualRunning, setAccrualRunning] = useState(false);
-  const [confirmAccrualOpen, setConfirmAccrualOpen] = useState(false);
-  // Monthly / quarterly types credit through a chosen month, but only for the
-  // current year — past years are credited in full, future years not at all.
-  const currentYear = new Date().getFullYear();
-  const monthApplies = accrualYear === currentYear;
-
-  const runAccrual = async () => {
-    setAccrualRunning(true);
+  // State is only set after the first await, so calling this from the mount
+  // effect does not cascade renders.
+  const load = useCallback(async (keepId?: number) => {
     try {
-      const res = await fetch('/api/workforce/leave/accrual', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ year: accrualYear, ...(monthApplies ? { month: accrualMonth } : {}) }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? 'Accrual run failed');
-      toast.success(
-        `Credited ${data.employeesProcessed} employee(s) across ${data.leaveTypesProcessed} leave type(s) for ${data.year}` +
-          (data.throughMonth ? ` (monthly/quarterly types through ${MONTH_LABELS[data.throughMonth - 1]})` : '') +
-          ` — ${data.balancesWritten} balance row(s) written.`
-      );
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Accrual run failed');
-    } finally {
-      setAccrualRunning(false);
-    }
-  };
-
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const bulkParams = new URLSearchParams({ page: '1', limit: '500', ...(status ? { status } : {}) });
-      const res = await fetch(`/api/masters/leave-masters?${bulkParams}`);
-      if (!res.ok) throw new Error('Failed to load leave masters');
-      const json: ApiResponse = await res.json();
-      if (json.pagination.totalPages <= 1) {
-        setRecords(json.data);
-        setPagination(json.pagination);
-        setFitsOnOnePage(true);
-        return;
+      const [lm, cop, enc, et, cat, un] = await Promise.all([
+        fetch('/api/masters/leave-masters?page=1&limit=500').then((r) => (r.ok ? r.json() : Promise.reject(new Error('Failed to load leave types')))),
+        fetch('/api/masters/comp-off-policy').then((r) => (r.ok ? r.json() : null)),
+        fetch('/api/masters/leave-encashment-config').then((r) => (r.ok ? r.json() : null)),
+        fetch('/api/masters/employee-types?page=1&limit=500').then((r) => (r.ok ? r.json() : { data: [] })),
+        fetch('/api/masters/categories?page=1&limit=500').then((r) => (r.ok ? r.json() : { data: [] })),
+        fetch('/api/masters/units?page=1&limit=500').then((r) => (r.ok ? r.json() : { data: [] })),
+      ]);
+      setError(null);
+      const list: Row[] = (lm.data as Row[]).sort((a, b) => Number(a.displayOrder ?? 999) - Number(b.displayOrder ?? 999) || a.code.localeCompare(b.code));
+      setRows(list);
+      setCoState(cop);
+      setCashState(enc);
+      setCoDirty(false);
+      setCashDirty(false);
+      setEmpTypes((et.data ?? []).filter((x: Row) => x.isActive !== false).map((x: Row) => ({ value: String(x.code), label: String(x.name) })));
+      setCategories((cat.data ?? []).filter((x: Row) => x.isActive !== false).map((x: Row) => ({ value: String(x.id), label: String(x.name) })));
+      setUnits((un.data ?? []).filter((x: Row) => x.isActive !== false).map((x: Row) => ({ value: String(x.id), label: String(x.name) })));
+      const wantCode = params.get('type');
+      const next = list.find((r) => r.id === keepId) ?? (wantCode ? list.find((r) => r.code === wantCode) : undefined) ?? list.find((r) => r.isActive && r.isPaid !== false && r.code !== 'COMPOFF') ?? list.find((r) => r.isActive) ?? list[0];
+      if (next) {
+        setSelId(next.id);
+        setForm(toForm(next));
       }
-      setFitsOnOnePage(false);
-      const params = new URLSearchParams({ page: String(page), limit: String(pager.limit), ...(search ? { search } : {}), ...(status ? { status } : {}) });
-      const res2 = await fetch(`/api/masters/leave-masters?${params}`);
-      if (!res2.ok) throw new Error('Failed to load leave masters');
-      const json2: ApiResponse = await res2.json();
-      setRecords(json2.data);
-      setPagination(json2.pagination);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load');
     } finally {
       setLoading(false);
     }
-  }, [page, pager.limit, search, status]);
+  }, [params]);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    // Fetch on mount; state is set only after the requests return.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
 
-  const handleAdd = () => {
-    setEditingId(null);
-    setInitialValues({
-      code: '',
-      leaveCategory: 'PAID',
-      accrualType: 'FIXED_ANNUAL',
-      creditFrequency: 'ANNUAL',
-      defaultAnnualDays: 0,
-      daysPerQuarter: 0,
-      daysPerMonth: 0,
-      carryForwardAllowed: 'NO',
-      carryForwardMonthly: 'NO',
-      carryForwardQuarterly: 'NO',
-      payLapsed: 'NO',
-      encashOnRequest: 'NO',
-      isActive: true,
-    });
-    setModalOpen(true);
+  const pick = (r: Row) => {
+    setSelId(r.id);
+    setForm(toForm(r));
+    setTryValue('');
   };
 
-  const handleEdit = (row: LeaveMaster) => {
-    setEditingId(row.id);
-    setInitialValues({
-      code: row.code,
-      name: row.name,
-      description: row.description ?? '',
-      defaultAnnualDays: Number(row.defaultAnnualDays),
-      // The stored figure is always the yearly total; show it back per period.
-      creditFrequency: frequencyOf(row.accrualBasis),
-      daysPerQuarter: round2(Number(row.defaultAnnualDays) / PERIODS_PER_YEAR.QUARTERLY),
-      daysPerMonth: round2(Number(row.defaultAnnualDays) / PERIODS_PER_YEAR.MONTHLY),
-      leaveCategory: row.isPaid === false ? 'UNPAID' : 'PAID',
-      // 'NONE' is the unpaid marker, not a paid-leave choice — keep the
-      // (hidden) credit field on a real option.
-      accrualType: row.accrualType === 'NONE' ? (row.isPaid === false ? 'FIXED_ANNUAL' : 'MANUAL') : row.accrualType,
-      daysWorkedPerAccrualUnit: row.daysWorkedPerAccrualUnit ?? '',
-      carryForwardAllowed: row.carryForwardAllowed ? 'YES' : 'NO',
-      carryForwardMonthly: row.carryForwardAllowed ? 'YES' : 'NO',
-      carryForwardQuarterly: row.carryForwardAllowed ? 'YES' : 'NO',
-      payLapsed: row.isEncashable ? 'YES' : 'NO',
-      encashOnRequest: row.encashOnRequest ? 'YES' : 'NO',
-      maxPaidDaysPerYear: row.maxEncashableDaysPerYear ?? '',
-      carryForwardMaxDays: row.carryForwardMaxDays ?? '',
-      isActive: row.isActive,
-    });
-    setModalOpen(true);
+  const save = async (opts: { turnOff?: boolean } = {}) => {
+    if (!sel || !form) return;
+    if (!form.name.trim()) return toast.error('Enter a name');
+    if (form.credit === 'EARNED' && !(Number(form.earnPer) > 0)) return toast.error('Enter how many days worked earn 1 day');
+    const eff = opts.turnOff ? null : form.effectiveFrom || firstOfNextMonth();
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/masters/leave-masters/${sel.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(toPayload(sel, form, eff)),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? 'Save failed');
+      if (isCompOff(sel) && co && coDirty) {
+        const r2res = await fetch('/api/masters/comp-off-policy', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(co) });
+        const b2 = await r2res.json().catch(() => ({}));
+        if (!r2res.ok) throw new Error(b2.error ?? 'Comp-off policy save failed');
+      }
+      if (cash && cashDirty) {
+        const r3 = await fetch('/api/masters/leave-encashment-config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cash) });
+        const b3 = await r3.json().catch(() => ({}));
+        if (!r3.ok) throw new Error(b3.error ?? 'Cash rate save failed');
+      }
+      toast.success(opts.turnOff ? `${form.name}: new rules switched off — it works as before` : `${form.name} saved — rules apply from ${fmtDate(eff!)}`);
+      await load(sel.id);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Save failed');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleDelete = async (id: number) => {
-    const res = await fetch(`/api/masters/leave-masters/${id}`, { method: 'DELETE' });
+  const addType = async (values: Record<string, string | number | boolean>) => {
+    const unpaid = values.leaveCategory === 'UNPAID';
+    const res = await fetch('/api/masters/leave-masters', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...(String(values.code ?? '').trim() ? { code: String(values.code).trim() } : {}),
+        name: values.name,
+        isPaid: !unpaid,
+        accrualType: unpaid ? 'NONE' : 'FIXED_ANNUAL',
+        defaultAnnualDays: 0,
+        carryForwardAllowed: false,
+        isActive: true,
+      }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error ?? 'Could not add the leave type');
+    toast.success(`${body.name} added — set its rules and save`);
+    await load(body.id);
+  };
+
+  const deactivate = async () => {
+    if (!sel) return;
+    const res = await fetch(`/api/masters/leave-masters/${sel.id}`, { method: 'DELETE' });
     if (!res.ok) {
-      const err = await res.json();
-      toast.error(err.error ?? 'Delete failed');
+      const b = await res.json().catch(() => ({}));
+      toast.error(b.error ?? 'Could not remove');
       return;
     }
-    fetchData();
+    toast.success(`${sel.name} removed`);
+    await load();
   };
 
-  const handleSave = async (values: Record<string, string | number | boolean>) => {
-    const url = editingId ? `/api/masters/leave-masters/${editingId}` : '/api/masters/leave-masters';
-    const method = editingId ? 'PUT' : 'POST';
-    // Same shape/semantics as the modal this replaced: description '' -> null,
-    // the accrual-type-specific fields null out when they don't apply, and
-    // carryForwardMaxDays only travels when carry-forward is on.
-    // Fixed-amount types are entered per year / quarter / month; the yearly
-    // total is what is stored, with the frequency beside it, so the credit run
-    // knows how to spread it.
-    // Unpaid leave (Loss of Pay) carries no balance at all: nothing is credited,
-    // so every credit-related field is cleared and the type is marked NONE.
-    const unpaid = values.leaveCategory === 'UNPAID';
-    const accrualType = unpaid ? 'NONE' : values.accrualType;
-    const carryForward = unpaid ? false : carriesForward(values);
-    const fixed = !unpaid && values.accrualType === 'FIXED_ANNUAL';
-    const frequency: Frequency = fixed ? frequencyOf(String(values.creditFrequency ?? 'ANNUAL')) : 'ANNUAL';
-    const yearlyDays =
-      unpaid
-        ? 0
-        : !fixed || frequency === 'ANNUAL'
-        ? Number(values.defaultAnnualDays) || 0
-        : round2((Number(frequency === 'MONTHLY' ? values.daysPerMonth : values.daysPerQuarter) || 0) * PERIODS_PER_YEAR[frequency]);
-    const payload = {
-      // On create, a blank code is left out — the server auto-allocates
-      // LOP / COMPOFF / LT-001 … . On edit, the existing code is preserved.
-      ...(editingId ? { code: values.code } : String(values.code ?? '').trim() ? { code: String(values.code).trim() } : {}),
-      name: values.name,
-      description: values.description || null,
-      defaultAnnualDays: yearlyDays,
-      accrualBasis: fixed ? frequency : null,
-      isPaid: !unpaid,
-      isEncashable: !unpaid && lapses(values) && yes(values.payLapsed),
-      maxEncashableDaysPerYear:
-        !unpaid && lapses(values) && yes(values.payLapsed) && values.maxPaidDaysPerYear ? Number(values.maxPaidDaysPerYear) : null,
-      encashOnRequest: !unpaid && values.accrualType !== 'MANUAL' && !lapses(values) && yes(values.encashOnRequest),
-      accrualType,
-      daysWorkedPerAccrualUnit: !unpaid && values.accrualType === 'EARNED_PER_DAYS_WORKED' ? values.daysWorkedPerAccrualUnit || null : null,
-      carryForwardAllowed: carryForward,
-      carryForwardMaxDays: carryForward ? values.carryForwardMaxDays || null : null,
-      isActive: values.isActive,
-    };
-    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error ?? 'Save failed');
+  const runCredit = async () => {
+    setCrediting(true);
+    try {
+      const year = new Date(Date.now() + 330 * 60 * 1000).getUTCFullYear();
+      const res = await fetch('/api/workforce/leave/accrual', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ year }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? 'Credit run failed');
+      toast.success(`Credited ${data.employeesProcessed} employee(s) for ${data.year} — ${data.balancesWritten} balance row(s) written.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Credit run failed');
+    } finally {
+      setCrediting(false);
     }
-    fetchData();
   };
 
-  const columns: Column<LeaveMaster>[] = [
-    { key: 'code', label: 'Code', sortable: true, className: 'font-medium' },
-    { key: 'name', label: 'Name', sortable: true },
-    { key: 'description', label: 'Description', render: (row) => row.description ?? '—' },
-    { key: 'isPaid', label: 'Paid / Unpaid', render: (row) => (row.isPaid === false ? 'Unpaid' : 'Paid') },
-    {
-      key: 'accrual',
-      label: 'Accrual',
-      render: (row) =>
-        row.isPaid === false || row.accrualType === 'NONE'
-          ? 'No limit — any time'
-          : row.accrualType === 'EARNED_PER_DAYS_WORKED'
-          ? `1 day / ${row.daysWorkedPerAccrualUnit ?? '?'} worked`
-          : row.accrualType === 'MANUAL'
-            ? 'Manually credited'
-            : (() => {
-                const frequency = frequencyOf(row.accrualBasis);
-                const unit = frequency === 'MONTHLY' ? 'month' : frequency === 'QUARTERLY' ? 'quarter' : 'year';
-                return `${round2(Number(row.defaultAnnualDays) / PERIODS_PER_YEAR[frequency])} / ${unit}${row.isEncashable ? ' · unused paid' : ''}${row.encashOnRequest ? ' · cash on request' : ''}`;
-              })(),
-    },
-    {
-      key: 'carryForward',
-      label: 'Carry Forward',
-      render: (row) => {
-        if (row.isPaid === false || row.accrualType === 'NONE' || !row.carryForwardAllowed) return 'no';
-        const frequency = row.accrualType === 'FIXED_ANNUAL' ? frequencyOf(row.accrualBasis) : 'ANNUAL';
-        const to = frequency === 'MONTHLY' ? 'next month' : frequency === 'QUARTERLY' ? 'next quarter' : 'next year';
-        return `to ${to}${row.carryForwardMaxDays ? ` (up to ${Number(row.carryForwardMaxDays)})` : ''}`;
-      },
-    },
-    {
-      key: 'isActive',
-      label: 'Status',
-      render: (row) => (
-        <span
-          className="px-2 py-0.5 text-xs font-medium rounded-full"
-          style={{
-            backgroundColor: row.isActive ? 'var(--color-success-bg)' : 'var(--color-danger-bg)',
-            color: row.isActive ? 'var(--color-success-text)' : 'var(--color-danger-text)',
-          }}
-        >
-          {row.isActive ? 'Active' : 'Inactive'}
-        </span>
-      ),
-    },
-  ];
+  const plain = useMemo(() => (sel && form ? summary(sel, form, co) : []), [sel, form, co]);
 
   return (
     <div className="space-y-4">
       <MasterGroupTabs groupLabel="Workforce" />
       <PageHeader
         eyebrow="Masters · Time & Attendance"
-        title="Leave Masters"
-        description="The leave types employees can be credited and can apply for — how each accrues, and whether unused balance carries forward."
-        actions={<Button variant="primary" onClick={handleAdd}>+ Add Leave Master</Button>}
+        title="Leave Policy"
+        description="One place for every leave rule — how it is credited, who can take it, how to apply, what happens to unused days and cash."
+        actions={<Button variant="secondary" onClick={() => setCreditOpen(true)} disabled={crediting}>{crediting ? 'Crediting…' : 'Run credit now'}</Button>}
       />
 
-      <SectionCard
-        title="Leave Credit — runs automatically every month"
-        description={
-          'You do not need to run this. Every night (2 AM) leave is credited for the current month using each leave ' +
-          'type’s settings below — monthly, quarterly or yearly credit, unused days carried forward or removed, and ' +
-          'unused days paid in salary — and it keeps following them until you edit the leave type. Use the button ' +
-          'only to catch up a past month or re-apply after changing a leave type; it never double-credits, and leave ' +
-          'already taken or adjusted is preserved.'
-        }
-      >
-        <div className="flex items-center gap-2">
-          <input
-            type="number" step="any"
-            value={accrualYear}
-            onChange={(e) => setAccrualYear(Number(e.target.value))}
-            className="w-28 rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
-          />
-          <select
-            value={accrualMonth}
-            onChange={(e) => setAccrualMonth(Number(e.target.value))}
-            disabled={!monthApplies}
-            title={monthApplies ? 'Monthly / quarterly leave is credited through this month' : 'Past years are credited in full; future years are not credited'}
-            className="w-36 rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
-            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
-          >
-            {MONTH_LABELS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-          </select>
-          <Button variant="primary" onClick={() => setConfirmAccrualOpen(true)} disabled={accrualRunning}>
-            {accrualRunning ? 'Running…' : monthApplies ? `Run Credit for ${MONTH_LABELS[accrualMonth - 1].slice(0, 3)} ${accrualYear}` : `Run Credit for ${accrualYear}`}
-          </Button>
-        </div>
-      </SectionCard>
-
-      {error ? (
+      {error && (
         <Alert tone="danger">
           <div className="flex items-center justify-between gap-3">
             <span>{error}</span>
-            <Button size="xs" onClick={fetchData}>Retry</Button>
+            <Button size="xs" onClick={() => load()}>Retry</Button>
           </div>
         </Alert>
-      ) : (
-        <DataTable
-          variant="card"
-          columns={columns}
-          data={records}
-          pagination={pagination}
-          loading={loading}
-          filtersLead
-          filters={
-            <StatusPillTabs
-              items={[
-                { value: '', label: 'All' },
-                { value: 'active', label: 'Active', tone: 'success' },
-                { value: 'inactive', label: 'Inactive', tone: 'neutral' },
-              ]}
-              value={status}
-              onChange={(v) => { setStatus(v as '' | 'active' | 'inactive'); setPage(1); }}
-              idPrefix="leave-masters-status"
-            />
-          }
-          searchValue={search}
-          onSearchChange={(v) => { setSearch(v); setPage(1); }}
-          onPageChange={setPage}
-          pageSize={fitsOnOnePage === false ? pager.pageSize : undefined}
-          onPageSizeChange={fitsOnOnePage === false ? (n) => { pager.setPageSize(n); setPage(1); } : undefined}
-          onEdit={handleEdit}
-          onDelete={(row) => setDeleteId(row.id)}
-          clientPaging={fitsOnOnePage === true}
-          clientPageSize={20}
-        />
       )}
 
+      <div className="grid gap-4 xl:grid-cols-[240px_minmax(0,1fr)_300px] lg:grid-cols-[220px_minmax(0,1fr)]">
+        {/* Leave types */}
+        <div className="min-w-0 rounded-2xl border p-2 lg:self-start" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+          <div className="flex gap-1.5 overflow-x-auto lg:block lg:space-y-1">
+            {loading && rows.length === 0 && <div className="p-3 text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div>}
+            {rows.map((r) => {
+              const on = r.id === selId;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => pick(r)}
+                  className="flex flex-none items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left lg:w-full"
+                  style={{ borderColor: on ? 'var(--primary-subtle)' : 'transparent', backgroundColor: on ? 'var(--primary-light)' : 'transparent', opacity: r.isActive ? 1 : 0.55 }}
+                >
+                  <span
+                    className="grid h-9 min-w-11 flex-none place-items-center rounded-lg px-1.5 text-[10px] font-semibold"
+                    style={on ? { backgroundColor: 'var(--primary)', color: '#fff' } : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+                  >
+                    {r.code.slice(0, 8)}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{r.name}</span>
+                    <span className="block truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      {r.policyEffectiveFrom ? `Rules from ${fmtDate(ymd(r.policyEffectiveFrom))}` : 'Working as before'}
+                      {r.isActive ? '' : ' · inactive'}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              className="flex-none whitespace-nowrap rounded-xl border border-dashed px-3 py-2 text-sm lg:mt-1 lg:w-full"
+              style={{ borderColor: 'var(--border-main)', color: 'var(--primary)' }}
+            >
+              + Add leave type
+            </button>
+          </div>
+        </div>
+
+        {/* Editor */}
+        {sel && form ? (
+          <div className="min-w-0 overflow-hidden rounded-2xl border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+            <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+              <span className="grid h-9 min-w-11 place-items-center rounded-lg px-1.5 text-[10px] font-semibold" style={{ backgroundColor: 'var(--primary)', color: '#fff' }}>{sel.code.slice(0, 8)}</span>
+              <input
+                aria-label="Leave type name"
+                value={form.name}
+                onChange={(e) => set('name', e.target.value)}
+                className="min-w-0 flex-1 bg-transparent text-base font-semibold outline-none"
+                style={{ color: 'var(--text-primary)' }}
+              />
+              <span className="rounded-full px-2.5 py-0.5 text-xs" style={form.credit === 'NONE' ? { backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text)' } : { backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success-text)' }}>
+                {form.credit === 'NONE' ? 'Unpaid' : 'Paid'}
+              </span>
+              <label className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                <input type="checkbox" checked={form.isActive} onChange={(e) => set('isActive', e.target.checked)} style={{ accentColor: 'var(--primary)' }} /> Active
+              </label>
+            </div>
+
+            <div className="flex gap-1 overflow-x-auto border-b px-2" style={{ borderColor: 'var(--border-main)' }} role="tablist">
+              {STEPS.map((s) => {
+                const on = s.k === step;
+                return (
+                  <button
+                    key={s.k}
+                    role="tab"
+                    aria-selected={on}
+                    type="button"
+                    onClick={() => setStep(s.k)}
+                    className="whitespace-nowrap border-b-2 px-3 py-2.5 text-sm"
+                    style={{ borderColor: on ? 'var(--primary)' : 'transparent', color: on ? 'var(--primary)' : 'var(--text-muted)', fontWeight: on ? 600 : 400 }}
+                  >
+                    <span className="mr-1.5 inline-grid h-5 w-5 place-items-center rounded-full text-[10px]" style={on ? { backgroundColor: 'var(--primary)', color: '#fff' } : { backgroundColor: 'var(--bg-subtle)' }}>{s.k}</span>
+                    {s.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="p-4 sm:p-5">
+              {step === '1' && <CreditStep row={sel} f={form} set={set} co={co} setCo={setCo} />}
+              {step === '2' && <WhoStep f={form} set={set} empTypes={empTypes} categories={categories} units={units} />}
+              {step === '3' && <ApplyStep row={sel} f={form} set={set} />}
+              {step === '4' && <UnusedStep row={sel} f={form} set={set} co={co} setCo={setCo} />}
+              {step === '5' && <CashStep row={sel} f={form} set={set} co={co} setCo={setCo} cash={cash} setCash={setCash} />}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 border-t px-4 py-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+              <div className="min-w-[220px] flex-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                <label className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>Rules apply from</span>
+                  <input
+                    type="date"
+                    value={form.effectiveFrom || firstOfNextMonth()}
+                    onChange={(e) => set('effectiveFrom', e.target.value)}
+                    className="rounded-lg border px-2 py-1 text-xs"
+                    style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+                  />
+                </label>
+                <div className="mt-1">
+                  {sel.policyEffectiveFrom
+                    ? 'Leave dated before this keeps the old handling.'
+                    : 'Not switched on yet — until you save, this leave type works exactly as before.'}
+                  {sel.policyEffectiveFrom ? (
+                    <button type="button" className="ml-2 underline" onClick={() => save({ turnOff: true })} disabled={saving}>Switch off</button>
+                  ) : null}
+                </div>
+              </div>
+              <Button variant="secondary" onClick={() => void load(sel.id)}>Reset</Button>
+              <Button variant="secondary" onClick={() => setDeactivateOpen(true)}>Remove</Button>
+              <Button variant="primary" onClick={() => save()} loading={saving}>Save {form.name}</Button>
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-2xl border p-6 text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>{loading ? 'Loading…' : 'Add a leave type to start.'}</div>
+        )}
+
+        {/* Side */}
+        {sel && form && (
+          <div className="min-w-0 space-y-4 lg:col-span-2 xl:col-span-1">
+            <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+              <div className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>In plain words</div>
+              <ul className="list-disc space-y-1.5 pl-4 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                {plain.map((l) => <li key={l}>{l}</li>)}
+              </ul>
+            </div>
+            <TryIt row={sel} f={form} co={co} value={tryValue} setValue={setTryValue} />
+          </div>
+        )}
+      </div>
+
       <FormModal
-        title={editingId ? 'Edit Leave Master' : 'Add Leave Master'}
-        fields={editingId ? [editCodeField, ...fields] : [addCodeField, ...fields]}
-        initialValues={initialValues}
-        isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
-        onSubmit={handleSave}
-        submitLabel={editingId ? 'Update' : 'Create'}
-        layout="two-column"
+        title="Add leave type"
+        fields={addFields}
+        initialValues={{ code: '', leaveCategory: 'PAID' }}
+        isOpen={addOpen}
+        onClose={() => setAddOpen(false)}
+        onSubmit={addType}
+        submitLabel="Add"
       />
-
       <ConfirmDialog
-        title="Delete Leave Master"
-        message="Are you sure you want to soft-delete this leave master? It will be marked inactive and hidden from lists."
-        isOpen={deleteId !== null}
-        onConfirm={() => deleteId && handleDelete(deleteId)}
-        onClose={() => setDeleteId(null)}
+        title={`Remove ${sel?.name ?? ''}`}
+        message="It will be marked inactive and hidden. Balances and past leave stay."
+        isOpen={deactivateOpen}
+        onConfirm={() => { setDeactivateOpen(false); void deactivate(); }}
+        onClose={() => setDeactivateOpen(false)}
       />
-
       <ConfirmDialog
-        title="Run Leave Credit"
-        message={
-          monthApplies
-            ? `Credit leave for ${accrualYear} to all active employees — monthly and quarterly types through ${MONTH_LABELS[accrualMonth - 1]}? This updates every employee's leave balance.`
-            : `Credit leave for ${accrualYear} to all active employees? This updates every employee's leave balance.`
-        }
-        confirmLabel={accrualRunning ? 'Running…' : 'Run Credit'}
-        isOpen={confirmAccrualOpen}
-        onConfirm={() => {
-          setConfirmAccrualOpen(false);
-          runAccrual();
-        }}
-        onClose={() => setConfirmAccrualOpen(false)}
+        title="Run leave credit"
+        message="Credit this year's leave to every active employee now, by the saved rules? It also runs on its own every night; leave taken or adjusted is kept."
+        confirmLabel="Run credit"
+        isOpen={creditOpen}
+        onConfirm={() => { setCreditOpen(false); void runCredit(); }}
+        onClose={() => setCreditOpen(false)}
       />
+    </div>
+  );
+}
+
+function fmtDate(iso: string): string {
+  return new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+type SetF = <K extends keyof Form>(k: K, v: Form[K]) => void;
+const grid = 'grid gap-4 sm:grid-cols-2';
+
+function Section({ title, why, children }: { title: string; why: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{title}</h3>
+      <p className="mb-4 text-xs" style={{ color: 'var(--text-muted)' }}>{why}</p>
+      {children}
+    </div>
+  );
+}
+
+// ─── Step 1: Credit ─────────────────────────────────────────────────────
+
+function CreditStep({ row, f, set, co, setCo }: { row: Row; f: Form; set: SetF; co: CompOffPolicy | null; setCo: (c: CompOffPolicy) => void }) {
+  if (isCompOff(row)) return <CompOffCredit co={co} setCo={setCo} />;
+  return (
+    <Section title="How is this leave credited?" why="Pick one. The fields below change with the choice.">
+      <ChoiceCards<CreditKind>
+        name="credit"
+        value={f.credit}
+        onChange={(v) => set('credit', v)}
+        options={[
+          { value: 'FIXED', label: 'Fixed days', hint: 'Same days every year / quarter / month' },
+          { value: 'EARNED', label: 'Earned by working', hint: '1 day for every N days worked' },
+          { value: 'MANUAL', label: 'HR adds manually', hint: 'No automatic credit' },
+          { value: 'NONE', label: 'Unpaid (LOP)', hint: 'No balance, salary is cut' },
+        ]}
+      />
+      <div className={`${grid} mt-5`}>
+        {f.credit === 'FIXED' && (
+          <>
+            <div>
+              <Label>Credit them</Label>
+              <Select
+                value={f.freq}
+                onChange={(v) => set('freq', v as Freq)}
+                options={[
+                  { value: 'ANNUAL', label: 'All at once, on 1 Jan' },
+                  { value: 'QUARTERLY', label: 'Every quarter' },
+                  { value: 'MONTHLY', label: 'Every month' },
+                ]}
+              />
+            </div>
+            <div>
+              <Label>Days</Label>
+              <NumberUnit value={f.perPeriod} onChange={(v) => set('perPeriod', v)} unit={{ ANNUAL: 'days a year', QUARTERLY: 'days a quarter', MONTHLY: 'days a month' }[f.freq]} step="0.5" />
+              {f.freq !== 'ANNUAL' && <Hint>{r2((Number(f.perPeriod) || 0) * PERIODS[f.freq])} days a year</Hint>}
+            </div>
+            {f.freq === 'ANNUAL' ? (
+              <div className="sm:col-span-2">
+                <Box title="People who join during the year">
+                  <ChoiceCards<Form['joinRule']>
+                    name="join"
+                    value={f.joinRule}
+                    onChange={(v) => set('joinRule', v)}
+                    options={[
+                      { value: 'PRORATA_DAYS', label: 'Pro-rata', hint: 'Days × months left ÷ 12' },
+                      { value: 'FULL_PERIOD', label: 'Full days', hint: 'Same as everyone' },
+                      { value: 'NO_CREDIT_FIRST_PERIOD', label: 'Nothing this year', hint: 'Start next year' },
+                    ]}
+                  />
+                  {f.joinRule === 'PRORATA_DAYS' && (
+                    <div className={`${grid} mt-3`}>
+                      <div>
+                        <Label hint="Joined after this day: that month does not count.">Join month counts if joined on or before</Label>
+                        <NumberUnit value={f.cutOffDay} onChange={(v) => set('cutOffDay', v)} unit="th of the month" step="1" min={1} />
+                      </div>
+                      <div>
+                        <Label>Round to</Label>
+                        <Select
+                          value={f.rounding}
+                          onChange={(v) => set('rounding', v)}
+                          options={[
+                            { value: 'NEAREST_HALF', label: 'Nearest half day' },
+                            { value: 'UP_HALF', label: 'Half day, up' },
+                            { value: 'DOWN_HALF', label: 'Half day, down' },
+                            { value: 'NONE', label: 'No rounding (2 decimals)' },
+                          ]}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </Box>
+              </div>
+            ) : (
+              <div className="sm:col-span-2"><Hint>Monthly and quarterly credit start from the month someone joins.</Hint></div>
+            )}
+          </>
+        )}
+        {f.credit === 'EARNED' && (
+          <>
+            <div>
+              <Label hint="Present days from finalized months.">1 day for every</Label>
+              <NumberUnit value={f.earnPer} onChange={(v) => set('earnPer', v)} unit="days worked" step="1" min={1} />
+            </div>
+            <div>
+              <Label>At most in a year</Label>
+              <NumberUnit value={f.earnMax} onChange={(v) => set('earnMax', v)} unit="days" placeholder="No limit" />
+            </div>
+          </>
+        )}
+        {f.credit === 'MANUAL' && <div className="sm:col-span-2"><Hint>Nothing is credited automatically. HR adds days in Leave Entry, or an approval adds them.</Hint></div>}
+        {f.credit === 'NONE' && <div className="sm:col-span-2"><Hint>Unpaid leave has no balance. Each day taken is cut from salary.</Hint></div>}
+      </div>
+    </Section>
+  );
+}
+
+function CompOffCredit({ co, setCo }: { co: CompOffPolicy | null; setCo: (c: CompOffPolicy) => void }) {
+  if (!co) return <Hint>Comp-off policy could not be loaded.</Hint>;
+  const slabs = safeSlabs(co.hourSlabs ?? '') ?? [];
+  const types = co.qualifyingDayTypes.split(',').map((s) => s.trim());
+  const setSlabs = (s: [number, number][]) => setCo({ ...co, hourSlabs: s.length ? JSON.stringify(s) : null });
+  const toggleType = (t: string, on: boolean) => setCo({ ...co, qualifyingDayTypes: (on ? [...new Set([...types, t])] : types.filter((x) => x !== t)).filter(Boolean).join(',') });
+  return (
+    <Section title="Earned by working on an off day" why="Work on a weekly off or holiday, approved as comp-off instead of paid overtime.">
+      <div className={grid}>
+        <div>
+          <Label>Counts on</Label>
+          <div className="flex flex-wrap gap-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={types.includes('WEEKLY_OFF')} onChange={(e) => toggleType('WEEKLY_OFF', e.target.checked)} style={{ accentColor: 'var(--primary)' }} />Weekly off</label>
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={types.includes('HOLIDAY')} onChange={(e) => toggleType('HOLIDAY', e.target.checked)} style={{ accentColor: 'var(--primary)' }} />Holiday</label>
+          </div>
+        </div>
+        <div>
+          <Label hint="Less than this earns nothing.">Least hours worked</Label>
+          <NumberUnit value={String(co.minQualifyingHours)} onChange={(v) => setCo({ ...co, minQualifyingHours: Number(v) || 0 })} unit="hours" step="0.5" />
+        </div>
+        <div className="sm:col-span-2">
+          <Box title="Days earned by hours worked" hint="Blank table = 1 day for each qualifying day, as before. The OT plan's slabs can be copied here.">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs" style={{ color: 'var(--text-muted)' }}><th className="pb-1 font-medium">Worked at least</th><th className="pb-1 font-medium">Comp-off</th><th /></tr>
+              </thead>
+              <tbody>
+                {slabs.map(([h, d], i) => (
+                  <tr key={i}>
+                    <td className="py-1 pr-2"><NumberUnit value={String(h)} onChange={(v) => setSlabs(slabs.map((s, j) => (j === i ? [Number(v), s[1]] : s)))} unit="hours" step="0.5" /></td>
+                    <td className="py-1 pr-2"><NumberUnit value={String(d)} onChange={(v) => setSlabs(slabs.map((s, j) => (j === i ? [s[0], Number(v)] : s)))} unit="days" step="0.5" /></td>
+                    <td className="w-8 py-1 text-right"><button type="button" aria-label="Remove row" onClick={() => setSlabs(slabs.filter((_, j) => j !== i))} style={{ color: 'var(--text-muted)' }}>×</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button size="xs" variant="secondary" onClick={() => setSlabs([...slabs, [slabs.length ? slabs[slabs.length - 1][0] + 4 : 4, slabs.length ? slabs[slabs.length - 1][1] + 0.5 : 0.5]])}>+ Add row</Button>
+              {slabs.length === 0 && (
+                <Button size="xs" variant="ghost" onClick={() => setSlabs([[4, 0.5], [8, 1], [12, 1.5], [16, 2], [24, 2.5]])}>Use 4 h = ½ day … 24 h = 2½</Button>
+              )}
+            </div>
+          </Box>
+        </div>
+        <TickRow checked={co.requiresApproval} onChange={(v) => setCo({ ...co, requiresApproval: v })} title="Needs approval" hint="The off-day work is approved before comp-off is credited." />
+        <TickRow checked={co.autoCreditOnApproval} onChange={(v) => setCo({ ...co, autoCreditOnApproval: v })} title="Credit on approval" hint="Comp-off is added the moment the OT is approved as comp-off." />
+      </div>
+    </Section>
+  );
+}
+
+// ─── Step 2: Who can take it ────────────────────────────────────────────
+
+function WhoStep({ f, set, empTypes, categories, units }: { f: Form; set: SetF; empTypes: Opt[]; categories: Opt[]; units: Opt[] }) {
+  return (
+    <Section title="Who can take it" why="Leave everything open to let everyone take it.">
+      <div className={grid}>
+        <div>
+          <Label hint="Counted from the joining date.">After service of</Label>
+          <NumberUnit value={f.minServiceDays} onChange={(v) => set('minServiceDays', v)} unit="days" step="1" placeholder="From day one" />
+        </div>
+        <div>
+          <Label>Gender</Label>
+          <Select value={f.gender} onChange={(v) => set('gender', v as Form['gender'])} options={[{ value: 'ALL', label: 'Everyone' }, { value: 'FEMALE', label: 'Women only' }, { value: 'MALE', label: 'Men only' }]} />
+        </div>
+        <div className="sm:col-span-2">
+          <Label>During probation</Label>
+          <ChoiceCards<Form['probation']>
+            name="prob"
+            value={f.probation}
+            onChange={(v) => set('probation', v)}
+            options={[
+              { value: 'YES', label: 'Allowed' },
+              { value: 'LIMIT', label: 'Up to a limit' },
+              { value: 'NO', label: 'Not allowed', hint: 'From confirmation' },
+            ]}
+          />
+          {f.probation === 'LIMIT' && (
+            <div className="mt-2 max-w-xs"><NumberUnit value={f.probationMaxDays} onChange={(v) => set('probationMaxDays', v)} unit="days in probation" step="0.5" /></div>
+          )}
+        </div>
+        <div className="sm:col-span-2">
+          <Label>Employee types</Label>
+          <Pills values={f.empTypes} onChange={(v) => set('empTypes', v)} options={empTypes} />
+        </div>
+        {categories.length > 0 && (
+          <div className="sm:col-span-2">
+            <Label>Categories</Label>
+            <Pills values={f.categories} onChange={(v) => set('categories', v)} options={categories} />
+          </div>
+        )}
+        {units.length > 0 && (
+          <div className="sm:col-span-2">
+            <Label>Units</Label>
+            <Pills values={f.units} onChange={(v) => set('units', v)} options={units} />
+          </div>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+// ─── Step 3: Applying ───────────────────────────────────────────────────
+
+function ApplyStep({ row, f, set }: { row: Row; f: Form; set: SetF }) {
+  const unpaid = f.credit === 'NONE';
+  return (
+    <Section title="Applying" why="Checked when the leave is applied. HR entering leave on someone's behalf gets a note instead of a refusal for notice and past dates.">
+      <div className={grid}>
+        <TickRow checked={f.halfDay} onChange={(v) => set('halfDay', v)} title="Half day allowed" />
+        <div>
+          <Label hint="More days than this needs a document; the approver sees a note.">Document needed above</Label>
+          <NumberUnit value={f.docBeyond} onChange={(v) => set('docBeyond', v)} unit="days" placeholder="Never" />
+        </div>
+        <div>
+          <Label>Least days in one request</Label>
+          <NumberUnit value={f.minPerReq} onChange={(v) => set('minPerReq', v)} unit="days" step="0.5" placeholder="No limit" />
+        </div>
+        <div>
+          <Label>Most days in one request</Label>
+          <NumberUnit value={f.maxPerReq} onChange={(v) => set('maxPerReq', v)} unit="days" step="0.5" placeholder="No limit" />
+        </div>
+        <div>
+          <Label>Most days in a month</Label>
+          <NumberUnit value={f.maxPerMonth} onChange={(v) => set('maxPerMonth', v)} unit="days" step="0.5" placeholder="No limit" />
+        </div>
+        <div className="sm:col-span-2">
+          <Box title="Notice">
+            <div className={grid}>
+              <div>
+                <Label>Apply at least</Label>
+                <NumberUnit value={f.noticeDays} onChange={(v) => set('noticeDays', v)} unit="days before" step="1" placeholder="Any time" />
+              </div>
+              <div>
+                <Label>If applied later</Label>
+                <Select value={f.noticeAction} onChange={(v) => set('noticeAction', v as Form['noticeAction'])} options={[{ value: 'WARN', label: 'Allow, flag it for the approver' }, { value: 'BLOCK', label: 'Do not allow' }]} />
+              </div>
+            </div>
+          </Box>
+        </div>
+        <TickRow checked={f.backDated} onChange={(v) => set('backDated', v)} title="Past dates allowed" hint="For a day already gone, e.g. sick leave.">
+          <NumberUnit value={f.backDays} onChange={(v) => set('backDays', v)} unit="days back at most" step="1" placeholder="No limit" />
+        </TickRow>
+        <TickRow
+          checked={f.sandwich}
+          onChange={(v) => set('sandwich', v)}
+          title="Count week-offs / holidays between leave days"
+          hint={unpaid ? 'Fri + Mon unpaid leave = 4 LOP days.' : 'Fri + Mon leave = 4 days taken from the balance.'}
+        />
+        {!unpaid && !isCompOff(row) && (
+          <div className="sm:col-span-2">
+            <Box title="When the balance is not enough">
+              <ChoiceCards<Form['negative']>
+                name="neg"
+                value={f.negative}
+                onChange={(v) => set('negative', v)}
+                options={[
+                  { value: 'BLOCK', label: 'Do not allow', hint: 'As before' },
+                  { value: 'LIMIT', label: 'Go below zero', hint: 'Up to a limit' },
+                  { value: 'LOP', label: 'Extra days become LOP', hint: 'Moved to LOP at approval' },
+                ]}
+              />
+              {f.negative === 'LIMIT' && (
+                <div className="mt-2 max-w-xs"><NumberUnit value={f.negativeLimit} onChange={(v) => set('negativeLimit', v)} unit="days below zero" step="0.5" /></div>
+              )}
+            </Box>
+          </div>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+// ─── Step 4: Unused days ────────────────────────────────────────────────
+
+function UnusedStep({ row, f, set, co, setCo }: { row: Row; f: Form; set: SetF; co: CompOffPolicy | null; setCo: (c: CompOffPolicy) => void }) {
+  if (f.credit === 'NONE') return <Section title="Unused days" why="Unpaid leave has no balance, so nothing is left over."><span /></Section>;
+  if (isCompOff(row)) {
+    if (!co) return <Hint>Comp-off policy could not be loaded.</Hint>;
+    return (
+      <Section title="Unused comp-off" why="Each comp-off day has its own use-by date, counted from the day worked.">
+        <div className={grid}>
+          <div>
+            <Label hint="Blank = never expires.">Use within</Label>
+            <NumberUnit value={co.useWithinDays == null ? '' : String(co.useWithinDays)} onChange={(v) => setCo({ ...co, useWithinDays: v === '' ? null : Number(v) })} unit="days" step="1" placeholder="Never expires" />
+          </div>
+          <div>
+            <Label hint="Gives approvers time before the day lapses.">Requests close</Label>
+            <NumberUnit value={String(co.requestCloseDays)} onChange={(v) => setCo({ ...co, requestCloseDays: Number(v) || 0 })} unit="days before use-by" step="1" />
+          </div>
+        </div>
+      </Section>
+    );
+  }
+  const periodic = f.credit === 'FIXED' && f.freq !== 'ANNUAL';
+  const period = f.freq === 'MONTHLY' ? 'month' : 'quarter';
+  return (
+    <Section title={periodic ? `At the end of each ${period}` : 'At the end of the year'} why={periodic ? 'Unused days carry to the next period, or lapse.' : 'In this order: carry forward, then pay, the rest lapses.'}>
+      <div className={grid}>
+        <div>
+          <Label hint="The credit stops at this balance.">Balance holds at most</Label>
+          <NumberUnit value={f.maxBalance} onChange={(v) => set('maxBalance', v)} unit="days" placeholder="No limit" />
+        </div>
+        <div />
+        <TickRow checked={f.carry} onChange={(v) => set('carry', v)} title={`Carry forward to the next ${periodic ? period : 'year'}`}>
+          <NumberUnit value={f.carryMax} onChange={(v) => set('carryMax', v)} unit="days at most" placeholder="All" />
+        </TickRow>
+        {periodic ? (
+          !f.carry && (
+            <TickRow checked={f.payLapsed} onChange={(v) => set('payLapsed', v)} title="Pay lapsed days in salary" hint="Not for the joining period or while on probation.">
+              <NumberUnit value={f.payLapsedMax} onChange={(v) => set('payLapsedMax', v)} unit="days a year at most" placeholder="No limit" />
+            </TickRow>
+          )
+        ) : (
+          <TickRow checked={f.yearEndPay} onChange={(v) => set('yearEndPay', v)} title="Pay what does not carry" hint="Paid in the first payroll of the new year.">
+            <NumberUnit value={f.yearEndPayMax} onChange={(v) => set('yearEndPayMax', v)} unit="days at most" placeholder="All" />
+          </TickRow>
+        )}
+        <div className="sm:col-span-2 flex flex-wrap items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+          <b style={{ color: 'var(--text-secondary)' }}>Order:</b>
+          {f.carry && <span className="rounded-lg px-2.5 py-0.5" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>Carry {f.carryMax || 'all'}</span>}
+          {f.carry && '→'}
+          {(periodic ? !f.carry && f.payLapsed : f.yearEndPay) && (
+            <>
+              <span className="rounded-lg px-2.5 py-0.5" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>Pay {(periodic ? f.payLapsedMax : f.yearEndPayMax) || 'all'}</span>→
+            </>
+          )}
+          <span className="rounded-lg px-2.5 py-0.5" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>Rest lapses</span>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+// ─── Step 5: Cash ───────────────────────────────────────────────────────
+
+function CashStep({ row, f, set, co, setCo, cash, setCash }: { row: Row; f: Form; set: SetF; co: CompOffPolicy | null; setCo: (c: CompOffPolicy) => void; cash: CashConfig | null; setCash: (c: CashConfig) => void }) {
+  const rate = cash && (
+    <div className="sm:col-span-2">
+      <Box title="Cash rate — same for every leave type" hint="One day's pay = this salary ÷ the divisor.">
+        <div className={grid}>
+          <div>
+            <Label>Salary</Label>
+            <Select value={cash.calculationBasis} onChange={(v) => setCash({ ...cash, calculationBasis: v })} options={[{ value: 'GROSS', label: 'Gross' }, { value: 'BASIC', label: 'Basic' }, { value: 'BASIC_DA', label: 'Basic + DA' }]} />
+          </div>
+          <div>
+            <Label>Divided by</Label>
+            <Select value={String(cash.denominator)} onChange={(v) => setCash({ ...cash, denominator: Number(v) })} options={[{ value: '26', label: '26 days' }, { value: '30', label: '30 days' }]} />
+          </div>
+        </div>
+      </Box>
+    </div>
+  );
+  if (f.credit === 'NONE') return <Section title="Cash" why="Unpaid leave is never paid in cash."><span /></Section>;
+  if (isCompOff(row)) {
+    if (!co) return <Hint>Comp-off policy could not be loaded.</Hint>;
+    const encashes = co.unusedAction !== 'LEAVE_ONLY';
+    return (
+      <Section title="Cash for comp-off" why="A cash request goes to the reporting manager, then HR, and is paid in the next payroll.">
+        <div className={grid}>
+          <div className="sm:col-span-2">
+            <Label>Employee can</Label>
+            <ChoiceCards
+              name="co-action"
+              value={co.unusedAction}
+              onChange={(v) => setCo({ ...co, unusedAction: v })}
+              options={[
+                { value: 'LEAVE_ONLY', label: 'Take leave only' },
+                { value: 'ENCASH_ONLY', label: 'Ask for cash only' },
+                { value: 'EITHER', label: 'Either' },
+              ]}
+            />
+          </div>
+          {encashes && (
+            <>
+              <div>
+                <Label>Cash per day</Label>
+                <Select value={co.encashRateBasis} onChange={(v) => setCo({ ...co, encashRateBasis: v })} options={[{ value: 'GROSS', label: "One day's gross" }, { value: 'BASIC', label: "One day's basic" }, { value: 'FLAT', label: 'Flat amount' }]} />
+              </div>
+              {co.encashRateBasis === 'FLAT' && (
+                <div>
+                  <Label>Flat amount per day</Label>
+                  <NumberUnit value={co.encashmentRatePerDay == null ? '' : String(co.encashmentRatePerDay)} onChange={(v) => setCo({ ...co, encashmentRatePerDay: v === '' ? null : Number(v) })} unit="₹" />
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </Section>
+    );
+  }
+  const periodic = f.credit === 'FIXED' && f.freq !== 'ANNUAL';
+  const lapses = periodic && !f.carry;
+  return (
+    <Section title="Cash" why="When unused days are paid instead of taken.">
+      <div className={grid}>
+        {lapses ? (
+          <div className="sm:col-span-2"><Hint>This type lapses every {f.freq === 'MONTHLY' ? 'month' : 'quarter'} — its cash is set in Unused days, under Pay lapsed days.</Hint></div>
+        ) : (
+          f.credit !== 'MANUAL' && (
+            <TickRow checked={f.cashOnRequest} onChange={(v) => set('cashOnRequest', v)} title="Employee can ask for cash" hint="From ESS › Leave Encashment; approved days are paid in the next payroll." />
+          )
+        )}
+        <TickRow checked={f.payAtExit} onChange={(v) => set('payAtExit', v)} title="Pay the balance at exit" hint="Added to Full & Final.">
+          <NumberUnit value={f.exitMax} onChange={(v) => set('exitMax', v)} unit="days at most" placeholder="All" />
+        </TickRow>
+        {rate}
+      </div>
+    </Section>
+  );
+}
+
+// ─── Try it ─────────────────────────────────────────────────────────────
+
+function TryIt({ row, f, co, value, setValue }: { row: Row; f: Form; co: CompOffPolicy | null; value: string; setValue: (v: string) => void }) {
+  const [year] = useState(() => new Date(Date.now() + 330 * 60 * 1000).getUTCFullYear());
+  let label = '';
+  let lines: [string, string][] = [];
+  if (isCompOff(row)) {
+    label = 'Hours worked on a week-off';
+    const h = Number(value || 6);
+    lines = [['Hours', String(h)], ['Comp-off', `${compOffDaysForMinutes(co?.hourSlabs, h * 60)} day(s)`]];
+  } else if (f.credit === 'FIXED' && f.freq === 'ANNUAL') {
+    label = 'Joining date';
+    const d = new Date(`${value || `${year}-10-12`}T00:00:00Z`);
+    if (!Number.isNaN(d.getTime())) {
+      const got = joinYearCredit(Number(f.perPeriod) || 0, d, year, f.joinRule, Number(f.cutOffDay) || 31, f.rounding);
+      lines = [['Credited in ' + year, `${got} day(s)`]];
+    }
+  } else if (f.credit === 'EARNED') {
+    label = 'Days worked this year';
+    const w = Number(value || 240);
+    const per = Number(f.earnPer) || 0;
+    let got = per ? Math.floor(w / per) : 0;
+    if (f.earnMax) got = Math.min(got, Number(f.earnMax));
+    lines = [['Days worked', String(w)], ['Earned', `${got} day(s)`]];
+  } else return null;
+  return (
+    <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+      <div className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Try it</div>
+      <Label>{label}</Label>
+      {label === 'Joining date' ? (
+        <input
+          type="date"
+          value={value || `${year}-10-12`}
+          onChange={(e) => setValue(e.target.value)}
+          className="w-full rounded-xl border px-3 py-2 text-sm"
+          style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+        />
+      ) : (
+        <NumberUnit value={value || (isCompOff(row) ? '6' : '240')} onChange={setValue} />
+      )}
+      <div className="mt-3 space-y-1 text-sm">
+        {lines.map(([k, v]) => (
+          <div key={k} className="flex justify-between border-b border-dashed pb-1 last:border-0" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
+            <span>{k}</span>
+            <b style={{ color: 'var(--text-primary)' }}>{v}</b>
+          </div>
+        ))}
+      </div>
+      <Hint>Uses the values on screen — saving is not needed to try.</Hint>
     </div>
   );
 }

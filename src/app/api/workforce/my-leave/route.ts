@@ -120,7 +120,7 @@ export async function POST(request: NextRequest) {
   const companyId = (await prisma.employee.findUnique({ where: { id: ownEmployeeId }, select: { companyId: true } }))?.companyId;
   if (!companyId) return NextResponse.json({ error: 'Employee has no company' }, { status: 400 });
 
-  const checked = await validateLeaveSubmission({ companyId, employeeId: ownEmployeeId, leaveMasterId, fromDate, toDate, isHalfDay });
+  const checked = await validateLeaveSubmission({ companyId, employeeId: ownEmployeeId, leaveMasterId, fromDate, toDate, isHalfDay, actor: 'EMPLOYEE' });
   if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: checked.status });
 
   // A reporting manager applying for their own leave has no one at Stage 1
@@ -147,6 +147,7 @@ export async function POST(request: NextRequest) {
       nonWorkingDaysCounted: checked.plan.nonWorkingCounted,
       isHalfDay,
       reason: reason ?? null,
+      policyFlags: checked.flags.length ? checked.flags.join(' | ').slice(0, 500) : null,
       ...(chain
         ? { status: chain.status, approvalStage: chain.stage }
         : { status: isManagerApplicant ? 'pending_hr' : 'pending_manager' }),
