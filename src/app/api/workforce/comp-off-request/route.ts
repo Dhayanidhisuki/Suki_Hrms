@@ -18,6 +18,7 @@ import { creditCompOff, getCompOffBalance } from '@/lib/compOffTransactions';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
+import { withCompOffEdits } from '@/lib/approvalRows';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD expected');
 
@@ -178,7 +179,9 @@ export async function GET(request: NextRequest) {
       .filter((r) => !wanted || wanted.includes(r.status)) as unknown as typeof requestRows;
   }
 
-  const data = [...requestRows, ...leaveAppRows, ...approvalRows].sort(
+  // Approvers (2026-11-29): the worked day, what the policy gives, and changes so far, for the Credit box.
+  const shownRequests = isHr ? await withCompOffEdits(requestRows, scope.companyId) : requestRows;
+  const data = [...shownRequests, ...leaveAppRows, ...approvalRows].sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   );
 

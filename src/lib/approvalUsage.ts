@@ -9,6 +9,7 @@ import { cycleOf, cycleLabel } from './salaryCycle';
 import { cycleRuleForCompany } from './salaryCycleDb';
 import { getFreeHoursPerMonth } from './permissionPolicy';
 import { effectivePermissionHours } from './permissionUsage';
+import { leaveShortName } from './leave/leaveNames';
 
 /** Same shape as the approval screens' QuotaUsage (components/approvals/QuotaUsage). */
 export interface QuotaUsage {
@@ -60,7 +61,7 @@ export async function attachLeaveUsage<
   const masterIds = [...new Set(rows.map((r) => r.leaveMasterId))];
   const years = [...new Set(rows.map((r) => r.fromDate.getUTCFullYear()))];
   const [masters, balances, compOff, apps] = await Promise.all([
-    prisma.leaveMaster.findMany({ where: { id: { in: masterIds } }, select: { id: true, code: true, isPaid: true } }),
+    prisma.leaveMaster.findMany({ where: { id: { in: masterIds } }, select: { id: true, code: true, name: true, isPaid: true } }),
     prisma.leaveBalance.findMany({
       where: { employeeId: { in: employeeIds }, leaveMasterId: { in: masterIds }, year: { in: years } },
       select: { employeeId: true, leaveMasterId: true, year: true, closingBalance: true, availed: true },
@@ -83,7 +84,8 @@ export async function attachLeaveUsage<
     const same = apps.filter((a) => a.employeeId === row.employeeId && a.leaveMasterId === row.leaveMasterId && a.fromDate.getUTCFullYear() === year);
     const pending = r2(same.filter((a) => a.status !== 'approved').reduce((s, a) => s + Number(a.numberOfDays), 0));
     const approvedDays = r2(same.filter((a) => a.status === 'approved').reduce((s, a) => s + Number(a.numberOfDays), 0));
-    const period = `${master?.code ?? row.leaveMaster?.code ?? 'Leave'} ${year}`;
+    // The short name (CL, LOP), never a Leave Master code like LT01.
+    const period = `${master ? leaveShortName(master) : row.leaveMaster ? leaveShortName(row.leaveMaster) : 'Leave'} ${year}`;
     if (!master) return { ...row, usage: null };
     if (master.code === 'COMPOFF') {
       const balance = Number(compOff.find((c) => c.employeeId === row.employeeId)?.balance ?? 0);

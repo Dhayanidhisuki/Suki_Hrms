@@ -45,6 +45,8 @@ vi.mock('@/lib/prisma', () => {
       },
     },
     mispunchCorrection: { findFirst: async () => null },
+    // Approver changes (2026-11-29): no earlier proposals in these cases.
+    approvalEdit: { findFirst: async () => null, findMany: async () => [], createMany: async () => ({ count: 0 }) },
   };
   prisma.$transaction = async (fn: (tx: unknown) => unknown) => fn(prisma);
   return { prisma };

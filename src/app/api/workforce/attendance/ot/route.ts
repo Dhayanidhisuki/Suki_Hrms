@@ -22,6 +22,7 @@ import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { chainQueueStages, type ChainStage } from '@/lib/approvalChainEngine';
 import { alignWaitingOt, isFinalStage } from '@/lib/otFlow';
 import { loadOtPlanLite, otPayLimits, type OtPlanLite } from '@/lib/otPayable';
+import { withOtEdits } from '@/lib/approvalRows';
 
 /** Adds otPayableMinutes (OT Pay) to each day; the approval queue works on that, not on raw OT. */
 function withOtPay<T extends { otMinutesCalculated: number; outSourceRef: string | null; shiftMaster?: { endTime: string } | null }>(rows: T[], plan: OtPlanLite | null) {
@@ -88,7 +89,7 @@ export async function GET(request: NextRequest) {
     // Only days with OT Pay > 0 are approvable — raw OT under the plan's threshold pays nothing.
     // Comp-off candidates are the exception: they pay nothing by design.
     const flagged = await withCompOffFlag(withOtPay(withFinalStage(data, chain), plan));
-    return NextResponse.json({ data: flagged.filter((r) => r.otPayableMinutes > 0 || r.compOffOnly) });
+    return NextResponse.json({ data: await withOtEdits(flagged.filter((r) => r.otPayableMinutes > 0 || r.compOffOnly), scope.companyId) });
   }
 
   if (scopeParam === 'hr') {
@@ -113,7 +114,7 @@ export async function GET(request: NextRequest) {
       orderBy: { date: 'asc' },
     });
     const flagged = await withCompOffFlag(withOtPay(withFinalStage(data, chain), plan));
-    return NextResponse.json({ data: flagged.filter((r) => r.otPayableMinutes > 0 || r.compOffOnly) });
+    return NextResponse.json({ data: await withOtEdits(flagged.filter((r) => r.otPayableMinutes > 0 || r.compOffOnly), scope.companyId) });
   }
 
   // What this caller has already acted on, at either stage. Needs no grant:
@@ -129,7 +130,7 @@ export async function GET(request: NextRequest) {
       orderBy: [{ otHrActionAt: 'desc' }, { otManagerActionAt: 'desc' }],
       take: 50,
     });
-    return NextResponse.json({ data: withOtPay(data, plan) });
+    return NextResponse.json({ data: await withOtEdits(withOtPay(data, plan), scope.companyId) });
   }
 
   return NextResponse.json({ error: 'scope must be one of: manager, hr, actioned' }, { status: 400 });

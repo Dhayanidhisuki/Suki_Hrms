@@ -14,6 +14,8 @@ vi.mock('@/lib/prisma', () => ({
     get: (_t, model: string) => ({
       findMany: async (args: Args) => { db.calls.push({ model, args }); return db.rows[model] ?? []; },
       findFirst: async (args: Args) => { db.calls.push({ model: `${model}.findFirst`, args }); return (db.rows[`${model}.findFirst`] ?? [])[0] ?? null; },
+      // Approver changes (2026-11-29): comp-off policy, change trail — none in these cases.
+      findUnique: async () => null,
     }),
   }),
 }));
@@ -63,7 +65,7 @@ describe('GET /api/approvals/waiting-manager', () => {
     const res = await call(session('company-admin'));
     expect(res.status).toBe(200);
     const { data } = await res.json();
-    expect(data).toEqual([expect.objectContaining({ id: 1, employeeCode: 'E123', employeeName: 'UMA S', managerName: 'Ravi K', detail: 'Casual Leave · 1 day', fromDate: '2026-12-01' })]);
+    expect(data).toEqual([expect.objectContaining({ id: 1, employeeCode: 'E123', employeeName: 'UMA S', managerName: 'Ravi K', detail: 'CL — Casual Leave · 1 day', fromDate: '2026-12-01' })]);
   });
 
   it('answers the super admin for the company in the session only', async () => {

@@ -193,6 +193,7 @@ export const API_WRITES: Record<string, string[]> = {
   '/api/masters/leave-encashment-config': ['/masters/leave-masters'],
   '/api/masters/leave-masters': ['/masters/leave-masters'],
   '/api/masters/leave-masters/:': ['/masters/leave-masters'],
+  '/api/masters/leave-sandwich': ['/masters/leave-masters'],
   '/api/masters/leave-types': ['/masters/holidays'],
   '/api/masters/levels': ['/masters/levels'],
   '/api/masters/loan-types': ['/masters/loan-types'],

@@ -6,6 +6,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
+import { leaveShortName } from '@/lib/leave/leaveNames';
 
 export interface LeaveBalanceLine {
   total: number;
@@ -21,7 +22,7 @@ export async function loadLeaveBalances(employeeIds: number[], year: number): Pr
   if (!employeeIds.length) return out;
   const types = await prisma.leaveMaster.findMany({
     where: { isActive: true, deletedAt: null, isPaid: true },
-    select: { id: true, code: true },
+    select: { id: true, code: true, name: true },
     orderBy: { code: 'asc' },
   });
   if (!types.length) return out;
@@ -44,7 +45,7 @@ export async function loadLeaveBalances(employeeIds: number[], year: number): Pr
       const v = t.code === 'COMPOFF' ? compOffOf.get(id) : byKey.get(`${id}|${t.id}`);
       if (v === undefined) continue;
       total += v;
-      parts.push(`${t.code} ${days(v)}`);
+      parts.push(`${leaveShortName(t)} ${days(v)}`);
     }
     out.set(id, { total: Math.round(total * 100) / 100, text: parts.join(' · ') || '0' });
   }

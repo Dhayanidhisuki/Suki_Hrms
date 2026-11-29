@@ -4,20 +4,28 @@
  *
  * UI pass (2026-09): KPI strip, status tabs, request cards with a
  * "worked → comp-off" date pair, reject via modal. Endpoints/fields unchanged.
+ *
+ * Approver changes (2026-11-29): in the approver view a pending card also shows
+ * the worked day (From, To, Total worked), what the Leave Policy gives, and a
+ * Credit box any approver may change; ✓ approves at once with the box's days.
+ * Before the last step the days are a proposal the next approver starts from.
+ * Employees see none of this.
  */
 
 'use client';
 
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Icon from '@/components/layout/NavIcons';
-import { FormModal, PageHeader, StatusBadge, statusTone, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, OverlayModal, useToast, type FieldDef, RowIconButton } from '@/components/ui';
+import { FormModal, PageHeader, StatusBadge, statusTone, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, OverlayModal, useToast, type BadgeTone, type FieldDef, RowIconButton } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId } from '@/lib/employeeId';
 import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
+import { ChangedNote, CreditDaysSelect, clock12Of, daysText, hm } from '@/components/approvals/EditCells';
+import type { RequestEdits } from '@/lib/approvalEdits';
 import DateInput from '@/components/ui/DateInput';
 
 interface CompOffRequest {
@@ -30,7 +38,38 @@ interface CompOffRequest {
   rejectionReason: string | null;
   createdAt: string;
   employee: { id: number; employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
+  /** Approver view only (src/lib/approvalRows.ts): changes so far (field 'creditDays'). */
+  edits?: RequestEdits;
+  /** The worked day's punches (wall-clock instants) and worked minutes. */
+  workedInTime?: string | null;
+  workedOutTime?: string | null;
+  workedMinutes?: number | null;
+  /** Days the Leave Policy hour slabs give, and what the Credit box starts from. */
+  policyCreditDays?: number;
+  creditDaysNow?: number;
 }
+
+/** A row's decision after this approver acted: stays in place until the next load. */
+interface Outcome { label: string; tone: BadgeTone; status: CompOffRequest['status'] }
+
+/** What the Credit box starts from: an earlier approver's proposal, else the policy. */
+const creditStart = (r: CompOffRequest) => r.creditDaysNow ?? r.policyCreditDays ?? 1;
+/** The days before any approver changed them. */
+const creditOriginal = (r: CompOffRequest) => (r.edits?.creditDays?.original != null ? Number(r.edits.creditDays.original) : (r.policyCreditDays ?? 1));
+
+/** The worked-out time; a check-out after midnight shows "+1d". */
+function workedOut(r: CompOffRequest): string {
+  if (!r.workedOutTime) return '—';
+  const days = Math.round((Date.parse(r.workedOutTime.slice(0, 10)) - Date.parse(r.workedDate.slice(0, 10))) / 86_400_000);
+  return days > 0 ? `${clock12Of(r.workedOutTime)} (+${days}d)` : clock12Of(r.workedOutTime);
+}
+
+const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="leading-tight">
+    <div className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>{label}</div>
+    <div className="mt-1 text-sm tabular-nums" style={{ color: 'var(--text-primary)' }}>{children}</div>
+  </div>
+);
 
 type Filter = 'all' | 'pending' | 'approved' | 'rejected';
 
@@ -70,6 +109,11 @@ function CompOffRequestInner() {
   const [submitting, setSubmitting] = useState(false);
   const [filter, setFilter] = usePersistedState<Filter>('filter', 'all');
   const [rejectId, setRejectId] = useState<number | null>(null);
+  // Approver view: the Credit box per row, the row being approved, and rows
+  // already decided here (they stay in place with their outcome until the next load).
+  const [credit, setCredit] = useState<Record<number, number>>({});
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [done, setDone] = useState<Record<number, Outcome>>({});
   // Scroll the row a notification linked to into view once per openId, the
   // same pattern DataTable's own highlightKey uses — this page predates
   // DataTable and renders its own <ul>/<li> list, so it's reimplemented here.
@@ -83,8 +127,9 @@ function CompOffRequestInner() {
       const json = await res.json();
       const rows: CompOffRequest[] = json.data ?? [];
       setRequests(rows);
-      // Check if we see all employees' requests (HR mode)
-      setIsHr(rows.length > 0 && rows.some((r) => r.employeeId !== rows[0]?.employeeId));
+      // Check if we see all employees' requests (HR mode). The approver view's
+      // rows carry what the policy gives; an employee's own rows never do.
+      setIsHr(rows.some((r) => r.policyCreditDays !== undefined) || (rows.length > 0 && rows.some((r) => r.employeeId !== rows[0]?.employeeId)));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -129,18 +174,34 @@ function CompOffRequestInner() {
     }
   };
 
-  const handleApprove = async (id: number) => {
+  const creditOf = (r: CompOffRequest) => credit[r.id] ?? creditStart(r);
+
+  // ✓ approves at once with the days in the row's Credit box.
+  const handleApprove = async (req: CompOffRequest) => {
+    const days = creditOf(req);
+    setBusyId(req.id);
     try {
-      const res = await fetch(`/api/workforce/comp-off-request/${id}/approve`, { method: 'POST' });
+      const res = await fetch(`/api/workforce/comp-off-request/${req.id}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ creditDays: days }),
+      });
+      const body = await res.json().catch(() => null);
       if (!res.ok) {
-        const err = await res.json();
-        toast.error(err.error ?? 'Failed to approve');
+        toast.error(body?.error ?? 'Failed to approve');
         return;
       }
-      toast.success('Comp-off approved — 1 day credited to the employee');
-      fetchData();
+      if (body?.status === 'approved') {
+        setDone((p) => ({ ...p, [req.id]: { label: 'Approved', tone: 'success', status: 'approved' } }));
+        toast.success(`${req.employee.firstName}: comp-off approved — ${daysText(days)} credited.`);
+      } else {
+        setDone((p) => ({ ...p, [req.id]: { label: 'Sent to next approver', tone: 'info', status: 'pending' } }));
+        toast.success(`${req.employee.firstName}: sent to the next approver with ${daysText(days)}.`);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed');
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -155,17 +216,22 @@ function CompOffRequestInner() {
       const err = await res.json();
       throw new Error(err.error ?? 'Failed to reject');
     }
+    const id = rejectId;
+    setDone((p) => ({ ...p, [id]: { label: 'Rejected', tone: 'danger', status: 'rejected' } }));
     setRejectId(null);
     toast.success('Comp-off request rejected');
-    fetchData();
   };
 
-  const counts = useMemo(() => ({
-    all: requests.length,
-    pending: requests.filter((r) => r.status === 'pending').length,
-    approved: requests.filter((r) => r.status === 'approved').length,
-    rejected: requests.filter((r) => r.status === 'rejected').length,
-  }), [requests]);
+  // KPI tiles count what was just decided here; the list keeps each row where it was.
+  const counts = useMemo(() => {
+    const statusOf = (r: CompOffRequest) => done[r.id]?.status ?? r.status;
+    return {
+      all: requests.length,
+      pending: requests.filter((r) => statusOf(r) === 'pending').length,
+      approved: requests.filter((r) => statusOf(r) === 'approved').length,
+      rejected: requests.filter((r) => statusOf(r) === 'rejected').length,
+    };
+  }, [requests, done]);
 
   const statusVisible = useMemo(() => (filter === 'all' ? requests : requests.filter((r) => r.status === filter)), [requests, filter]);
 
@@ -208,7 +274,7 @@ function CompOffRequestInner() {
 
       <SectionCard
         title={isHr ? 'All Requests' : 'My Requests'}
-        description={isHr ? 'You are seeing every employee’s request — approve or reject pending ones.' : 'Your comp-off claims and their status.'}
+        description={isHr ? 'You are seeing every employee’s request — approve or reject pending ones. Change the Credit days in the row if needed, then ✓.' : 'Your comp-off claims and their status.'}
         count={loading ? undefined : visible.length}
         actions={
           <Tabs<Filter>
@@ -238,44 +304,77 @@ function CompOffRequestInner() {
           />
         ) : (
           <ul className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
-            {visible.map((req) => (
-              <li
-                key={req.id}
-                id={`comp-off-row-${req.id}`}
-                className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between"
-                style={{ borderColor: 'var(--border-main)', backgroundColor: openId === req.id ? 'var(--primary-light)' : undefined, boxShadow: openId === req.id ? 'inset 0 0 0 1px var(--primary)' : undefined }}
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-3 md:flex-row md:items-center md:gap-6">
-                  <div className="w-52 min-w-0 leading-tight">
-                    <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{req.employee.firstName} {req.employee.lastName}</div>
-                    <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{empId(req.employee)} · raised {new Date(req.createdAt).toLocaleDateString()}</div>
-                    <WaitingManagerNote row={waiting.get(req.id)} />
-                  </div>
-                  <div className="flex flex-wrap items-center gap-4">
-                    <DateTile iso={req.workedDate} label="Worked on" tone="warning" />
-                    <span style={{ color: 'var(--text-secondary)' }} aria-hidden>
-                      <Icon name="chevron" size={18} strokeWidth={2} />
-                    </span>
-                    <DateTile iso={req.requestedDate} label="Comp-off on" tone="success" />
-                  </div>
-                  {(req.reason || req.rejectionReason) && (
-                    <div className="min-w-0 max-w-xs text-xs">
-                      {req.reason && <div className="truncate" title={req.reason} style={{ color: 'var(--text-secondary)' }}>“{req.reason}”</div>}
-                      {req.rejectionReason && <div className="truncate" title={req.rejectionReason} style={{ color: 'var(--color-danger)' }}>Rejected: {req.rejectionReason}</div>}
+            {visible.map((req) => {
+              // Approver view, still pending when the list loaded: the worked day and the Credit box.
+              const approverRow = isHr && req.status === 'pending';
+              const outcome = done[req.id];
+              const days = creditOf(req);
+              const orig = creditOriginal(req);
+              const changed = days !== orig;
+              const typedHere = credit[req.id] !== undefined && credit[req.id] !== creditStart(req);
+              return (
+                <li
+                  key={req.id}
+                  id={`comp-off-row-${req.id}`}
+                  className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between"
+                  style={{ borderColor: 'var(--border-main)', backgroundColor: openId === req.id ? 'var(--primary-light)' : undefined, boxShadow: openId === req.id ? 'inset 0 0 0 1px var(--primary)' : undefined }}
+                >
+                  <div className="flex min-w-0 flex-1 flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-6">
+                    <div className="w-52 min-w-0 leading-tight">
+                      <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{req.employee.firstName} {req.employee.lastName}</div>
+                      <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{empId(req.employee)} · raised {new Date(req.createdAt).toLocaleDateString()}</div>
+                      <WaitingManagerNote row={waiting.get(req.id)} />
                     </div>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <StatusBadge tone={statusTone(req.status)} size="sm" dot>{req.status}</StatusBadge>
-                  {isHr && req.status === 'pending' && (
-                    <>
-                      <RowIconButton kind="approve" onClick={() => handleApprove(req.id)} />
-                      <RowIconButton kind="reject" onClick={() => setRejectId(req.id)} />
-                    </>
-                  )}
-                </div>
-              </li>
-            ))}
+                    <div className="flex flex-wrap items-center gap-4">
+                      <DateTile iso={req.workedDate} label="Worked on" tone="warning" />
+                      <span style={{ color: 'var(--text-secondary)' }} aria-hidden>
+                        <Icon name="chevron" size={18} strokeWidth={2} />
+                      </span>
+                      <DateTile iso={req.requestedDate} label="Comp-off on" tone="success" />
+                    </div>
+                    {approverRow && (
+                      <div className="flex flex-wrap items-start gap-x-5 gap-y-2">
+                        <Fact label="From">{clock12Of(req.workedInTime)}</Fact>
+                        <Fact label="To">{workedOut(req)}</Fact>
+                        <Fact label="Total worked"><span className="font-semibold">{req.workedMinutes != null ? hm(req.workedMinutes) : '—'}</span></Fact>
+                        <Fact label="Policy gives">{req.policyCreditDays != null ? daysText(req.policyCreditDays) : '—'}</Fact>
+                        <Fact label="Credit — change here">
+                          {outcome ? (
+                            <span className="font-semibold">{outcome.status === 'rejected' ? '—' : daysText(days)}</span>
+                          ) : (
+                            <div>
+                              <CreditDaysSelect value={days} policy={req.policyCreditDays} changed={changed} disabled={busyId === req.id} onChange={(d) => setCredit((p) => ({ ...p, [req.id]: d }))} />
+                              {changed && <ChangedNote was={daysText(orig)} edit={req.edits?.creditDays} mine={typedHere} />}
+                            </div>
+                          )}
+                        </Fact>
+                      </div>
+                    )}
+                    {(req.reason || req.rejectionReason) && (
+                      <div className="min-w-0 max-w-xs text-xs">
+                        {req.reason && <div className="truncate" title={req.reason} style={{ color: 'var(--text-secondary)' }}>“{req.reason}”</div>}
+                        {req.rejectionReason && <div className="truncate" title={req.rejectionReason} style={{ color: 'var(--color-danger)' }}>Rejected: {req.rejectionReason}</div>}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {outcome ? (
+                      <StatusBadge tone={outcome.tone} size="sm" dot>{outcome.label}</StatusBadge>
+                    ) : (
+                      <>
+                        <StatusBadge tone={statusTone(req.status)} size="sm" dot>{req.status}</StatusBadge>
+                        {approverRow && (
+                          <>
+                            <RowIconButton kind="approve" label={`Approve with ${daysText(days)}`} disabled={busyId === req.id} onClick={() => handleApprove(req)} />
+                            <RowIconButton kind="reject" disabled={busyId === req.id} onClick={() => setRejectId(req.id)} />
+                          </>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </SectionCard>

@@ -3,7 +3,8 @@
  *
  * Follows Masters > Approval Chain (src/lib/otFlow.ts); with no flow set the
  * request waits. Approvers before the last one only forward it — no
- * DailyAttendance write. The last approver decides, optionally with
+ * DailyAttendance write — though any of them may change the minutes, kept as a
+ * proposal the next one starts from. The last approver decides, optionally with
  * { approvedMinutes } (0 up to the minutes requested): written via
  * upsertDailyAttendanceWithHistory, touching only otMinutesCalculated/
  * otMinutesApproved/otApprovalStatus — the day's own status, in/out times,
@@ -23,6 +24,7 @@ import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from '@/lib/weeklyOff';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { refuseSelfApproval } from '@/lib/selfApproval';
+import { latestProposal, recordApprovalEdits, stageLabelFor } from '@/lib/approvalEdits';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const scope = getCompanyId(request);
@@ -58,15 +60,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const actor = queued.status === 'pending_manager'
     ? { managerActionByUserId: userId, managerActionAt: new Date() }
     : { hrActionByUserId: userId, hrActionAt: new Date() };
-  if (step.kind === 'advance') {
-    const updated = await prisma.oTRequest.update({
-      where: { id: requestId },
-      data: { status: step.status, approvalStage: step.stage, ...actor },
-    });
-    return NextResponse.json({ message: `Forwarded to ${step.label}`, data: updated });
-  }
 
-  // ── Last approver: decide ──────────────────────────────────────────────
+  // Any approver may change the minutes (2026-11-29): before the last step it is
+  // a proposal the next approver starts from (ApprovalEdit).
   const body = (await request.json().catch(() => null)) as { approvedMinutes?: unknown } | null;
   const edited = body?.approvedMinutes;
   if (edited !== undefined && !(typeof edited === 'number' && Number.isInteger(edited) && edited >= 0 && edited <= record.requestedMinutes)) {
@@ -75,7 +71,30 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       { status: 400 }
     );
   }
-  const minutes = typeof edited === 'number' ? edited : record.requestedMinutes;
+  const proposal = await latestProposal('OT_REQUEST', requestId, 'payMinutes');
+  const current = proposal != null ? Math.min(Number(proposal), record.requestedMinutes) : record.requestedMinutes;
+  const saveChange = async () => {
+    if (typeof edited !== 'number' || edited === current) return;
+    await recordApprovalEdits(prisma, {
+      companyId: scope.companyId,
+      flow: 'OT_REQUEST',
+      requestId,
+      userId,
+      stageLabel: stageLabelFor(request, queued.status, queued.approvalStage),
+      changes: [{ field: 'payMinutes', from: String(current), to: String(edited) }],
+    });
+  };
+  if (step.kind === 'advance') {
+    await saveChange();
+    const updated = await prisma.oTRequest.update({
+      where: { id: requestId },
+      data: { status: step.status, approvalStage: step.stage, ...actor },
+    });
+    return NextResponse.json({ message: `Forwarded to ${step.label}`, data: updated });
+  }
+
+  // ── Last approver: decide ──────────────────────────────────────────────
+  const minutes = typeof edited === 'number' ? edited : current;
 
   const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);
   if (freezeErr) return freezeErr;
@@ -110,6 +129,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     );
   }
 
+  await saveChange();
   await prisma.$transaction(async (tx) => {
     const existing = await tx.dailyAttendance.findUnique({
       where: { employeeId_date: { employeeId: record.employeeId, date: record.date } },

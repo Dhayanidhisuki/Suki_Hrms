@@ -434,7 +434,7 @@ function EssLeavePageInner() {
           </StatusBadge>
           {r.entryMode && (
             <StatusBadge tone="info" size="sm">
-              {r.entryMode === 'HR_EDIT' ? 'Edited by HR' : 'Entered by HR'}
+              {r.entryMode === 'HR_EDIT' ? 'Edited by HR' : r.entryMode === 'APPR_SPLIT' ? 'Split by approver' : 'Entered by HR'}
             </StatusBadge>
           )}
         </span>

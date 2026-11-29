@@ -7,6 +7,11 @@
  * (workforce.mispunch.approve — scope=hr). The HR section's fetch 403ing is
  * expected for a manager-only login and simply hides that section rather
  * than erroring the page.
+ *
+ * Approver changes (2026-11-29): each row shows what the device recorded and
+ * In / Out boxes holding what the employee asked; any approver may change them
+ * and ✓ approves at once with what is in the boxes. "Was 7:12 PM · changed by …"
+ * keeps the trail.
  */
 
 'use client';
@@ -18,8 +23,10 @@ import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilter
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
-import { ApprovalActions, Button, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
-import { BulkReviewDialog, UsageCell, USAGE_COLUMN_LABEL, type BulkReviewItem, type QuotaUsage } from '@/components/approvals/QuotaUsage';
+import { ApprovalActions, Button, DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { BulkReviewDialog, UsageCell, type BulkReviewItem, type QuotaUsage } from '@/components/approvals/QuotaUsage';
+import { ChangedNote, TimeBox, clock12, clockOf, hm, minutesBetween } from '@/components/approvals/EditCells';
+import type { RequestEdits } from '@/lib/approvalEdits';
 import { empId } from '@/lib/employeeId';
 
 interface MispunchRow {
@@ -35,6 +42,10 @@ interface MispunchRow {
   employeeId?: number;
   /** The employee's limit usage for that salary month (manager / HR queues). */
   usage?: { limit: number; approved: number; pending: number; rejected: number; rejectedCounted: boolean; left: number; period: string } | null;
+  /** What the device recorded that day, and approver changes so far (src/lib/approvalRows.ts). */
+  deviceInTime?: string | null;
+  deviceOutTime?: string | null;
+  edits?: RequestEdits;
   employee: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
 }
 
@@ -68,15 +79,9 @@ const MISPUNCH_FILTERS: FilterDef<MispunchRow>[] = [
 const histTone = (status: string | null | undefined): BadgeTone =>
   status === 'pending_hr' ? 'info' : status === 'cancelled' ? 'neutral' : statusTone(status);
 
-function formatWallClockTime(iso: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  const hour = d.getUTCHours();
-  const minute = d.getUTCMinutes();
-  const period = hour >= 12 ? 'PM' : 'AM';
-  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
-  return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
-}
+/** A trail value "YYYY-MM-DD HH:mm" → "HH:mm". */
+const trailClock = (v: string | null | undefined) => (v ? v.slice(11, 16) : '');
+const shownClock = (hhmm: string) => (hhmm ? clock12(hhmm) : 'blank');
 
 function useMispunchQueue(scope: 'manager' | 'hr' | 'actioned') {
   const [records, setRecords] = useState<MispunchRow[]>([]);
@@ -109,51 +114,81 @@ function useMispunchQueue(scope: 'manager' | 'hr' | 'actioned') {
   return { records, loading, visible, refetch: fetchData };
 }
 
+/** In / Out the boxes start from: the request's values (already holding any earlier approver's change). */
+const askedIn = (r: MispunchRow) => clockOf(r.requestedInTime);
+const askedOut = (r: MispunchRow) => clockOf(r.requestedOutTime);
+/** What the employee asked, before any approver changed it. */
+const origIn = (r: MispunchRow) => (r.edits?.inTime ? trailClock(r.edits.inTime.original) : askedIn(r));
+const origOut = (r: MispunchRow) => (r.edits?.outTime ? trailClock(r.edits.outTime.original) : askedOut(r));
+
 function MispunchQueueSection({ title, scope, description, highlightKey }: { title: string; scope: 'manager' | 'hr'; description: string; highlightKey?: number }) {
   const { records, loading, visible } = useMispunchQueue(scope);
   const toast = useToast();
-  const [approveId, setApproveId] = useState<number | null>(null);
   const [rejectId, setRejectId] = useState<number | null>(null);
-  // Rows this approver has just actioned, and the status each moved to.
-  // Refetching here would drop the row out of the queue the instant it was
-  // approved — the decision would vanish under the cursor with no
-  // confirmation. Keep it in place showing its new status; it leaves the
-  // queue on the next load, and "My Approval History" holds it after that.
+  // Rows this approver has just actioned, and the status each moved to. They
+  // stay in place showing it until the next load; "My Approval History" holds
+  // them after that.
   const [actioned, setActioned] = useState<Record<number, string>>({});
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [reviewOpen, setReviewOpen] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [times, setTimes] = useState<Record<number, { in?: string; out?: string }>>({});
   const f = useApprovalFilters(records, mispunchOrg, MISPUNCH_FILTERS);
 
   if (!visible) return null;
 
-  /** Approves one request; returns the error text on failure. */
-  const approveOne = async (id: number): Promise<string | null> => {
-    const res = await fetch(`/api/workforce/mispunch/${id}/approve`, { method: 'POST' });
-    const body = await res.json().catch(() => null);
-    if (!res.ok) return body?.error ?? 'Approve failed';
-    setActioned((prev) => ({ ...prev, [id]: body?.status ?? body?.data?.status ?? (scope === 'manager' ? 'pending_hr' : 'approved') }));
+  const inOf = (r: MispunchRow) => times[r.id]?.in ?? askedIn(r);
+  const outOf = (r: MispunchRow) => times[r.id]?.out ?? askedOut(r);
+  const setTime = (id: number, side: 'in' | 'out', v: string) => setTimes((p) => ({ ...p, [id]: { ...p[id], [side]: v } }));
+  const workedOf = (r: MispunchRow) => {
+    const i = inOf(r) || clockOf(r.deviceInTime);
+    const o = outOf(r) || clockOf(r.deviceOutTime);
+    return i && o ? minutesBetween(i, o, Number(i.slice(0, 2)) >= 12) : null;
+  };
+  const changeText = (r: MispunchRow) => {
+    const parts: string[] = [];
+    if (inOf(r) !== origIn(r)) parts.push(`In ${shownClock(inOf(r))} (was ${shownClock(origIn(r))})`);
+    if (outOf(r) !== origOut(r)) parts.push(`Out ${shownClock(outOf(r))} (was ${shownClock(origOut(r))})`);
+    return parts.join(' · ') || null;
+  };
+
+  /** Approves one request with the times in its boxes; returns the error text on failure. */
+  const approveOne = async (r: MispunchRow): Promise<string | null> => {
+    const body: Record<string, string | null> = {};
+    if (inOf(r) !== askedIn(r)) body.inTime = inOf(r) || null;
+    if (outOf(r) !== askedOut(r)) body.outTime = outOf(r) || null;
+    const res = await fetch(`/api/workforce/mispunch/${r.id}/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) return json?.error ?? 'Approve failed';
+    setActioned((prev) => ({ ...prev, [r.id]: json?.status ?? json?.data?.status ?? (scope === 'manager' ? 'pending_hr' : 'approved') }));
     return null;
   };
 
-  const handleApprove = async (id: number) => {
-    const err = await approveOne(id);
+  const handleApprove = async (r: MispunchRow) => {
+    setBusyId(r.id);
+    const err = await approveOne(r);
+    setBusyId(null);
     if (err) toast.error(err);
-    else toast.success('Correction request approved.');
+    else toast.success(`${r.employee.firstName}: correction approved${changeText(r) ? ' with your times' : ''}.`);
   };
 
-  // One at a time through the same approve route as a single click, so
-  // the approval chain and attendance update behave exactly the same.
+  // One at a time through the same approve route as a single click, so the
+  // approval chain and attendance update behave exactly the same.
   const handleBulkApprove = async (ids: number[]) => {
     setBulkBusy(true);
     let ok = 0;
     const failed: string[] = [];
     for (const id of ids) {
-      const err = await approveOne(id);
-      if (err) {
-        const r = records.find((x) => x.id === id);
-        failed.push(`${r ? empId(r.employee) : `#${id}`}: ${err}`);
-      } else ok++;
+      const r = records.find((x) => x.id === id);
+      if (!r) continue;
+      const err = await approveOne(r);
+      if (err) failed.push(`${empId(r.employee)}: ${err}`);
+      else ok++;
     }
     setBulkBusy(false);
     setReviewOpen(false);
@@ -167,30 +202,69 @@ function MispunchQueueSection({ title, scope, description, highlightKey }: { tit
   const reviewItems: BulkReviewItem[] = visibleSelected.map((r) => ({
     id: r.id,
     employee: `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}`,
-    detail: `${shortDate(r.date)} · ${TYPE_LABEL[r.correctionType ?? ''] ?? 'Correction'}`,
+    detail: `${shortDate(r.date)} · In ${shownClock(inOf(r))} · Out ${shownClock(outOf(r))}`,
     usage: quotaOf(r),
     amount: 1,
+    changed: changeText(r),
   }));
 
+  const timeCell = (r: MispunchRow, side: 'in' | 'out') => {
+    const value = side === 'in' ? inOf(r) : outOf(r);
+    const orig = side === 'in' ? origIn(r) : origOut(r);
+    const changed = value !== orig;
+    if (actioned[r.id]) return <span className="tabular-nums">{shownClock(value)}</span>;
+    const typedHere = times[r.id]?.[side] !== undefined && value !== (side === 'in' ? askedIn(r) : askedOut(r));
+    return (
+      <div>
+        <TimeBox value={value} onChange={(v) => setTime(r.id, side, v)} changed={changed} disabled={busyId === r.id} label={`${side === 'in' ? 'In' : 'Out'} time for ${empId(r.employee)}`} />
+        {changed && <ChangedNote was={shownClock(orig)} edit={side === 'in' ? r.edits?.inTime : r.edits?.outTime} mine={typedHere} />}
+      </div>
+    );
+  };
+
   const columns: Column<MispunchRow>[] = [
-    { key: 'employee', label: 'Employee', render: (r) => `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}` },
-    { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString() },
-    { key: 'correctionType', label: 'Type', render: (r) => TYPE_LABEL[r.correctionType ?? ''] ?? '—' },
-    { key: 'requestedInTime', label: 'Requested In', render: (r) => formatWallClockTime(r.requestedInTime) },
-    { key: 'requestedOutTime', label: 'Requested Out', render: (r) => formatWallClockTime(r.requestedOutTime) },
-    { key: 'reason', label: 'Reason' },
-    { key: 'usage', label: USAGE_COLUMN_LABEL, render: (r) => <UsageCell usage={quotaOf(r)} /> },
     {
-      key: 'outcome',
-      label: 'Status',
+      key: 'employee',
+      label: 'Employee',
+      render: (r) => (
+        <div className="leading-tight">
+          <div className="font-medium">{r.employee.firstName} {r.employee.lastName}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{empId(r.employee)}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'date',
+      label: 'Date',
+      render: (r) => (
+        <div className="leading-tight">
+          <div className="tabular-nums">{new Date(r.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{TYPE_LABEL[r.correctionType ?? ''] ?? 'Correction'}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'device',
+      label: 'Device recorded',
+      render: (r) => (
+        <div className="leading-tight tabular-nums text-xs" style={{ color: 'var(--text-secondary)' }}>
+          <div>In {r.deviceInTime ? clock12(clockOf(r.deviceInTime)) : '—'}</div>
+          <div>Out {r.deviceOutTime ? clock12(clockOf(r.deviceOutTime)) : '—'}</div>
+        </div>
+      ),
+    },
+    { key: 'requestedInTime', label: 'In — change here', render: (r) => timeCell(r, 'in') },
+    { key: 'requestedOutTime', label: 'Out — change here', render: (r) => timeCell(r, 'out') },
+    {
+      key: 'worked',
+      label: 'Worked',
       render: (r) => {
-        const moved = actioned[r.id];
-        if (!moved) {
-          return <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Awaiting your review</span>;
-        }
-        return <StatusBadge tone={histTone(moved)}>{STATUS_LABEL[moved] ?? moved}</StatusBadge>;
+        const w = workedOf(r);
+        return w == null ? <span style={{ color: 'var(--text-muted)' }}>—</span> : <span className="font-semibold tabular-nums">{hm(w)}</span>;
       },
     },
+    { key: 'reason', label: 'Reason' },
+    { key: 'usage', label: 'Mis-punch this month', render: (r) => <UsageCell usage={quotaOf(r)} /> },
   ];
 
   return (
@@ -231,9 +305,9 @@ function MispunchQueueSection({ title, scope, description, highlightKey }: { tit
         onToggleAll={(checked) => setSelectedIds(checked ? new Set(selectable.map((r) => r.id)) : new Set())}
         renderRowActions={(row) =>
           actioned[row.id] ? (
-            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
+            <StatusBadge tone={histTone(actioned[row.id])}>{STATUS_LABEL[actioned[row.id]] ?? actioned[row.id]}</StatusBadge>
           ) : (
-            <ApprovalActions onApprove={() => setApproveId(row.id)} onReject={() => setRejectId(row.id)} />
+            <ApprovalActions onApprove={() => handleApprove(row)} onReject={() => setRejectId(row.id)} approving={busyId === row.id} />
           )
         }
       />
@@ -245,36 +319,6 @@ function MispunchQueueSection({ title, scope, description, highlightKey }: { tit
         onClose={() => !bulkBusy && setReviewOpen(false)}
         onConfirm={handleBulkApprove}
         title={scope === 'manager' ? 'Review before approving (goes to HR next)' : 'Review before approving'}
-      />
-
-      <ConfirmDialog
-        title="Approve Mis-Punch Correction"
-        message={(() => {
-          const row = records.find((r) => r.id === approveId);
-          const u = row ? quotaOf(row) : null;
-          const base = scope === 'manager'
-            ? 'This sends the request on to HR for final approval.'
-            : "This will update the employee's attendance for that day with the requested in/out times.";
-          if (!u || u.limit == null) return `${base} Continue?`;
-          return (
-            <div className="space-y-2">
-              <p>{base}</p>
-              <p>
-                {row!.employee.firstName}&apos;s requests for {u.period}: <b>{u.availed}</b> approved, <b>{u.pending}</b> pending (this one included), limit <b>{u.limit}</b>
-                {u.left != null && u.left < 0 ? <span style={{ color: 'var(--color-danger)' }}> — over the limit by {-u.left}.</span> : u.left === 0 ? ' — this uses the last one.' : ` — ${u.left} left.`}
-              </p>
-              <p>Continue?</p>
-            </div>
-          );
-        })()}
-        confirmLabel="Approve"
-        tone="success"
-        isOpen={approveId !== null}
-        onConfirm={() => {
-          if (approveId) handleApprove(approveId);
-          setApproveId(null);
-        }}
-        onClose={() => setApproveId(null)}
       />
 
       <FormModal
@@ -305,6 +349,16 @@ const HIST_STATUSES = ['pending_hr', 'approved', 'rejected', 'cancelled'];
 const HIST_TONES = { pending_hr: 'default', cancelled: 'neutral' } as const;
 const getMispunchStatus = (r: MispunchRow) => r.status;
 
+/** A time with its trail: "6:30 PM" and "Was 7:12 PM · changed by …". */
+function TimeWithTrail({ iso, edit }: { iso: string | null; edit?: RequestEdits[string] }) {
+  return (
+    <div>
+      <span className="tabular-nums">{shownClock(clockOf(iso))}</span>
+      {edit && edit.original !== edit.latest && <ChangedNote was={shownClock(trailClock(edit.original))} edit={edit} />}
+    </div>
+  );
+}
+
 /**
  * What this approver has already decided. A request leaves the pending queues
  * the moment it is actioned, so without this the approver has no record of
@@ -318,9 +372,9 @@ function MispunchHistorySection({ highlightKey }: { highlightKey?: number }) {
 
   const columns: Column<MispunchRow>[] = [
     { key: 'employee', label: 'Employee', render: (r) => `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}` },
-    { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString() },
-    { key: 'requestedInTime', label: 'Requested In', render: (r) => formatWallClockTime(r.requestedInTime) },
-    { key: 'requestedOutTime', label: 'Requested Out', render: (r) => formatWallClockTime(r.requestedOutTime) },
+    { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
+    { key: 'requestedInTime', label: 'In', render: (r) => <TimeWithTrail iso={r.requestedInTime} edit={r.edits?.inTime} /> },
+    { key: 'requestedOutTime', label: 'Out', render: (r) => <TimeWithTrail iso={r.requestedOutTime} edit={r.edits?.outTime} /> },
     {
       key: 'status',
       label: 'Status',
@@ -361,7 +415,7 @@ function MispunchApprovalPageInner() {
       <PageHeader
         eyebrow="Approvals"
         title="Mispunch Approval"
-        description="Missed-punch corrections are reviewed by the Reporting Manager first, then finalized by HR."
+        description="Missed-punch corrections are reviewed by the Reporting Manager first, then finalized by HR. Change the In / Out in the row if needed, then ✓."
       />
 
       <MispunchQueueSection

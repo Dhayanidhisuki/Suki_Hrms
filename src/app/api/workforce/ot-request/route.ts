@@ -28,6 +28,7 @@ import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 import { chainQueueStages, type ChainStage } from '@/lib/approvalChainEngine';
 import { alignWaitingOtClaims, isFinalStage } from '@/lib/otFlow';
+import { withOtClaimEdits } from '@/lib/approvalRows';
 
 /** Marks the requests whose approval ends the flow. */
 function withFinalStage<T extends { approvalStage: number | null; employee: { reportingManagerId: number | null } }>(rows: T[], chain: ChainStage[]) {
@@ -79,7 +80,7 @@ export async function GET(request: NextRequest) {
       if (ownEmployeeId) mine.push({ status: 'pending_manager', employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId } });
       if (assigned.length) mine.push({ status: { in: ['pending_manager', 'pending_hr'] }, approvalStage: { in: assigned }, employee: { companyId: scope.companyId } });
       const data = await prisma.oTRequest.findMany({ where: { OR: mine }, include, orderBy: { appliedAt: 'asc' } });
-      return NextResponse.json({ data: withFinalStage(data, chain) });
+      return NextResponse.json({ data: await withOtClaimEdits(withFinalStage(data, chain)) });
     }
 
     const permErr = await checkSpecificPermission(request, 'workforce.ot.view');
@@ -97,7 +98,7 @@ export async function GET(request: NextRequest) {
       include,
       orderBy: { appliedAt: 'asc' },
     });
-    return NextResponse.json({ data: withFinalStage(data, chain) });
+    return NextResponse.json({ data: await withOtClaimEdits(withFinalStage(data, chain)) });
   }
 
   if (scopeParam === 'actioned') {
@@ -110,7 +111,7 @@ export async function GET(request: NextRequest) {
       orderBy: [{ hrActionAt: 'desc' }, { managerActionAt: 'desc' }],
       take: 50,
     });
-    return NextResponse.json({ data });
+    return NextResponse.json({ data: await withOtClaimEdits(data) });
   }
 
   return NextResponse.json({ error: 'scope must be one of: mine, manager, hr, actioned' }, { status: 400 });

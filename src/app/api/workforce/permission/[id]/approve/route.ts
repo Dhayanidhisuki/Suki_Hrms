@@ -25,6 +25,7 @@ import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
 import { effectivePermissionHours, settlePermissionUsage } from '@/lib/permissionUsage';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refuseSelfApproval } from '@/lib/selfApproval';
+import { changeSentence, clockValue, parseClock, recordApprovalEdits, stageLabelFor, trailTime12, wallClockOn } from '@/lib/approvalEdits';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const scope = getCompanyId(request);
@@ -34,17 +35,54 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const requestId = Number(id);
   const userId = Number(request.headers.get('x-user-id'));
 
-  const record = await prisma.permissionRequest.findUnique({ where: { id: requestId } });
-  if (!record) {
+  const found = await prisma.permissionRequest.findUnique({ where: { id: requestId } });
+  if (!found) {
     return NextResponse.json({ error: 'Permission request not found' }, { status: 404 });
   }
-  if (!(await findEmployeeInCompany(record.employeeId, scope.companyId))) {
+  if (!(await findEmployeeInCompany(found.employeeId, scope.companyId))) {
     return NextResponse.json({ error: 'Permission request not found' }, { status: 404 });
   }
+  let record = found;
 
   // Security audit 2026-11-07 (A4): no self-approval.
   const selfErr = await refuseSelfApproval(request, record.employeeId);
   if (selfErr) return selfErr;
+
+  // Approver changes (2026-11-29): { fromTime?, toTime? } as "HH:mm" on the
+  // request's day. Written on the request (hours worked out again) once the
+  // caller's step is checked; the trail keeps what it was.
+  const body = (await request.json().catch(() => null)) as { fromTime?: unknown; toTime?: unknown } | null;
+  const wantsEdit = !!body && (body.fromTime !== undefined || body.toTime !== undefined);
+  const stageLabel = stageLabelFor(request, record.status, record.approvalStage);
+  const applyEdit = async (): Promise<NextResponse | null> => {
+    if (!wantsEdit || !body) return null;
+    const pick = (value: unknown, now: Date) => {
+      if (value === undefined) return now;
+      const m = parseClock(value);
+      return m == null ? null : wallClockOn(record.date, m);
+    };
+    const fromTime = pick(body.fromTime, record.fromTime);
+    const toTime = pick(body.toTime, record.toTime);
+    if (!fromTime || !toTime) return NextResponse.json({ error: 'From and To must be times like 09:30' }, { status: 400 });
+    if (toTime.getTime() <= fromTime.getTime()) return NextResponse.json({ error: 'To must be after From.' }, { status: 400 });
+    const hours = Math.round(((toTime.getTime() - fromTime.getTime()) / 3_600_000) * 100) / 100;
+    if (hours > 12) return NextResponse.json({ error: 'A permission cannot be longer than 12 hours.' }, { status: 400 });
+    const saved = await recordApprovalEdits(prisma, {
+      companyId: scope.companyId,
+      flow: 'PERMISSION',
+      requestId,
+      userId,
+      stageLabel,
+      changes: [
+        { field: 'fromTime', from: clockValue(record.fromTime), to: clockValue(fromTime) },
+        { field: 'toTime', from: clockValue(record.toTime), to: clockValue(toTime) },
+      ],
+    });
+    if (saved > 0) {
+      record = await prisma.permissionRequest.update({ where: { id: requestId }, data: { fromTime, toTime, hours } });
+    }
+    return null;
+  };
 
   // ── Stage 1: Manager approval ──────────────────────────────────────────
   // ── Masters > Approval Chain ───────────────────────────────────────────
@@ -53,6 +91,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const chainStep = await decideChainApproval((await prisma.employee.findUnique({ where: { id: record.employeeId }, select: { companyId: true } }))?.companyId ?? 0, 'PERMISSION', { currentStage: record.approvalStage, status: record.status }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.permission.approve', managerLevel: 'any' as const });
   if (chainStep.kind === 'forbidden') return NextResponse.json({ error: chainStep.message }, { status: 403 });
   if (chainStep.kind === 'advance') {
+    const bad = await applyEdit();
+    if (bad) return bad;
     const updated = await prisma.permissionRequest.update({
       where: { id: requestId },
       data: { status: chainStep.status, approvalStage: chainStep.stage, managerActionByUserId: userId, managerActionAt: new Date() },
@@ -69,6 +109,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         { status: 403 }
       );
     }
+    const bad = await applyEdit();
+    if (bad) return bad;
     const updated = await prisma.permissionRequest.update({
       where: { id: requestId },
       data: {
@@ -91,6 +133,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // both are pay inputs, so a locked month cannot take a new approval.
     const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);
     if (freezeErr) return freezeErr;
+
+    const bad = await applyEdit();
+    if (bad) return bad;
 
     const monthStart = new Date(Date.UTC(record.date.getUTCFullYear(), record.date.getUTCMonth(), 1));
     const monthEnd = new Date(Date.UTC(record.date.getUTCFullYear(), record.date.getUTCMonth() + 1, 1));
@@ -123,6 +168,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       employeeId: record.employeeId,
       requestId: record.id,
       period: formatPeriod(record.date),
+      reason: (await changeSentence('PERMISSION', record.id, { fromTime: { label: 'From', format: trailTime12 }, toTime: { label: 'To', format: trailTime12 } })) ?? undefined,
       linkPath: `/ess/permission?open=${record.id}`,
     });
 

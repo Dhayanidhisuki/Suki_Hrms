@@ -21,10 +21,13 @@ import { prisma } from './prisma';
 import { empId } from './employeeId';
 import { loadChain } from './approvalChainEngine';
 import { loadOtPlanLite, otPayLimits } from './otPayable';
-import { alignWaitingOt, alignWaitingOtClaims, isFinalStage } from './otFlow';
+import { alignWaitingOt, alignWaitingOtClaims } from './otFlow';
 import { inbox } from './platform/workflow/engine';
 import { isReportingManagerRef } from './platform/workflow/resolve';
 import { SLOT_STATUS, WF_STATUS } from './platform/workflow/types';
+import type { RequestEdits } from './approvalEdits';
+import { withLeaveEdits, withMispunchEdits, withOtClaimEdits, withOtEdits, withPermissionEdits } from './approvalRows';
+import { leaveLabel } from './leave/leaveNames';
 
 export const WAITING_FLOWS = [
   'LEAVE', 'MISPUNCH', 'ON_DUTY', 'WFH', 'PERMISSION', 'OT', 'SHIFT_CHANGE',
@@ -36,9 +39,39 @@ export const WAITING_FLOWS = [
 export type WaitingFlow = (typeof WAITING_FLOWS)[number];
 export const isWaitingFlow = (v: string | null | undefined): v is WaitingFlow => (WAITING_FLOWS as readonly string[]).includes(v ?? '');
 
+/**
+ * The values an admin may change before approving on the manager's behalf
+ * (2026-11-29) — the same boxes as the flow's own page. Times are wall-clock
+ * ISO strings (read with UTC fields).
+ */
+export interface WaitingEdit {
+  edits: RequestEdits;
+  // Mis-punch
+  inTime?: string | null;
+  outTime?: string | null;
+  deviceInTime?: string | null;
+  deviceOutTime?: string | null;
+  // Permission
+  fromTime?: string | null;
+  toTime?: string | null;
+  // Leave
+  leaveLabel?: string;
+  proposalSummary?: string | null;
+  // OT day / OT claim
+  otFrom?: string | null;
+  otFromNote?: string;
+  otTo?: string | null;
+  totalWorkedMinutes?: number;
+  payMinutes?: number;
+  maxPayMinutes?: number;
+  compOffOnly?: boolean;
+  creditDays?: number | null;
+  policyCreditDays?: number | null;
+}
+
 export interface WaitingRow {
-  /** Set when approving ends the OT flow: the minutes offered, and the most that may be approved. */
-  approveMinutes?: { value: number; max: number };
+  /** Values the admin may change in the row (Leave, Mis-punch, Permission, OT). */
+  edit?: WaitingEdit;
   /** The request's id; 'request-<id>' for an OT claim raised by the employee (the other OT rows are attendance days). */
   key: string;
   id: number;
@@ -94,7 +127,7 @@ const clock = (d: Date | null | undefined) => {
 };
 const hm = (minutes: number) => (minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`);
 
-type RowParts = Partial<Pick<WaitingRow, 'key' | 'detail' | 'fromDate' | 'toDate' | 'reason' | 'requestedAt' | 'approveMinutes'>>;
+type RowParts = Partial<Pick<WaitingRow, 'key' | 'detail' | 'fromDate' | 'toDate' | 'reason' | 'requestedAt' | 'edit'>>;
 
 function toRow(id: number, e: EmployeeLite | null | undefined, parts: RowParts): WaitingRow {
   const m = e?.reportingManager ?? null;
@@ -162,21 +195,27 @@ async function load(companyId: number, flow: WaitingFlow, caller: WaitingCaller,
 
   switch (flow) {
     case 'LEAVE': {
-      const rows = await prisma.leaveApplication.findMany({
-        where: await atManager('LEAVE'),
-        include: { employee, leaveMaster: { select: { name: true } } },
-        orderBy: { appliedAt: 'asc' },
-      });
+      const rows = await withLeaveEdits(
+        await prisma.leaveApplication.findMany({
+          where: await atManager('LEAVE'),
+          include: { employee, leaveMaster: { select: { name: true, code: true } } },
+          orderBy: { appliedAt: 'asc' },
+        })
+      );
       return rows.map((r) => toRow(r.id, r.employee, {
-        detail: `${r.leaveMaster.name} · ${Number(r.numberOfDays)} day${Number(r.numberOfDays) === 1 ? '' : 's'}`,
+        detail: `${leaveLabel(r.leaveMaster)} · ${Number(r.numberOfDays)} day${Number(r.numberOfDays) === 1 ? '' : 's'}`,
         fromDate: day(r.fromDate), toDate: day(r.toDate), reason: r.reason, requestedAt: iso(r.appliedAt),
+        edit: { edits: r.edits, leaveLabel: leaveLabel(r.leaveMaster), proposalSummary: r.proposalSummary },
       }));
     }
     case 'MISPUNCH': {
-      const rows = await prisma.mispunchCorrection.findMany({ where: await atManager('MISPUNCH'), include: { employee }, orderBy: { appliedAt: 'asc' } });
+      const rows = await withMispunchEdits(
+        await prisma.mispunchCorrection.findMany({ where: await atManager('MISPUNCH'), include: { employee }, orderBy: { appliedAt: 'asc' } })
+      );
       return rows.map((r) => toRow(r.id, r.employee, {
         detail: `In ${clock(r.requestedInTime)} · Out ${clock(r.requestedOutTime)}`,
         fromDate: day(r.date), reason: r.reason, requestedAt: iso(r.appliedAt),
+        edit: { edits: r.edits, inTime: iso(r.requestedInTime), outTime: iso(r.requestedOutTime), deviceInTime: iso(r.deviceInTime), deviceOutTime: iso(r.deviceOutTime) },
       }));
     }
     case 'ON_DUTY': {
@@ -192,10 +231,13 @@ async function load(companyId: number, flow: WaitingFlow, caller: WaitingCaller,
       }));
     }
     case 'PERMISSION': {
-      const rows = await prisma.permissionRequest.findMany({ where: await atManager('PERMISSION'), include: { employee }, orderBy: { appliedAt: 'asc' } });
+      const rows = await withPermissionEdits(
+        await prisma.permissionRequest.findMany({ where: await atManager('PERMISSION'), include: { employee }, orderBy: { appliedAt: 'asc' } })
+      );
       return rows.map((r) => toRow(r.id, r.employee, {
         detail: `${clock(r.fromTime)} – ${clock(r.toTime)} (${hm(Math.round(Number(r.hours) * 60))})`,
         fromDate: day(r.date), reason: r.reason, requestedAt: iso(r.appliedAt),
+        edit: { edits: r.edits, fromTime: iso(r.fromTime), toTime: iso(r.toTime) },
       }));
     }
     case 'OT':
@@ -336,7 +378,6 @@ async function waitingOvertime(companyId: number, notMine: Prisma.EmployeeWhereI
   const flow = await alignWaitingOt(companyId);
   await alignWaitingOtClaims(companyId);
   const flowSet = flow.length > 0;
-  const finalAt = (stage: number | null, e: EmployeeLite) => isFinalStage(flow, stage, e.reportingManagerId != null);
   const { other } = await managerStages(companyId, 'OT');
   const [days, claims, plan] = await Promise.all([
     prisma.dailyAttendance.findMany({
@@ -346,6 +387,7 @@ async function waitingOvertime(companyId: number, notMine: Prisma.EmployeeWhereI
       },
       select: {
         id: true, date: true, employeeId: true, otMinutesCalculated: true, isWeeklyOffWorked: true, isHolidayWorked: true, otApprovalStage: true, outSourceRef: true,
+        inTime: true, outTime: true, workingMinutes: true,
         shiftMaster: { select: { endTime: true } }, employee: { select: EMPLOYEE_SELECT },
       },
       orderBy: { date: 'asc' },
@@ -361,20 +403,37 @@ async function waitingOvertime(companyId: number, notMine: Prisma.EmployeeWhereI
   const eligible = new Set(jobs.filter((j) => j.overtimeAllowed).map((j) => j.employeeId));
 
   const out: WaitingRow[] = [];
-  for (const d of flowSet ? days : []) {
-    const { payable, max } = otPayLimits(d.otMinutesCalculated, plan, d.shiftMaster?.endTime, d.outSourceRef);
-    const compOffOnly = !eligible.has(d.employeeId) && (d.isWeeklyOffWorked || d.isHolidayWorked);
-    if (payable <= 0 && !compOffOnly) continue;
+  const listed = (flowSet ? days : [])
+    .map((d) => {
+      const { payable, max } = otPayLimits(d.otMinutesCalculated, plan, d.shiftMaster?.endTime, d.outSourceRef);
+      const compOffOnly = !eligible.has(d.employeeId) && (d.isWeeklyOffWorked || d.isHolidayWorked);
+      return { ...d, otPayableMinutes: payable, otMaxPayMinutes: max, compOffOnly };
+    })
+    .filter((d) => d.otPayableMinutes > 0 || d.compOffOnly);
+  // Every approver may change the hours now, so every row carries its boxes.
+  for (const d of await withOtEdits(listed, companyId)) {
+    const shiftEnd = /^(\d{1,2})[:.](\d{2})/.exec(d.shiftMaster?.endTime ?? '');
     out.push(toRow(d.id, d.employee, {
-      detail: compOffOnly ? 'Comp-Off day' : `OT Pay ${hm(payable)}`,
+      detail: d.compOffOnly ? 'Comp-Off day' : `OT Pay ${hm(d.payMinutesNow)}`,
       fromDate: day(d.date),
-      approveMinutes: !compOffOnly && finalAt(d.otApprovalStage, d.employee) ? { value: payable, max } : undefined,
+      edit: {
+        edits: d.edits,
+        otFrom: d.compOffOnly ? iso(d.inTime) : shiftEnd ? `${day(d.date)}T${shiftEnd[1].padStart(2, '0')}:${shiftEnd[2]}:00.000Z` : null,
+        otFromNote: d.compOffOnly ? 'punch in' : 'shift end',
+        otTo: iso(d.outTime),
+        totalWorkedMinutes: d.compOffOnly ? (d.workingMinutes ?? 0) : d.otMinutesCalculated,
+        payMinutes: d.payMinutesNow,
+        maxPayMinutes: d.otMaxPayMinutes,
+        compOffOnly: d.compOffOnly,
+        creditDays: d.creditDaysNow,
+        policyCreditDays: d.policyCreditDays,
+      },
     }));
   }
-  for (const c of flowSet ? claims : []) {
+  for (const c of await withOtClaimEdits(flowSet ? claims : [])) {
     out.push(toRow(c.id, c.employee, {
-      approveMinutes: finalAt(c.approvalStage, c.employee) ? { value: c.requestedMinutes, max: c.requestedMinutes } : undefined,
       key: `request-${c.id}`, detail: `OT claim ${hm(c.requestedMinutes)}`, fromDate: day(c.date), reason: c.reason, requestedAt: iso(c.appliedAt),
+      edit: { edits: c.edits, totalWorkedMinutes: c.requestedMinutes, payMinutes: c.payMinutesNow, maxPayMinutes: c.requestedMinutes, otFromNote: 'claimed' },
     }));
   }
   return out;

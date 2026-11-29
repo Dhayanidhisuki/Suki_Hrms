@@ -41,6 +41,7 @@ import { resolveEmployeeShiftConfig, resolveDailyShiftWithOverride, deriveStatus
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from '@/lib/weeklyOff';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { refuseSelfApproval } from '@/lib/selfApproval';
+import { changeSentence, clockValue, editedPunchPair, recordApprovalEdits, stageLabelFor, trailTime12 } from '@/lib/approvalEdits';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -52,14 +53,42 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { id } = await params;
   const mispunchId = Number(id);
-  const record = await prisma.mispunchCorrection.findUnique({ where: { id: mispunchId } });
-  if (!record || !(await findEmployeeInCompany(record.employeeId, scope.companyId))) {
+  const found = await prisma.mispunchCorrection.findUnique({ where: { id: mispunchId } });
+  if (!found || !(await findEmployeeInCompany(found.employeeId, scope.companyId))) {
     return NextResponse.json({ error: 'Mispunch correction request not found' }, { status: 404 });
   }
+  let record = found;
 
   // Security audit 2026-11-07 (A4): no self-approval.
   const selfErr = await refuseSelfApproval(request, record.employeeId);
   if (selfErr) return selfErr;
+
+  // Approver changes (2026-11-29): { inTime?, outTime? } as "HH:mm" (null clears
+  // that side). Written on the request once the caller's step is checked; the
+  // trail keeps what it was.
+  const body = (await request.json().catch(() => null)) as { inTime?: unknown; outTime?: unknown } | null;
+  const wantsEdit = !!body && (body.inTime !== undefined || body.outTime !== undefined);
+  const stageLabel = stageLabelFor(request, record.status, record.approvalStage);
+  const applyEdit = async (): Promise<NextResponse | null> => {
+    if (!wantsEdit || !body) return null;
+    const next = editedPunchPair(record.date, { inTime: record.requestedInTime, outTime: record.requestedOutTime }, body);
+    if (!next.ok) return NextResponse.json({ error: next.error }, { status: 400 });
+    const saved = await recordApprovalEdits(prisma, {
+      companyId: scope.companyId,
+      flow: 'MISPUNCH',
+      requestId: mispunchId,
+      userId,
+      stageLabel,
+      changes: [
+        { field: 'inTime', from: clockValue(record.requestedInTime), to: clockValue(next.inTime) },
+        { field: 'outTime', from: clockValue(record.requestedOutTime), to: clockValue(next.outTime) },
+      ],
+    });
+    if (saved > 0) {
+      record = await prisma.mispunchCorrection.update({ where: { id: mispunchId }, data: { requestedInTime: next.inTime, requestedOutTime: next.outTime } });
+    }
+    return null;
+  };
 
   // ── Masters > Approval Chain ───────────────────────────────────────────
   // A request that started under configured approvers follows them; others
@@ -67,6 +96,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const chainStep = await decideChainApproval((await prisma.employee.findUnique({ where: { id: record.employeeId }, select: { companyId: true } }))?.companyId ?? 0, 'MISPUNCH', { currentStage: record.approvalStage, status: record.status }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.mispunch.approve', managerLevel: 'l1' as const });
   if (chainStep.kind === 'forbidden') return NextResponse.json({ error: chainStep.message }, { status: 403 });
   if (chainStep.kind === 'advance') {
+    const bad = await applyEdit();
+    if (bad) return bad;
     const updated = await prisma.mispunchCorrection.update({
       where: { id: mispunchId },
       data: { status: chainStep.status, approvalStage: chainStep.stage, managerActionByUserId: userId, managerActionAt: new Date() },
@@ -80,6 +111,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!isAdminRequest(request) && (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId)))) {
       return NextResponse.json({ error: 'Forbidden — only this employee\'s Reporting Manager can approve this stage' }, { status: 403 });
     }
+    const bad = await applyEdit();
+    if (bad) return bad;
 
     const updated = await prisma.mispunchCorrection.update({
       where: { id: mispunchId },
@@ -99,6 +132,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const linked = await findLinkedLeaveDates(record.employeeId, [record.date], { allowHalf: true });
     if (linked.length > 0) return NextResponse.json({ error: linkedLeaveMessage(linked) }, { status: 409 });
+
+    const bad = await applyEdit();
+    if (bad) return bad;
 
     // Merge the correction with what the device recorded. Only the side the
     // employee asked to change is replaced.
@@ -165,7 +201,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       employeeId: record.employeeId,
       requestId: mispunchId,
       period: formatPeriod(record.date),
-      reason: record.reason,
+      reason: [record.reason, await changeSentence('MISPUNCH', mispunchId, { inTime: { label: 'In', format: trailTime12 }, outTime: { label: 'Out', format: trailTime12 } })].filter(Boolean).join(' — '),
       linkPath: `/ess/mis-punch?open=${mispunchId}`,
     });
 

@@ -1775,6 +1775,57 @@ model CompOffEncashRequest {
   @@map("CompOffEncashRequest")
 }
 
+// Approver changes (2026-11-29): what an approver changed before approving —
+// the trail behind "Was 2h 30m · changed by Meena R" — and, for values only the
+// last approver writes (OT pay, comp-off days, a leave's day types), the value
+// the next approver starts from. One row per field changed. Additive table: the
+// requests themselves gain no columns.
+model ApprovalEdit {
+  id              Int      @id @default(autoincrement())
+  companyId       Int
+  // LEAVE | PERMISSION | MISPUNCH | OT | OT_REQUEST | COMP_OFF
+  flow            String   @db.NVarChar(20)
+  // The request's id (the DailyAttendance id for an OT day).
+  requestId       Int
+  // inTime | outTime | fromTime | toTime | payMinutes | creditDays | dayTypes
+  field           String   @db.NVarChar(30)
+  fromValue       String?  @db.NVarChar(Max)
+  toValue         String?  @db.NVarChar(Max)
+  // The step it was changed at ("Reporting Manager", "HR", "Admin for Meena R" ...).
+  stageLabel      String?  @db.NVarChar(80)
+  changedByUserId Int
+  changedAt       DateTime @default(now())
+
+  @@index([flow, requestId])
+  @@index([companyId])
+  @@map("ApprovalEdit")
+}
+
+// Sandwich rule per company (Masters > Leave Masters, 2026-11-29). The defaults
+// keep the behaviour from before: off days count only inside one leave request,
+// and a declared holiday counts like a weekly off. Each leave type's own tick
+// (LeaveMaster.sandwichPaid / countSandwichedNonWorking) still decides whether
+// that type counts them at all.
+model LeaveSandwichConfig {
+  id              Int      @id @default(autoincrement())
+  companyId       Int      @unique
+  // Also count the off days between two separate leave requests.
+  acrossRequests  Boolean  @default(false)
+  // Leave of different types on the two sides:
+  //   LOP_WINS  — counted if either side's type counts them; LOP when either side is unpaid,
+  //               otherwise the type before them
+  //   PAID_SIDE — counted if either side's type counts them; as the paid side's type
+  //   NONE      — not counted
+  mixedTypes      String   @default("LOP_WINS") @db.NVarChar(12)
+  // LIKE_WEEKLY_OFF | NEVER — whether a declared holiday between leave days can count.
+  holidays        String   @default("LIKE_WEEKLY_OFF") @db.NVarChar(16)
+  updatedByUserId Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("LeaveSandwichConfig")
+}
+
 // Phase TimeOffice — comp-off request from employees.
 // When an employee works on a weekly off or holiday, they can request
 // comp-off (compensatory off) for a specific date. This goes to admin/HR

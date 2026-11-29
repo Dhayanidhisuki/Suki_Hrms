@@ -7,16 +7,18 @@
  * Approval Chain only (src/lib/otFlow.ts): with no flow set the OT waits.
  *
  *   - not the last approver: forwards to the next one.
+ *   - any approver (2026-11-29) may send { approvedMinutes } — or { creditDays }
+ *     for a comp-off day; before the last step it is kept as the proposal the
+ *     next approver starts from (ApprovalEdit).
  *   - last approver: decides. Body may include
- *     { settlementType: 'OT' | 'COMP_OFF', approvedMinutes?: number }.
- *     COMP_OFF is only allowed when the day is a Sunday or a declared
- *     holiday (HolidayMaster) — BRD: "Always Sunday is weekly off... work
- *     means consider as Comp-off & OT", extended to Holiday once
- *     HolidayMaster existed to detect it. Any other day is always settled
- *     as OT regardless of what's sent.
- *     COMP_OFF grants 1 Compensatory Off day instead of approving paid OT
- *     minutes (otMinutesApproved stays null in that case — nothing to bill
- *     as overtime pay).
+ *     { approvedMinutes?: number, creditDays?: number }.
+ *     How the day is settled is the day's own rule, not a choice: an employee
+ *     not eligible for OT (JobInfo.overtimeAllowed off) working a weekly off /
+ *     declared holiday gets comp-off (creditDays, default by the Leave Policy
+ *     hour slabs) — otMinutesApproved stays null, nothing to bill as overtime
+ *     pay; everything else is paid OT. An employee who wants the other one
+ *     raises an OT conversion request. (A `settlementType` field older pages
+ *     sent was never used and is no longer read — 2026-11-29.)
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -38,11 +40,15 @@ import { applyLateCheckoutDecision } from '@/lib/lateCheckoutDecision';
 import { getCompanyId } from '@/lib/companyScope';
 import { refuseSelfApproval } from '@/lib/selfApproval';
 import { safeErrorMessage } from '@/lib/safeError';
+import { CREDIT_DAY_CHOICES, latestProposal, recordApprovalEdits, stageLabelFor, type EditChange } from '@/lib/approvalEdits';
 
+// Unknown fields (e.g. the old settlementType) are dropped, so older pages still work.
 const bodySchema = z.object({
-  settlementType: z.enum(['OT', 'COMP_OFF']).default('OT'),
   approvedMinutes: z.number().int().min(0).optional(),
+  creditDays: z.number().refine((v) => (CREDIT_DAY_CHOICES as readonly number[]).includes(v), 'creditDays must be 0.5, 1, 1.5 or 2').optional(),
 });
+
+const hoursText = (m: number) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -74,23 +80,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const chainStep = await decideChainApproval(scope.companyId, 'OT', { currentStage: queued.otApprovalStage, status: queued.otApprovalStatus }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.ot.approve', managerLevel: 'l1' as const });
   if (chainStep.kind === 'legacy') return notPending();
   if (chainStep.kind === 'forbidden') return NextResponse.json({ error: chainStep.message }, { status: 403 });
-  if (chainStep.kind === 'advance') {
-    const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);
-    if (freezeErr) return freezeErr;
-    await upsertDailyAttendanceWithHistory(
-      prisma,
-      record.employeeId,
-      record.date,
-      { otApprovalStatus: chainStep.status, otApprovalStage: chainStep.stage, otManagerActionByUserId: userId, otManagerActionAt: new Date() },
-      { userId, changedBySource: 'manual' }
-    );
-    await refreshSummaryForDate(record.employeeId, record.date);
-    const updated = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId } });
-    return NextResponse.json(updated);
-  }
-  // Last approver of the flow: decide.
-  const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);
-  if (freezeErr) return freezeErr;
 
   const parsed = bodySchema.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) {
@@ -114,12 +103,60 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // settling one as OT would approve a payroll line for nothing.
   const settlementType = (isWeeklyOff || isHoliday) && !otEligible ? 'COMP_OFF' : 'OT';
 
+  // Approver changes (2026-11-29): any approver may change the OT Pay minutes
+  // (or a comp-off day's days). Before the last step they are a proposal the next
+  // approver starts from; the last step writes them.
+  const stageLabel = stageLabelFor(request, queued.otApprovalStatus, queued.otApprovalStage);
+  const shiftRow = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId }, select: { shiftMaster: { select: { endTime: true } } } });
+  const limits = otPayLimits(record.otMinutesCalculated, await loadOtPlanLite(), shiftRow?.shiftMaster?.endTime, record.outSourceRef);
+  const proposedMinutes = await latestProposal('OT', attendanceId, 'payMinutes');
+  const currentMinutes = proposedMinutes != null ? Math.min(Number(proposedMinutes), limits.max) : limits.payable;
+  if (parsed.data.approvedMinutes !== undefined && settlementType === 'OT' && !isValidOtPayEdit(parsed.data.approvedMinutes, limits)) {
+    return NextResponse.json(
+      { error: `OT Pay must be a whole number of minutes, at most ${limits.max}` },
+      { status: 400 }
+    );
+  }
+  const policyDays = settlementType === 'COMP_OFF' ? await compOffDaysEarned(employee.companyId, record.employeeId, record.date) : 0;
+  const proposedDays = settlementType === 'COMP_OFF' ? await latestProposal('OT', attendanceId, 'creditDays') : null;
+  const currentDays = proposedDays != null ? Number(proposedDays) : policyDays;
+  const saveChanges = async () => {
+    const changes: EditChange[] = [];
+    if (settlementType === 'OT' && parsed.data.approvedMinutes !== undefined && parsed.data.approvedMinutes !== currentMinutes) {
+      changes.push({ field: 'payMinutes', from: String(currentMinutes), to: String(parsed.data.approvedMinutes) });
+    }
+    if (settlementType === 'COMP_OFF' && parsed.data.creditDays !== undefined && parsed.data.creditDays !== currentDays) {
+      changes.push({ field: 'creditDays', from: String(currentDays), to: String(parsed.data.creditDays) });
+    }
+    await recordApprovalEdits(prisma, { companyId: scope.companyId, flow: 'OT', requestId: attendanceId, userId, stageLabel, changes });
+  };
+
+  if (chainStep.kind === 'advance') {
+    const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);
+    if (freezeErr) return freezeErr;
+    await saveChanges();
+    await upsertDailyAttendanceWithHistory(
+      prisma,
+      record.employeeId,
+      record.date,
+      { otApprovalStatus: chainStep.status, otApprovalStage: chainStep.stage, otManagerActionByUserId: userId, otManagerActionAt: new Date() },
+      { userId, changedBySource: 'manual' }
+    );
+    await refreshSummaryForDate(record.employeeId, record.date);
+    const updated = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId } });
+    return NextResponse.json(updated);
+  }
+  // Last approver of the flow: decide.
+  const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);
+  if (freezeErr) return freezeErr;
+
   if (settlementType === 'COMP_OFF') {
     // grantCompOff throws when the COMPOFF leave type was never set up. Say
     // so — an unhandled throw returned an empty 500 body that crashed the
     // approval page. Nothing has been written at this point.
-    // Leave Policy hour slabs (½ day for 4 h ...); 1 day when none are set.
-    const coDays = await compOffDaysEarned(employee.companyId, record.employeeId, record.date);
+    // The approver's days, else the latest proposal, else the Leave Policy hour
+    // slabs (½ day for 4 h ...; 1 day when none are set).
+    const coDays = parsed.data.creditDays ?? currentDays;
     try {
       await grantCompOff(record.employeeId, record.date, coDays);
     } catch (err) {
@@ -129,6 +166,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       );
     }
     await creditCompOff(record.employeeId, coDays, record.date, 'OT_APPROVAL', attendanceId, `OT approved as comp-off on ${record.date.toISOString().slice(0, 10)}`);
+    await saveChanges();
     await upsertDailyAttendanceWithHistory(
       prisma,
       record.employeeId,
@@ -157,15 +195,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json(updated);
   }
 
-  const shiftRow = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId }, select: { shiftMaster: { select: { endTime: true } } } });
-  const limits = otPayLimits(record.otMinutesCalculated, await loadOtPlanLite(), shiftRow?.shiftMaster?.endTime, record.outSourceRef);
   const payMinutes = limits.payable;
-  if (parsed.data.approvedMinutes !== undefined && !isValidOtPayEdit(parsed.data.approvedMinutes, limits)) {
-    return NextResponse.json(
-      { error: `OT Pay must be a whole number of minutes, at most ${limits.max}` },
-      { status: 400 }
-    );
-  }
+  // The approver's minutes, else the latest proposal, else the plan's OT Pay.
+  const approvedMinutes = parsed.data.approvedMinutes ?? currentMinutes;
+  await saveChanges();
   await upsertDailyAttendanceWithHistory(
     prisma,
     record.employeeId,
@@ -174,14 +207,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       otApprovalStatus: 'approved',
       otSettlementType: 'OT',
       // Approving pays OT Pay minutes (after the plan's threshold / slab / cap), not raw OT.
-      otMinutesApproved: parsed.data.approvedMinutes ?? payMinutes,
+      otMinutesApproved: approvedMinutes,
       otHrActionByUserId: userId,
       otHrActionAt: new Date(),
     },
     { userId, changedBySource: 'manual' }
   );
   // A "worked late" web check-out keeps its click time only when approved in full.
-  await applyLateCheckoutDecision(record, parsed.data.approvedMinutes ?? payMinutes, payMinutes, userId);
+  await applyLateCheckoutDecision(record, approvedMinutes, payMinutes, userId);
   await refreshSummaryForDate(record.employeeId, record.date);
   const updated = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId } });
   await notifyEssRequest({
@@ -190,7 +223,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     employeeId: record.employeeId,
     requestId: attendanceId,
     period: formatPeriod(record.date),
-    reason: undefined,
+    reason: approvedMinutes !== payMinutes ? `Approved ${hoursText(approvedMinutes)} (worked ${hoursText(payMinutes)})` : undefined,
     linkPath: '/ess/ot-request',
   });
 

@@ -9,6 +9,12 @@
  *     the balance ledger, marks every date in [fromDate, toDate] as a
  *     "Leave" day in DailyAttendance, and flips the application to
  *     approved.
+ *
+ * Body (optional, 2026-11-29): { dayTypes: [{ date, kind, leaveMasterId }] } —
+ * the approver's leave type for each day ("Split by day", src/lib/leave/dayTypes.ts).
+ * Any approver may send it. Before the last step it is kept as a proposal the
+ * next approver starts from; at the last step (or from the latest proposal when
+ * nothing is sent) the leave is approved split into one leave per type.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -18,6 +24,9 @@ import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
 import { isAdminRequest } from '@/lib/adminApproval';
 import { checkCanApprove, commitLeaveApproval, planFor, LeaveApprovalError, type LeaveApprovalTarget } from '@/lib/leave/finalizeApproval';
+import { commitSplit, finalDayTypes, parseDayTypes, planSplit } from '@/lib/leave/dayTypes';
+import type { PlannedDay } from '@/lib/leave/sandwichRules';
+import { latestProposal, recordApprovalEdits, stageLabelFor } from '@/lib/approvalEdits';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { refuseSelfApproval } from '@/lib/selfApproval';
@@ -44,12 +53,35 @@ export async function POST(
   const selfErr = await refuseSelfApproval(request, application.employeeId);
   if (selfErr) return selfErr;
 
+  const body = (await request.json().catch(() => null)) as { dayTypes?: unknown } | null;
+  let sentDayTypes: PlannedDay[] | null = null;
+  if (body?.dayTypes !== undefined && body.dayTypes !== null) {
+    sentDayTypes = parseDayTypes(body.dayTypes);
+    if (!sentDayTypes) return NextResponse.json({ error: 'dayTypes must be a list of { date, kind, leaveMasterId }' }, { status: 400 });
+  }
+  const stageLabel = stageLabelFor(request, application.status, application.approvalStage);
+
+  /** Saves the approver's day types as the proposal the next approver starts from. */
+  const saveProposal = async (): Promise<NextResponse | null> => {
+    if (!sentDayTypes) return null;
+    const plan = await planSplit(application, scope.companyId, sentDayTypes);
+    if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: 400 });
+    const previous = await latestProposal('LEAVE', applicationId, 'dayTypes');
+    const next = JSON.stringify(plan.wanted);
+    if (next !== (previous ?? JSON.stringify(plan.line.defaults))) {
+      await recordApprovalEdits(prisma, { companyId: scope.companyId, flow: 'LEAVE', requestId: applicationId, userId, stageLabel, changes: [{ field: 'dayTypes', from: previous, to: next }] });
+    }
+    return null;
+  };
+
   // ── Masters > Approval Chain ───────────────────────────────────────────
   // A leave that started under configured approvers follows them; others use
   // the built-in Manager → HR stages below.
   const chainStep = await decideChainApproval(scope.companyId, 'LEAVE', { currentStage: application.approvalStage, status: application.status }, { request, userId, subjectEmployeeId: application.employeeId, hrPermission: 'workforce.leave.approve', managerLevel: 'any' });
   if (chainStep.kind === 'forbidden') return NextResponse.json({ error: chainStep.message }, { status: 403 });
   if (chainStep.kind === 'advance') {
+    const bad = await saveProposal();
+    if (bad) return bad;
     const updated = await prisma.leaveApplication.update({
       where: { id: applicationId },
       data: { status: chainStep.status, approvalStage: chainStep.stage, managerActionByUserId: userId, managerActionAt: new Date() },
@@ -67,6 +99,8 @@ export async function POST(
         { status: 403 }
       );
     }
+    const bad = await saveProposal();
+    if (bad) return bad;
     const updated = await prisma.leaveApplication.update({
       where: { id: applicationId },
       data: {
@@ -83,6 +117,36 @@ export async function POST(
     if (!chainFinal) {
       const permErr = await checkSpecificPermission(request, 'workforce.leave.approve');
       if (permErr) return permErr;
+    }
+
+    // Day types chosen now or by an earlier approver: approve split by type.
+    const dayTypes = await finalDayTypes(application, scope.companyId, sentDayTypes);
+    if (dayTypes.kind === 'error') return NextResponse.json({ error: dayTypes.message }, { status: 400 });
+    if (dayTypes.kind === 'split') {
+      const previous = await latestProposal('LEAVE', applicationId, 'dayTypes');
+      const next = JSON.stringify(dayTypes.plan.wanted);
+      try {
+        const res = await commitSplit(application, scope.companyId, dayTypes.plan, userId || null);
+        if (!res.ok) return NextResponse.json({ error: res.block.message, reason: res.block.reason }, { status: 409 });
+        if (sentDayTypes && next !== previous) {
+          await recordApprovalEdits(prisma, { companyId: scope.companyId, flow: 'LEAVE', requestId: applicationId, userId, stageLabel, changes: [{ field: 'dayTypes', from: previous, to: next }] });
+        }
+        await notifyEssRequest({
+          companyId: scope.companyId,
+          kind: 'LEAVE',
+          action: 'APPROVED',
+          employeeId: application.employeeId,
+          requestId: applicationId,
+          period: formatPeriod(application.fromDate, application.toDate),
+          reason: `Approved as ${res.summary}`,
+          linkPath: `/ess/leave?open=${applicationId}`,
+        });
+        const updated = await prisma.leaveApplication.findUnique({ where: { id: applicationId } });
+        return NextResponse.json({ ...updated, splitInto: res.applicationIds, summary: res.summary });
+      } catch (err) {
+        if (err instanceof LeaveApprovalError) return NextResponse.json({ error: err.message, reason: err.block.reason }, { status: 409 });
+        throw err;
+      }
     }
 
     const target: LeaveApprovalTarget = {

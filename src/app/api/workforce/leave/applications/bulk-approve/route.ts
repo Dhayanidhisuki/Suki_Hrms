@@ -33,6 +33,8 @@ import {
   type BulkLeaveResult,
 } from '@/lib/leave/finalizeApproval';
 import { empId } from '@/lib/employeeId';
+import { commitSplit, finalDayTypes } from '@/lib/leave/dayTypes';
+import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 
 const bodySchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, 'At least one ID required'),
@@ -121,6 +123,34 @@ export async function POST(request: NextRequest) {
         if (!chainFinal && !hasHrPermission) {
           results.push({ ...base, status: 'skipped', stage: 'hr', message: 'HR permission required' });
           skipped++;
+          continue;
+        }
+        // An earlier approver split the days by type: approve it that way.
+        const dayTypes = await finalDayTypes(record, scope.companyId, null);
+        if (dayTypes.kind === 'error') {
+          results.push({ ...base, status: 'skipped', stage: 'hr', message: dayTypes.message });
+          skipped++;
+          continue;
+        }
+        if (dayTypes.kind === 'split') {
+          const res = await commitSplit(record, scope.companyId, dayTypes.plan, userId);
+          if (!res.ok) {
+            results.push({ ...base, status: 'skipped', stage: 'hr', message: res.block.message });
+            skipped++;
+            continue;
+          }
+          await notifyEssRequest({
+            companyId: scope.companyId,
+            kind: 'LEAVE',
+            action: 'APPROVED',
+            employeeId: record.employeeId,
+            requestId: record.id,
+            period: formatPeriod(record.fromDate, record.toDate),
+            reason: `Approved as ${res.summary}`,
+            linkPath: `/ess/leave?open=${record.id}`,
+          });
+          results.push({ ...base, status: 'ok', stage: 'hr', message: `Approved as ${res.summary}` });
+          approved++;
           continue;
         }
         const target: LeaveApprovalTarget = {

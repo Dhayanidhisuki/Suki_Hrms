@@ -21,6 +21,7 @@ import { refreshSummariesForCalendarMonth } from '@/lib/biometricConversion';
 import { creditCompOff } from '@/lib/compOffTransactions';
 import { getAttendanceLockInRange } from '@/lib/attendanceFreeze';
 import { buildRestoreContext, restoreLeaveDay, LEAVE_TX_OPTS } from '@/lib/leave/leaveDays';
+import { releaseNeighbourSandwiches } from '@/lib/leave/sandwich';
 
 export const CANCELLABLE_STATUSES = ['pending_manager', 'pending_hr', 'approved'] as const;
 
@@ -96,6 +97,12 @@ export async function cancelLeaveApplication(
   for (const key of touchedMonths) {
     const [y, m] = key.split('-').map(Number);
     await refreshSummariesForCalendarMonth(application.employeeId, y, m);
+  }
+
+  // Off days of a neighbouring leave that counted only because this one sat on
+  // the other side of them go back to being off days (across-requests rule).
+  if (wasApproved) {
+    await releaseNeighbourSandwiches(application.employeeId, companyId, application.fromDate, application.toDate, userId);
   }
 
   if (wasApproved && application.leaveMaster.code === 'COMPOFF' && refund > 0) {

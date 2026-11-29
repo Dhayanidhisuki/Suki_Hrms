@@ -13,11 +13,23 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { PageHeader, Button, Alert, FormModal, ConfirmDialog, useToast, type FieldDef } from '@/components/ui';
+import { PageHeader, Button, Alert, FormModal, ConfirmDialog, SectionCard, useToast, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 import { Label, Hint, NumberUnit, Select, ChoiceCards, TickRow, Pills, Box } from '@/components/leave-policy/controls';
 import { joinYearCredit, compOffDaysForMinutes } from '@/lib/leave/policy';
+import { useMastersPermissions } from '@/hooks/useMastersPermissions';
+import {
+  DEFAULT_SANDWICH_RULE,
+  HOLIDAY_RULES,
+  HOLIDAY_RULE_LABEL,
+  MIXED_TYPES_LABEL,
+  MIXED_TYPES_RULES,
+  toSandwichRule,
+  type HolidayRule,
+  type MixedTypesRule,
+  type SandwichRule,
+} from '@/lib/leave/sandwichRules';
 
 type Row = Record<string, unknown> & { id: number; code: string; name: string; isActive: boolean };
 type Opt = { value: string; label: string };
@@ -478,6 +490,8 @@ function LeavePolicyPage() {
           </div>
         </Alert>
       )}
+
+      <SandwichRuleCard />
 
       <div className="grid gap-4 xl:grid-cols-[240px_minmax(0,1fr)_300px] lg:grid-cols-[220px_minmax(0,1fr)]">
         {/* Leave types */}
@@ -1117,5 +1131,151 @@ function TryIt({ row, f, co, value, setValue }: { row: Row; f: Form; co: CompOff
       </div>
       <Hint>Uses the values on screen — saving is not needed to try.</Hint>
     </div>
+  );
+}
+
+// ─── Sandwich rule (this company) ───────────────────────────────────────
+
+const MIXED_EXAMPLE: Record<MixedTypesRule, string> = {
+  LOP_WINS: 'Fri CL + Mon LOP → Sat/Sun count as LOP',
+  PAID_SIDE: 'Fri CL + Mon LOP → Sat/Sun count as CL',
+  NONE: 'Fri CL + Mon LOP → Sat/Sun stay paid weekly offs',
+};
+
+const HOLIDAY_HINT: Record<HolidayRule, string> = {
+  LIKE_WEEKLY_OFF: 'A holiday between leave days follows the rules above',
+  NEVER: 'Weekly offs can still be counted',
+};
+
+const sameRule = (a: SandwichRule, b: SandwichRule) => a.acrossRequests === b.acrossRequests && a.mixedTypes === b.mixedTypes && a.holidays === b.holidays;
+
+/**
+ * The company's sandwich rule (LeaveSandwichConfig) — what each leave type's
+ * own tick "Count week-offs / holidays between leave days" cannot decide
+ * alone. Until HR saves, the defaults keep the old behaviour.
+ */
+function SandwichRuleCard() {
+  const toast = useToast();
+  const { masters } = useMastersPermissions();
+  // Same permission group as the leave types API (masters.definition); view only until it is known.
+  const canEdit = masters?.definition ?? false;
+  const [saved, setSaved] = useState<SandwichRule>(DEFAULT_SANDWICH_RULE);
+  const [draft, setDraft] = useState<SandwichRule>(DEFAULT_SANDWICH_RULE);
+  const [exists, setExists] = useState(false);
+  // The table is not on this database yet (migration not run): defaults shown, saving refused.
+  const [migrationPending, setMigrationPending] = useState(false);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [reloadKey, setReloadKey] = useState(0);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/masters/leave-sandwich')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('Failed to load the sandwich rule'))))
+      .then((d) => {
+        if (cancelled) return;
+        const rule = toSandwichRule(d);
+        setSaved(rule);
+        setDraft(rule);
+        setExists(d.exists === true);
+        setMigrationPending(d.migrationPending === true);
+        setStatus('ready');
+      })
+      .catch(() => {
+        if (!cancelled) setStatus('error');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  const set = <K extends keyof SandwichRule>(k: K, v: SandwichRule[K]) => setDraft((d) => ({ ...d, [k]: v }));
+  const changed = !sameRule(saved, draft);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch('/api/masters/leave-sandwich', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acrossRequests: draft.acrossRequests, mixedTypes: draft.mixedTypes, holidays: draft.holidays }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? 'Could not save the sandwich rule');
+      const rule = toSandwichRule(body);
+      setSaved(rule);
+      setDraft(rule);
+      setExists(true);
+      toast.success('Sandwich rule saved for this company');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not save the sandwich rule');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const note =
+    status === 'loading' ? 'Loading…'
+    : !canEdit ? 'View only'
+    : changed ? 'Not saved'
+    : exists ? 'Saved'
+    : 'Not set — works as before';
+
+  return (
+    <SectionCard
+      title="Sandwich rule — this company"
+      description="For week-offs and holidays between two leave days. Each leave type's own tick (Applying › Count week-offs / holidays between leave days) still decides if they count; these choices cover the rest."
+      actions={
+        <>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{note}</span>
+          {canEdit && (
+            <Button size="sm" variant="primary" onClick={() => void save()} loading={saving} disabled={!changed || migrationPending || status !== 'ready'}>
+              Save rule
+            </Button>
+          )}
+        </>
+      }
+    >
+      {status === 'error' ? (
+        <div className="flex flex-wrap items-center gap-3 text-sm" style={{ color: 'var(--text-muted)' }}>
+          <span>Could not load the sandwich rule.</span>
+          <Button size="xs" onClick={() => { setStatus('loading'); setReloadKey((k) => k + 1); }}>Retry</Button>
+        </div>
+      ) : (
+        <fieldset disabled={!canEdit || status !== 'ready'} className="min-w-0">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+            <div className="min-w-0 space-y-4">
+              <TickRow
+                checked={draft.acrossRequests}
+                onChange={(v) => set('acrossRequests', v)}
+                title="Also count them between two separate requests"
+                hint="Fri and Mon applied as two requests still count Sat/Sun. Off = only inside one request, as before."
+              />
+              <div>
+                <Label>Different leave types on the two sides</Label>
+                <ChoiceCards<MixedTypesRule>
+                  name="sandwich-mixed"
+                  value={draft.mixedTypes}
+                  onChange={(v) => set('mixedTypes', v)}
+                  options={MIXED_TYPES_RULES.map((v) => ({ value: v, label: MIXED_TYPES_LABEL[v], hint: MIXED_EXAMPLE[v] }))}
+                />
+              </div>
+            </div>
+            <div className="min-w-0">
+              <Label>Declared holidays</Label>
+              <ChoiceCards<HolidayRule>
+                name="sandwich-holidays"
+                value={draft.holidays}
+                onChange={(v) => set('holidays', v)}
+                options={HOLIDAY_RULES.map((v) => ({ value: v, label: HOLIDAY_RULE_LABEL[v], hint: HOLIDAY_HINT[v] }))}
+              />
+            </div>
+          </div>
+          {migrationPending && canEdit && (
+            <Hint>This database is not ready for this setting yet — ask IT to run the update (migration 20261129120000_approver_edits). Until then it works as before.</Hint>
+          )}
+        </fieldset>
+      )}
+    </SectionCard>
   );
 }

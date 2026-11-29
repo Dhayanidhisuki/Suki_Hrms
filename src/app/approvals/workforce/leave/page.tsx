@@ -4,6 +4,14 @@
  *    manager's team members, hierarchy-gated via scope=manager.
  * 2. "Pending HR Approval" — requires workforce.leave.approve permission,
  *    scope=hr. For manager-only logins, this section 403s and is hidden.
+ *
+ * Approver changes (2026-11-29): any approver may change the leave type — for
+ * the whole leave or day by day ("Split by day": e.g. 3 days of CL become CL 1
+ * + LOP 2) — on a line that opens under the row; the off days inside the leave
+ * are pre-filled by the company's sandwich rule and can be changed too. ✓
+ * approves at once with what is chosen. Before the last step the choice is a
+ * proposal the next approver sees; the last step saves one leave per type.
+ * Leave types show their short name (CL, LOP), never a Leave Master code.
  */
 
 'use client';
@@ -17,8 +25,12 @@ import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 import { DashboardScopeBanner, useDashboardScope } from '@/components/approvals/useDashboardScope';
 import { workedOnColumns } from '@/lib/compOffLeave';
-import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { ApprovalActions, DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import { approveEach, BulkApproveButton, BulkReviewDialog, UsageCell, useBulkSelection, type BulkReviewItem, type QuotaUsage } from '@/components/approvals/QuotaUsage';
+import { ChangedNote } from '@/components/approvals/EditCells';
+import { partsOf, useLeaveDayLines } from '@/components/approvals/LeaveDayLine';
+import { leaveLabel, leaveShortName } from '@/lib/leave/leaveNames';
+import type { RequestEdits } from '@/lib/approvalEdits';
 
 interface LeaveRow {
   id: number;
@@ -34,9 +46,14 @@ interface LeaveRow {
   leaveMaster: { code: string; name: string };
   /** Balance for that leave type and year (manager / HR queues). */
   usage?: QuotaUsage | null;
+  /** Approver changes so far; an earlier approver's day-by-day choice in words. */
+  edits?: RequestEdits;
+  proposalSummary?: string | null;
 }
 
 const empName = (r: LeaveRow) => r.employee.oldEmployeeCode ? `${r.employee.oldEmployeeCode} — ${r.employee.firstName} ${r.employee.lastName}` : `${r.employee.firstName} ${r.employee.lastName}`;
+const range = (r: LeaveRow) =>
+  `${new Date(r.fromDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}${r.fromDate.slice(0, 10) !== r.toDate.slice(0, 10) ? `–${new Date(r.toDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}` : ''}`;
 
 const rejectFields: FieldDef[] = [
   { name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true },
@@ -46,7 +63,7 @@ const rejectFields: FieldDef[] = [
 // Leave Type and Month (of the leave's start date) come from the row.
 const leaveOrg = (dir: EmployeeDirectory, r: LeaveRow) => dir.byId.get(r.employee.id);
 const LEAVE_FILTERS: FilterDef<LeaveRow>[] = [
-  { key: 'leaveType', label: 'Leave Types', get: (r) => r.leaveMaster.name },
+  { key: 'leaveType', label: 'Leave Types', get: (r) => leaveLabel(r.leaveMaster) },
   { key: 'month', label: 'Months', get: (r) => monthKey(r.fromDate), format: formatMonthKey, sort: 'desc' },
 ];
 
@@ -89,7 +106,6 @@ function useLeaveQueue(scope: 'manager' | 'hr' | 'actioned') {
 function LeaveQueueSection({ title, scope, description, highlightKey }: { title: string; scope: 'manager' | 'hr'; description: string; highlightKey?: number }) {
   const { records, loading, visible, refetch } = useLeaveQueue(scope);
   const toast = useToast();
-  const [approveId, setApproveId] = useState<number | null>(null);
   const [rejectId, setRejectId] = useState<number | null>(null);
   // Rows this approver has just actioned, and the status each moved to.
   // Refetching here would drop the row out of the queue the instant it was
@@ -97,30 +113,41 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
   // confirmation. Keep it in place showing its new status; it leaves the
   // queue on the next load, and "My Approval History" holds it after that.
   const [actioned, setActioned] = useState<Record<number, string>>({});
+  const [busyId, setBusyId] = useState<number | null>(null);
   const [approving, setApproving] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  // Split by day: the line under a row, and the approver's choices.
+  const dl = useLeaveDayLines();
   const f = useApprovalFilters(records, leaveOrg, LEAVE_FILTERS);
   const bulk = useBulkSelection(f.filtered, (id) => !!actioned[id]);
 
   if (!visible) return null;
 
+  const choiceOf = (r: LeaveRow) => dl.choiceOf(r.id);
+
   const approveOne = async (id: number): Promise<string | null> => {
-    const res = await fetch(`/api/workforce/leave/applications/${id}/approve`, { method: 'POST' });
+    const dayTypes = dl.choiceOf(id);
+    const res = await fetch(`/api/workforce/leave/applications/${id}/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(dayTypes ? { dayTypes } : {}),
+    });
     const body = await res.json().catch(() => null);
     if (!res.ok) return body?.error ?? 'Approve failed';
     setActioned((prev) => ({ ...prev, [id]: body?.status ?? body?.data?.status ?? (scope === 'manager' ? 'pending_hr' : 'approved') }));
+    if (dl.openId === id) dl.close();
     return null;
   };
 
-  const handleApprove = async (id: number) => {
-    setApproving(true);
+  const handleApprove = async (r: LeaveRow) => {
+    setBusyId(r.id);
     try {
-      const err = await approveOne(id);
+      const err = await approveOne(r.id);
       if (err) toast.error(err);
-      else toast.success('Leave approved.');
+      else toast.success(`${r.employee.firstName}'s leave approved${dl.choiceText(r.id) ? ` as ${dl.choiceText(r.id)}` : ''}.`);
     } finally {
-      setApproving(false);
+      setBusyId(null);
     }
   };
 
@@ -135,12 +162,15 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
     }
   };
 
+  const splitText = (r: LeaveRow) => dl.choiceText(r.id) ?? r.proposalSummary ?? null;
+
   const reviewItems: BulkReviewItem[] = bulk.selected.map((r) => ({
     id: r.id,
     employee: empName(r),
-    detail: `${r.leaveMaster.code} · ${new Date(r.fromDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}${r.fromDate.slice(0, 10) !== r.toDate.slice(0, 10) ? `–${new Date(r.toDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}` : ''} · ${Number(r.numberOfDays)} day${Number(r.numberOfDays) === 1 ? '' : 's'}`,
+    detail: `${leaveShortName(r.leaveMaster)} · ${range(r)} · ${Number(r.numberOfDays)} day${Number(r.numberOfDays) === 1 ? '' : 's'}`,
     usage: r.usage ?? null,
     amount: Number(r.numberOfDays),
+    changed: splitText(r) ? `Approved as ${splitText(r)}` : null,
   }));
 
   const handleReject = async (id: number, values: Record<string, string | number | boolean>) => {
@@ -172,24 +202,54 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
     },
     {
       key: 'leaveMaster',
-      label: 'Leave Type',
-      render: (r) => r.leaveMaster.name,
+      label: 'Leave type — change here',
+      render: (r) => {
+        const split = splitText(r);
+        const mine = Boolean(choiceOf(r));
+        return (
+          <div className="min-w-[170px]">
+            {split ? (
+              <>
+                <div className="text-sm font-semibold" style={{ color: 'var(--color-warning-text)' }}>{split}</div>
+                <ChangedNote was={leaveLabel(r.leaveMaster)} edit={mine ? null : r.edits?.dayTypes} mine={mine} />
+              </>
+            ) : (
+              <div className="text-sm font-medium">{leaveLabel(r.leaveMaster)}</div>
+            )}
+            {!actioned[r.id] && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void dl.toggle(r.id);
+                }}
+                className="mt-1 text-[11px] font-semibold underline"
+                style={{ color: 'var(--primary)' }}
+              >
+                {dl.loadingId === r.id ? 'Loading days…' : dl.openId === r.id ? 'Close' : 'Change type / split by day'}
+              </button>
+            )}
+          </div>
+        );
+      },
     },
     ...workedOnColumns(records),
-    {
-      key: 'fromDate',
-      label: 'From',
-      render: (r) => new Date(r.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }),
-    },
-    {
-      key: 'toDate',
-      label: 'To',
-      render: (r) => new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }),
-    },
+    { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
+    { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     {
       key: 'numberOfDays',
       label: 'Days',
-      render: (r) => `${Number(r.numberOfDays).toFixed(1)}${r.isHalfDay ? ' (H)' : ''}`,
+      render: (r) => {
+        const c = choiceOf(r);
+        const n = c && dl.lines[r.id] ? partsOf(dl.lines[r.id], c).reduce((s, p) => s + p.days, 0) : Number(r.numberOfDays);
+        const changed = n !== Number(r.numberOfDays);
+        return (
+          <span className="font-semibold tabular-nums" style={{ color: changed ? 'var(--color-warning-text)' : undefined }}>
+            {n.toFixed(1)}{r.isHalfDay ? ' (H)' : ''}
+            {changed && <span className="block text-[11px] font-normal">was {Number(r.numberOfDays).toFixed(1)}</span>}
+          </span>
+        );
+      },
     },
     {
       key: 'reason',
@@ -205,7 +265,7 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
         </div>
       ),
     },
-    { key: 'usage', label: 'Balance · availed · pending · left', render: (r) => <UsageCell usage={r.usage} /> },
+    { key: 'usage', label: 'Balance', render: (r) => <UsageCell usage={r.usage} /> },
   ];
 
   const outcomeColumn: Column<LeaveRow> = {
@@ -239,13 +299,14 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
         emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : 'Nothing pending here.'}
         highlightKey={highlightKey}
         {...bulk.tableProps}
+        renderExpandedRow={(row) => dl.render(row.id)}
         renderRowActions={(row) => actioned[row.id] ? (
-          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
+          <StatusBadge tone={histTone(actioned[row.id])}>{HIST_LABEL[actioned[row.id]] ?? actioned[row.id]}</StatusBadge>
         ) : (
           <ApprovalActions
-            onApprove={() => setApproveId(row.id)}
+            onApprove={() => handleApprove(row)}
             onReject={() => setRejectId(row.id)}
-            approving={approving}
+            approving={busyId === row.id || approving}
             rejecting={rejecting}
           />
         )}
@@ -258,36 +319,6 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
         onClose={() => !approving && setReviewOpen(false)}
         onConfirm={handleBulkApprove}
         title={scope === 'manager' ? 'Review before approving (goes to HR next)' : 'Review before approving'}
-      />
-
-      <ConfirmDialog
-        title="Approve Leave Application"
-        message={(() => {
-          const base = scope === 'manager'
-            ? 'This forwards the request to HR for final approval.'
-            : "This will approve the leave and mark the requested dates as 'Leave' in attendance.";
-          const row = records.find((r) => r.id === approveId);
-          const u = row?.usage;
-          if (!row || !u || u.limit == null) return `${base} Continue?`;
-          return (
-            <div className="space-y-2">
-              <p>{base}</p>
-              <p>
-                {row.employee.firstName}&apos;s {u.period}: balance <b>{u.limit}</b>, <b>{u.availed}</b> taken, <b>{u.pending}</b> pending (this one included)
-                {u.left != null && u.left < 0 ? <span style={{ color: 'var(--color-danger)' }}> — short by {-u.left} day{u.left === -1 ? '' : 's'}.</span> : ` — ${u.left} left after this.`}
-              </p>
-              <p>Continue?</p>
-            </div>
-          );
-        })()}
-        confirmLabel="Approve"
-        tone="success"
-        isOpen={approveId !== null}
-        onConfirm={() => {
-          if (approveId) handleApprove(approveId);
-          setApproveId(null);
-        }}
-        onClose={() => setApproveId(null)}
       />
 
       <FormModal
@@ -331,7 +362,7 @@ function LeaveHistorySection({ highlightKey }: { highlightKey?: number }) {
 
   const columns: Column<LeaveRow>[] = [
     { key: 'employee', label: 'Employee', render: (r) => r.employee.oldEmployeeCode ? `${r.employee.oldEmployeeCode} — ${r.employee.firstName} ${r.employee.lastName}` : `${r.employee.firstName} ${r.employee.lastName}` },
-    { key: 'leaveMaster', label: 'Leave Type', render: (r) => r.leaveMaster.name },
+    { key: 'leaveMaster', label: 'Leave Type', render: (r) => leaveLabel(r.leaveMaster) },
     ...workedOnColumns(records),
     { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
@@ -368,7 +399,7 @@ function LeaveApprovalPageInner() {
       <PageHeader
         eyebrow="Approvals"
         title="Leave Approval"
-        description="Two-stage approval: Manager review, then HR finalization."
+        description="Two-stage approval: Manager review, then HR finalization. Change the leave type — or split it day by day — under the row, then ✓."
       />
 
       <DashboardScopeBanner />

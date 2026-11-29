@@ -23,6 +23,7 @@ import type { Prisma, PrismaClient, DailyAttendance } from '@prisma/client';
 import { buildWeeklyOffResolver, buildHolidayLookup, type WeeklyOffResolver } from '@/lib/weeklyOff';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { policyActive } from '@/lib/leave/policy';
+import { DEFAULT_SANDWICH_RULE, offDayMayCount, toSandwichRule, type SandwichRule } from '@/lib/leave/sandwichRules';
 import {
   deriveStatusAndMinutes,
   resolveEmployeeShiftConfig,
@@ -74,6 +75,15 @@ export interface LeaveMasterRules {
   sandwichPaid?: boolean;
 }
 
+/** The company's sandwich rule; the behaviour from before when none is saved or the table is missing. */
+async function readSandwichRule(companyId: number): Promise<SandwichRule> {
+  try {
+    return toSandwichRule(await prisma.leaveSandwichConfig.findUnique({ where: { companyId } }));
+  } catch {
+    return DEFAULT_SANDWICH_RULE;
+  }
+}
+
 export function utcMidnight(d: Date): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 }
@@ -108,6 +118,8 @@ export async function computeLeaveDays(input: {
    * the same days.
    */
   leaveMasterId?: number;
+  /** The company's sandwich rule, when the caller already has it (read from the database otherwise). */
+  sandwichRule?: SandwichRule;
 }): Promise<LeavePlan> {
   const from = utcMidnight(input.from);
   if (input.leaveMaster.isPaid && input.leaveMaster.sandwichPaid === undefined && input.leaveMasterId) {
@@ -138,10 +150,12 @@ export async function computeLeaveDays(input: {
 
   // Sandwich: a run of non-working dates with a leave day on BOTH sides,
   // inside the range. Unpaid types (countSandwichedNonWorking), and paid types
-  // whose Leave Policy turns it on (sandwichPaid).
+  // whose Leave Policy turns it on (sandwichPaid). A declared holiday counts
+  // only while the company's sandwich rule (Masters > Leave Masters) lets it.
   const sandwich = new Set<string>();
   const sandwiches = input.leaveMaster.isPaid ? !!input.leaveMaster.sandwichPaid : input.leaveMaster.countSandwichedNonWorking;
   if (sandwiches && !input.isHalfDay) {
+    const rule = input.sandwichRule ?? (await readSandwichRule(input.companyId));
     let seenWorking = false;
     let buffer: string[] = [];
     for (const date of all) {
@@ -149,7 +163,7 @@ export async function computeLeaveDays(input: {
       if (nonWorkingReason.has(key)) {
         if (seenWorking) buffer.push(key);
       } else {
-        for (const k of buffer) sandwich.add(k);
+        for (const k of buffer) if (offDayMayCount(nonWorkingReason.get(k) === 'Holiday' ? 'HOLIDAY' : 'WEEKLY_OFF', rule)) sandwich.add(k);
         buffer = [];
         seenWorking = true;
       }

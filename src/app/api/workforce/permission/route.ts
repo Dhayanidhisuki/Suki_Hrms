@@ -33,6 +33,7 @@ import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 import { attachPermissionUsage } from '@/lib/approvalUsage';
+import { withPermissionEdits } from '@/lib/approvalRows';
 
 export async function GET(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -109,7 +110,7 @@ export async function GET(request: NextRequest) {
       include,
       orderBy: { appliedAt: 'asc' },
     });
-    return NextResponse.json({ data: await attachPermissionUsage(scope.companyId, data), filteredEmployee: target });
+    return NextResponse.json({ data: await withPermissionEdits(await attachPermissionUsage(scope.companyId, data)), filteredEmployee: target });
   }
 
   if (scopeParam === 'hr') {
@@ -130,7 +131,7 @@ export async function GET(request: NextRequest) {
       include,
       orderBy: { appliedAt: 'asc' },
     });
-    return NextResponse.json({ data: await attachPermissionUsage(scope.companyId, data), filteredEmployee: target });
+    return NextResponse.json({ data: await withPermissionEdits(await attachPermissionUsage(scope.companyId, data)), filteredEmployee: target });
   }
 
   // What this caller has already acted on, at either stage. Needs no grant:
@@ -147,7 +148,7 @@ export async function GET(request: NextRequest) {
       orderBy: [{ approvedAt: 'desc' }, { managerActionAt: 'desc' }],
       take: 50,
     });
-    return NextResponse.json({ data });
+    return NextResponse.json({ data: await withPermissionEdits(data) });
   }
 
   return NextResponse.json({ error: 'scope must be one of: mine, manager, hr, actioned' }, { status: 400 });

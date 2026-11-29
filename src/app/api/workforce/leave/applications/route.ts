@@ -27,6 +27,7 @@ import { createApprovedLeave } from '@/lib/leave/hrLeave';
 import { chainStart, chainQueueStages } from '@/lib/approvalChainEngine';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 import { attachLeaveUsage } from '@/lib/approvalUsage';
+import { withLeaveEdits } from '@/lib/approvalRows';
 
 export async function GET(request: NextRequest) {
   const scope = getCompanyId(request);
@@ -109,7 +110,7 @@ export async function GET(request: NextRequest) {
   });
 
   // Approval queues show each employee's balance for that leave type.
-  if (queue === 'manager' || queue === 'hr') return NextResponse.json({ data: await attachLeaveUsage(records) });
+  if (queue === 'manager' || queue === 'hr') return NextResponse.json({ data: await withLeaveEdits(await attachLeaveUsage(records)) });
   return NextResponse.json({ data: records });
 }
 

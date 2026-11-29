@@ -35,6 +35,7 @@ import { mispunchUsage, mispunchUsageFor, usageKeyResolver } from '@/lib/mispunc
 import { describeDeductRule, mispunchDeduction, suggestedCorrectionType, typeIsLimited, type CorrectionType } from '@/lib/mispunchRules';
 import { cycleOf, salaryCycle } from '@/lib/salaryCycle';
 import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
+import { withMispunchEdits } from '@/lib/approvalRows';
 
 
 /** Each request with its employee's limit usage for that salary month — what approvers see. */
@@ -159,7 +160,7 @@ export async function GET(request: NextRequest) {
       include,
       orderBy: { appliedAt: 'asc' },
     });
-    return NextResponse.json({ data: await withUsage(scope.companyId, data), filteredEmployee: target });
+    return NextResponse.json({ data: await withMispunchEdits(await withUsage(scope.companyId, data)), filteredEmployee: target });
   }
 
   if (scopeParam === 'hr') {
@@ -182,7 +183,7 @@ export async function GET(request: NextRequest) {
       include,
       orderBy: { appliedAt: 'asc' },
     });
-    return NextResponse.json({ data: await withUsage(scope.companyId, data), filteredEmployee: target });
+    return NextResponse.json({ data: await withMispunchEdits(await withUsage(scope.companyId, data)), filteredEmployee: target });
   }
 
   // What this caller has already acted on, at either stage. Needs no grant:
@@ -199,7 +200,7 @@ export async function GET(request: NextRequest) {
       orderBy: [{ hrActionAt: 'desc' }, { managerActionAt: 'desc' }],
       take: 50,
     });
-    return NextResponse.json({ data });
+    return NextResponse.json({ data: await withMispunchEdits(data) });
   }
 
   return NextResponse.json({ error: 'scope must be one of: mine, manager, hr, actioned' }, { status: 400 });

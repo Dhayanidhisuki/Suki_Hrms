@@ -31,6 +31,7 @@ import { getAttendanceLockInRange } from '@/lib/attendanceFreeze';
 import { computeLeaveDays, describeDates, datesBetween, LEAVE_TX_OPTS, type LeavePlan } from '@/lib/leave/leaveDays';
 import { balanceHandledByPolicy, toPolicyFields } from '@/lib/leave/policy';
 import { settleShortBalanceAsLop } from '@/lib/leave/splitToLop';
+import { applyNeighbourSandwich } from '@/lib/leave/sandwich';
 
 export { datesBetween };
 
@@ -201,7 +202,9 @@ export async function checkCanApprove(
 export async function commitLeaveApproval(
   target: LeaveApprovalTarget,
   plan: LeavePlan,
-  userId: number | null
+  userId: number | null,
+  /** neighbourSandwich: false when the caller applies the across-requests rule itself (a split leave's parts). */
+  opts: { neighbourSandwich?: boolean } = {}
 ): Promise<void> {
   const year = target.fromDate.getUTCFullYear();
   const touchedMonths = new Set<string>();
@@ -209,8 +212,13 @@ export async function commitLeaveApproval(
   const label = `Leave #${target.id} (${target.leaveCode})`;
 
   await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    // Either pending step: callers only commit at the last step of the flow, and
+    // a Masters > Approval Chain whose last step is the Reporting Manager leaves
+    // the leave at pending_manager there (2026-11-29 — before, only pending_hr
+    // flipped and that last approval failed as "already actioned"). A leave
+    // that was already decided is still refused.
     const flipped = await tx.leaveApplication.updateMany({
-      where: { id: target.id, status: 'pending_hr' },
+      where: { id: target.id, status: { in: ['pending_manager', 'pending_hr'] } },
       data: {
         status: 'approved',
         approvedByUserId: userId,
@@ -322,5 +330,11 @@ export async function commitLeaveApproval(
       target.id,
       `Comp-off leave approved (${days} day(s))`
     );
+  }
+
+  // Masters > Leave Masters "count across separate requests": off days between
+  // this leave and another approved one. A no-op unless the company turned it on.
+  if (opts.neighbourSandwich !== false) {
+    await applyNeighbourSandwich([target.id], target.companyId, userId);
   }
 }

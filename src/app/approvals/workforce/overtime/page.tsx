@@ -1,18 +1,18 @@
 /**
  * OT Approval — two queues: "Pending My Approval" and "Pending HR Approval".
  * Who approves, and in what order, comes only from Masters > Approval Chain
- * (no flow set = OT waits). The last approver of the flow may change the OT
- * minutes, and is asked how to settle it when the day is a Sunday or a declared holiday
- * (HolidayMaster) — Paid OT or Comp-Off (BRD: "Either based on approval") —
- * the API silently forces "OT" for any other day regardless of what's
- * picked here.
+ * (no flow set = OT waits).
  *
- * Bulk actions: select multiple rows, then Approve All or Reject All.
- * For rows the approver decides, the settlement type (OT / COMP_OFF) applies to all
- * Sunday/Holiday rows in the selection; weekday rows are always OT.
+ * Approver changes (2026-11-29): every row shows From, To and Total worked,
+ * and a Pay box in hours + minutes that ANY approver may change; ✓ approves the
+ * row at once with what is in the box. A comp-off day (an employee not eligible
+ * for OT, working a weekly off / holiday) has a days box instead. Before the
+ * last step a change is a proposal the next approver starts from; the trail
+ * shows "Was 2h 30m · changed by …". How a day is settled is the server's rule
+ * (OT eligibility, weekly off / holiday) — shown, not chosen.
  *
- * UI pass (2026-09): section cards with counts, KPI strip, radio-card
- * settlement picker, theme-aware badges. Actions and payloads unchanged.
+ * Bulk: tick rows, change any box, then Approve selected — a review window
+ * lists every ticked row with the same boxes before anything is saved.
  */
 
 'use client';
@@ -28,7 +28,9 @@ import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 import { DashboardScopeBanner, useDashboardScope } from '@/components/approvals/useDashboardScope';
 import OtConversionApprovals from '@/components/approvals/OtConversionApprovals';
 import OtClaimApprovals from '@/components/approvals/OtClaimApprovals';
-import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, Alert, StatusBadge, StatusFilterTabs, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { ChangedNote, CreditDaysSelect, HoursMinutesBox, daysText, hm } from '@/components/approvals/EditCells';
+import { ApprovalActions, DataTable, FormModal, PageHeader, Alert, StatusBadge, StatusFilterTabs, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, OverlayModal, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import type { RequestEdits } from '@/lib/approvalEdits';
 import { empId } from '@/lib/employeeId';
 
 interface OtRow {
@@ -38,9 +40,9 @@ interface OtRow {
   otSettlementType?: string | null;
   date: string;
   otMinutesCalculated: number;
-  /** OT Pay minutes — raw OT after the OT plan's threshold / slab / cap. Approval works on this. */
+  /** OT Pay minutes — raw OT after the OT plan's threshold / slab / cap. */
   otPayableMinutes?: number;
-  /** The most OT Pay that may be approved — the OT worked. The last approver edits OT Pay freely up to it. */
+  /** The most OT Pay that may be approved — the OT worked (or the daily cap for a late check-out). */
   otMaxPayMinutes?: number;
   /** Wall-clock punch-out (UTC fields) and the day's shift end "HH:mm" — OT runs from shift end to punch-out. */
   outTime?: string | null;
@@ -48,19 +50,26 @@ interface OtRow {
   /** 'late-checkout:worked' when the employee checked out on the web the next day and said they worked late (src/lib/lateCheckout.ts). */
   outSourceRef?: string | null;
   workingMinutes?: number;
+  isWeeklyOffWorked?: boolean;
+  isHolidayWorked?: boolean;
   /** Weekly-off / holiday work by an employee who is not OT-eligible: no overtime to pay, settled as Comp-Off only. */
   compOffOnly?: boolean;
-  /** Approving ends the flow, so this approver may change the OT minutes. */
+  /** Approving ends the flow. */
   finalStage?: boolean;
   shiftMaster?: { endTime: string } | null;
   employee: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
+  /** Approver changes so far, and what the boxes start from (src/lib/approvalRows.ts). */
+  edits?: RequestEdits;
+  payMinutesNow?: number;
+  policyCreditDays?: number | null;
+  creditDaysNow?: number | null;
 }
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
 
 // Department / Designation / Employee Type come from the employee directory;
-// Month comes from the OT day. The settlement choice (Paid OT / Comp-Off) is
-// only recorded once HR has decided, so it is a history-only filter.
+// Month comes from the OT day. The settlement (Paid OT / Comp-Off) is only
+// recorded once decided, so it is a history-only filter.
 const otOrg = (dir: EmployeeDirectory, r: OtRow) => dir.byCode.get(r.employee.employeeCode);
 const OT_MONTH_FILTER: FilterDef<OtRow> = { key: 'month', label: 'Months', get: (r) => monthKey(r.date), format: formatMonthKey, sort: 'desc' };
 const OT_FILTERS: FilterDef<OtRow>[] = [OT_MONTH_FILTER];
@@ -78,24 +87,22 @@ function format12h(totalMinutes: number): string {
   return `${hour % 12 === 0 ? 12 : hour % 12}:${String(minute).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
 }
 
-/** Shift end "HH:mm" / "HH.mm" → "6:30 PM" (when overtime starts). */
-function otStartLabel(r: OtRow): string {
-  // A comp-off day has no overtime window: show when the employee punched in.
-  if (r.compOffOnly) return r.inTime ? wallClock12h(r.inTime) : '—';
-  const m = /^(\d{1,2})[:.](\d{2})/.exec(r.shiftMaster?.endTime ?? '');
-  return m ? format12h(Number(m[1]) * 60 + Number(m[2])) : '—';
-}
-
 /** A punch stored as a neutral wall-clock instant: read it with UTC fields. */
 function wallClock12h(iso: string): string {
   const d = new Date(iso);
   return format12h(d.getUTCHours() * 60 + d.getUTCMinutes());
 }
 
-/** Punch-out stored as a neutral wall-clock instant: read it with UTC fields. */
-function otEndLabel(r: OtRow): string {
+/** When the OT starts: the shift end; on a comp-off day (no overtime window) the punch-in. */
+function otFrom(r: OtRow): { time: string; note: string } {
+  if (r.compOffOnly) return { time: r.inTime ? wallClock12h(r.inTime) : '—', note: 'punch in' };
+  const m = /^(\d{1,2})[:.](\d{2})/.exec(r.shiftMaster?.endTime ?? '');
+  return { time: m ? format12h(Number(m[1]) * 60 + Number(m[2])) : '—', note: 'shift end' };
+}
+
+/** When the OT ends: the punch-out (a check-out after midnight shows "+1d"). */
+function otTo(r: OtRow): string {
   if (!r.outTime) return '—';
-  // A check-out after midnight belongs to the OT day but falls on a later calendar date.
   const days = Math.round((Date.parse(r.outTime.slice(0, 10)) - Date.parse(r.date.slice(0, 10))) / 86_400_000);
   return days > 0 ? `${wallClock12h(r.outTime)} (+${days}d)` : wallClock12h(r.outTime);
 }
@@ -103,38 +110,15 @@ function otEndLabel(r: OtRow): string {
 /** Checked out on the web the next day, saying they worked late — no real punch-out behind this OT. */
 const isLateCheckout = (r: OtRow) => r.outSourceRef?.startsWith('late-checkout') ?? false;
 
-/** What stops the OT minutes: the daily cap (late check-out) or the OT worked. */
-const limitName = (r: OtRow) => (isLateCheckout(r) && (r.otMaxPayMinutes ?? r.otMinutesCalculated) < r.otMinutesCalculated ? 'daily cap' : 'OT worked');
+/** Total worked: the OT worked; on a comp-off day the whole day's work. */
+const totalWorked = (r: OtRow) => (r.compOffOnly ? (r.workingMinutes ?? 0) : r.otMinutesCalculated);
+const maxPay = (r: OtRow) => r.otMaxPayMinutes ?? r.otMinutesCalculated;
+const planPay = (r: OtRow) => r.otPayableMinutes ?? r.otMinutesCalculated;
 
 /** The server's error message, or the fallback when a failed response has no JSON body (e.g. an unhandled 500). */
 async function apiError(res: Response, fallback: string): Promise<string> {
   const body = await res.json().catch(() => null);
   return body?.error ?? `${fallback} (${res.status})`;
-}
-
-function formatHoursMinutes(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return `${h}h ${String(m).padStart(2, '0')}m`;
-}
-
-function isSundayOrHoliday(iso: string, holidaySet: Set<string>): boolean {
-  return new Date(iso).getUTCDay() === 0 || holidaySet.has(iso.slice(0, 10));
-}
-
-/** This company's declared holidays and yearly leave days, for the same Sunday-or-Holiday Comp-Off choice the API enforces server-side. */
-function useHolidaySet(): Set<string> {
-  const [holidaySet, setHolidaySet] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    // Declared Holidays + Yearly Leave Calendar (the server checks both), this year and last.
-    const year = new Date().getUTCFullYear();
-    Promise.all([year - 1, year].map((y) => fetch(`/api/workforce/my-holidays?year=${y}`).then((r) => (r.ok ? r.json() : { holidays: [], yearlyLeave: [] }))))
-      .then((results: { holidays: { date: string }[]; yearlyLeave: { date: string }[] }[]) =>
-        setHolidaySet(new Set(results.flatMap((r) => [...(r.holidays ?? []), ...(r.yearlyLeave ?? [])]).map((h) => h.date.slice(0, 10))))
-      )
-      .catch(() => {});
-  }, []);
-  return holidaySet;
 }
 
 function useOtQueue(scope: 'manager' | 'hr' | 'actioned') {
@@ -173,36 +157,181 @@ function useOtQueue(scope: 'manager' | 'hr' | 'actioned') {
   return { records: scoped, loading, visible, noFlow, refetch: fetchData };
 }
 
-/** Two-option radio card for OT vs Comp-Off — same values the API expects. */
-function SettlementPicker({ value, onChange, compact }: { value: 'OT' | 'COMP_OFF'; onChange: (v: 'OT' | 'COMP_OFF') => void; compact?: boolean }) {
-  const opts: { v: 'OT' | 'COMP_OFF'; label: string; hint: string }[] = [
-    { v: 'OT', label: 'Paid Overtime', hint: 'Minutes billed in payroll' },
-    { v: 'COMP_OFF', label: 'Comp-Off', hint: '1 compensatory leave day' },
-  ];
+/** A row's decision after this approver acted: stays in place until the next load. */
+interface Outcome { label: string; tone: BadgeTone }
+
+function outcomeOf(status: string | null | undefined): Outcome {
+  return status === 'approved' ? { label: 'Approved', tone: 'success' } : { label: status === 'pending_hr' ? 'Sent to HR' : 'Sent to next approver', tone: 'info' };
+}
+
+/** The editable values of the rows, shared by the table and the review window. */
+function useRowValues() {
+  const [pay, setPay] = useState<Record<number, number>>({});
+  const [days, setDays] = useState<Record<number, number>>({});
+  const payOf = (r: OtRow) => pay[r.id] ?? r.payMinutesNow ?? planPay(r);
+  const daysOf = (r: OtRow) => days[r.id] ?? r.creditDaysNow ?? r.policyCreditDays ?? 1;
+  /** The value before any approver changed it. */
+  const originalPay = (r: OtRow) => (r.edits?.payMinutes?.original != null ? Number(r.edits.payMinutes.original) : planPay(r));
+  const originalDays = (r: OtRow) => (r.edits?.creditDays?.original != null ? Number(r.edits.creditDays.original) : (r.policyCreditDays ?? 1));
+  return {
+    payOf,
+    daysOf,
+    originalPay,
+    originalDays,
+    setPay: (id: number, v: number) => setPay((p) => ({ ...p, [id]: v })),
+    setDays: (id: number, v: number) => setDays((p) => ({ ...p, [id]: v })),
+    /** Typed here and not saved yet. */
+    mine: (r: OtRow) => (r.compOffOnly ? days[r.id] !== undefined && days[r.id] !== (r.creditDaysNow ?? r.policyCreditDays) : pay[r.id] !== undefined && pay[r.id] !== r.payMinutesNow),
+    resetAll: (rows: OtRow[]) => {
+      setPay((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !rows.some((r) => r.id === Number(k)))));
+      setDays((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !rows.some((r) => r.id === Number(k)))));
+    },
+    setAllPay: (rows: OtRow[], minutes: number) => setPay((p) => ({ ...p, ...Object.fromEntries(rows.filter((r) => !r.compOffOnly).map((r) => [r.id, Math.min(minutes, maxPay(r))])) })),
+  };
+}
+type RowValues = ReturnType<typeof useRowValues>;
+
+/** The Pay cell: hours + minutes (or comp-off days), amber when changed, with the trail. */
+function PayCell({ r, v, disabled }: { r: OtRow; v: RowValues; disabled?: boolean }) {
+  if (r.compOffOnly) {
+    const value = v.daysOf(r);
+    const orig = v.originalDays(r);
+    const changed = value !== orig;
+    return (
+      <div>
+        <div className="flex items-center gap-2">
+          <CreditDaysSelect value={value} policy={r.policyCreditDays} changed={changed} disabled={disabled} onChange={(d) => v.setDays(r.id, d)} />
+          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>comp-off</span>
+        </div>
+        {changed && <ChangedNote was={daysText(orig)} edit={r.edits?.creditDays} mine={v.mine(r)} />}
+      </div>
+    );
+  }
+  const value = v.payOf(r);
+  const orig = v.originalPay(r);
+  const changed = value !== orig;
   return (
-    <div className={`grid gap-2 ${compact ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-2'}`} role="radiogroup">
-      {opts.map((o) => {
-        const active = o.v === value;
-        return (
-          <button
-            key={o.v}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            onClick={() => onChange(o.v)}
-            className={`flex flex-col items-start rounded-lg border text-left transition ${compact ? 'px-2.5 py-1.5' : 'px-3 py-2.5'}`}
-            style={{
-              borderColor: active ? 'var(--primary)' : 'var(--border-main)',
-              backgroundColor: active ? 'var(--primary-light)' : 'var(--bg-card)',
-              boxShadow: active ? '0 0 0 1px var(--primary) inset' : 'none',
-            }}
-          >
-            <span className={`font-medium ${compact ? 'text-xs' : 'text-sm'}`} style={{ color: active ? 'var(--primary)' : 'var(--text-primary)' }}>{o.label}</span>
-            {!compact && <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{o.hint}</span>}
-          </button>
-        );
-      })}
+    <div>
+      <HoursMinutesBox minutes={value} max={maxPay(r)} changed={changed} disabled={disabled} onChange={(m) => v.setPay(r.id, m)} label={`OT pay for ${empId(r.employee)}`} />
+      {changed ? (
+        <ChangedNote was={hm(orig)} edit={r.edits?.payMinutes} mine={v.mine(r)} />
+      ) : planPay(r) < r.otMinutesCalculated ? (
+        <div className="mt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>OT plan pays {hm(planPay(r))} of {hm(r.otMinutesCalculated)}</div>
+      ) : null}
     </div>
+  );
+}
+
+const SETTLE_TEXT = (r: OtRow) => (r.compOffOnly ? 'Comp-Off (not OT-eligible)' : 'Paid OT');
+
+/** The body the approve routes take for a row. */
+const approveBody = (r: OtRow, v: RowValues) => (r.compOffOnly ? { creditDays: v.daysOf(r) } : { approvedMinutes: v.payOf(r) });
+
+function OtReviewDialog({
+  rows,
+  v,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  rows: OtRow[];
+  v: RowValues;
+  busy: boolean;
+  onClose: () => void;
+  onConfirm: (ids: number[]) => void;
+}) {
+  const [ticked, setTicked] = useState<Set<number>>(() => new Set(rows.map((r) => r.id)));
+  const [allH, setAllH] = useState('');
+  const [allM, setAllM] = useState('');
+  const chosen = rows.filter((r) => ticked.has(r.id));
+  const payTotal = chosen.filter((r) => !r.compOffOnly).reduce((s, r) => s + v.payOf(r), 0);
+  const origTotal = chosen.filter((r) => !r.compOffOnly).reduce((s, r) => s + v.originalPay(r), 0);
+  const dayTotal = chosen.filter((r) => r.compOffOnly).reduce((s, r) => s + v.daysOf(r), 0);
+  const changedCount = chosen.filter((r) => (r.compOffOnly ? v.daysOf(r) !== v.originalDays(r) : v.payOf(r) !== v.originalPay(r))).length;
+  const applyAll = () => {
+    const total = (Number(allH) || 0) * 60 + (Number(allM) || 0);
+    v.setAllPay(chosen, total);
+  };
+  return (
+    <OverlayModal
+      open
+      onClose={() => !busy && onClose()}
+      size="xl"
+      title={`Review ${rows.length} OT entr${rows.length === 1 ? 'y' : 'ies'} before approving`}
+      subtitle="The hours you typed in the rows are filled in. Change any here, or untick anyone you don't want to approve now."
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-3">
+          <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+            <b>{chosen.length} will be approved</b>
+            {rows.length > chosen.length ? ` · ${rows.length - chosen.length} skipped` : ''}
+            {payTotal > 0 || origTotal > 0 ? <> · Paid OT <b>{hm(payTotal)}</b>{payTotal !== origTotal ? <span style={{ color: 'var(--text-muted)' }}> (was {hm(origTotal)})</span> : null}</> : null}
+            {dayTotal > 0 ? <> · Comp-Off <b>{daysText(dayTotal)}</b></> : null}
+            {changedCount > 0 ? <span style={{ color: 'var(--color-warning-text)' }}> · {changedCount} changed</span> : null}
+          </span>
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
+            <Button variant="success" disabled={chosen.length === 0 || busy} onClick={() => onConfirm(chosen.map((r) => r.id))}>
+              {busy ? 'Approving…' : `Approve ${chosen.length}`}
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
+        Set every ticked row to
+        <input type="number" min={0} value={allH} onChange={(e) => setAllH(e.target.value)} placeholder="0" aria-label="Hours for every ticked row" className="w-12 rounded-md border px-1.5 py-1 text-center text-sm tabular-nums" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }} />
+        <span className="text-xs">h</span>
+        <input type="number" min={0} max={59} value={allM} onChange={(e) => setAllM(e.target.value)} placeholder="00" aria-label="Minutes for every ticked row" className="w-12 rounded-md border px-1.5 py-1 text-center text-sm tabular-nums" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }} />
+        <span className="text-xs">m</span>
+        <Button size="sm" variant="secondary" onClick={applyAll} disabled={allH === '' && allM === ''}>Apply</Button>
+        <span style={{ color: 'var(--border-main)' }}>|</span>
+        <Button size="sm" variant="secondary" onClick={() => v.resetAll(rows)}>Reset all</Button>
+        <span className="text-xs" style={{ color: 'var(--text-muted)' }}>A row can't go above its Total worked.</span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs" style={{ color: 'var(--text-muted)' }}>
+              <th className="w-8 py-2" />
+              <th className="py-2 pr-3 font-medium">Employee</th>
+              <th className="py-2 pr-3 font-medium">Date</th>
+              <th className="py-2 pr-3 font-medium">From</th>
+              <th className="py-2 pr-3 font-medium">To</th>
+              <th className="py-2 pr-3 font-medium">Total worked</th>
+              <th className="py-2 pr-3 font-medium">Pay hours</th>
+              <th className="py-2 pr-3 font-medium">Settle as</th>
+              <th className="py-2 font-medium">After you approve</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-t align-top" style={{ borderColor: 'var(--border-main)', opacity: ticked.has(r.id) ? 1 : 0.5 }}>
+                <td className="py-2">
+                  <Checkbox
+                    checked={ticked.has(r.id)}
+                    onChange={() => setTicked((p) => { const n = new Set(p); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })}
+                    aria-label={`Approve ${empId(r.employee)}`}
+                  />
+                </td>
+                <td className="py-2 pr-3"><div className="font-medium">{r.employee.firstName} {r.employee.lastName}</div><div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{empId(r.employee)}</div></td>
+                <td className="py-2 pr-3 tabular-nums">{new Date(r.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}</td>
+                <td className="py-2 pr-3 tabular-nums">{otFrom(r).time}</td>
+                <td className="py-2 pr-3 tabular-nums">{otTo(r)}</td>
+                <td className="py-2 pr-3 font-semibold tabular-nums">{hm(totalWorked(r))}</td>
+                <td className="py-2 pr-3"><PayCell r={r} v={v} disabled={busy || !ticked.has(r.id)} /></td>
+                <td className="py-2 pr-3 text-xs" style={{ color: 'var(--text-muted)' }}>{SETTLE_TEXT(r)}</td>
+                <td className="py-2">
+                  {r.finalStage ? <StatusBadge tone="success">Final — approved now</StatusBadge> : <StatusBadge tone="info">Goes to next approver</StatusBadge>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+        Goes to next approver: they see your hours in the Pay box, with the old value under it, and can change them again. Final: saved to attendance and payroll now; the employee is told the approved hours.
+      </p>
+    </OverlayModal>
   );
 }
 
@@ -210,7 +339,6 @@ function OtQueueSection({
   title,
   scope,
   description,
-  holidaySet,
   onCount,
   onNoFlow,
   highlightKey,
@@ -218,33 +346,19 @@ function OtQueueSection({
   title: string;
   scope: 'manager' | 'hr';
   description: string;
-  holidaySet: Set<string>;
   onCount?: (scope: 'manager' | 'hr', count: number, minutes: number) => void;
   onNoFlow?: (info: { waiting?: number }) => void;
   highlightKey?: number;
 }) {
   const { records, loading, visible, noFlow, refetch } = useOtQueue(scope);
   const toast = useToast();
-  const [approveRow, setApproveRow] = useState<OtRow | null>(null);
-  // OT Pay minutes the approver edited, by attendance id (last approver of the flow only).
-  const [payEdits, setPayEdits] = useState<Record<number, string>>({});
-  const payOf = (r: OtRow) => {
-    const edited = payEdits[r.id];
-    const base = r.otPayableMinutes ?? r.otMinutesCalculated;
-    if (edited === undefined || edited === '') return base;
-    const n = Number(edited);
-    if (!Number.isFinite(n)) return base;
-    // Free-form whole minutes, from 0 up to the OT worked — no slab on edits.
-    const max = r.otMaxPayMinutes ?? r.otMinutesCalculated;
-    return Math.max(0, Math.min(Math.round(n), max));
-  };
-  const [settlementType, setSettlementType] = useState<'OT' | 'COMP_OFF'>('OT');
+  const v = useRowValues();
+  const [done, setDone] = useState<Record<number, Outcome>>({});
+  const [busyId, setBusyId] = useState<number | null>(null);
   const [rejectId, setRejectId] = useState<number | null>(null);
-
-  // Bulk selection state
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
-  const [bulkSettlementType, setBulkSettlementType] = useState<'OT' | 'COMP_OFF'>('OT');
-  const [bulkApproveOpen, setBulkApproveOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkRejectOpen, setBulkRejectOpen] = useState(false);
   const f = useApprovalFilters(records, otOrg, OT_FILTERS);
 
@@ -258,105 +372,96 @@ function OtQueueSection({
 
   if (!visible) return null;
 
-  const toggleSelect = (id: number) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
+  const open = f.filtered.filter((r) => !done[r.id]);
+  const selected = open.filter((r) => selectedIds.has(r.id));
+  const allSelected = open.length > 0 && selected.length === open.length;
 
-  // Selection only counts rows that are still visible after filtering, so a
-  // bulk action never touches a row the approver can't see.
-  const visibleSelectedIds = f.filtered.filter((r) => selectedIds.has(r.id)).map((r) => r.id);
-  const selectedCount = visibleSelectedIds.length;
-  // Selected rows this approver finally decides; the rest only move to the next approver.
-  const selectedFinal = f.filtered.filter((r) => selectedIds.has(r.id) && r.finalStage);
-  const allSelected = f.filtered.length > 0 && selectedCount === f.filtered.length;
-  const toggleSelectAll = () => {
-    if (allSelected) setSelectedIds(new Set());
-    else setSelectedIds(new Set(f.filtered.map((r) => r.id)));
-  };
-
-  const handleApprove = async () => {
-    if (!approveRow) return;
-    const res = await fetch(`/api/workforce/attendance/ot/${approveRow.id}/approve`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: approveRow.finalStage ? JSON.stringify({ settlementType: approveRow.compOffOnly ? 'COMP_OFF' : settlementType, approvedMinutes: payOf(approveRow) }) : undefined,
-    });
-    if (!res.ok) {
-      toast.error(await apiError(res, 'Approve failed'));
-      return;
+  const approveOne = async (r: OtRow) => {
+    setBusyId(r.id);
+    try {
+      const res = await fetch(`/api/workforce/attendance/ot/${r.id}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(approveBody(r, v)),
+      });
+      if (!res.ok) {
+        toast.error(await apiError(res, 'Approve failed'));
+        return;
+      }
+      const body = await res.json().catch(() => null);
+      const outcome = outcomeOf(body?.otApprovalStatus);
+      setDone((p) => ({ ...p, [r.id]: outcome }));
+      toast.success(`${r.employee.firstName}: ${outcome.label.toLowerCase()}${r.compOffOnly ? ` — ${daysText(v.daysOf(r))} comp-off` : ` — ${hm(v.payOf(r))}`}.`);
+    } finally {
+      setBusyId(null);
     }
-    setApproveRow(null);
-    refetch();
   };
 
-  const handleBulkApprove = async () => {
-    const ids = visibleSelectedIds;
-    if (ids.length === 0) return;
-    setBulkApproveOpen(false);
+  const approveSelected = async (ids: number[]) => {
+    const rows = records.filter((r) => ids.includes(r.id));
+    setBulkBusy(true);
     try {
       const res = await fetch('/api/workforce/attendance/ot/bulk-approve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ids,
-          settlementType: bulkSettlementType,
-          ...(selectedFinal.length > 0
-            ? { approvedMinutes: Object.fromEntries(selectedFinal.map((r) => [String(r.id), payOf(r)])) }
-            : {}),
+          approvedMinutes: Object.fromEntries(rows.filter((r) => !r.compOffOnly).map((r) => [String(r.id), v.payOf(r)])),
+          creditDays: Object.fromEntries(rows.filter((r) => r.compOffOnly).map((r) => [String(r.id), v.daysOf(r)])),
         }),
       });
       if (!res.ok) {
         toast.error(await apiError(res, 'Bulk approve failed'));
         return;
       }
-      const json = await res.json();
-      toast.success(`Approved ${json.approved} of ${json.total} (${json.skipped} skipped)`);
+      const json: { approved: number; skipped: number; total: number; results: { id: number; status: string; message?: string }[] } = await res.json();
+      const outcomes: Record<number, Outcome> = {};
+      for (const x of json.results) {
+        if (x.status !== 'ok') continue;
+        const row = rows.find((r) => r.id === x.id);
+        outcomes[x.id] = x.message?.startsWith('Forwarded') ? { label: 'Sent to next approver', tone: 'info' } : row?.finalStage === false ? { label: 'Sent to next approver', tone: 'info' } : { label: 'Approved', tone: 'success' };
+      }
+      setDone((p) => ({ ...p, ...outcomes }));
       setSelectedIds(new Set());
-      refetch();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Bulk approve failed');
+      setReviewOpen(false);
+      const failed = json.results.filter((x) => x.status !== 'ok');
+      if (json.approved) toast.success(`${json.approved} of ${json.total} approved.`);
+      if (failed.length) toast.error(`${failed.length} not approved — ${failed.slice(0, 3).map((x) => x.message).join('; ')}`);
+    } finally {
+      setBulkBusy(false);
     }
   };
 
   const handleBulkReject = async (values: Record<string, string | number | boolean>) => {
-    const ids = visibleSelectedIds;
+    const ids = selected.map((r) => r.id);
     if (ids.length === 0) return;
-    try {
-      const res = await fetch('/api/workforce/attendance/ot/bulk-reject', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids, rejectionReason: String(values.rejectionReason) }),
-      });
-      if (!res.ok) {
-        throw new Error(await apiError(res, 'Bulk reject failed'));
-      }
-      const json = await res.json();
-      toast.success(`Rejected ${json.rejected} of ${json.total} (${json.skipped} skipped)`);
-      setSelectedIds(new Set());
-      setBulkRejectOpen(false);
-      refetch();
-    } catch (err) {
-      throw err instanceof Error ? err : new Error('Bulk reject failed');
-    }
+    const res = await fetch('/api/workforce/attendance/ot/bulk-reject', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids, rejectionReason: String(values.rejectionReason) }),
+    });
+    if (!res.ok) throw new Error(await apiError(res, 'Bulk reject failed'));
+    const json = await res.json();
+    toast.success(`Rejected ${json.rejected} of ${json.total} (${json.skipped} skipped)`);
+    setSelectedIds(new Set());
+    setBulkRejectOpen(false);
+    refetch();
   };
+
+  const toggle = (id: number) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const columns: Column<OtRow>[] = [
     {
       key: '_select',
       label: '',
       className: 'w-10',
-      render: (r) => (
-        <Checkbox
-          checked={selectedIds.has(r.id)}
-          onChange={() => toggleSelect(r.id)}
-          aria-label={`Select ${empId(r.employee)}`}
-        />
-      ),
+      render: (r) => (done[r.id] ? null : <Checkbox checked={selectedIds.has(r.id)} onChange={() => toggle(r.id)} aria-label={`Select ${empId(r.employee)}`} />),
     },
     {
       key: 'employee',
@@ -372,70 +477,48 @@ function OtQueueSection({
       key: 'date',
       label: 'Date',
       render: (r) => {
-        const iso = r.date.slice(0, 10);
         const d = new Date(r.date);
-        const isSunday = d.getUTCDay() === 0;
-        const isHoliday = holidaySet.has(iso);
         return (
-          <div className="flex items-center gap-2">
-            <span className="tabular-nums">{d.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{d.toLocaleDateString(undefined, { weekday: 'short' })}</span>
-            {(isSunday || (r.compOffOnly && !isHoliday)) && <StatusBadge tone="info">Weekly Off</StatusBadge>}
-            {isHoliday && <StatusBadge tone="warning">Holiday</StatusBadge>}
+          <div className="leading-tight">
+            <div className="tabular-nums">{d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })}</div>
+            <div className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              {d.toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' })}
+              {r.isHolidayWorked ? <StatusBadge tone="warning">Holiday</StatusBadge> : r.isWeeklyOffWorked || r.compOffOnly ? <StatusBadge tone="info">Weekly off</StatusBadge> : null}
+            </div>
           </div>
         );
       },
     },
     {
-      key: 'otStart',
-      label: 'OT Start',
-      render: (r) => <span className="tabular-nums" title={r.compOffOnly ? 'Punch-in — comp-off days have no overtime window' : 'Shift end — overtime starts here'}>{otStartLabel(r)}</span>,
+      key: 'from',
+      label: 'From',
+      render: (r) => {
+        const x = otFrom(r);
+        return <div className="leading-tight tabular-nums">{x.time}<div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{x.note}</div></div>;
+      },
     },
     {
-      key: 'otEnd',
-      label: 'OT End',
-      render: (r) =>
-        isLateCheckout(r) ? (
-          <div className="flex flex-col leading-tight">
-            <span className="tabular-nums" title="Web check-out the next day — no punch-out was recorded on the day">{otEndLabel(r)}</span>
-            <StatusBadge tone="warning">Late checkout</StatusBadge>
-          </div>
-        ) : (
-          <span className="tabular-nums" title="Punch-out">{otEndLabel(r)}</span>
-        ),
+      key: 'to',
+      label: 'To',
+      render: (r) => (
+        <div className="leading-tight tabular-nums">
+          {otTo(r)}
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{isLateCheckout(r) ? <StatusBadge tone="warning">Late checkout</StatusBadge> : 'punch out'}</div>
+        </div>
+      ),
     },
+    { key: 'worked', label: 'Total worked', render: (r) => <span className="font-semibold tabular-nums">{hm(totalWorked(r))}</span> },
     {
-      key: 'otPayableMinutes',
-      label: 'OT Pay (min)',
-      className: 'text-right',
+      key: 'pay',
+      label: 'Pay hours — change here',
       render: (r) =>
-        r.compOffOnly ? (
-          <div className="flex flex-col items-end leading-tight" title="Not eligible for overtime pay — worked a weekly off / holiday, so this is settled as one Comp-Off day">
-            <StatusBadge tone="accent">Comp-Off</StatusBadge>
-            <span className="mt-0.5 text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{formatHoursMinutes(r.workingMinutes ?? 0)} worked</span>
-          </div>
-        ) : r.finalStage ? (
-          <div className="flex items-center justify-end gap-2" title={`OT worked ${formatHoursMinutes(r.otMinutesCalculated)} · type any OT Pay minutes, up to ${r.otMaxPayMinutes ?? r.otMinutesCalculated} (${limitName(r)})`}>
-            <input
-              type="number"
-              min={0}
-              max={r.otMaxPayMinutes ?? r.otMinutesCalculated}
-              step={1}
-              value={payEdits[r.id] ?? String(r.otPayableMinutes ?? r.otMinutesCalculated)}
-              onChange={(e) => setPayEdits((prev) => ({ ...prev, [r.id]: e.target.value }))}
-              onClick={(e) => e.stopPropagation()}
-              aria-label={`OT Pay minutes for ${empId(r.employee)}`}
-              className="w-16 rounded-md border px-2 py-1 text-right text-sm font-semibold tabular-nums"
-              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
-            />
-            <span className="w-14 text-left text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{formatHoursMinutes(payOf(r))}</span>
-          </div>
+        done[r.id] ? (
+          <span className="font-semibold tabular-nums">{r.compOffOnly ? daysText(v.daysOf(r)) : hm(v.payOf(r))}</span>
         ) : (
-          <span className="font-semibold tabular-nums" title={`Raw OT worked: ${formatHoursMinutes(r.otMinutesCalculated)}`}>
-            {formatHoursMinutes(r.otPayableMinutes ?? r.otMinutesCalculated)}
-          </span>
+          <PayCell r={r} v={v} disabled={busyId === r.id} />
         ),
     },
+    { key: 'settle', label: 'Settle as', render: (r) => <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{SETTLE_TEXT(r)}</span> },
   ];
 
   return (
@@ -445,17 +528,16 @@ function OtQueueSection({
       count={loading ? undefined : records.length}
       flush
       actions={
-        records.length > 0 ? (
+        open.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex cursor-pointer items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-              <Checkbox checked={allSelected} onChange={toggleSelectAll} />
+              <Checkbox checked={allSelected} onChange={() => setSelectedIds(allSelected ? new Set() : new Set(open.map((r) => r.id)))} />
               Select all
             </label>
-            {selectedCount > 0 && (
+            {selected.length > 0 && (
               <>
-                <StatusBadge tone="accent">{selectedCount} selected</StatusBadge>
-                {selectedFinal.length > 0 && <SettlementPicker compact value={bulkSettlementType} onChange={setBulkSettlementType} />}
-                <Button variant="success" size="sm" onClick={() => setBulkApproveOpen(true)}>Approve selected</Button>
+                <StatusBadge tone="accent">{selected.length} selected</StatusBadge>
+                <Button variant="success" size="sm" onClick={() => setReviewOpen(true)}>Approve selected ({selected.length})</Button>
                 <Button variant="danger" size="sm" onClick={() => setBulkRejectOpen(true)}>Reject selected</Button>
               </>
             )}
@@ -471,115 +553,17 @@ function OtQueueSection({
         emptyMessage={f.activeCount > 0 ? 'No overtime matches the filters.' : 'Nothing pending here.'}
         variant="card"
         highlightKey={highlightKey}
-        renderRowActions={(row) => (
-          <ApprovalActions
-            onApprove={() => {
-              setApproveRow(row);
-              setSettlementType('OT');
-            }}
-            onReject={() => setRejectId(row.id)}
-          />
-        )}
-      />
-
-      {/* Bulk approve confirmation */}
-      <ConfirmDialog
-        title={`Bulk Approve ${selectedCount} OT Entries`}
-        message={
-          selectedFinal.length === 0
-            ? `Forward ${selectedCount} selected OT entries to the next approver?`
-            : `Settle ${selectedFinal.length} selected OT entries as ${bulkSettlementType === 'OT' ? 'Paid Overtime' : 'Comp-Off'}? Sunday/Holiday rows will use this settlement; weekday rows are always OT. Rows marked Comp-Off (employees not eligible for overtime) are always settled as Comp-Off.${selectedCount > selectedFinal.length ? ` The other ${selectedCount - selectedFinal.length} go to their next approver.` : ''}`
+        renderRowActions={(row) =>
+          done[row.id] ? (
+            <StatusBadge tone={done[row.id].tone}>{done[row.id].label}</StatusBadge>
+          ) : (
+            <ApprovalActions onApprove={() => approveOne(row)} onReject={() => setRejectId(row.id)} approving={busyId === row.id} />
+          )
         }
-        confirmLabel="Approve All"
-        tone="success"
-        isOpen={bulkApproveOpen}
-        onConfirm={handleBulkApprove}
-        onClose={() => setBulkApproveOpen(false)}
       />
 
-      {!approveRow?.finalStage ? (
-        <ConfirmDialog
-          title={approveRow?.compOffOnly ? 'Approve Comp-Off' : 'Approve Overtime'}
-          message={
-            approveRow?.compOffOnly
-              ? `${approveRow.employee.firstName} ${approveRow.employee.lastName} worked ${formatHoursMinutes(approveRow.workingMinutes ?? 0)} on ${new Date(approveRow.date).toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}, a weekly off / holiday. This sends it to the next approver; the last one settles it as one Comp-Off day — no overtime pay. Continue?`
-              : 'This sends the OT to the next approver. Continue?'
-          }
-          confirmLabel="Approve"
-          tone="success"
-          isOpen={approveRow !== null}
-          onConfirm={handleApprove}
-          onClose={() => setApproveRow(null)}
-        />
-      ) : (
-        approveRow !== null && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}>
-            <div className="w-full max-w-md rounded-xl border p-5 space-y-4 shadow-xl" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}>
-              <div>
-                <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Approve Overtime</h2>
-                <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
-                  {approveRow.employee.firstName} {approveRow.employee.lastName} ({empId(approveRow.employee)})
-                </p>
-              </div>
+      {reviewOpen && <OtReviewDialog rows={selected} v={v} busy={bulkBusy} onClose={() => setReviewOpen(false)} onConfirm={approveSelected} />}
 
-              <div className="grid grid-cols-2 gap-3 rounded-lg p-3" style={{ backgroundColor: 'var(--bg-subtle)' }}>
-                <div>
-                  <p className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Date</p>
-                  <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{new Date(approveRow.date).toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}</p>
-                </div>
-                <div>
-                  <p className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>OT Start – End</p>
-                  <p className="text-sm font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{otStartLabel(approveRow)} – {otEndLabel(approveRow)}</p>
-                </div>
-                {approveRow.compOffOnly ? (
-                  <div className="col-span-2">
-                    <p className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Worked</p>
-                    <p className="text-sm font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{formatHoursMinutes(approveRow.workingMinutes ?? 0)}</p>
-                  </div>
-                ) : (
-                <div className="col-span-2">
-                  <label className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }} htmlFor="ot-pay-edit">OT Pay (min) — editable, up to {approveRow.otMaxPayMinutes ?? approveRow.otMinutesCalculated} ({limitName(approveRow)})</label>
-                  <div className="mt-1 flex items-center gap-2">
-                    <input
-                      id="ot-pay-edit"
-                      type="number"
-                      min={0}
-                      max={approveRow.otMaxPayMinutes ?? approveRow.otMinutesCalculated}
-                      step={1}
-                      value={payEdits[approveRow.id] ?? String(approveRow.otPayableMinutes ?? approveRow.otMinutesCalculated)}
-                      onChange={(e) => setPayEdits((prev) => ({ ...prev, [approveRow.id]: e.target.value }))}
-                      className="w-24 rounded-md border px-2 py-1.5 text-right text-sm font-semibold tabular-nums"
-                      style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
-                    />
-                    <span className="text-sm tabular-nums" style={{ color: 'var(--text-muted)' }}>= {formatHoursMinutes(payOf(approveRow))} goes to payroll</span>
-                  </div>
-                </div>
-                )}
-              </div>
-
-              {approveRow.compOffOnly ? (
-                <Alert tone="info">This employee is not eligible for overtime pay, so the weekly-off / holiday work is settled as one Comp-Off day credited to their leave balance.</Alert>
-              ) : isSundayOrHoliday(approveRow.date, holidaySet) ? (
-                <div className="flex flex-col gap-2">
-                  <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-                    Settle this weekly-off / holiday work as
-                  </label>
-                  <SettlementPicker value={settlementType} onChange={setSettlementType} />
-                </div>
-              ) : (
-                <Alert tone="info">Settled as Paid Overtime — only weekly-off / holiday work can be converted to Comp-Off.</Alert>
-              )}
-
-              <div className="flex justify-end gap-2 pt-1">
-                <Button onClick={() => setApproveRow(null)}>Cancel</Button>
-                <Button variant="primary" onClick={handleApprove}>Approve</Button>
-              </div>
-            </div>
-          </div>
-        )
-      )}
-
-      {/* Single reject */}
       <FormModal
         title="Reject Overtime"
         fields={rejectFields}
@@ -592,17 +576,14 @@ function OtQueueSection({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ rejectionReason: values.rejectionReason }),
           });
-          if (!res.ok) {
-            throw new Error(await apiError(res, 'Reject failed'));
-          }
-          refetch();
+          if (!res.ok) throw new Error(await apiError(res, 'Reject failed'));
+          if (rejectId !== null) setDone((p) => ({ ...p, [rejectId]: { label: 'Rejected', tone: 'danger' } }));
         }}
         submitLabel="Reject"
       />
 
-      {/* Bulk reject */}
       <FormModal
-        title={`Bulk Reject ${selectedCount} OT Entries`}
+        title={`Reject ${selected.length} OT entries`}
         fields={rejectFields}
         initialValues={{}}
         isOpen={bulkRejectOpen}
@@ -639,7 +620,20 @@ function OtHistorySection({ highlightKey }: { highlightKey?: number }) {
   const columns: Column<OtRow>[] = [
     { key: 'employee', label: 'Employee', render: (r) => `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' }) },
-    { key: 'otMinutesCalculated', label: 'OT Pay', render: (r) => (r.otSettlementType === 'COMP_OFF' ? 'Comp-Off day' : formatHoursMinutes(r.otMinutesApproved ?? r.otPayableMinutes ?? r.otMinutesCalculated)) },
+    {
+      key: 'otMinutesCalculated',
+      label: 'Pay',
+      render: (r) => {
+        const pay = r.otSettlementType === 'COMP_OFF' ? 'Comp-Off' : hm(r.otMinutesApproved ?? r.payMinutesNow ?? r.otPayableMinutes ?? r.otMinutesCalculated);
+        const e = r.edits?.payMinutes;
+        return (
+          <div>
+            <span className="font-semibold tabular-nums">{pay}</span>
+            {e && e.original !== e.latest && <ChangedNote was={hm(Number(e.original))} edit={e} />}
+          </div>
+        );
+      },
+    },
     {
       key: 'otApprovalStatus',
       label: 'Status',
@@ -671,7 +665,6 @@ function OvertimeApprovalInner() {
   }, []);
   const searchParams = useSearchParams();
   const openId = Number(searchParams.get('open')) || undefined;
-  const holidaySet = useHolidaySet();
   const [counts, setCounts] = useState<Record<'manager' | 'hr', { count: number; minutes: number }>>({
     manager: { count: 0, minutes: 0 },
     hr: { count: 0, minutes: 0 },
@@ -689,7 +682,7 @@ function OvertimeApprovalInner() {
       <PageHeader
         eyebrow="Time Office · Approvals"
         title="OT Approval"
-        description="Overtime is queued automatically once a day has eligible minutes. Weekly-off / holiday work by employees who are not eligible for overtime is queued too, as a Comp-Off day. Approvers follow Masters > Approval Chain; the last one may change the OT minutes."
+        description="Check From, To and Total worked, change the Pay hours if needed, then ✓. Any approver in the flow can change the hours; the last one's decision goes to payroll."
       />
 
       {noFlow && (
@@ -702,16 +695,15 @@ function OvertimeApprovalInner() {
       <DashboardScopeBanner />
 
       <KPIGrid columns={3}>
-        <KPICard label="Awaiting Manager" value={counts.manager.count} subtitle={`${formatHoursMinutes(counts.manager.minutes)}${otherManagers ? ` · ${otherManagers} with other managers` : ''}`} tone="warning" />
-        <KPICard label="Awaiting HR" value={counts.hr.count} subtitle={formatHoursMinutes(counts.hr.minutes)} tone="info" />
-        <KPICard label="Total Pending OT" value={formatHoursMinutes(totalMinutes)} subtitle={`${totalPending} entries`} tone={totalPending > 0 ? 'danger' : 'success'} />
+        <KPICard label="Awaiting Manager" value={counts.manager.count} subtitle={`${hm(counts.manager.minutes)}${otherManagers ? ` · ${otherManagers} with other managers` : ''}`} tone="warning" />
+        <KPICard label="Awaiting HR" value={counts.hr.count} subtitle={hm(counts.hr.minutes)} tone="info" />
+        <KPICard label="Total Pending OT" value={hm(totalMinutes)} subtitle={`${totalPending} entries`} tone={totalPending > 0 ? 'danger' : 'success'} />
       </KPIGrid>
 
       <OtQueueSection
         title="Pending My Approval"
         scope="manager"
         description="Overtime waiting for you in the approval flow."
-        holidaySet={holidaySet}
         onCount={onCount}
         onNoFlow={onNoFlow}
         highlightKey={openId}
@@ -723,7 +715,6 @@ function OvertimeApprovalInner() {
         title="Pending HR Approval"
         scope="hr"
         description="Overtime waiting at an HR step of the approval flow."
-        holidaySet={holidaySet}
         onCount={onCount}
         onNoFlow={onNoFlow}
         highlightKey={openId}

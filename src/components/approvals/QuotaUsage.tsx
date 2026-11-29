@@ -71,46 +71,87 @@ export function BulkApproveButton({ count, onClick }: { count: number; onClick: 
 
 const fmt = (n: number) => (Math.round(n * 100) / 100).toLocaleString('en-IN');
 
-/** limit · availed · pending · left, a bar, and a one-line hint. */
+/** An amount in the usage's unit, in words: hours as "1h 30m", days / requests as numbers. */
+function amount(n: number, unit: string): string {
+  if (unit === 'h') {
+    const m = Math.round(Math.abs(n) * 60);
+    const h = Math.floor(m / 60);
+    const text = h > 0 ? `${h}h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}m` : ''}` : `${m}m`;
+    return n < 0 ? `−${text}` : text;
+  }
+  return fmt(n);
+}
+
+const unitWord = (n: number, unit: string) =>
+  unit === 'h' ? '' : unit === 'days' || unit === 'day' ? (Math.abs(n) === 1 ? ' day' : ' days') : Math.abs(n) === 1 ? ' request' : ' requests';
+
+/**
+ * The limit / balance, in plain words (2026-11-29): first what approving does —
+ * "2 left after this" (green), "0 left — uses the last" (amber), "Over by 1"
+ * (red) — then what the employee has and what is waiting. A small limit of
+ * requests (mis-punch) also shows one box per request: grey used, striped
+ * waiting, red over.
+ */
 export function UsageCell({ usage }: { usage: QuotaUsage | null | undefined }) {
   if (!usage) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
   const { limit, availed, pending, left, unit } = usage;
+  const label = usage.period ? `${usage.period} · ` : '';
   if (limit == null) {
     return (
-      <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-        {fmt(availed)} approved · {fmt(pending)} pending{usage.period ? <span style={{ color: 'var(--text-muted)' }}> · {usage.period}</span> : null}
+      <div className="min-w-[150px] leading-tight">
+        <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Unpaid — no balance</div>
+        <div className="mt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+          {label}taken <b style={{ color: 'var(--text-primary)' }}>{amount(availed, unit)}</b> · waiting <b style={{ color: 'var(--text-primary)' }}>{amount(pending, unit)}</b>
+        </div>
       </div>
     );
   }
   const over = left != null && left < 0;
-  const total = Math.max(limit, availed + pending, 1);
-  const hint = over
-    ? `Over by ${fmt(-left!)} ${unit}`
-    : left === 0
-      ? 'Uses the last one'
-      : `${fmt(left!)} ${unit} left after this`;
+  const last = left === 0;
+  const tone = over ? 'var(--color-danger-text)' : last ? 'var(--color-warning-text)' : 'var(--color-success-text)';
+  const headline = over
+    ? `Over by ${amount(-left!, unit)}${unitWord(-left!, unit)}${unit === 'h' ? ' — that part is LOP' : ''}`
+    : last
+      ? '0 left — uses the last'
+      : `${amount(left!, unit)}${unitWord(left!, unit)} left after this`;
+  const showBlocks = unit.startsWith('request') && limit <= 10 && availed + pending <= 12;
+  const blocks = showBlocks
+    ? Array.from({ length: Math.max(limit, availed + pending) }, (_, i) => (i < Math.min(availed, limit) ? 'used' : i < limit ? (i < availed + pending ? 'waiting' : 'free') : 'over'))
+    : [];
   return (
-    <div className="min-w-[150px]">
-      <div className="text-xs tabular-nums" style={{ color: 'var(--text-primary)' }}>
-        <span title="Limit">{fmt(limit)}</span>
-        <span style={{ color: 'var(--text-muted)' }}> · </span>
-        <span title="Availed (approved)" style={{ color: 'var(--color-success)' }}>{fmt(availed)}</span>
-        <span style={{ color: 'var(--text-muted)' }}> · </span>
-        <span title="Pending (this one included)" style={{ color: 'var(--color-warning)' }}>{fmt(pending)}</span>
-        <span style={{ color: 'var(--text-muted)' }}> · </span>
-        <span title="Left" className="font-semibold" style={{ color: over ? 'var(--color-danger)' : 'var(--text-primary)' }}>{fmt(left!)}</span>
+    <div className="min-w-[170px] leading-tight" title={`Limit ${fmt(limit)} · availed ${fmt(availed)} · pending ${fmt(pending)} (this one included) · left ${fmt(left ?? 0)}`}>
+      <div className="flex items-center gap-1.5 text-xs font-semibold tabular-nums" style={{ color: tone }}>
+        {blocks.length > 0 && (
+          <span className="inline-flex gap-[3px]" aria-hidden>
+            {blocks.map((b, i) => (
+              <span
+                key={i}
+                className="inline-block h-[11px] w-[11px] rounded-[3px] border"
+                style={
+                  b === 'used'
+                    ? { background: 'var(--text-muted)', borderColor: 'var(--text-muted)' }
+                    : b === 'waiting'
+                      ? { background: 'repeating-linear-gradient(45deg, var(--color-warning) 0 2px, var(--color-warning-bg) 2px 4px)', borderColor: 'var(--color-warning)' }
+                      : b === 'over'
+                        ? { background: 'var(--color-danger)', borderColor: 'var(--color-danger)' }
+                        : { background: 'var(--bg-subtle)', borderColor: 'var(--border-main)' }
+                }
+              />
+            ))}
+          </span>
+        )}
+        {headline}
       </div>
-      <div className="mt-1 flex h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-subtle, rgba(0,0,0,0.06))' }}>
-        <span style={{ width: `${(Math.min(availed, total) / total) * 100}%`, backgroundColor: over ? 'var(--color-danger)' : 'var(--color-success)' }} />
-        <span style={{ width: `${(Math.min(pending, Math.max(0, total - availed)) / total) * 100}%`, backgroundColor: over ? 'var(--color-danger)' : 'var(--color-warning)' }} />
+      <div className="mt-0.5 whitespace-nowrap text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+        {label}allowed <b style={{ color: 'var(--text-primary)' }}>{amount(limit, unit)}</b> · used <b style={{ color: 'var(--text-primary)' }}>{amount(availed, unit)}</b> · waiting{' '}
+        <b style={{ color: 'var(--text-primary)' }}>{amount(pending, unit)}</b>
       </div>
-      <div className="mt-0.5 text-[11px]" style={{ color: over ? 'var(--color-danger)' : 'var(--text-muted)' }}>{hint}</div>
     </div>
   );
 }
 
-/** Header for a usage column, explaining the four numbers. */
-export const USAGE_COLUMN_LABEL = 'Limit · availed · pending · left';
+/** Header for a usage column. "Waiting" includes the request on the row. */
+export const USAGE_COLUMN_LABEL = 'Balance / limit';
 
 export interface BulkReviewItem {
   id: number;
@@ -120,6 +161,8 @@ export interface BulkReviewItem {
   usage: QuotaUsage | null;
   /** How much this request adds when approved (1 request, 2 days, 1.5 h). */
   amount: number;
+  /** What the approver changed in the row, e.g. "Out 6:30 PM (was 7:12 PM)" — approved that way. */
+  changed?: string | null;
 }
 
 /**
@@ -182,31 +225,21 @@ function BulkReviewBody({ open, items, onClose, onConfirm, title = 'Review befor
               <th className="w-8 py-2" />
               <th className="py-2 pr-3 font-medium">Employee</th>
               <th className="py-2 pr-3 font-medium">Request</th>
-              <th className="py-2 pr-3 text-center font-medium">Availed</th>
-              <th className="py-2 pr-3 text-center font-medium">Pending</th>
-              <th className="py-2 font-medium">After approval</th>
+              <th className="py-2 font-medium">{USAGE_COLUMN_LABEL}</th>
             </tr>
           </thead>
           <tbody>
             {items.map((i) => {
-              const u = i.usage;
               const over = overIds.has(i.id);
-              const color = over ? 'var(--color-danger)' : 'var(--text-primary)';
-              const afterAvailed = u ? u.availed + i.amount : 0;
-              const afterPending = u ? Math.max(0, u.pending - i.amount) : 0;
-              const after = !u
-                ? '—'
-                : u.limit == null
-                  ? `${fmt(afterAvailed)} approved`
-                  : `${fmt(afterAvailed)} / ${fmt(u.limit)}${afterPending > 0 ? ` · ${fmt(afterPending)} pending` : ''}${over ? ' · over limit' : u.left === 0 ? ' · limit reached' : ` · ${fmt(u.left!)} left`}`;
               return (
-                <tr key={i.id} className="border-t" style={{ borderColor: 'var(--border-main)', backgroundColor: over ? 'var(--bg-danger-soft, rgba(220,38,38,0.06))' : undefined }}>
+                <tr key={i.id} className="border-t align-top" style={{ borderColor: 'var(--border-main)', backgroundColor: over ? 'var(--bg-danger-soft, rgba(220,38,38,0.06))' : undefined }}>
                   <td className="py-2"><Checkbox checked={ticked.has(i.id)} onChange={() => toggle(i.id)} aria-label={`Approve ${i.employee}`} /></td>
-                  <td className="py-2 pr-3" style={{ color }}>{i.employee}</td>
-                  <td className="py-2 pr-3" style={{ color: 'var(--text-secondary)' }}>{i.detail}</td>
-                  <td className="py-2 pr-3 text-center tabular-nums" style={{ color }}>{u ? (u.limit == null ? fmt(u.availed) : `${fmt(u.availed)} / ${fmt(u.limit)}`) : '—'}</td>
-                  <td className="py-2 pr-3 text-center tabular-nums" style={{ color }}>{u ? fmt(u.pending) : '—'}</td>
-                  <td className="py-2 tabular-nums" style={{ color }}>{after}</td>
+                  <td className="py-2 pr-3" style={{ color: over ? 'var(--color-danger)' : 'var(--text-primary)' }}>{i.employee}</td>
+                  <td className="py-2 pr-3" style={{ color: 'var(--text-secondary)' }}>
+                    {i.detail}
+                    {i.changed && <div className="mt-0.5 text-[11px]" style={{ color: 'var(--color-warning-text)' }}>{i.changed}</div>}
+                  </td>
+                  <td className="py-2"><UsageCell usage={i.usage} /></td>
                 </tr>
               );
             })}

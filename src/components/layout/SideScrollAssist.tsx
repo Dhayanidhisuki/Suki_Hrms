@@ -17,6 +17,29 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 type Target = { el: HTMLElement; left: number; bottom: number; atStart: boolean; atEnd: boolean };
 
 const HOLD_STEP = 14; // px per frame while an arrow is held
+const PILL_W = 128;
+const PILL_H = 40;
+/** Room left under a table so the pill sits below its last row, not on it. */
+const CLEARANCE = `${PILL_H + 12}px`;
+
+/**
+ * Would the pill, drawn with its bottom-right corner at (left, bottom), sit on
+ * a button, link or field of the page? (2026-11-29: it covered the ✓ of a
+ * table's last row.) The pill itself is ignored.
+ */
+function coversControl(left: number, bottom: number, pill: HTMLElement | null): boolean {
+  const xs = [left - 6, left - PILL_W / 2, left - PILL_W + 6];
+  const ys = [bottom - 6, bottom - PILL_H / 2, bottom - PILL_H + 6];
+  for (const x of xs) {
+    for (const y of ys) {
+      for (const el of document.elementsFromPoint(x, y)) {
+        if (pill?.contains(el)) continue;
+        if (el.closest('button, a[href], input, select, textarea, [role="button"]')) return true;
+      }
+    }
+  }
+  return false;
+}
 
 /** The nearest ancestor of `table` that scrolls sideways and is actually too narrow. */
 function scrollBoxOf(table: HTMLElement): HTMLElement | null {
@@ -70,18 +93,37 @@ export default function SideScrollAssist() {
   const [target, setTarget] = useState<Target | null>(null);
   const frame = useRef(0);
   const hold = useRef(0);
+  const pill = useRef<HTMLDivElement | null>(null);
+  // The scroll box given room under its last row, and its own padding to put back.
+  const padded = useRef<{ el: HTMLElement; before: string } | null>(null);
+
+  const release = useCallback(() => {
+    if (padded.current) {
+      padded.current.el.style.paddingBottom = padded.current.before;
+      padded.current = null;
+    }
+  }, []);
 
   const update = useCallback(() => {
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
-      const next = findTarget();
+      let next = findTarget();
+      if (padded.current && padded.current.el !== next?.el) release();
+      // The end of the table is on screen and the pill would sit on its last
+      // row's buttons: leave a strip under the rows for the pill, then measure
+      // again. Kept while this box is the target, so it doesn't flicker.
+      if (next && !padded.current && next.el.getBoundingClientRect().bottom <= window.innerHeight && coversControl(next.left, next.bottom, pill.current)) {
+        padded.current = { el: next.el, before: next.el.style.paddingBottom };
+        next.el.style.paddingBottom = CLEARANCE;
+        next = findTarget();
+      }
       setTarget((prev) =>
         prev && next && prev.el === next.el && prev.left === next.left && prev.bottom === next.bottom && prev.atStart === next.atStart && prev.atEnd === next.atEnd
           ? prev
           : next,
       );
     });
-  }, []);
+  }, [release]);
 
   useEffect(() => {
     update();
@@ -95,8 +137,9 @@ export default function SideScrollAssist() {
       window.removeEventListener('scroll', update, true);
       window.removeEventListener('resize', update);
       cancelAnimationFrame(frame.current);
+      release();
     };
-  }, [update, pathname]);
+  }, [update, release, pathname]);
 
   const stopHold = useCallback(() => cancelAnimationFrame(hold.current), []);
   useEffect(() => stopHold, [stopHold]);
@@ -145,6 +188,7 @@ export default function SideScrollAssist() {
 
   return (
     <div
+      ref={pill}
       className="fixed z-[75] flex -translate-x-full -translate-y-full items-center gap-0.5 rounded-full border px-1 py-1 shadow-lg backdrop-blur print:hidden"
       style={{
         left: target.left,

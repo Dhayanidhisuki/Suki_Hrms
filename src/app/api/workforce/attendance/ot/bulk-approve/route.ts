@@ -7,7 +7,10 @@
  *   - last approver: decides. Weekly-off / holiday work of an employee not
  *     eligible for OT is settled as Comp-Off; everything else as OT.
  *
- * Body: { ids: number[], settlementType?: 'OT' | 'COMP_OFF' }
+ * Body: { ids: number[], approvedMinutes?: { [id]: minutes }, creditDays?: { [id]: days } }
+ * — the values any approver typed in the rows (2026-11-29). How each day is
+ * settled is its own rule, not a choice; the old settlementType field was never
+ * used and is no longer read (older pages that send it still work).
  * Returns per-row results so the UI can show partial failures.
  */
 
@@ -28,12 +31,14 @@ import { applyLateCheckoutDecision } from '@/lib/lateCheckoutDecision';
 import { getCompanyId } from '@/lib/companyScope';
 import { isCallersOwnEmployee, SELF_APPROVAL_MESSAGE } from '@/lib/selfApproval';
 import { safeErrorMessage } from '@/lib/safeError';
+import { CREDIT_DAY_CHOICES, latestProposal, recordApprovalEdits, stageLabelFor } from '@/lib/approvalEdits';
 
 const bodySchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, 'At least one ID required'),
-  settlementType: z.enum(['OT', 'COMP_OFF']).default('OT'),
   // OT Pay minutes edited in the table, by attendance id (others use the computed OT Pay).
   approvedMinutes: z.record(z.string(), z.number().int().min(0)).optional(),
+  // Comp-off days chosen for comp-off days (employees not eligible for OT), by attendance id.
+  creditDays: z.record(z.string(), z.number().refine((v) => (CREDIT_DAY_CHOICES as readonly number[]).includes(v), 'creditDays must be 0.5, 1, 1.5 or 2')).optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -47,7 +52,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const { ids, approvedMinutes: editedMinutes } = parsed.data;
+  const { ids, approvedMinutes: editedMinutes, creditDays: editedCreditDays } = parsed.data;
 
   // Fetch all requested rows in one query.
   // Security audit 2026-11-07 (A3): company-scoped lookup.
@@ -90,12 +95,50 @@ export async function POST(request: NextRequest) {
         skipped++;
         continue;
       }
+      const isWeeklyOff = await isWeeklyOffForEmployee(record.employee.companyId, record.employeeId, record.date);
+      const isHoliday = await isHolidayOrYearlyLeave(record.employee.companyId, record.date);
+      // OT-eligible employees are paid overtime, not Comp-Off — see
+      // src/app/api/workforce/attendance/ot/[id]/approve/route.ts.
+      const jobInfo = await prisma.jobInfo.findFirst({ where: { employeeId: record.employeeId, effectiveTo: null }, select: { overtimeAllowed: true } });
+      const otEligible = jobInfo?.overtimeAllowed ?? false;
+      // Ineligible employee on a weekly off / holiday → comp-off only (see the single approve route).
+      const settlementType = (isWeeklyOff || isHoliday) && !otEligible ? 'COMP_OFF' : 'OT';
+
+      // Approver changes (2026-11-29): minutes / days typed in the rows, by any
+      // approver; a proposal for the next one until the last step writes them.
+      const limits = otPayLimits(record.otMinutesCalculated, otPlan, record.shiftMaster?.endTime, record.outSourceRef);
+      const edited = settlementType === 'OT' ? editedMinutes?.[String(record.id)] : undefined;
+      if (edited !== undefined && !isValidOtPayEdit(edited, limits)) {
+        results.push({ id: record.id, status: 'error', message: `OT Pay must be a whole number of minutes, at most ${limits.max}` });
+        skipped++;
+        continue;
+      }
+      const editedDays = settlementType === 'COMP_OFF' ? editedCreditDays?.[String(record.id)] : undefined;
+      const proposedMinutes = await latestProposal('OT', record.id, 'payMinutes');
+      const currentMinutes = proposedMinutes != null ? Math.min(Number(proposedMinutes), limits.max) : limits.payable;
+      const proposedDays = settlementType === 'COMP_OFF' ? await latestProposal('OT', record.id, 'creditDays') : null;
+      const currentDays = settlementType === 'COMP_OFF'
+        ? proposedDays != null ? Number(proposedDays) : await compOffDaysEarned(record.employee.companyId, record.employeeId, record.date)
+        : 0;
+      const saveChanges = () => recordApprovalEdits(prisma, {
+        companyId: scope.companyId,
+        flow: 'OT',
+        requestId: record.id,
+        userId,
+        stageLabel: stageLabelFor(request, record.otApprovalStatus, record.otApprovalStage),
+        changes: [
+          ...(edited !== undefined && edited !== currentMinutes ? [{ field: 'payMinutes', from: String(currentMinutes), to: String(edited) }] : []),
+          ...(editedDays !== undefined && editedDays !== currentDays ? [{ field: 'creditDays', from: String(currentDays), to: String(editedDays) }] : []),
+        ],
+      });
+
       if (step.kind === 'advance') {
         if (await checkMonthNotFrozen(record.employeeId, record.date)) {
           results.push({ id: record.id, status: 'skipped', message: 'Month is locked' });
           skipped++;
           continue;
         }
+        await saveChanges();
         await upsertDailyAttendanceWithHistory(
           prisma,
           record.employeeId,
@@ -116,17 +159,9 @@ export async function POST(request: NextRequest) {
         continue;
       }
 
-      const isWeeklyOff = await isWeeklyOffForEmployee(record.employee.companyId, record.employeeId, record.date);
-      const isHoliday = await isHolidayOrYearlyLeave(record.employee.companyId, record.date);
-      // OT-eligible employees are paid overtime, not Comp-Off — see
-      // src/app/api/workforce/attendance/ot/[id]/approve/route.ts.
-      const jobInfo = await prisma.jobInfo.findFirst({ where: { employeeId: record.employeeId, effectiveTo: null }, select: { overtimeAllowed: true } });
-      const otEligible = jobInfo?.overtimeAllowed ?? false;
-      // Ineligible employee on a weekly off / holiday → comp-off only (see the single approve route).
-      const settlementType = (isWeeklyOff || isHoliday) && !otEligible ? 'COMP_OFF' : 'OT';
-
+      await saveChanges();
       if (settlementType === 'COMP_OFF') {
-        const coDays = await compOffDaysEarned(record.employee.companyId, record.employeeId, record.date);
+        const coDays = editedDays ?? currentDays;
         await grantCompOff(record.employeeId, record.date, coDays);
         await creditCompOff(record.employeeId, coDays, record.date, 'OT_APPROVAL', record.id, `Bulk OT approved as comp-off on ${record.date.toISOString().slice(0, 10)}`);
         await upsertDailyAttendanceWithHistory(
@@ -143,14 +178,7 @@ export async function POST(request: NextRequest) {
           { userId, changedBySource: 'manual' }
         );
       } else {
-        const limits = otPayLimits(record.otMinutesCalculated, otPlan, record.shiftMaster?.endTime, record.outSourceRef);
-        const edited = editedMinutes?.[String(record.id)];
-        if (edited !== undefined && !isValidOtPayEdit(edited, limits)) {
-          results.push({ id: record.id, status: 'error', message: `OT Pay must be a whole number of minutes, at most ${limits.max}` });
-          skipped++;
-          continue;
-        }
-        const payForRecord = edited ?? limits.payable;
+        const payForRecord = edited ?? currentMinutes;
         await upsertDailyAttendanceWithHistory(
           prisma,
           record.employeeId,

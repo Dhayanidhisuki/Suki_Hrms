@@ -22,6 +22,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory, type EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import { leaveLabel } from '@/lib/leave/leaveNames';
 
 interface BulkRowResult {
   row: number;
@@ -319,7 +320,7 @@ export default function LeaveEntryPage() {
       render: (r) => (
         <span className="inline-flex items-center gap-1.5">
           <StatusBadge tone={leaveStatusTone(r.status)} dot size="sm">{r.status}</StatusBadge>
-          {r.entryMode && <StatusBadge tone="info" size="sm">{r.entryMode === 'HR_EDIT' ? 'Edited' : 'HR'}</StatusBadge>}
+          {r.entryMode && <StatusBadge tone="info" size="sm">{r.entryMode === 'HR_EDIT' ? 'Edited' : r.entryMode === 'APPR_SPLIT' ? 'Split' : 'HR'}</StatusBadge>}
         </span>
       ),
     },
@@ -327,7 +328,7 @@ export default function LeaveEntryPage() {
 
   const profileBalanceColumns: Column<BalanceHistoryRow>[] = [
     { key: 'year', label: 'Year', render: (r) => r.year },
-    { key: 'name', label: 'Leave Type', render: (r) => `${r.name} (${r.code})` },
+    { key: 'name', label: 'Leave Type', render: (r) => leaveLabel(r) },
     { key: 'opening', label: 'Opening', numeric: true, render: (r) => r.openingBalance },
     { key: 'accrued', label: 'Accrued', numeric: true, render: (r) => r.accrued },
     { key: 'adjusted', label: 'Adjusted', numeric: true, render: (r) => (r.adjusted > 0 ? `+${r.adjusted}` : r.adjusted) },
@@ -394,7 +395,7 @@ export default function LeaveEntryPage() {
 
   const fields: FieldDef[] = [
     { name: 'employeeId', label: 'Employee', type: 'select', required: true, options: employees.map((e) => ({ label: e.oldEmployeeCode ? `${e.oldEmployeeCode} — ${e.firstName} ${e.lastName}` : `${e.firstName} ${e.lastName}`, value: e.id })) },
-    { name: 'leaveMasterId', label: 'Leave Type', type: 'select', required: true, options: leaveMasters.map((l) => ({ label: `${l.name} (${l.code})`, value: l.id })) },
+    { name: 'leaveMasterId', label: 'Leave Type', type: 'select', required: true, options: leaveMasters.map((l) => ({ label: leaveLabel(l), value: l.id })) },
     { name: 'fromDate', label: 'From Date', type: 'date', required: true },
     { name: 'toDate', label: 'To Date', type: 'date', required: true, showIf: (v) => !v.isHalfDay },
     { name: 'isHalfDay', label: 'Half Day', type: 'checkbox' },
@@ -433,7 +434,7 @@ export default function LeaveEntryPage() {
   };
 
   const editFields: FieldDef[] = [
-    { name: 'leaveMasterId', label: 'Leave Type', type: 'select', required: true, options: leaveMasters.map((l) => ({ label: `${l.name} (${l.code})`, value: l.id })) },
+    { name: 'leaveMasterId', label: 'Leave Type', type: 'select', required: true, options: leaveMasters.map((l) => ({ label: leaveLabel(l), value: l.id })) },
     { name: 'status', label: 'Outcome', type: 'select', required: true, options: [{ label: 'Approved (apply to balance and attendance)', value: 'approved' }, { label: 'Cancelled (restore balance and attendance)', value: 'cancelled' }] },
     { name: 'fromDate', label: 'From Date', type: 'date', required: true, showIf: (v) => v.status !== 'cancelled' },
     { name: 'toDate', label: 'To Date', type: 'date', required: true, showIf: (v) => v.status !== 'cancelled' && !v.isHalfDay },
@@ -691,7 +692,7 @@ export default function LeaveEntryPage() {
   };
 
   const balanceColumns: Column<BalanceRow>[] = [
-    { key: 'name', label: 'Leave Type', render: (r) => `${r.name} (${r.code})` },
+    { key: 'name', label: 'Leave Type', render: (r) => leaveLabel(r) },
     { key: 'opening', label: 'Opening', numeric: true, render: (r) => r.openingBalance },
     { key: 'accrued', label: 'Accrued', numeric: true, render: (r) => r.accrued },
     { key: 'adjusted', label: 'HR Adjusted', numeric: true, render: (r) => (r.adjusted > 0 ? `+${r.adjusted}` : r.adjusted) },
@@ -808,7 +809,7 @@ export default function LeaveEntryPage() {
       render: (r) => (
         <span className="inline-flex items-center gap-1.5">
           <StatusBadge tone={leaveStatusTone(r.status)} dot>{r.status}</StatusBadge>
-          {r.entryMode && <StatusBadge tone="info" size="sm">{r.entryMode === 'HR_EDIT' ? 'Edited by HR' : 'Entered by HR'}</StatusBadge>}
+          {r.entryMode && <StatusBadge tone="info" size="sm">{r.entryMode === 'HR_EDIT' ? 'Edited by HR' : r.entryMode === 'APPR_SPLIT' ? 'Split by approver' : 'Entered by HR'}</StatusBadge>}
         </span>
       ),
     },
