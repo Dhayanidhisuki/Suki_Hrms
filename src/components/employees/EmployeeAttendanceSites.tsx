@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MapPin } from 'lucide-react';
 import { Button, Checkbox, MultiSelect, StatusBadge, useToast } from '@/components/ui';
 import { SectionCard } from './SectionCard';
+import { useEmployeeTabReadOnly } from './tabAccess';
 
 interface AssignedSite {
   siteId: number;
@@ -32,6 +33,7 @@ const DEFAULT_RADIUS_M = 200;
  */
 export default function EmployeeAttendanceSites({ employeeId }: { employeeId: string }) {
   const toast = useToast();
+  const readOnly = useEmployeeTabReadOnly();
   const [assigned, setAssigned] = useState<AssignedSite[]>([]);
   const [options, setOptions] = useState<SiteOption[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
@@ -103,12 +105,14 @@ export default function EmployeeAttendanceSites({ employeeId }: { employeeId: st
       icon={<MapPin className="h-4 w-4" />}
       title="Web Attendance Location"
       action={
-        <Button size="sm" variant="primary" loading={saving} disabled={!dirty || loading} onClick={save}>
-          Save
-        </Button>
+        readOnly ? undefined : (
+          <Button size="sm" variant="primary" loading={saving} disabled={!dirty || loading} onClick={save}>
+            Save
+          </Button>
+        )
       }
     >
-      <div className="space-y-3">
+      <fieldset disabled={readOnly} className="m-0 min-w-0 space-y-3 border-0 p-0">
         <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
           Sites this employee may punch in / out from on the web. Leave empty to allow any location. Each site&apos;s
           location and allowed distance are set in Masters &gt; Sites (default {DEFAULT_RADIUS_M} m).
@@ -159,7 +163,7 @@ export default function EmployeeAttendanceSites({ employeeId }: { employeeId: st
             <StatusBadge tone="neutral">No sites — web punch allowed from any location</StatusBadge>
           )
         )}
-      </div>
+      </fieldset>
     </SectionCard>
   );
 }

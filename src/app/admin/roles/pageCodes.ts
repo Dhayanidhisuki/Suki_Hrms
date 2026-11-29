@@ -7,6 +7,7 @@
 
 import type { PageAccess, PageLevel } from '@/lib/pageAccess/catalog';
 import { permissionAreaFor } from '../role-permissions/pageAreas';
+import { isEmployeeTabAccessKey } from '@/lib/pageAccess/employeeTabs';
 
 export interface Permission {
   id: number;
@@ -73,7 +74,7 @@ export function pageCodes(path: string, catalog: Permission[]): PageCodes {
 export function neededCodes(pages: PageAccess, catalog: Permission[]): Set<number> {
   const out = new Set<number>();
   for (const [path, level] of Object.entries(pages)) {
-    if (level === 'NONE') continue;
+    if (level === 'NONE' || isEmployeeTabAccessKey(path)) continue;
     const c = pageCodes(path, catalog);
     c.view.forEach((x) => out.add(x));
     if (level === 'EDIT') c.edit.forEach((x) => out.add(x));

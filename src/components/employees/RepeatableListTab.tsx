@@ -8,6 +8,7 @@
 
 'use client';
 
+import { useEmployeeTabReadOnly } from './tabAccess';
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { Button, DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef } from '@/components/ui';
 import { SectionCard } from './SectionCard';
@@ -74,6 +75,8 @@ export default function RepeatableListTab<T extends RecordBase>({
     fetchData();
   }, [fetchData]);
 
+  const readOnly = useEmployeeTabReadOnly();
+
   const handleAdd = () => {
     setEditingId(null);
     setInitialValues({});
@@ -122,9 +125,11 @@ export default function RepeatableListTab<T extends RecordBase>({
       icon={icon}
       title={title}
       action={
-        <Button variant="primary" size="sm" onClick={handleAdd}>
-          {addLabel}
-        </Button>
+        readOnly ? undefined : (
+          <Button variant="primary" size="sm" onClick={handleAdd}>
+            {addLabel}
+          </Button>
+        )
       }
     >
       <div className="space-y-4">
@@ -132,8 +137,8 @@ export default function RepeatableListTab<T extends RecordBase>({
         columns={columns}
         data={records}
         loading={loading}
-        onEdit={handleEdit}
-        onDelete={(row) => setDeleteRow(row)}
+        onEdit={readOnly ? undefined : handleEdit}
+        onDelete={readOnly ? undefined : (row) => setDeleteRow(row)}
         emptyMessage={emptyMessage}
         variant="card"
       />

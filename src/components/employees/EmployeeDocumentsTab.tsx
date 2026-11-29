@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Checkbox, DataTable, ModuleKpiRow, StatusBadge, type BadgeTone, type Column } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { SectionCard, SectionIcon } from '@/components/employees/SectionCard';
+import { useEmployeeTabReadOnly } from '@/components/employees/tabAccess';
 import { formatDate } from '@/lib/format-date';
 import { BUSINESS_CATEGORY_LABELS, DOCUMENT_BUSINESS_CATEGORIES, type DocumentBusinessCategory } from '@/lib/platform/document/categories';
 import DocumentUploadModal from '@/components/documents/DocumentUploadModal';
@@ -25,6 +26,7 @@ export default function EmployeeDocumentsTab({
   employeeId: string;
   employeeLabel: string;
 }) {
+  const readOnly = useEmployeeTabReadOnly();
   const [rows, setRows] = useState<PlatformDocument[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -135,7 +137,7 @@ export default function EmployeeDocumentsTab({
     <SectionCard
       title="Documents"
       icon={<SectionIcon.IdCard />}
-      action={<Button size="sm" variant="primary" onClick={() => setUploadOpen(true)}>Upload</Button>}
+      action={readOnly ? undefined : <Button size="sm" variant="primary" onClick={() => setUploadOpen(true)}>Upload</Button>}
     >
       {required.length > 0 && (
         <ModuleKpiRow
@@ -209,7 +211,7 @@ export default function EmployeeDocumentsTab({
         variant="card"
         emptyMessage={showOld ? 'No documents on file for this employee yet.' : 'No current documents. Tick "Show withdrawn & earlier versions" to see history.'}
         renderRowActions={(row) =>
-          isPending(row) ? (
+          isPending(row) && !readOnly ? (
             <Button size="xs" variant="primary" onClick={() => setPreview(row)}>Review</Button>
           ) : (
             <button

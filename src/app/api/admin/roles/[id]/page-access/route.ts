@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { checkAdminPermission } from '@/lib/rbac-admin';
 import { getCompanyId } from '@/lib/companyScope';
 import { MANAGED_PATHS } from '@/lib/pageAccess/catalog';
+import { isEmployeeTabAccessKey } from '@/lib/pageAccess/employeeTabs';
 import { invalidatePageAccess, isMissingTable } from '@/lib/pageAccess/server';
 
 const schema = z.object({ pages: z.record(z.string().max(200), z.enum(['NONE', 'VIEW', 'EDIT'])).nullable() });
@@ -50,7 +51,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     if (role.code === 'company-admin') {
       return NextResponse.json({ error: 'Company Admin always has full page access.' }, { status: 400 });
     }
-    const unknown = Object.keys(pages).find((p) => !MANAGED_PATHS.has(p));
+    const unknown = Object.keys(pages).find((p) => !MANAGED_PATHS.has(p) && !isEmployeeTabAccessKey(p));
     if (unknown) return NextResponse.json({ error: `Unknown page: ${unknown}` }, { status: 400 });
     // Same lock-out guard as the permission save: never close Roles for yourself.
     if (Number(request.headers.get('x-role-id')) === role.id && pages['/admin/roles'] !== 'EDIT') {
@@ -59,7 +60,13 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   }
 
   // Every managed page is stored, so a page left out of the request is closed rather than unknown.
-  const data = pages ? [...MANAGED_PATHS].map((path) => ({ roleId: role.id, path, level: pages[path] ?? 'NONE' })) : [];
+  // Employee profile tabs are stored only when set: an unset tab follows the Employee Master page.
+  const data = pages
+    ? [
+        ...[...MANAGED_PATHS].map((path) => ({ roleId: role.id, path, level: pages[path] ?? 'NONE' })),
+        ...Object.entries(pages).filter(([k]) => isEmployeeTabAccessKey(k)).map(([path, level]) => ({ roleId: role.id, path, level })),
+      ]
+    : [];
   try {
     await prisma.$transaction([
       prisma.rolePageAccess.deleteMany({ where: { roleId: role.id } }),

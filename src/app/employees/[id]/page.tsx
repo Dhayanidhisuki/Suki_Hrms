@@ -55,6 +55,11 @@ import {
   type EmployeeRef,
 } from '@/lib/employee-form-fields';
 import PreJoiningNegotiation from '@/components/employees/PreJoiningNegotiation';
+import { EmployeeTabReadOnlyContext, useEmployeeTabReadOnly } from '@/components/employees/tabAccess';
+import { fetchCurrentUser } from '@/lib/currentUser';
+import { employeeMasterLevel, employeeTabLevels } from '@/lib/pageAccess/employeeTabs';
+import type { PageLevel } from '@/lib/pageAccess/catalog';
+import { Lock } from 'lucide-react';
 
 interface EducationRow { id: number; qualification: string; institution: string | null; university: string | null; yearOfPassing: number | null; percentage: string | null; }
 interface ExperienceRow { id: number; companyName: string; designation: string; fromDate: string; toDate: string | null; lastDrawnSalary: string | null; }
@@ -191,6 +196,7 @@ function ProfileTabForm({
   children?: ReactNode;
 }) {
   const toast = useToast();
+  const readOnly = useEmployeeTabReadOnly();
   const [values, setValues] = useState<FormValues>({});
   const [savedValues, setSavedValues] = useState<FormValues>({});
   const [editing, setEditing] = useState(false);
@@ -306,7 +312,7 @@ function ProfileTabForm({
         {saving ? 'Saving...' : 'Save'}
       </Button>
     </div>
-  ) : (
+  ) : readOnly ? undefined : (
     <EditButton onClick={() => setEditing(true)} />
   );
 
@@ -360,6 +366,7 @@ function EmployeeBenefitsTab({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const toast = useToast();
+  const readOnly = useEmployeeTabReadOnly();
   const [available, setAvailable] = useState<EmployeeBenefitRow[]>([]);
   const [selected, setSelected] = useState<EmployeeBenefitRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -432,6 +439,7 @@ function EmployeeBenefitsTab({
                   <span className="mt-0.5 shrink-0">
                     <Checkbox
                       checked={checked}
+                      disabled={readOnly}
                       onChange={() => toggle(b)}
                     />
                   </span>
@@ -447,7 +455,7 @@ function EmployeeBenefitsTab({
           </div>
         )}
 
-        {!loading && available.length > 0 && (
+        {!loading && available.length > 0 && !readOnly && (
           <div className="flex justify-end">
             <Button variant="primary" onClick={handleSave} disabled={saving}>
               {saving ? 'Saving…' : 'Save Benefits'}
@@ -739,6 +747,7 @@ function JobHistorySection({
   };
 }) {
   const toast = useToast();
+  const readOnly = useEmployeeTabReadOnly();
   const [rows, setRows] = useState<JobHistoryRow[]>([]);
   const [reporting, setReporting] = useState<ReportingHistoryRow[]>([]);
   const [costCentres, setCostCentres] = useState<CodedRef[]>([]);
@@ -834,9 +843,11 @@ function JobHistorySection({
       title="Job History"
       icon={<SectionIcon.Briefcase />}
       action={
-        <Button variant="primary" size="sm" onClick={() => setModalOpen(true)}>
-          + Record Job Change
-        </Button>
+        readOnly ? undefined : (
+          <Button variant="primary" size="sm" onClick={() => setModalOpen(true)}>
+            + Record Job Change
+          </Button>
+        )
       }
     >
       {loading ? (
@@ -955,6 +966,27 @@ export default function EmployeeProfilePage() {
     const tab = searchParams.get('tab');
     if (tab && TABS.some((t) => t.key === tab)) setActiveTab(tab as TabKey);
   }, [employeeId, searchParams]);
+
+  // Per-role tab access (Admin > Roles → Employee Master tabs): Hidden tabs leave the
+  // strip, Read only tabs lose their edit controls. The server enforces both.
+  const [tabLevels, setTabLevels] = useState<Record<string, PageLevel> | null>(null);
+  // The whole page is view-only: its own notice (ViewOnlyNotice) already says so.
+  const [pageViewOnly, setPageViewOnly] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    fetchCurrentUser().then((me) => {
+      if (cancelled) return;
+      const access = me?.isSuperAdmin ? null : me?.pageAccess;
+      setTabLevels(employeeTabLevels(access));
+      setPageViewOnly(!!access && employeeMasterLevel(access) === 'VIEW');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const visibleTabs = useMemo(() => TABS.filter((t) => (tabLevels?.[t.key] ?? 'EDIT') !== 'NONE'), [tabLevels]);
+  const shownTab: TabKey | null = visibleTabs.some((t) => t.key === activeTab) ? activeTab : (visibleTabs[0]?.key ?? null);
+  const tabReadOnly = shownTab !== null && tabLevels?.[shownTab] === 'VIEW';
 
   const handleTabClick = useCallback(
     (key: TabKey) => {
@@ -1306,11 +1338,23 @@ export default function EmployeeProfilePage() {
 
       {/* Tab strip */}
       <div className="overflow-x-auto rounded-2xl border p-2" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}>
-        <Tabs tabs={TABS.map((t) => ({ key: t.key, label: t.label }))} active={activeTab} onChange={handleTabClick} variant="underline" />
+        <Tabs tabs={visibleTabs.map((t) => ({ key: t.key, label: tabLevels?.[t.key] === 'VIEW' && !pageViewOnly ? `${t.label} (read only)` : t.label }))} active={shownTab ?? activeTab} onChange={handleTabClick} variant="underline" />
       </div>
 
-      {/* Tab content */}
-      {activeTab === 'basic' && (
+      {/* Tab content — only once the role's tab levels are known, so a Hidden tab never loads. */}
+      {tabLevels && visibleTabs.length === 0 && (
+        <p className="rounded-2xl border p-6 text-center text-sm" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
+          Your role has no tabs open on an employee profile.
+        </p>
+      )}
+      {tabLevels && tabReadOnly && !pageViewOnly && (
+        <p className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium" style={{ backgroundColor: 'var(--color-info-bg, var(--bg-subtle))', color: 'var(--color-info-text, var(--text-secondary))' }}>
+          <Lock size={14} aria-hidden /> Read only. Your role can view this tab but not change it.
+        </p>
+      )}
+      {tabLevels && (
+      <EmployeeTabReadOnlyContext.Provider value={tabReadOnly}>
+      {shownTab === 'basic' && (
         <ProfileTabForm
           key={activeTab}
           title="Basic Details"
@@ -1322,7 +1366,7 @@ export default function EmployeeProfilePage() {
           onDirtyChange={setActiveTabDirty}
         />
       )}
-      {activeTab === 'personal' && (
+      {shownTab === 'personal' && (
         <div className="space-y-4">
           <ProfileTabForm
             key="personal"
@@ -1363,7 +1407,7 @@ export default function EmployeeProfilePage() {
           />
         </div>
       )}
-      {activeTab === 'job_profile' && (
+      {shownTab === 'job_profile' && (
         <div className="space-y-4">
           <ProfileTabForm
             key={activeTab}
@@ -1381,13 +1425,13 @@ export default function EmployeeProfilePage() {
           <EmployeeAttendanceSites employeeId={employeeId} />
         </div>
       )}
-      {activeTab === 'salary' && (
+      {shownTab === 'salary' && (
         <div className="space-y-4">
           <EmployeeSalaryDetails employeeId={employeeId} onDirtyChange={setActiveTabDirty} />
           <PreJoiningNegotiation employeeId={employeeId} />
         </div>
       )}
-      {activeTab === 'education' && (
+      {shownTab === 'education' && (
         <div className="space-y-4">
           <RepeatableListTab<EducationRow>
             apiBasePath={`/api/employees/${employeeId}/education`}
@@ -1423,7 +1467,7 @@ export default function EmployeeProfilePage() {
           />
         </div>
       )}
-      {activeTab === 'passport' && (
+      {shownTab === 'passport' && (
         <ProfileTabForm
           key={activeTab}
           title="Passport"
@@ -1434,7 +1478,7 @@ export default function EmployeeProfilePage() {
           onDirtyChange={setActiveTabDirty}
         />
       )}
-      {activeTab === 'dependents' && (
+      {shownTab === 'dependents' && (
         <RepeatableListTab<DependentRow>
           apiBasePath={`/api/employees/${employeeId}/dependents`}
           title="Dependents"
@@ -1451,10 +1495,10 @@ export default function EmployeeProfilePage() {
           ]}
         />
       )}
-      {activeTab === 'benefits' && (
+      {shownTab === 'benefits' && (
         <EmployeeBenefitsTab employeeId={employeeId} onDirtyChange={setActiveTabDirty} />
       )}
-      {activeTab === 'skills' && (
+      {shownTab === 'skills' && (
         <RepeatableListTab<SkillRow>
           apiBasePath={`/api/employees/${employeeId}/skills`}
           title="Skill Matrix"
@@ -1472,7 +1516,7 @@ export default function EmployeeProfilePage() {
           ]}
         />
       )}
-      {activeTab === 'assets' && (
+      {shownTab === 'assets' && (
         <RepeatableListTab<AssetRow>
           apiBasePath={`/api/employees/${employeeId}/assets`}
           title="Assets"
@@ -1508,7 +1552,7 @@ export default function EmployeeProfilePage() {
           ]}
         />
       )}
-      {activeTab === 'projects' && (
+      {shownTab === 'projects' && (
         <RepeatableListTab<ProjectAssignmentRow>
           apiBasePath={`/api/employees/${employeeId}/projects`}
           title="Projects"
@@ -1554,7 +1598,7 @@ export default function EmployeeProfilePage() {
           ]}
         />
       )}
-      {activeTab === 'kyc' && (
+      {shownTab === 'kyc' && (
         <div className="space-y-4">
           <ProfileTabForm
             key={activeTab}
@@ -1571,15 +1615,17 @@ export default function EmployeeProfilePage() {
           </p>
         </div>
       )}
-      {activeTab === 'documents' && header && (
+      {shownTab === 'documents' && header && (
         <EmployeeDocumentsTab
           employeeId={employeeId}
           employeeLabel={`${empId(header)} — ${header.firstName} ${header.lastName}`}
         />
       )}
-      {activeTab === 'kra' && <EmployeeKraTab employeeId={employeeId} />}
-      {activeTab === 'activity' && <EmployeeActivityTab employeeId={employeeId} />}
-      {activeTab === 'training' && <EmployeeTrainingTab employeeId={employeeId} />}
+      {shownTab === 'kra' && <EmployeeKraTab employeeId={employeeId} />}
+      {shownTab === 'activity' && <EmployeeActivityTab employeeId={employeeId} />}
+      {shownTab === 'training' && <EmployeeTrainingTab employeeId={employeeId} />}
+      </EmployeeTabReadOnlyContext.Provider>
+      )}
     </div>
   );
 }

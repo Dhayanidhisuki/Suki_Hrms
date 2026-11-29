@@ -32,6 +32,7 @@ import { permissionModulesForRole } from '@/lib/rbac';
 import { levelFor } from '@/lib/pageAccess/catalog';
 import { mayWrite } from '@/lib/pageAccess/writes';
 import { pageAccessForRole } from '@/lib/pageAccess/server';
+import { employeeTabRefusal } from '@/lib/pageAccess/employeeTabs';
 import { flowsForPath, hiddenPathsFor } from '@/lib/approvalFlowAccess';
 import { SESSION_COOKIE, checkSession, sessionCookieOptions } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
@@ -468,6 +469,10 @@ export async function proxy(request: NextRequest) {
       if (isApiRoute && isWrite && !interviewerOnly && !mayWrite(pathname, access)) {
         return NextResponse.json({ error: 'Your role can view this page but not change it.' }, { status: 403 });
       }
+      // Employee profile tabs (Admin > Roles, under Employee Master): Hidden refuses the
+      // tab's data, Read only its writes.
+      const tabRefusal = isApiRoute ? employeeTabRefusal(pathname, request.method, access) : null;
+      if (tabRefusal) return NextResponse.json({ error: tabRefusal }, { status: 403 });
     }
   }
 

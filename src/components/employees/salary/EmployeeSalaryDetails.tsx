@@ -18,6 +18,7 @@ import { Button, ConfirmDialog, DataTable, OverlayModal, PreviewButton, Searchab
 import Icon from '@/components/layout/NavIcons';
 import DateInput from '@/components/ui/DateInput';
 import { SectionCard, SectionIcon } from '@/components/employees/SectionCard';
+import { useEmployeeTabReadOnly } from '@/components/employees/tabAccess';
 import AnnounceDialog, { type AnnounceTarget } from './AnnounceDialog';
 import { downloadUrl } from '@/lib/downloadUrl';
 import {
@@ -357,6 +358,7 @@ function Breakdown({
 
 export default function EmployeeSalaryDetails({ employeeId, onDirtyChange }: { employeeId: string; onDirtyChange?: (dirty: boolean) => void }) {
   const toast = useToast();
+  const readOnly = useEmployeeTabReadOnly();
   const [revisions, setRevisions] = useState<RevisionRow[]>([]);
   const [ctcRows, setCtcRows] = useState<CtcRow[]>([]);
   const [ctx, setCtx] = useState<DeductionContext | null>(null);
@@ -682,11 +684,11 @@ export default function EmployeeSalaryDetails({ employeeId, onDirtyChange }: { e
               <Pill tone="muted"><Lock size={11} /> Payroll paid</Pill>
             </span>
           )}
-          <IconButton label={announcements[r.id] ? 'Announce again' : 'Announce to employee'} tone="primary" onClick={() => setAnnounceTargets([{ revisionId: r.id, label: `Revision effective ${showDate(r.effectiveFrom)}` }])}>
+          {!readOnly && <IconButton label={announcements[r.id] ? 'Announce again' : 'Announce to employee'} tone="primary" onClick={() => setAnnounceTargets([{ revisionId: r.id, label: `Revision effective ${showDate(r.effectiveFrom)}` }])}>
             <Megaphone size={15} />
-          </IconButton>
+          </IconButton>}
           <IconButton label="View" onClick={() => setViewRev(r)}><Eye size={15} /></IconButton>
-          {!isLocked(r) && (
+          {!isLocked(r) && !readOnly && (
             <>
               <IconButton label="Edit" tone="primary" onClick={() => openEdit(r)}><Pencil size={15} /></IconButton>
               <IconButton label="Delete" tone="danger" onClick={() => { setDeleteRev(r); setDeleteReason(''); }}><Trash2 size={15} /></IconButton>
@@ -728,9 +730,11 @@ export default function EmployeeSalaryDetails({ employeeId, onDirtyChange }: { e
                 </Button>
               </>
             )}
-            <Button variant="primary" size="sm" onClick={openCreate} leftIcon={<Plus size={14} />}>
-              {isFixation ? 'Fix Salary' : 'New Revision'}
-            </Button>
+            {!readOnly && (
+              <Button variant="primary" size="sm" onClick={openCreate} leftIcon={<Plus size={14} />}>
+                {isFixation ? 'Fix Salary' : 'New Revision'}
+              </Button>
+            )}
           </div>
         }
       >

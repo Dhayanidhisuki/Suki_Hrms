@@ -112,3 +112,38 @@ describe('everyone else', () => {
     await expect(send('/payroll/processing')).rejects.toThrow('database down');
   });
 });
+
+describe('employee profile tabs (Admin > Roles, under Employee Master)', () => {
+  const tab = (k: string) => `/employees/:id/tab/${k}`;
+  beforeEach(() => {
+    state.access = only({ '/employees': 'EDIT', [tab('salary')]: 'NONE', [tab('kyc')]: 'VIEW' });
+  });
+
+  it('the profile page itself still opens', async () => {
+    expect((await send('/employees/12')).passed).toBe(true);
+  });
+  it('a Hidden tab’s data is refused, read or write', async () => {
+    for (const [p, m] of [['/api/employees/12/salary', 'GET'], ['/api/employees/12/ctc', 'GET'], ['/api/employees/12/salary/breakup', 'GET'], ['/api/employees/12/salary', 'POST'], ['/api/employees/12/salary/3', 'DELETE']]) {
+      expect((await send(p, m)).status, `${m} ${p}`).toBe(403);
+    }
+  });
+  it('a Read only tab can be read but not changed', async () => {
+    expect((await send('/api/employees/12/kyc')).passed).toBe(true);
+    expect((await send('/api/employees/12/kyc', 'PUT')).status).toBe(403);
+    expect((await send('/api/employees/12/kyc/reveal', 'POST')).passed).toBe(true);
+  });
+  it('Edit tabs and the header work as before', async () => {
+    expect((await send('/api/employees/12/basic', 'PUT')).passed).toBe(true);
+    expect((await send('/api/employees/12/dependents', 'POST')).passed).toBe(true);
+    expect((await send('/api/employees/12')).passed).toBe(true);
+  });
+  it('a role with no list is not limited by tabs', async () => {
+    state.access = null;
+    expect((await send('/api/employees/12/salary')).passed).toBe(true);
+    expect((await send('/api/employees/12/salary', 'POST')).passed).toBe(true);
+  });
+  it('Company Admin is never limited by tabs', async () => {
+    state.roleCode = 'company-admin';
+    expect((await send('/api/employees/12/salary')).passed).toBe(true);
+  });
+});

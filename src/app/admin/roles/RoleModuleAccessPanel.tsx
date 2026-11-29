@@ -255,6 +255,13 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
     setDirty(true);
   };
 
+  // Employee profile tabs move no permission codes: they only narrow Employee Master.
+  const setTabAccess = (keys: string[], level: PageLevel) => {
+    setPages({ ...levels, ...Object.fromEntries(keys.map((k) => [k, level])) });
+    setPagesDirty(true);
+    setDirty(true);
+  };
+
   const toggleGroup = (g: ModuleGroup) => {
     setDirty(true);
     // Fully on → close everything; off or partial → open everything.
@@ -502,7 +509,7 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
                     style={{ borderColor: 'var(--border, #e2e8f0)', backgroundColor: `color-mix(in srgb, ${accent} 3%, transparent)` }}
                   >
                     {g.pageGroups.length > 0 && (
-                      <PageAccessTable groups={g.pageGroups} levels={levels} disabled={pagesLocked} accent={accent} onChange={setLevels} />
+                      <PageAccessTable groups={g.pageGroups} levels={levels} disabled={pagesLocked} accent={accent} onChange={setLevels} onTabChange={setTabAccess} />
                     )}
                     {g.pageGroups.length > 0 && g.perms.length > 0 && (
                       <button
