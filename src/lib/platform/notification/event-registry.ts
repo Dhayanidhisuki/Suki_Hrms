@@ -29,6 +29,11 @@ export const EVENT_REGISTRY: EventDef[] = [
   { code: 'LEAVE_CONFLICT_RESOLVED', name: 'Leave-day punch decided by HR', moduleCode: 'LEAV', recipients: 'SUBJECT_EMPLOYEE' },
   { code: 'SHIFT_CHANGE_UNMATCHED', name: 'Punch-in outside every shift tolerance', moduleCode: 'ATTN', recipients: 'ROLE:hr-admin' },
   { code: 'PAYSLIP_PUBLISHED', name: 'Payslip published', moduleCode: 'PAYR', recipients: 'SUBJECT_EMPLOYEE', category: 'INFORMATIONAL' },
+  // Employee > Salary Details > Announce (src/lib/salaryAnnounce.ts). {{Salary.EffectiveFrom}},
+  // {{Salary.AnnualCtc}}, {{Salary.MonthlyCtc}}, {{Salary.PreviousAnnualCtc}}, {{Salary.Increase}},
+  // {{Salary.IncreasePercent}}, {{Salary.GrossMonthly}}, {{Salary.NetMonthly}}, {{Salary.Documents}}.
+  // The employee's copy carries the letters issued with the announcement.
+  { code: 'SALARY_REVISED', name: 'Salary revised (announcement)', moduleCode: 'PAYR', recipients: 'SUBJECT_EMPLOYEE', category: 'INFORMATIONAL' },
   { code: 'WF_PENDING_APPROVAL', name: 'Approval pending on you', moduleCode: 'PLAT', recipients: 'CURRENT_APPROVERS' },
   { code: 'WF_APPROVED', name: 'Request approved', moduleCode: 'PLAT', recipients: 'REQUESTER,SUBJECT_EMPLOYEE' },
   { code: 'WF_REJECTED', name: 'Request rejected', moduleCode: 'PLAT', recipients: 'REQUESTER,SUBJECT_EMPLOYEE' },

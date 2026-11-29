@@ -60,6 +60,42 @@ async function payslipFor(companyId: number, employeeId: number, runId: number):
   return { filename: `Payslip-${data.year}-${String(data.month).padStart(2, '0')}.pdf`, content: Buffer.from(pdf), contentType: 'application/pdf' };
 }
 
+/** The files a salary revision announcement issued, for the employee's mail. */
+async function announcedDocuments(companyId: number, employeeId: number, activityId: number): Promise<MailAttachmentResult> {
+  const out: MailAttachmentResult = { attachments: [], failed: [], onFailure: 'SEND' };
+  const activity = await prisma.employeeActivity.findFirst({
+    where: { id: activityId, employeeId, activityType: 'salary_revision_announced' },
+    select: { newValue: true },
+  });
+  let docs: { type: string; referenceNo: string | null; platformDocumentId: number | null }[] = [];
+  try {
+    docs = JSON.parse(activity?.newValue ?? '{}').documents ?? [];
+  } catch {
+    docs = [];
+  }
+  for (const d of docs) {
+    const label = d.type === 'INCREMENT_LETTER' ? 'Increment letter' : 'CTC break-up';
+    const file = d.platformDocumentId
+      ? await prisma.platformDocument.findFirst({
+          where: { id: d.platformDocumentId, companyId, ownerEntityType: 'EMPLOYEE', ownerEntityId: employeeId, deletedAt: null },
+          select: { storageKey: true },
+        })
+      : null;
+    if (!file) {
+      out.failed.push(label);
+      continue;
+    }
+    try {
+      const content = await readStoredFile(file.storageKey);
+      const name = d.type === 'INCREMENT_LETTER' ? `Increment-Letter${d.referenceNo ? `-${d.referenceNo.replace(/[^\w.-]+/g, '-')}` : ''}.pdf` : 'CTC-Break-Up.pdf';
+      out.attachments.push({ filename: name, content, contentType: 'application/pdf' });
+    } catch {
+      out.failed.push(label);
+    }
+  }
+  return out;
+}
+
 /**
  * The documents to attach to one mail, or null when the trigger attaches
  * nothing. `already` are attachments the sender added itself.
@@ -73,6 +109,12 @@ export async function documentsForMail(input: {
   sourceEntityId?: number | null;
   already?: { content: Buffer | Uint8Array }[];
 }): Promise<MailAttachmentResult | null> {
+  // A salary revision announcement attaches exactly the documents issued with it
+  // (listed on its EmployeeActivity row — src/lib/salaryAnnounce.ts), only on the
+  // employee's own copy.
+  if (input.triggerCode === 'SALARY_REVISED' && input.sourceEntityType === 'EMPLOYEE_ACTIVITY' && input.sourceEntityId && input.employeeId) {
+    return announcedDocuments(input.companyId, input.employeeId, input.sourceEntityId);
+  }
   const rule = await attachmentRule(input.companyId, input.triggerCode);
   if (!rule) return null;
   const out: MailAttachmentResult = { attachments: [], failed: [], onFailure: rule.onFailure };

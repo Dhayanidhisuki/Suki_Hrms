@@ -13,11 +13,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowLeftRight, CalendarDays, Eye, History, Info, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, CalendarDays, CheckCircle2, Eye, History, Info, Lock, Megaphone, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button, ConfirmDialog, DataTable, OverlayModal, PreviewButton, SearchableSelect, useToast, type Column } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import DateInput from '@/components/ui/DateInput';
 import { SectionCard, SectionIcon } from '@/components/employees/SectionCard';
+import AnnounceDialog, { type AnnounceTarget } from './AnnounceDialog';
 import { downloadUrl } from '@/lib/downloadUrl';
 import {
   annualOf,
@@ -372,6 +373,11 @@ export default function EmployeeSalaryDetails({ employeeId, onDirtyChange }: { e
   const [deleteRev, setDeleteRev] = useState<RevisionRow | null>(null);
   const [deleteReason, setDeleteReason] = useState('');
   const [deleting, setDeleting] = useState(false);
+  // "Announce to employee" — latest announcement per revision, the open dialog, and the
+  // revision just saved (offered for announcing right away).
+  const [announcements, setAnnouncements] = useState<Record<number, { at: string; summary: string }>>({});
+  const [announceTargets, setAnnounceTargets] = useState<AnnounceTarget[] | null>(null);
+  const [justSaved, setJustSaved] = useState<{ revisionId: number; text: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -383,6 +389,7 @@ export default function EmployeeSalaryDetails({ employeeId, onDirtyChange }: { e
       setRevisions(sal.data ?? []);
       setCtx(sal.deductionContext ?? null);
       setLockedThrough(sal.lockedThrough ?? null);
+      setAnnouncements(sal.announcements ?? {});
       setCtcRows(ctc.data ?? []);
     } finally {
       setLoading(false);
@@ -541,6 +548,13 @@ export default function EmployeeSalaryDetails({ employeeId, onDirtyChange }: { e
         body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Save failed');
+      const saved = (await res.json().catch(() => null)) as { id?: number } | null;
+      if (saved?.id) {
+        setJustSaved({
+          revisionId: saved.id,
+          text: `Effective ${showDate(form.effectiveFrom)} · Gross ₹${fmtINR(formB.actualGross)} / month · CTC ₹${fmtINR(formB.annualCtc)} / year`,
+        });
+      }
       toast.success(form.mode === 'edit' ? 'Salary revision updated' : isFixation ? 'Salary fixed' : 'Salary revision added');
       setForm(null);
       setTouched(false);
@@ -647,6 +661,18 @@ export default function EmployeeSalaryDetails({ employeeId, onDirtyChange }: { e
       },
     },
     {
+      key: 'announced',
+      label: 'Announced',
+      render: (r) =>
+        announcements[r.id] ? (
+          <span title={announcements[r.id].summary}>
+            <Pill><CheckCircle2 size={11} /> {showDate(announcements[r.id].at)}</Pill>
+          </span>
+        ) : (
+          <Pill tone="warning">Not announced</Pill>
+        ),
+    },
+    {
       key: 'actions',
       label: <span className="block text-right">Actions</span>,
       render: (r) => (
@@ -656,6 +682,9 @@ export default function EmployeeSalaryDetails({ employeeId, onDirtyChange }: { e
               <Pill tone="muted"><Lock size={11} /> Payroll paid</Pill>
             </span>
           )}
+          <IconButton label={announcements[r.id] ? 'Announce again' : 'Announce to employee'} tone="primary" onClick={() => setAnnounceTargets([{ revisionId: r.id, label: `Revision effective ${showDate(r.effectiveFrom)}` }])}>
+            <Megaphone size={15} />
+          </IconButton>
           <IconButton label="View" onClick={() => setViewRev(r)}><Eye size={15} /></IconButton>
           {!isLocked(r) && (
             <>
@@ -706,6 +735,29 @@ export default function EmployeeSalaryDetails({ employeeId, onDirtyChange }: { e
         }
       >
         <div className="space-y-3">
+          {justSaved && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3" style={{ borderColor: tint('var(--primary)', 35), backgroundColor: tint('var(--primary)', 8) }}>
+              <div className="text-sm" style={{ color: 'var(--text-primary)' }}>
+                <span className="font-semibold">Salary revision saved</span>
+                <span className="ml-2 text-xs" style={{ color: 'var(--text-secondary)' }}>{justSaved.text}</span>
+              </div>
+              <div className="flex gap-2">
+                <Button variant="secondary" size="sm" onClick={() => setJustSaved(null)}>Later</Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Megaphone size={14} />}
+                  onClick={() => {
+                    const r = revisions.find((x) => x.id === justSaved.revisionId);
+                    setAnnounceTargets([{ revisionId: justSaved.revisionId, label: r ? `Revision effective ${showDate(r.effectiveFrom)}` : 'Salary revision' }]);
+                    setJustSaved(null);
+                  }}
+                >
+                  Announce to employee
+                </Button>
+              </div>
+            </div>
+          )}
           <DataTable columns={columns} data={revisions} loading={loading} emptyMessage="No salary fixed yet. Use Fix Salary to add the first structure." />
           <div className="flex items-start gap-2 rounded-lg px-3 py-2 text-xs" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
             <Info size={14} className="mt-0.5 shrink-0" />
@@ -1057,6 +1109,13 @@ export default function EmployeeSalaryDetails({ employeeId, onDirtyChange }: { e
             </div>
           </div>
         </OverlayModal>
+      )}
+      {announceTargets && (
+        <AnnounceDialog
+          targets={announceTargets}
+          onClose={() => setAnnounceTargets(null)}
+          onDone={() => load()}
+        />
       )}
     </div>
   );

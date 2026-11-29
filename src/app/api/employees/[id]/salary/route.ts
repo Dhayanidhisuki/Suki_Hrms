@@ -19,6 +19,7 @@ import { logActivity } from '@/lib/activity-log';
 import { applySalaryRevision } from '@/lib/salaryRevisioning';
 import { lockedThroughFor, writeCtcForRevision } from '@/lib/salaryRevisionEdit';
 import { buildDeductionContext } from '@/lib/salaryDeductionContext';
+import { announcementsFor } from '@/lib/salaryAnnounce';
 
 export async function GET(
   request: NextRequest,
@@ -45,7 +46,10 @@ export async function GET(
   // payroll month — the tab shows them locked and edit/delete refuse them.
   const lockedThrough = await lockedThroughFor(prisma, employeeId);
 
-  return NextResponse.json({ data, deductionContext, lockedThrough: lockedThrough ? lockedThrough.toISOString().slice(0, 10) : null });
+  // Latest "Announce to employee" per revision (Salary Details table).
+  const announcements = await announcementsFor(data.map((r) => r.id));
+
+  return NextResponse.json({ data, deductionContext, lockedThrough: lockedThrough ? lockedThrough.toISOString().slice(0, 10) : null, announcements });
 }
 
 export async function POST(

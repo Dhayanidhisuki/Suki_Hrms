@@ -449,6 +449,7 @@ export const navigation: NavModule[] = [
           { label: "Increment", href: "/employees/lifecycle/increment", ready: true, tabs: [
             { label: "Increment", href: "/employees/lifecycle/increment" },
             { label: "Increment Letter", href: "/employees/letters/increment-letter" },
+            { label: "Announce Revisions", href: "/employees/lifecycle/increment/announce" },
           ] },
         ],
       },

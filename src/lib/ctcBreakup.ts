@@ -163,6 +163,9 @@ export async function ctcBreakupData(employeeId: number, revisionId: number | nu
 
   return {
     fields,
+    figures: { annualCtc: b.annualCtc, monthlyCtc: b.monthlyCtc, gross: b.actualGross, net: b.net },
+    employee: { id: employeeId, companyId: employee.companyId, name, code },
+    revision: { id: rev.id, effectiveFrom: rev.effectiveFrom, effectiveTo: rev.effectiveTo, financialYear: rev.financialYear },
     fileName: `ctc-breakup-${(code || String(employeeId)).replace(/[^\w.-]+/g, '_')}-${DAY(rev.effectiveFrom)}.pdf`,
   };
 }
