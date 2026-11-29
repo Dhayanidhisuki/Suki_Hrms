@@ -11,6 +11,10 @@ export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'tim
 export interface FieldOption {
   label: string;
   value: string | number;
+  /** Multiselect only, opt-in: heading drawn where the group changes. */
+  group?: string;
+  /** Multiselect only, opt-in: muted second line under the label. */
+  hint?: string;
 }
 
 /**
@@ -205,7 +209,7 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
       ) : def.type === 'multiselect' ? (
         <MultiSelect
           values={(value as string[] | undefined) ?? []}
-          options={(def.options ?? []).map((o) => ({ value: String(o.value), label: o.label }))}
+          options={(def.options ?? []).map((o) => ({ value: String(o.value), label: o.label, group: o.group, hint: o.hint }))}
           onChange={(v) => (onChange as unknown as (v: string[]) => void)(v)}
           disabled={def.disabled}
           placeholder={def.placeholder}

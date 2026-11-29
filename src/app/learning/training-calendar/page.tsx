@@ -10,6 +10,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import { usePageSize } from '@/hooks/usePageSize';
 import DateInput from '@/components/ui/DateInput';
+import SessionResults from '@/components/learning/SessionResults';
 
 interface TrainingSchedule {
   id: number;
@@ -56,7 +57,18 @@ const COST_HEADS = ['TRAINER_FEE', 'VENUE', 'TRAVEL', 'ACCOMMODATION', 'MATERIAL
 
 // §22/§28: trainer/HR marks attendance per nominee.
 interface AttRow { employeeId: number; name: string; status: string; attendedDuration: string; remarks: string; }
-const ATT_STATUSES = ['PRESENT', 'ABSENT', 'EXCUSED', 'LATE'];
+const ATT_STATUSES = ['PRESENT', 'LATE', 'ABSENT', 'EXCUSED'];
+const ATT_LOOK: Record<string, { label: string; tone: 'success' | 'warning' | 'danger' | 'info' }> = {
+  PRESENT: { label: 'Present', tone: 'success' },
+  LATE: { label: 'Late', tone: 'warning' },
+  ABSENT: { label: 'Absent', tone: 'danger' },
+  EXCUSED: { label: 'Excused', tone: 'info' },
+};
+/** Nominations that put a person on the attendance sheet, and ones still waiting for approval. */
+const CONFIRMED_NOM = new Set(['APPROVED', 'NOMINATED']);
+const WAITING_NOM = new Set(['PENDING', 'RETURNED']);
+/** Per session: approved / waiting nominees, and the attendance marked so far. */
+interface PeopleCount { approved: number; waiting: number; present: number; absent: number; excused: number }
 
 interface ApiResponse {
   data: TrainingSchedule[];
@@ -177,6 +189,11 @@ export default function TrainingCalendarPage() {
   const [attRows, setAttRows] = useState<AttRow[]>([]);
   const [attLoading, setAttLoading] = useState(false);
   const [empNames, setEmpNames] = useState<Record<number, string>>({});
+  const [attWaiting, setAttWaiting] = useState(0);
+  const [attError, setAttError] = useState<string | null>(null);
+  const [people, setPeople] = useState<Map<number, PeopleCount>>(() => new Map());
+  const [resultsFor, setResultsFor] = useState<TrainingSchedule | null>(null);
+  const nameOf = useCallback((id: number) => empNames[id] ?? `Employee #${id}`, [empNames]);
   // §16: calendar views — list, month grid, week, day, year (color-coded).
   const [view, setView] = useState<'list' | 'grid' | 'week' | 'day' | 'year'>('list');
   const [gridRecords, setGridRecords] = useState<TrainingSchedule[]>([]);
@@ -328,6 +345,7 @@ export default function TrainingCalendarPage() {
   const openAttendance = async (row: TrainingSchedule) => {
     setAttFor(row);
     setAttNotice(null);
+    if (row.status === 'CANCELLED') { setAttRows([]); setAttWaiting(0); return; } // nothing to mark
     setAttLoading(true);
     try {
       const [nRes, aRes] = await Promise.all([
@@ -340,16 +358,19 @@ export default function TrainingCalendarPage() {
       for (const a of aJson.data ?? []) {
         marked.set(a.employeeId, { status: a.status, attendedDuration: a.attendedDuration, remarks: a.remarks });
       }
-      const noms = nJson.data ?? nJson.nominations ?? [];
+      const noms: { employeeId: number; status?: string }[] = nJson.data ?? nJson.nominations ?? [];
+      // Only approved nominees are on the sheet; people still waiting for approval are counted, not listed.
+      setAttWaiting(noms.filter((n) => WAITING_NOM.has(n.status ?? '')).length);
+      setAttError(null);
       setAttRows(
         noms
-          .filter((n: { status?: string }) => n.status !== 'CANCELLED' && n.status !== 'REJECTED')
-          .map((n: { employeeId: number }) => {
+          .filter((n) => CONFIRMED_NOM.has(n.status ?? ''))
+          .map((n) => {
             const m = marked.get(n.employeeId);
             return {
               employeeId: n.employeeId,
               name: empNames[n.employeeId] ?? `Employee #${n.employeeId}`,
-              status: m?.status ?? 'ABSENT',
+              status: m?.status ?? '',
               attendedDuration: m?.attendedDuration != null ? String(m.attendedDuration) : '',
               remarks: m?.remarks ?? '',
             };
@@ -395,6 +416,13 @@ export default function TrainingCalendarPage() {
 
   const saveAttendance = async (thenClose = false) => {
     if (!attFor || attRows.length === 0) return;
+    // Everyone on the sheet must be marked — someone who did not come is marked Absent, not left blank.
+    const unmarked = attRows.filter((r) => !r.status).length;
+    if (unmarked > 0) {
+      setAttError(`Mark everyone first: ${unmarked} ${unmarked === 1 ? 'person is' : 'people are'} not marked. Use Absent for anyone who did not come.`);
+      return;
+    }
+    setAttError(null);
     const res = await fetch('/api/training-attendance', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -415,6 +443,7 @@ export default function TrainingCalendarPage() {
     const session = attFor;
     setAttFor(null);
     setAttRows([]);
+    setRefresh((n) => n + 1);
     if (thenClose) await closeSession(session);
   };
 
@@ -466,6 +495,41 @@ export default function TrainingCalendarPage() {
     void load();
     return () => { mounted = false; };
   }, [page, pager.limit, month, status, programFilter, trainerFilter, venueFilter, methodFilter, refresh]);
+
+  // People per listed session: approved / waiting nominees, and attendance once it is marked
+  // (only sessions dated today or earlier can have attendance).
+  useEffect(() => {
+    if (records.length === 0) return;
+    let alive = true;
+    const today = new Date().toISOString().slice(0, 10);
+    const json = (url: string) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const past = records.filter((r) => r.status === 'COMPLETED' || (r.scheduledDate ?? '9999').slice(0, 10) <= today);
+    void Promise.all([
+      Promise.all(records.map((r) => json(`/api/training-nominations?scheduleId=${r.id}&limit=500`))),
+      Promise.all(past.map((r) => json(`/api/training-attendance?scheduleId=${r.id}`))),
+    ]).then(([noms, atts]) => {
+      if (!alive) return;
+      const next = new Map<number, PeopleCount>();
+      records.forEach((r, i) => {
+        const list: { status: string }[] = noms[i]?.data ?? [];
+        next.set(r.id, {
+          approved: list.filter((n) => CONFIRMED_NOM.has(n.status)).length,
+          waiting: list.filter((n) => WAITING_NOM.has(n.status)).length,
+          present: 0, absent: 0, excused: 0,
+        });
+      });
+      past.forEach((r, i) => {
+        const c = next.get(r.id);
+        const rows: { status: string }[] = atts[i]?.data ?? [];
+        if (!c) return;
+        c.present = rows.filter((a) => a.status === 'PRESENT' || a.status === 'LATE').length;
+        c.absent = rows.filter((a) => a.status === 'ABSENT').length;
+        c.excused = rows.filter((a) => a.status === 'EXCUSED').length;
+      });
+      setPeople(next);
+    });
+    return () => { alive = false; };
+  }, [records]);
 
   // KPI cards: the whole month with the same program / trainer / venue / method filters, every
   // status — so the cards don't depend on the page or the status pill the list is showing.
@@ -606,7 +670,24 @@ export default function TrainingCalendarPage() {
     { key: 'title', label: 'Title', render: (row) => row.title || '—' },
     { key: 'startTime', label: 'Time', render: (row) => [row.startTime, row.endTime].filter(Boolean).join(' - ') || '—' },
     { key: 'method', label: 'Method', render: (row) => row.method || '—' },
-    { key: 'maxParticipants', label: 'Max', render: (row) => row.maxParticipants ?? '—' },
+    { key: 'maxParticipants', label: 'People', render: (row) => {
+      const c = people.get(row.id);
+      const marked = c ? c.present + c.absent + c.excused : 0;
+      return (
+        <div className="whitespace-nowrap text-xs leading-5">
+          <div className="font-medium" style={{ color: 'var(--text-primary)' }}>
+            {c?.approved ?? 0} approved{row.maxParticipants ? <span style={{ color: 'var(--text-muted)' }}> / {row.maxParticipants} seats</span> : null}
+          </div>
+          {!!c?.waiting && <div style={{ color: 'var(--color-warning-text)' }}>{c.waiting} waiting approval</div>}
+          {marked > 0 && (
+            <div style={{ color: 'var(--text-muted)' }}>
+              <span style={{ color: 'var(--color-success-text)' }}>{c!.present} present</span> · <span style={{ color: 'var(--color-danger-text)' }}>{c!.absent} absent</span>
+              {c!.excused ? ` · ${c!.excused} excused` : ''}
+            </div>
+          )}
+        </div>
+      );
+    } },
     { key: 'status', label: 'Status', render: (row) => (
       <StatusBadge tone={SCHEDULE_TONE[row.status] ?? 'neutral'} dot>{row.status}</StatusBadge>
     ) },
@@ -622,13 +703,17 @@ export default function TrainingCalendarPage() {
         Costs
       </Button>
     ) },
-    { key: 'status2', label: 'Attend.', render: (row) => (
+    { key: 'status2', label: 'Attend.', render: (row) => (row.status === 'CANCELLED' ? '—' : (
       <Button size="xs" variant="success" onClick={() => void openAttendance(row)}>
         Mark
       </Button>
-    ) },
+    )) },
     { key: 'close', label: 'Close', render: (row) =>
-      row.status === 'COMPLETED' || row.status === 'CANCELLED' ? '—' : (
+      row.status === 'CANCELLED' ? '—' : row.status === 'COMPLETED' ? (
+        <Button size="xs" variant="secondary" onClick={() => setResultsFor(row)}>
+          Evaluate
+        </Button>
+      ) : (
         <Button size="xs" variant="primary" loading={closingId === row.id} onClick={() => void closeSession(row)}>
           Close session
         </Button>
@@ -1002,7 +1087,7 @@ export default function TrainingCalendarPage() {
           size="lg"
           title="Mark Attendance"
           subtitle={`${attFor.title ?? attFor.trainingProgram.name} — ${attFor.scheduledDate ? new Date(attFor.scheduledDate).toLocaleDateString() : 'unscheduled'}`}
-          onClose={() => { setAttFor(null); setAttRows([]); setAttNotice(null); }}
+          onClose={() => { setAttFor(null); setAttRows([]); setAttNotice(null); setAttError(null); }}
           footer={!attLoading && attRows.length > 0 ? (
             <>
               <Button
@@ -1022,6 +1107,13 @@ export default function TrainingCalendarPage() {
           ) : undefined}
         >
           {attNotice && <Alert tone="success" className="mb-3">{attNotice}</Alert>}
+          {attError && <Alert tone="danger" className="mb-3">{attError}</Alert>}
+          {!attLoading && attWaiting > 0 && (
+            <Alert tone="warning" className="mb-3">
+              {attWaiting} more {attWaiting === 1 ? 'person is' : 'people are'} nominated but still waiting for approval, so not on this sheet.
+              Approve them in <Link href="/approvals/learning/nominations" className="font-medium underline">Approvals → Nomination Approval</Link> to add them.
+            </Alert>
+          )}
 
           {attLoading && (
             <div className="flex justify-center py-6">
@@ -1030,8 +1122,29 @@ export default function TrainingCalendarPage() {
           )}
 
           {!attLoading && attRows.length === 0 && (
-            <EmptyState compact title="No confirmed nominations for this schedule." />
+            <EmptyState compact title={attFor.status === 'CANCELLED' ? 'This session was cancelled, so there is no attendance to mark.' : 'No approved nominees for this session yet.'} />
           )}
+
+          {!attLoading && attRows.length > 0 && (() => {
+            const count = (st: string) => attRows.filter((r) => r.status === st).length;
+            const unmarked = attRows.filter((r) => !r.status).length;
+            return (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>
+                  <b style={{ color: 'var(--text-primary)' }}>{attRows.length}</b> approved ·{' '}
+                  <span style={{ color: 'var(--color-success-text)' }}>{count('PRESENT') + count('LATE')} present</span> ·{' '}
+                  <span style={{ color: 'var(--color-danger-text)' }}>{count('ABSENT')} absent</span>
+                  {count('EXCUSED') > 0 && <> · {count('EXCUSED')} excused</>}
+                  {unmarked > 0 && <> · <b style={{ color: 'var(--color-warning-text)' }}>{unmarked} not marked</b></>}
+                </span>
+                {unmarked > 0 && (
+                  <Button size="xs" variant="secondary" onClick={() => { setAttError(null); setAttRows((rows) => rows.map((x) => (x.status ? x : { ...x, status: 'PRESENT' }))); }}>
+                    Mark the rest present
+                  </Button>
+                )}
+              </div>
+            );
+          })()}
 
           {!attLoading && attRows.length > 0 && (
             /* Hand-rolled: each row carries three inline editors — not expressible as DataTable columns. */
@@ -1049,13 +1162,28 @@ export default function TrainingCalendarPage() {
                   <tr key={r.employeeId} className="border-t" style={{ borderColor: 'var(--border-main)' }}>
                     <td className="py-1.5 pr-2 text-xs font-medium">{r.name}</td>
                     <td className="py-1.5 pr-2">
-                      <div className="w-32">
-                        <SearchableSelect
-                          value={r.status}
-                          options={ATT_STATUSES.map((s) => ({ label: s, value: s }))}
-                          onChange={(v) => { if (v !== '') setAttRows((rows) => rows.map((x, j) => (j === i ? { ...x, status: String(v) } : x))); }}
-                        />
+                      <div className="flex flex-wrap gap-1" role="radiogroup" aria-label={`Attendance for ${r.name}`}>
+                        {ATT_STATUSES.map((st) => {
+                          const on = r.status === st;
+                          const look = ATT_LOOK[st];
+                          return (
+                            <button
+                              key={st}
+                              type="button"
+                              role="radio"
+                              aria-checked={on}
+                              onClick={() => { setAttError(null); setAttRows((rows) => rows.map((x, j) => (j === i ? { ...x, status: st } : x))); }}
+                              className="rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors"
+                              style={on
+                                ? { backgroundColor: `var(--color-${look.tone}-bg)`, color: `var(--color-${look.tone}-text)`, borderColor: `var(--color-${look.tone})`, fontWeight: 700 }
+                                : { backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)', borderColor: 'var(--border-main)' }}
+                            >
+                              {look.label}
+                            </button>
+                          );
+                        })}
                       </div>
+                      {!r.status && <div className="mt-0.5 text-[10px]" style={{ color: 'var(--color-warning-text)' }}>Not marked</div>}
                     </td>
                     <td className="py-1.5 pr-2">
                       <div className="w-20">
@@ -1079,6 +1207,10 @@ export default function TrainingCalendarPage() {
             </table>
           )}
         </OverlayModal>
+      )}
+
+      {resultsFor && (
+        <SessionResults session={resultsFor} nameOf={nameOf} onClose={() => setResultsFor(null)} />
       )}
 
       {/* §19: venue/resource availability browser. */}

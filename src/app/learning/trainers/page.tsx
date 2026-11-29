@@ -1,10 +1,12 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { BadgeCheck, Building2, Star, UserPlus, Users } from 'lucide-react';
 import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, PersonCell, StatusBadge } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId } from '@/lib/employeeId';
 
 interface Trainer {
   id: number;
@@ -15,6 +17,8 @@ interface Trainer {
   vendor: string | null;
   commercialRate: string | number | null;
   contractDetails?: string | null;
+  /** The staff member an internal trainer is. */
+  employeeId?: number | null;
   // Also on the full (?full=1) record; shown when filled, never edited here.
   expertise?: string | null;
   rating?: string | number | null;
@@ -22,15 +26,22 @@ interface Trainer {
   isActive?: boolean;
 }
 
+const isExternal = (v: Record<string, unknown>) => v.isExternal === true;
 const fields: FieldDef[] = [
+  { name: 'isExternal', label: 'External Trainer', type: 'checkbox', info: 'Tick when the trainer comes from outside the company, e.g. a supplier engineer or consultant. Leave unticked for your own staff, such as a line supervisor who trains operators.' },
+  { name: 'employeeId', label: 'Employee', type: 'select', typeToSearch: true, placeholder: 'Pick the staff member',
+    showIf: (v) => !isExternal(v),
+    info: 'For your own staff: pick the person. Their name, email and mobile fill in from their employee record. Leave empty only for a past employee or someone not on the payroll.' },
   { name: 'name', label: 'Trainer Name', type: 'text', required: true },
   { name: 'email', label: 'Email', type: 'email' },
   { name: 'phone', label: 'Phone', type: 'text' },
-  { name: 'isExternal', label: 'External Trainer', type: 'checkbox', info: 'Tick when the trainer comes from outside the company, e.g. a supplier engineer or consultant. Leave unticked for your own staff, such as a line supervisor who trains operators.' },
-  { name: 'vendor', label: 'Vendor / Agency', type: 'text', info: 'The firm the external trainer comes from, e.g. the machine supplier or a safety training agency. Leave empty for internal trainers.' },
-  { name: 'commercialRate', label: 'Commercial Rate', type: 'number', info: 'The agreed fee in rupees for this trainer, as per the contract (for example per day or per session). Kept for reference. Leave empty for internal trainers.' },
-  { name: 'contractDetails', label: 'Contract Details', type: 'textarea', info: 'Short notes on the agreement, e.g. contract period, what the fee covers, travel paid or not. Leave empty if there is no contract.' },
+  { name: 'vendor', label: 'Vendor / Agency', type: 'text', showIf: isExternal, info: 'The firm the external trainer comes from, e.g. the machine supplier or a safety training agency.' },
+  { name: 'commercialRate', label: 'Commercial Rate', type: 'number', showIf: isExternal, info: 'The agreed fee in rupees for this trainer, as per the contract (for example per day or per session). Kept for reference.' },
+  { name: 'contractDetails', label: 'Contract Details', type: 'textarea', showIf: isExternal, info: 'Short notes on the agreement, e.g. contract period, what the fee covers, travel paid or not. Leave empty if there is no contract.' },
 ];
+
+type FormVals = Record<string, string | number | boolean | undefined>;
+const getJson = (url: string) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 
 const TRAINER_FILTERS: FilterDef<Trainer>[] = [
   { key: 'type', label: 'Types', get: (r) => (r.isExternal ? 'External' : 'Internal') },
@@ -78,6 +89,62 @@ export default function TrainersPage() {
 
   const f = useTableFilters(records, TRAINER_FILTERS);
 
+  // Internal trainers are picked from the employee list (active staff, plus the one already linked).
+  const directory = useEmployeeDirectory();
+  const linkedId = editingId ? Number(initialValues.employeeId) || null : null;
+  const formFields = useMemo<FieldDef[]>(() => {
+    const options = [...directory.byId.values()]
+      .filter((e) => e.isActive || e.id === linkedId)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((e) => ({ value: e.id, label: `${e.name} (${empId(e)})${e.department ? ` — ${e.department}` : ''}` }));
+    return fields.map((fd) => (fd.name === 'employeeId' ? { ...fd, options } : fd));
+  }, [directory.byId, linkedId]);
+
+  // Picking the staff member fills name, email and mobile. A value typed by hand is never overwritten.
+  const [patch, setPatch] = useState<{ key: number; values: FormVals } | undefined>(undefined);
+  const formValuesRef = useRef<FormVals>({});
+  const autoRef = useRef<FormVals>({});
+  const pickSeq = useRef(0);
+  useEffect(() => {
+    if (!modalOpen) return;
+    formValuesRef.current = initialValues;
+    autoRef.current = {};
+  }, [modalOpen, initialValues]);
+  /** Fill only fields that are empty or still hold what was filled automatically. */
+  const fillable = (k: string, v: FormVals) => !v[k] || v[k] === autoRef.current[k];
+  const handleFieldChange = (name: string, value: string | number | boolean, values: FormVals): FormVals | void => {
+    formValuesRef.current = values;
+    if (name === 'isExternal' && value === true && values.employeeId) {
+      formValuesRef.current = { ...values, employeeId: '' };
+      return { employeeId: '' }; // an outside trainer is not a staff member
+    }
+    if (name !== 'employeeId') return;
+    const id = Number(value) || 0;
+    const seq = ++pickSeq.current;
+    const emp = id ? directory.byId.get(id) : undefined;
+    const now: FormVals = {};
+    if (emp && fillable('name', values)) now.name = emp.name;
+    autoRef.current = { ...autoRef.current, ...now };
+    if (id) {
+      void Promise.all([getJson(`/api/employees/${id}/basic`), getJson(`/api/employees/${id}/personal`), getJson(`/api/employees/${id}/contact`)])
+        .then(([basic, personal, contact]) => {
+          if (seq !== pickSeq.current) return; // another person was picked meanwhile
+          const email = basic?.officeEmail || personal?.personalEmail || '';
+          const phone = contact?.permanentMobile || contact?.presentMobile || '';
+          const cur = formValuesRef.current;
+          const later: FormVals = {};
+          if (email && fillable('email', cur)) later.email = email;
+          if (phone && fillable('phone', cur)) later.phone = phone;
+          if (!Object.keys(later).length) return;
+          autoRef.current = { ...autoRef.current, ...later };
+          formValuesRef.current = { ...cur, ...later };
+          setPatch((p) => ({ key: (p?.key ?? 0) + 1, values: later }));
+        });
+    }
+    if (Object.keys(now).length) formValuesRef.current = { ...values, ...now };
+    return now;
+  };
+
   useEffect(() => {
     let mounted = true;
     const load = async () => {
@@ -115,6 +182,7 @@ export default function TrainersPage() {
       commercialRate: row.commercialRate != null ? Number(row.commercialRate) : '',
       // Loaded so an edit doesn't send it back empty and wipe it.
       contractDetails: row.contractDetails ?? '',
+      employeeId: row.employeeId ?? '',
     });
     setModalOpen(true);
   };
@@ -122,7 +190,8 @@ export default function TrainersPage() {
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
     const url = editingId ? `/api/trainers/${editingId}` : '/api/trainers';
     const method = editingId ? 'PUT' : 'POST';
-    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) });
+    const body = { ...values, employeeId: values.isExternal ? null : values.employeeId || null };
+    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!res.ok) {
       const err = await res.json();
       throw saveError(err, 'Save failed');
@@ -151,7 +220,11 @@ export default function TrainersPage() {
       // Name first so it still sorts by name; email / phone ride along so search finds them.
       sortValue: (r) => [r.name, r.email, r.phone].filter(Boolean).join(' '),
       render: (r) => (
-        <PersonCell name={r.name} photo={null} sub={[r.email, r.phone].filter(Boolean).join(' · ') || undefined} />
+        <PersonCell
+          name={r.name}
+          photo={(r.employeeId && directory.byId.get(r.employeeId)?.photo) || null}
+          sub={[r.employeeId && directory.byId.get(r.employeeId) ? `Employee ${empId(directory.byId.get(r.employeeId)!)}` : null, r.email, r.phone].filter(Boolean).join(' · ') || undefined}
+        />
       ),
     },
     { key: 'isExternal', label: 'Type', sortValue: (r) => (r.isExternal ? 'External' : 'Internal'), render: (r) => <TypePill external={r.isExternal} /> },
@@ -242,13 +315,15 @@ export default function TrainersPage() {
 
       <FormModal
         title={editingId ? 'Edit Trainer' : 'Add Trainer'}
-        fields={fields}
+        fields={formFields}
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
         layout="two-column"
+        onFieldChange={handleFieldChange}
+        patch={patch}
       />
 
       <ConfirmDialog

@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { Suspense, useState, useEffect, useMemo, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useReportPeriod } from '@/hooks/useReportPeriod';
 import { usePersistedState } from '@/hooks/usePersistedState';
@@ -72,7 +73,17 @@ function PeriodControl({ basis, allTime, setAllTime, period, setPeriod }: {
   );
 }
 
+// useSearchParams needs a Suspense boundary for the static prerender.
 export default function EffectivenessPage() {
+  return (
+    <Suspense fallback={null}>
+      <EffectivenessContent />
+    </Suspense>
+  );
+}
+
+function EffectivenessContent() {
+  const searchParams = useSearchParams();
   const [records, setRecords] = useState<Effectiveness[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
@@ -83,6 +94,21 @@ export default function EffectivenessPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  // Opened from a session's Evaluate panel (?scheduleId=&employeeId=): start a new evaluation for that person.
+  // Done while rendering (not in an effect) so the form opens on the first paint.
+  const query = searchParams.toString();
+  const [handledQuery, setHandledQuery] = useState<string | null>(null);
+  if (query !== handledQuery) {
+    setHandledQuery(query);
+    const scheduleId = Number(searchParams.get('scheduleId')) || 0;
+    const employeeId = Number(searchParams.get('employeeId')) || 0;
+    if (scheduleId > 0) {
+      setEditingId(null);
+      setInitialValues({ trainingScheduleId: scheduleId, ...(employeeId > 0 ? { employeeId } : {}) });
+      setModalOpen(true);
+    }
+  }
 
   // Period by evaluation date (replaces the old Months dropdown).
   const { period, setPeriod, from, to } = useReportPeriod();

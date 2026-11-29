@@ -24,6 +24,7 @@ import {
 } from '@/components/masters/ProjectAssignmentsPanel';
 import EmployeeDocumentsTab from '@/components/employees/EmployeeDocumentsTab';
 import EmployeeKraTab from '@/components/employees/EmployeeKraTab';
+import EmployeeAssignedTraining from '@/components/employees/EmployeeAssignedTraining';
 import EmployeeAvatarUpload from '@/components/employees/EmployeeAvatarUpload';
 import { SectionCard, DetailGrid, EditButton, SectionIcon } from '@/components/employees/SectionCard';
 import EmployeeAttendanceSites from '@/components/employees/EmployeeAttendanceSites';
@@ -1931,9 +1932,12 @@ function EmployeeTrainingTab({ employeeId }: { employeeId: string }) {
   ];
 
   return (
-    <SectionCard title="Training History" icon={<SectionIcon.Award />}>
-      <DataTable columns={columns} data={items} loading={loading} emptyMessage="No training history recorded yet." variant="card" />
-    </SectionCard>
+    <div className="space-y-4">
+      <EmployeeAssignedTraining employeeId={employeeId} />
+      <SectionCard title="Training History" icon={<SectionIcon.Award />}>
+        <DataTable columns={columns} data={items} loading={loading} emptyMessage="No training history recorded yet." variant="card" />
+      </SectionCard>
+    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState, useEffect, useMemo, useCallback, type ReactNode } from 'react';
+import { Suspense, useState, useEffect, useMemo, useCallback, useRef, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   ArrowLeftRight, ArrowRight, BookOpen, Briefcase, ChartColumn, ChartPie, Check, CheckCheck, CircleArrowUp, CircleCheck, ClipboardCheck, Cpu, GraduationCap, Handshake,
@@ -20,6 +20,7 @@ import { useReportPeriod } from '@/hooks/useReportPeriod';
 import type { ReportPeriod } from '@/lib/reportPeriod';
 import { empId } from '@/lib/employeeId';
 import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
+import EmployeeGapPicker, { needValuesFromGap, useEmployeeGaps, type EmployeeGap } from '@/components/learning/EmployeeGapPicker';
 
 interface TrainingNeed {
   id: number;
@@ -322,6 +323,80 @@ function TrainingNeedsContent() {
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
+  // Raise (not edit): the picked employee's gaps fill the form in one click.
+  type FormVals = Record<string, string | number | boolean | undefined>;
+  const [gapEmp, setGapEmp] = useState<number | null>(null);
+  const [pickedGap, setPickedGap] = useState<string | null>(null);
+  const [patch, setPatch] = useState<{ key: number; values: FormVals } | undefined>(undefined);
+  const formValuesRef = useRef<FormVals>({});
+  const lastFillRef = useRef<Record<string, string | number> | null>(null);
+  const autoFilledFor = useRef<number | null>(null);
+  const gaps = useEmployeeGaps(gapEmp);
+
+  /** A new need: look up the gaps of the employee it starts with (if any). */
+  const startGapLookup = (start: FormVals, picked: string | null) => {
+    setGapEmp(Number(start.employeeId) > 0 ? Number(start.employeeId) : null);
+    setPickedGap(picked);
+  };
+
+  /** Fill the form from one gap; `keepProgram` keeps a program already chosen (e.g. from the Skill Matrix). */
+  const applyGap = useCallback((g: EmployeeGap, keepProgram = false) => {
+    if (gapEmp == null) return;
+    const values: Record<string, string | number> = needValuesFromGap(gapEmp, g, THIS_YEAR);
+    const program = formValuesRef.current.trainingProgramId;
+    if (keepProgram && program) values.trainingProgramId = Number(program);
+    lastFillRef.current = values;
+    formValuesRef.current = { ...formValuesRef.current, ...values };
+    setPickedGap(g.key);
+    setPatch((p) => ({ key: (p?.key ?? 0) + 1, values }));
+  }, [gapEmp]);
+
+  /** Picking another employee: look up their gaps and clear what the last person's gap filled in. */
+  const handleFieldChange = (name: string, value: string | number | boolean, values: FormVals): FormVals | void => {
+    formValuesRef.current = values;
+    if (name !== 'employeeId') return;
+    const id = Number(value) > 0 ? Number(value) : null;
+    if (id === gapEmp) return;
+    setGapEmp(id);
+    setPickedGap(null);
+    autoFilledFor.current = null;
+    const filled = lastFillRef.current;
+    lastFillRef.current = null;
+    if (!filled) return;
+    const cleared: FormVals = {};
+    for (const [k, v] of Object.entries(filled)) {
+      if (k === 'employeeId' || k === 'tnaYear' || values[k] !== v) continue; // changed by hand since: keep it
+      cleared[k] = k === 'source' ? 'SKILL_GAP' : k === 'priority' ? 'MEDIUM' : '';
+    }
+    formValuesRef.current = { ...values, ...cleared };
+    return cleared;
+  };
+
+  // The form opens with these values.
+  useEffect(() => {
+    if (!modalOpen) return;
+    formValuesRef.current = initialValues;
+    lastFillRef.current = null;
+    autoFilledFor.current = null;
+  }, [modalOpen, initialValues]);
+
+  // Gaps loaded: fill the form from the biggest one not raised yet — or, when a
+  // skill is already chosen (opened from the Skill Matrix), fill the rest from it.
+  useEffect(() => {
+    const l = gaps.lookup;
+    if (!l || !modalOpen || editingId || autoFilledFor.current === l.employeeId) return;
+    autoFilledFor.current = l.employeeId;
+    const v = formValuesRef.current;
+    const chosen = v.skillId ? `SKILL-${v.skillId}` : v.competencyId ? `COMPETENCY-${v.competencyId}` : null;
+    if (chosen) {
+      const same = l.gaps.find((g) => g.key === chosen);
+      if (same) applyGap(same, true);
+      return;
+    }
+    const first = l.gaps.find((g) => !g.underWay);
+    if (first) applyGap(first);
+  }, [gaps.lookup, modalOpen, editingId, applyGap]);
+
   const [skills, setSkills] = useState<Lookup[]>([]);
   const [competencies, setCompetencies] = useState<Lookup[]>([]);
   const [levels, setLevels] = useState<Lookup[]>([]);
@@ -375,8 +450,12 @@ function TrainingNeedsContent() {
       currentLevelId: levels,
       requiredLevelId: levels,
     };
-    return fields.map((f) => (options[f.name] ? { ...f, options: options[f.name] } : f));
-  }, [directory.byId, editingEmployee, programs, competencies, skills, levels]);
+    return fields.map((f) => {
+      const withOptions = options[f.name] ? { ...f, options: options[f.name] } : f;
+      // A new need: the employee gets the whole row, with their gaps right under it.
+      return f.name === 'employeeId' && !editingId ? { ...withOptions, span: 'full' as const, info: 'The person who needs the training. Their skill and competency gaps load below — pick one to fill the form.' } : withOptions;
+    });
+  }, [directory.byId, editingEmployee, editingId, programs, competencies, skills, levels]);
 
   useEffect(() => {
     const load = (url: string, map: (r: Record<string, unknown>) => Lookup, set: (l: Lookup[]) => void) =>
@@ -402,7 +481,9 @@ function TrainingNeedsContent() {
     }
     if (Object.keys(preset).length) {
       setEditingId(null);
-      setInitialValues({ source: 'SKILL_GAP', priority: 'MEDIUM', ...preset });
+      const start = { source: 'SKILL_GAP', priority: 'MEDIUM', ...preset };
+      setInitialValues(start);
+      startGapLookup(start, preset.skillId ? `SKILL-${preset.skillId}` : null);
       setModalOpen(true);
     }
   }
@@ -445,12 +526,15 @@ function TrainingNeedsContent() {
 
   const handleAdd = () => {
     setEditingId(null);
-    setInitialValues({ source: 'SKILL_GAP', priority: 'MEDIUM' });
+    const start = { source: 'SKILL_GAP', priority: 'MEDIUM' };
+    setInitialValues(start);
+    startGapLookup(start, null);
     setModalOpen(true);
   };
 
   const handleEdit = (row: TrainingNeed) => {
     setEditingId(row.id);
+    setGapEmp(null);
     setInitialValues({
       employeeId: row.employeeId,
       competencyId: row.competencyId ?? '',
@@ -844,6 +928,19 @@ function TrainingNeedsContent() {
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
         layout="two-column"
+        onFieldChange={editingId ? undefined : handleFieldChange}
+        patch={patch}
+        fieldSlots={!editingId && gapEmp != null ? {
+          employeeId: (
+            <EmployeeGapPicker
+              firstName={directory.byId.get(gapEmp)?.name.split(' ')[0] ?? 'This employee'}
+              lookup={gaps.lookup}
+              loading={gaps.loading}
+              pickedKey={pickedGap}
+              onPick={(g) => applyGap(g)}
+            />
+          ),
+        } : undefined}
       />
 
       <ConfirmDialog

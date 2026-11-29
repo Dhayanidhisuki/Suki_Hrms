@@ -73,6 +73,15 @@ interface FormModalProps {
     value: string | number | boolean,
     values: Record<string, string | number | boolean | undefined>
   ) => Record<string, string | number | boolean | undefined> | void;
+  /**
+   * Opt-in: values to merge into the open form, applied each time `key`
+   * changes — for a "fill from this" button the caller renders in a slot
+   * (e.g. picking one of an employee's skill gaps). Merged like a user edit:
+   * computed fields re-run and closing still asks before discarding.
+   */
+  patch?: { key: number; values: Record<string, FieldValue | undefined> };
+  /** Opt-in: extra content drawn full width right after the named field. */
+  fieldSlots?: Record<string, React.ReactNode>;
 }
 
 const SIZE_CLASS: Record<'md' | 'lg' | 'drawer', string> = {
@@ -105,6 +114,8 @@ export default function FormModal({
   dirty = false,
   layer = 'base',
   onFieldChange,
+  patch,
+  fieldSlots,
 }: FormModalProps) {
   const effectiveSize = size ?? (layout === 'two-column' ? 'lg' : 'md');
   const [values, setValues] = useState<Record<string, FieldValue | undefined>>({});
@@ -176,6 +187,22 @@ export default function FormModal({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialValues]);
+
+  // `patch`: merge the caller's values once per new key, only while open.
+  const patchKeyRef = useRef(patch?.key);
+  useEffect(() => {
+    if (!patch || patch.key === patchKeyRef.current) return;
+    patchKeyRef.current = patch.key;
+    if (!isOpen) return;
+    const next = applyComputedFields({ ...valuesRef.current, ...patch.values });
+    valuesRef.current = next;
+    setValues(next);
+    setErrors((prev) => {
+      const cleared = { ...prev };
+      for (const k of Object.keys(patch.values)) cleared[k] = '';
+      return cleared;
+    });
+  }, [patch, isOpen, applyComputedFields]);
 
   const handleChange = useCallback(
     (name: string, value: FieldValue) => {
@@ -330,6 +357,7 @@ export default function FormModal({
                       onChange={(v) => handleChange(f.name, v)}
                     />
                   </div>
+                  {fieldSlots?.[f.name] != null && <div className="sm:col-span-2">{fieldSlots[f.name]}</div>}
                 </Fragment>
               ))}
           </div>

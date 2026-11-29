@@ -17,6 +17,7 @@ import { useReportPeriod } from '@/hooks/useReportPeriod';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import type { ReportPeriod } from '@/lib/reportPeriod';
 import { empId } from '@/lib/employeeId';
+import { useNominationFit } from '@/components/learning/useNominationFit';
 
 interface Nomination {
   id: number;
@@ -59,7 +60,7 @@ const fields: FieldDef[] = [
   { name: 'trainingScheduleId', label: 'Training Session', type: 'select', required: true, typeToSearch: true, placeholder: 'Choose a session',
     info: 'The planned training session the people will attend. Only sessions that are not completed or cancelled are listed. Example: Fire Safety — 21 Nov 2026, 09:30.' },
   { name: 'employeeIds', label: 'Employees', type: 'multiselect', required: true, placeholder: 'Choose one or more employees', span: 'full',
-    info: 'Pick everyone you want to send to this session. One nomination is created for each person, and each goes for approval on its own.' },
+    info: 'Pick everyone you want to send to this session. After you choose the session, people with a training need or skill gap for it are listed first, with what they already have under way. One nomination is created for each person, and each goes for approval on its own.' },
   { name: 'reason', label: 'Reason', type: 'select', info: 'Why these people need this training. Example: Skill Gap when they fall short of the level their job needs. Leave empty if none fits.', options: [
     { value: 'TNA', label: 'TNA' },
     { value: 'SKILL_GAP', label: 'Skill Gap' },
@@ -159,6 +160,8 @@ function NominationsContent() {
 
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const directory = useEmployeeDirectory();
+  // The session chosen in the form: decides who is listed as needing it.
+  const [pickedSchedule, setPickedSchedule] = useState<number | null>(null);
 
   // Period (by nomination date) and Department / Designation / Employee Type.
   // The list is server-paged and the API has no date or org params, so these
@@ -177,6 +180,7 @@ function NominationsContent() {
   const shown = f.filtered;
 
   const scheduleById = useMemo(() => new Map(schedules.map((s) => [s.id, s])), [schedules]);
+  const fit = useNominationFit(modalOpen, pickedSchedule != null ? scheduleById.get(pickedSchedule)?.trainingProgram?.id ?? null : null, pickedSchedule);
   const scheduleText = (id: number) => {
     const s = scheduleById.get(id);
     return s ? scheduleLabel(s) : `Session #${id}`;
@@ -192,16 +196,23 @@ function NominationsContent() {
     const scheduleOptions = schedules
       .filter((s) => !CLOSED_SCHEDULE.has((s.status ?? '').toUpperCase()) || s.id === keep)
       .map((s) => ({ value: s.id, label: scheduleLabel(s) }));
+    const fitFor = fit.fitFor;
     const employeeOptions = [...directory.byId.values()]
       .filter((e) => e.isActive)
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map((e) => ({ value: e.id, label: `${e.name} (${empId(e)})` }));
+      .map((e) => {
+        const option = { value: e.id, label: `${e.name} (${empId(e)})` };
+        if (!fitFor) return { ...option, needsIt: false };
+        const f = fitFor(e.id);
+        return { ...option, needsIt: f.needsIt, group: f.needsIt ? 'Need this training' : 'Everyone else', hint: f.hint };
+      })
+      // People who need the session first, then A to Z.
+      .sort((a, b) => Number(b.needsIt) - Number(a.needsIt) || a.label.localeCompare(b.label));
     return fields.map((f) => {
       if (f.name === 'trainingScheduleId') return { ...f, options: scheduleOptions };
       if (f.name === 'employeeIds') return { ...f, options: employeeOptions };
       return f;
     });
-  }, [schedules, directory.byId, initialValues.trainingScheduleId]);
+  }, [schedules, directory.byId, initialValues.trainingScheduleId, fit.fitFor]);
 
   useEffect(() => {
     fetch('/api/training-schedules?limit=500')
@@ -217,6 +228,7 @@ function NominationsContent() {
   if (presetSchedule && presetSchedule !== handledPreset) {
     setHandledPreset(presetSchedule);
     setInitialValues({ priority: 'MEDIUM', status: 'PENDING', trainingScheduleId: presetSchedule });
+    setPickedSchedule(presetSchedule);
     setModalOpen(true);
   }
 
@@ -255,6 +267,7 @@ function NominationsContent() {
 
   const handleAdd = () => {
     setInitialValues({ priority: 'MEDIUM', status: 'PENDING' });
+    setPickedSchedule(null);
     setModalOpen(true);
   };
 
@@ -447,6 +460,7 @@ function NominationsContent() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel="Create"
+        onFieldChange={(name, value) => { if (name === 'trainingScheduleId') setPickedSchedule(Number(value) || null); }}
       />
 
       <ConfirmDialog

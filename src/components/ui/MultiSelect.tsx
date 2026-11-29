@@ -6,6 +6,10 @@ import Checkbox from './Checkbox';
 export interface MultiSelectOption {
   value: string;
   label: string;
+  /** Opt-in: a small heading is drawn where the group changes (keep the options sorted by group). */
+  group?: string;
+  /** Opt-in: a muted second line under the label; search matches it too. */
+  hint?: string;
 }
 
 interface MultiSelectProps {
@@ -46,8 +50,9 @@ export default function MultiSelect({
 
   const selectedSet = new Set(values);
   const selectedOptions = options.filter((o) => selectedSet.has(o.value));
-  const filtered = query.trim()
-    ? options.filter((o) => o.label.toLowerCase().includes(query.trim().toLowerCase()))
+  const q = query.trim().toLowerCase();
+  const filtered = q
+    ? options.filter((o) => o.label.toLowerCase().includes(q) || (o.hint ?? '').toLowerCase().includes(q))
     : options;
 
   const summary =
@@ -150,10 +155,16 @@ export default function MultiSelect({
                 {options.length === 0 ? 'No options' : 'No matches'}
               </li>
             ) : (
-              filtered.map((opt) => {
+              filtered.map((opt, i) => {
                 const isSelected = selectedSet.has(opt.value);
+                const heading = opt.group && opt.group !== filtered[i - 1]?.group ? opt.group : null;
                 return (
                   <li key={opt.value}>
+                    {heading && (
+                      <div role="presentation" className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+                        {heading}
+                      </div>
+                    )}
                     <button
                       type="button"
                       role="option"
@@ -167,7 +178,14 @@ export default function MultiSelect({
                       <span className="pointer-events-none inline-flex">
                         <Checkbox checked={isSelected} onChange={() => {}} aria-label={opt.label} />
                       </span>
-                      <span className="truncate">{opt.label}</span>
+                      {opt.hint ? (
+                        <span className="min-w-0">
+                          <span className="block truncate">{opt.label}</span>
+                          <span className="block truncate text-xs" style={{ color: 'var(--text-muted)', fontWeight: 400 }}>{opt.hint}</span>
+                        </span>
+                      ) : (
+                        <span className="truncate">{opt.label}</span>
+                      )}
                     </button>
                   </li>
                 );
