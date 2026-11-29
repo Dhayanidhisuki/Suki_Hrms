@@ -60,7 +60,9 @@ ENV JWT_SECRET="build-time-placeholder-not-used-at-runtime"
 # build does not need it, and baking a placeholder would risk it being mistaken
 # for a real key.
 RUN npx prisma generate
-RUN npm run build
+# .next/cache is the compiler's own cache (about 650 MB). The running app does not
+# need it, so it must not be copied into the runtime image.
+RUN npm run build && rm -r .next/cache
 
 # -------------------------------------------------------------- runner -----
 FROM ${NODE_IMAGE} AS runner
@@ -88,27 +90,28 @@ RUN groupadd -g 1001 nodejs && useradd -u 1001 -g nodejs -m -d /home/nextjs next
 # lives in node_modules/.prisma, and the maintenance scripts in scripts/ need
 # @prisma/client and bcryptjs at runtime. A larger image is the accepted trade
 # for a build that is correct.
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/.next        ./.next
-COPY --from=build /app/public       ./public
+COPY --chown=nextjs:nodejs --from=build /app/node_modules ./node_modules
+COPY --chown=nextjs:nodejs --from=build /app/.next        ./.next
+COPY --chown=nextjs:nodejs --from=build /app/public       ./public
 # prisma/ must be present so `prisma migrate deploy` / `migrate status` can run
 # as ops tasks against the live database from inside this image.
-COPY --from=build /app/prisma       ./prisma
+COPY --chown=nextjs:nodejs --from=build /app/prisma       ./prisma
 # The seed and repair scripts are the ops-task surface (see
 # /etc/stack-ops/suki-hrms.tasks on the VM). Without this they fail inside the
 # container on a missing file.
-COPY --from=build /app/scripts      ./scripts
-COPY --from=build /app/package.json ./package.json
-COPY --from=build /app/next.config.* ./
+COPY --chown=nextjs:nodejs --from=build /app/scripts      ./scripts
+COPY --chown=nextjs:nodejs --from=build /app/package.json ./package.json
+COPY --chown=nextjs:nodejs --from=build /app/next.config.* ./
 
 # Employee uploads (profile photos, signatures, documents) are written to
 # ./uploads by src/lib/file-storage.ts -- deliberately OUTSIDE public/, so they
 # are served only through the permission-gated /api/uploads route. The stack
 # bind-mounts a host directory here; this line just guarantees the directory
 # exists and is owned correctly if the mount is ever absent.
-RUN mkdir -p /app/uploads
-
-RUN chown -R nextjs:nodejs /app
+# Ownership is set by COPY --chown above. Never add `chown -R /app` here: it stores a
+# second copy of every file in a new layer (about 1 GB per build). Only the empty
+# directories the app writes to are created and chowned.
+RUN mkdir -p /app/uploads /app/.next/cache \n && chown nextjs:nodejs /app /app/uploads /app/.next /app/.next/cache
 USER nextjs
 
 EXPOSE 3000
