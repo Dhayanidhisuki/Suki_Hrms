@@ -662,7 +662,7 @@ export const payrollDisplayConfigSchema = z.object({
   showYTD: z.boolean().default(false),
   showLeaveBalance: z.boolean().default(false),
   showTaxBreakdown: z.boolean().default(false),
-  showSalaryInEss: z.boolean().default(true),
+  showSalaryInEss: z.boolean().default(false),
 });
 
 // ─── Time Office Config (Phase 2B) ───────────────────────────────────────────

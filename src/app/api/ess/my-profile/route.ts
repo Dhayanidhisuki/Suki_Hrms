@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     selfEditEnabled: await isSelfEditEnabled(self.companyId),
     // Masters > Payroll Display Config — the Salary tab is hidden when off.
-    salaryVisible: (await prisma.payrollDisplayConfig.findUnique({ where: { companyId: self.companyId }, select: { showSalaryInEss: true } }))?.showSalaryInEss ?? true,
+    salaryVisible: (await prisma.payrollDisplayConfig.findUnique({ where: { companyId: self.companyId }, select: { showSalaryInEss: true } }))?.showSalaryInEss ?? false,
     names: {
       firstName: employee.firstName,
       middleName: employee.middleName,

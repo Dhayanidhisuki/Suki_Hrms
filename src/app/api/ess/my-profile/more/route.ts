@@ -67,9 +67,9 @@ export async function GET(request: NextRequest) {
   const job = employee.jobInfos[0] ?? null;
 
   // Masters > Payroll Display Config > "Show Salary Details in Employee Self Service".
-  // Off → no salary figures are sent at all (not just hidden on screen).
+  // Off (the default) → no salary figures are sent at all (not just hidden on screen).
   const display = await prisma.payrollDisplayConfig.findUnique({ where: { companyId: self.companyId }, select: { showSalaryInEss: true } });
-  const salaryVisible = display?.showSalaryInEss ?? true;
+  const salaryVisible = display?.showSalaryInEss ?? false;
 
   const [revisions, ctcRows, benefits, assets, projects, training, goalSets] = await Promise.all([
     prisma.employeeSalaryRevision.findMany({

@@ -47,8 +47,8 @@ const fields: FieldDef[] = [
     name: 'showSalaryInEss',
     label: 'Show Salary Details in Employee Self Service',
     type: 'checkbox',
-    defaultValue: true,
-    helpText: 'Employees see their own salary structure and CTC on My Profile > Salary. Unticked = the Salary tab is hidden from employees (payslips are not affected)',
+    defaultValue: false,
+    helpText: 'Off by default. Ticked = employees see their own salary structure and CTC on My Profile > Salary. Unticked = the Salary tab is hidden from employees (payslips are not affected)',
   },
 ];
 

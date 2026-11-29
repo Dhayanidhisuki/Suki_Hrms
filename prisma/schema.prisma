@@ -3628,8 +3628,8 @@ model PayrollDisplayConfig {
   showLeaveBalance     Boolean  @default(false)
   showTaxBreakdown     Boolean  @default(false)
   // Employee Self Service shows the employee's own salary details (profile >
-  // Salary tab). Off = the tab and its data are not sent to the employee.
-  showSalaryInEss      Boolean  @default(true)
+  // Salary tab). Off (the default) = the tab and its data are not sent to the employee.
+  showSalaryInEss      Boolean  @default(false)
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
