@@ -14,6 +14,7 @@ import {
   type StatementDay,
   type StatementRow,
 } from '@/lib/attendanceStatementMuster';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 const day = (over: Partial<StatementDay> = {}): StatementDay => ({
   id: 1,
@@ -137,11 +138,11 @@ describe('Excel file', () => {
     const values = (n: number) => Array.from({ length: 17 }, (_, i) => ws.getRow(n).getCell(i + 1).value ?? null);
 
     expect(values(head)).toEqual([
-      'Emp ID', 'Name', 'Department', 'Line', '2\nMo', '3\nTu', '4\nWe',
+      EMP_ID_LABEL, 'Name', 'Department', 'Line', '2\nMo', '3\nTu', '4\nWe',
       'Days', 'Present', 'Absent', 'Leave', 'LOP', 'W/Off', 'Holiday', 'OT Min', 'Late Min', 'Month Status',
     ]);
     // Status row: the letters, then the same totals the list shows.
-    expect(values(head + 1)).toEqual(['E007', 'Asha R', 'Stores', 'Status', 'P', null, 'LOP', 2, 1, 0, 0, 1, 0, 0, 45, 12, 'OPEN']);
+    expect(values(head + 1)).toEqual([empId(row), 'Asha R', 'Stores', 'Status', 'P', null, 'LOP', 2, 1, 0, 0, 1, 0, 0, 45, 12, 'OPEN']);
     expect(values(head + 2).slice(3, 8)).toEqual(['In', '09:12', null, null, null]);
     expect(values(head + 3).slice(3, 8)).toEqual(['Late', 12, null, null, null]);
     expect(values(head + 4).slice(3, 8)).toEqual(['OT', 45, null, null, null]);
