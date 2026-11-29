@@ -38,6 +38,8 @@ const CHECK = new RegExp([
   'ownEmployee\\(',
   // src/lib/manualArrearApproval.ts: only the arrear's current approver (canActOnStage), never whoever added it.
   'decideManualArrear\\(',
+  // src/lib/approvalChainEngine.ts: Masters > Approval Chain — 'forbidden' (403) unless the caller holds the current stage (canActOnStage).
+  'decideChainApproval\\(', 'decideChainReject\\(',
 ].join('|'));
 
 const PUBLIC_PREFIXES = ['/api/auth/login', '/api/auth/logout', '/api/auth/forgot-password', '/api/auth/reset-password',
