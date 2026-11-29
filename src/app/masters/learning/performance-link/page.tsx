@@ -6,11 +6,17 @@
  * linked item (competency 2/5 or lower, KPI under 60% of target) for someone below
  * that level becomes a skill gap — a training need with the best program, and the
  * matching online course assigned when auto-assign is on.
+ *
+ * Shown as a table of links (read-only rows, pencil to edit a row in place); Save
+ * still sends the whole list in one PUT, as before.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
-import { Alert, Button, EmptyState, InfoTip, PageHeader, SearchableSelect, SectionCard, Spinner } from '@/components/ui';
+import { ArrowRight, Award, ChevronRight, ClipboardList, Gauge, GraduationCap, Plus, Save, Target, TrendingDown } from 'lucide-react';
+import {
+  Alert, Button, CodePill, EmptyState, InfoTip, MasterSearchInput, PageHeader, RowIconButton,
+  SearchableSelect, SectionCard, Spinner, StatusBadge, StatusPillTabs,
+} from '@/components/ui';
 
 type Source = 'KPI' | 'COMPETENCY';
 interface Row { key: number; sourceType: Source; sourceCode: string; skillId: number | ''; levelId: number | '' }
@@ -24,12 +30,35 @@ interface Data {
 
 let nextKey = 1;
 
+const FLOW: Array<{ icon: typeof Gauge; title: string; text: string }> = [
+  { icon: ClipboardList, title: 'Appraisal', text: 'HR finalises an employee’s appraisal.' },
+  { icon: TrendingDown, title: 'Weak result', text: 'A competency rated 2/5 or lower, or a KPI under 60% of target.' },
+  { icon: Target, title: 'Training need', text: 'If the item is linked here and the employee is below the level, a need is raised for that skill and level.' },
+  { icon: GraduationCap, title: 'Matching training', text: 'The best program for the skill. With Auto-assign on, the matching online course is assigned straight away.' },
+];
+
+type LinkLike = { sourceType: Source; sourceCode: string; skillId: number | ''; levelId: number | '' };
+const linkKey = (l: LinkLike) => `${l.sourceType}|${l.sourceCode}|${l.skillId}|${l.levelId}`;
+const isComplete = (r: Row) => r.sourceCode !== '' && r.skillId !== '' && r.levelId !== '';
+
+const th = 'px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider';
+
+function SourcePill({ type }: { type: Source }) {
+  return type === 'KPI'
+    ? <StatusBadge tone="info"><Gauge className="h-3 w-3" aria-hidden />KPI</StatusBadge>
+    : <StatusBadge tone="accent"><Award className="h-3 w-3" aria-hidden />Competency</StatusBadge>;
+}
+
 export default function PerformanceLinkPage() {
   const [data, setData] = useState<Data | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // UI only: rows open for editing, and the table's search / source filter.
+  const [editing, setEditing] = useState<number[]>([]);
+  const [query, setQuery] = useState('');
+  const [sourceFilter, setSourceFilter] = useState<'ALL' | Source>('ALL');
 
   const [version, setVersion] = useState(0);
   useEffect(() => {
@@ -49,6 +78,37 @@ export default function PerformanceLinkPage() {
 
   const update = (key: number, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
+  // Display lookups (codes compared case-insensitively, as the API dedupes competencies that way).
+  const lookups = useMemo(() => ({
+    kpi: new Map((data?.kpis ?? []).map((k) => [k.code.toLowerCase(), k])),
+    comp: new Map((data?.competencies ?? []).map((c) => [c.code.toLowerCase(), c])),
+    skill: new Map((data?.skills ?? []).map((s) => [s.id, s])),
+    level: new Map((data?.levels ?? []).map((l) => [l.id, l])),
+  }), [data]);
+  const itemOf = (r: Row): { name: string; kra?: string | null } | undefined =>
+    (r.sourceType === 'KPI' ? lookups.kpi : lookups.comp).get(r.sourceCode.toLowerCase());
+
+  const savedKeys = useMemo(() => new Set((data?.links ?? []).map(linkKey)), [data]);
+  const dirty = !!data && rows.map(linkKey).sort().join(',') !== data.links.map(linkKey).sort().join(',');
+
+  const q = query.trim().toLowerCase();
+  const visible = rows.filter((r) => {
+    // A row being edited (or still missing a part) never hides behind the filter.
+    if (editing.includes(r.key) || !isComplete(r)) return true;
+    if (sourceFilter !== 'ALL' && r.sourceType !== sourceFilter) return false;
+    if (!q) return true;
+    const item = itemOf(r);
+    const level = r.levelId === '' ? undefined : lookups.level.get(r.levelId);
+    const hay = [r.sourceCode, item?.name, item?.kra, r.skillId === '' ? '' : lookups.skill.get(r.skillId)?.name, level?.name].join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+
+  const addRow = () => setRows((rs) => [...rs, { key: nextKey++, sourceType: 'KPI', sourceCode: '', skillId: '', levelId: '' }]);
+  const removeRow = (key: number) => {
+    setRows((rs) => rs.filter((x) => x.key !== key));
+    setEditing((ks) => ks.filter((k) => k !== key));
+  };
+
   const save = async () => {
     setSaving(true); setError(null); setNotice(null);
     try {
@@ -63,81 +123,191 @@ export default function PerformanceLinkPage() {
     } finally { setSaving(false); }
   };
 
+  const kpiCount = rows.filter((r) => r.sourceType === 'KPI').length;
+
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="Masters · Learning"
         title="Performance Link"
-        description="Link an appraisal KPI or competency to the skill level behind it. A weak appraisal result on it then becomes a skill gap with the right training — not just a note."
+        description="A weak appraisal result becomes a skill gap: a competency rated 2/5 or less, or a KPI under 60% of target. Link each KPI or competency to the skill level behind it, so the gap comes with the right training — not just a note."
+        actions={<>
+          {dirty && <StatusBadge tone="warning" dot>Unsaved changes</StatusBadge>}
+          <Button variant="primary" leftIcon={<Save className="h-4 w-4" aria-hidden />} loading={saving} disabled={!data} onClick={() => void save()}>Save</Button>
+        </>}
       />
       {error && <Alert tone="danger" onDismiss={() => setError(null)}>{error}</Alert>}
       {notice && <Alert tone="success" onDismiss={() => setNotice(null)}>{notice}</Alert>}
 
-      <ol className="grid gap-2 text-sm sm:grid-cols-3">
-        {[
-          ['Weak result', 'HR finalises an appraisal: a competency rated 2/5 or lower, or a KPI under 60% of target.'],
-          ['Skill gap', 'If that item is linked here and the employee is below the level, a training need is raised for the skill with the best program.'],
-          ['Training', 'With Auto-assign on, the matching online course is assigned straight away. Unlinked items still raise a plain need for HR.'],
-        ].map(([t, d], i) => (
-          <li key={t} className="rounded-xl border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-            <div className="mb-1 flex items-center gap-2 font-semibold">
-              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] text-white" style={{ backgroundColor: 'var(--primary)' }}>{i + 1}</span>
-              {t}
-            </div>
-            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>{d}</p>
-          </li>
-        ))}
-      </ol>
-
-      <SectionCard title="Links" description="One row per KPI or competency.">
-
-        {!data ? (
-          <div className="flex justify-center py-6"><Spinner /></div>
-        ) : (
-          <div className="space-y-3">
-            {rows.length === 0 ? (
-              <EmptyState compact title="No links yet" description="Add a row: pick a KPI or competency, the skill that supports it, and the level the employee should hold." />
-            ) : (
-              <div className="space-y-2">
-                <div className="hidden grid-cols-[9rem_1fr_1fr_11rem_2.5rem] gap-2 px-1 text-xs font-medium md:grid" style={{ color: 'var(--text-muted)' }}>
-                  <span>Type</span>
-                  <span>KPI / competency</span>
-                  <span>Skill<InfoTip text="The skill that, when improved, should lift this result. Example: KPI 'Defect Rate' → skill 'CNC Machine Operation'." /></span>
-                  <span>Level needed<InfoTip text="The level the employee should hold for this KPI or competency. Someone already at or above it gets no skill training from this link." /></span>
-                  <span />
+      {/* How a link is used — the flow, left to right. */}
+      <section className="card p-4" aria-label="How a weak result becomes training">
+        <ol className="flex flex-col gap-2 lg:flex-row lg:items-stretch">
+          {FLOW.map(({ icon: Icon, title, text }, i) => (
+            <li key={title} className="flex flex-1 flex-col gap-2 lg:flex-row lg:items-center">
+              <div className="flex h-full flex-1 items-start gap-3 rounded-xl border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: i === 2 ? 'var(--primary-light)' : 'var(--bg-subtle)' }}>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: i === 2 ? 'var(--primary)' : 'var(--bg-card)', color: i === 2 ? 'var(--primary-foreground)' : 'var(--primary)' }} aria-hidden>
+                  <Icon className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider tabular-nums" style={{ color: 'var(--text-muted)' }}>Step {i + 1}</div>
+                  <div className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{title}</div>
+                  <p className="mt-0.5 text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>{text}</p>
                 </div>
-                {rows.map((r) => (
-                  <div key={r.key} className="grid gap-2 rounded-lg border p-2 md:grid-cols-[9rem_1fr_1fr_11rem_2.5rem] md:border-0 md:p-0" style={{ borderColor: 'var(--border-main)' }}>
-                    <SearchableSelect
-                      value={r.sourceType}
-                      options={[{ label: 'KPI', value: 'KPI' }, { label: 'Competency', value: 'COMPETENCY' }]}
-                      onChange={(v) => update(r.key, { sourceType: (v || 'KPI') as Source, sourceCode: '' })}
-                    />
-                    <SearchableSelect
-                      value={r.sourceCode}
-                      options={r.sourceType === 'KPI' ? kpiOptions : compOptions}
-                      placeholder={r.sourceType === 'KPI' ? 'Choose the KPI' : 'Choose the competency'}
-                      onChange={(v) => update(r.key, { sourceCode: String(v) })}
-                    />
-                    <SearchableSelect value={r.skillId} options={skillOptions} placeholder="Choose the skill" onChange={(v) => update(r.key, { skillId: v === '' ? '' : Number(v) })} />
-                    <SearchableSelect value={r.levelId} options={levelOptions} placeholder="Level" onChange={(v) => update(r.key, { levelId: v === '' ? '' : Number(v) })} />
-                    <Button variant="ghost" aria-label="Remove this link" onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>
-                      <Trash2 className="h-4 w-4" aria-hidden />
-                    </Button>
-                  </div>
-                ))}
+              </div>
+              {i < FLOW.length - 1 && (
+                <ChevronRight className="mx-auto h-4 w-4 shrink-0 rotate-90 lg:rotate-0" style={{ color: 'var(--text-subtle)' }} aria-hidden />
+              )}
+            </li>
+          ))}
+        </ol>
+        <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>Unlinked items still raise a plain training need for HR to sort out.</p>
+      </section>
+
+      <SectionCard
+        flush
+        title="Links"
+        count={data ? rows.length : undefined}
+        description="One row per KPI or competency."
+        actions={<Button variant="secondary" leftIcon={<Plus className="h-4 w-4" aria-hidden />} disabled={!data} onClick={addRow}>Add link</Button>}
+      >
+        {!data ? (
+          <div className="flex justify-center py-10"><Spinner /></div>
+        ) : (
+          <>
+            {rows.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5" style={{ borderColor: 'var(--border-main)' }}>
+                <StatusPillTabs<'ALL' | Source>
+                  idPrefix="perf-link-source"
+                  value={sourceFilter}
+                  onChange={setSourceFilter}
+                  items={[
+                    { value: 'ALL', label: 'All', count: rows.length },
+                    { value: 'KPI', label: 'KPI', count: kpiCount },
+                    { value: 'COMPETENCY', label: 'Competency', count: rows.length - kpiCount },
+                  ]}
+                />
+                <MasterSearchInput value={query} onChange={setQuery} placeholder="Search code, name or skill" widthClass="w-full sm:w-60" />
+              </div>
+            )}
+
+            {rows.length === 0 ? (
+              <div className="p-4">
+                <EmptyState compact title="No links yet" description="Add a row: pick a KPI or competency, the skill that supports it, and the level the employee should hold." />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[820px] border-collapse text-sm">
+                  <thead>
+                    <tr style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}>
+                      <th className={`${th} w-36 pl-4`}>Source</th>
+                      <th className={th}>KPI / competency</th>
+                      <th className={th}><span className="inline-flex items-center">Skill<InfoTip text="The skill that, when improved, should lift this result. Example: KPI 'Defect Rate' → skill 'CNC Machine Operation'." /></span></th>
+                      <th className={`${th} w-44`}><span className="inline-flex items-center">Level needed<InfoTip text="The level the employee should hold for this KPI or competency. Someone already at or above it gets no skill training from this link." /></span></th>
+                      <th className={`${th} w-28`}>Status</th>
+                      <th className={`${th} w-20 pr-4 text-right`}><span className="sr-only">Actions</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visible.length === 0 && (
+                      <tr><td colSpan={6} className="px-4 py-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>No link matches this search or filter.</td></tr>
+                    )}
+                    {visible.map((r) => {
+                      const complete = isComplete(r);
+                      const isEditing = editing.includes(r.key) || !complete;
+                      const status = !complete
+                        ? <StatusBadge tone="warning" dot title="Pick the item, the skill and the level — Save needs all three">Incomplete</StatusBadge>
+                        : !savedKeys.has(linkKey(r))
+                          ? <StatusBadge tone="info" dot title="Saved when you press Save">Unsaved</StatusBadge>
+                          : <StatusBadge tone="success" dot>Linked</StatusBadge>;
+
+                      if (isEditing) {
+                        return (
+                          <tr key={r.key} className="border-t align-top" style={{ borderColor: 'var(--border-main)', backgroundColor: 'color-mix(in srgb, var(--primary-light) 45%, transparent)' }}>
+                            <td className="py-2.5 pl-4 pr-3">
+                              <SearchableSelect
+                                value={r.sourceType}
+                                options={[{ label: 'KPI', value: 'KPI' }, { label: 'Competency', value: 'COMPETENCY' }]}
+                                onChange={(v) => update(r.key, { sourceType: (v || 'KPI') as Source, sourceCode: '' })}
+                              />
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <SearchableSelect
+                                value={r.sourceCode}
+                                options={r.sourceType === 'KPI' ? kpiOptions : compOptions}
+                                placeholder={r.sourceType === 'KPI' ? 'Choose the KPI' : 'Choose the competency'}
+                                onChange={(v) => update(r.key, { sourceCode: String(v) })}
+                              />
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <SearchableSelect value={r.skillId} options={skillOptions} placeholder="Choose the skill" onChange={(v) => update(r.key, { skillId: v === '' ? '' : Number(v) })} />
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <SearchableSelect value={r.levelId} options={levelOptions} placeholder="Level" onChange={(v) => update(r.key, { levelId: v === '' ? '' : Number(v) })} />
+                            </td>
+                            <td className="px-3 py-3">{status}</td>
+                            <td className="py-2.5 pr-4 text-right">
+                              <span className="inline-flex items-center gap-1">
+                                <RowIconButton kind="approve" label={complete ? 'Done editing' : 'Pick all three first'} disabled={!complete}
+                                  onClick={() => setEditing((ks) => ks.filter((k) => k !== r.key))} />
+                                <RowIconButton kind="delete" label="Remove this link" onClick={() => removeRow(r.key)} />
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      }
+
+                      const item = itemOf(r);
+                      const skill = r.skillId === '' ? undefined : lookups.skill.get(r.skillId);
+                      const level = r.levelId === '' ? undefined : lookups.level.get(r.levelId);
+                      return (
+                        <tr key={r.key} className="border-t transition-colors hover:bg-[var(--bg-hover)]" style={{ borderColor: 'var(--border-main)' }}>
+                          <td className="py-3 pl-4 pr-3"><SourcePill type={r.sourceType} /></td>
+                          <td className="px-3 py-3">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <CodePill value={r.sourceCode} />
+                              {item
+                                ? <span className="truncate font-medium" style={{ color: 'var(--text-primary)' }}>{item.name}</span>
+                                : <span className="text-xs" style={{ color: 'var(--color-warning-text)' }}>Not found in Performance</span>}
+                            </div>
+                            {item?.kra && <div className="mt-0.5 truncate text-xs" style={{ color: 'var(--text-muted)' }}>KRA: {item.kra}</div>}
+                          </td>
+                          <td className="px-3 py-3">
+                            <span className="inline-flex min-w-0 items-center gap-2">
+                              <ArrowRight className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-subtle)' }} aria-hidden />
+                              {skill
+                                ? <span className="truncate font-medium" style={{ color: 'var(--text-primary)' }}>{skill.name}</span>
+                                : <span className="text-xs" style={{ color: 'var(--color-warning-text)' }}>Inactive skill</span>}
+                            </span>
+                          </td>
+                          <td className="px-3 py-3">
+                            {level
+                              ? (
+                                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-semibold"
+                                  style={{ borderColor: 'color-mix(in srgb, var(--primary) 30%, transparent)', backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
+                                  <span className="tabular-nums">L{level.levelNumber}</span>
+                                  <span className="font-medium">· {level.name}</span>
+                                </span>
+                              )
+                              : <span className="text-xs" style={{ color: 'var(--color-warning-text)' }}>Inactive level</span>}
+                          </td>
+                          <td className="px-3 py-3">{status}</td>
+                          <td className="py-3 pr-4 text-right">
+                            <span className="inline-flex items-center gap-1">
+                              <RowIconButton kind="edit" label="Edit this link" onClick={() => setEditing((ks) => [...ks, r.key])} />
+                              <RowIconButton kind="delete" label="Remove this link" onClick={() => removeRow(r.key)} />
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
             {data.kpis.length === 0 && data.competencies.length === 0 && (
-              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>No KPIs or appraisal competencies set up yet — add them in Performance first.</p>
+              <p className="border-t px-4 py-3 text-xs" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>No KPIs or appraisal competencies set up yet — add them in Performance first.</p>
             )}
-            <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={() => setRows((rs) => [...rs, { key: nextKey++, sourceType: 'KPI', sourceCode: '', skillId: '', levelId: '' }])}>
-                <Plus className="h-4 w-4" aria-hidden /> Add link
-              </Button>
-              <Button variant="primary" loading={saving} onClick={() => void save()}>Save</Button>
-            </div>
-          </div>
+          </>
         )}
       </SectionCard>
     </div>

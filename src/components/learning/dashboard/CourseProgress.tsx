@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { DashCard, EmptyLine } from './parts';
+import { CardLink, DashCard, EmptyLine } from './parts';
 
 export interface CourseProgressRow { courseId: number; title: string; learners: number; avgProgressPct: number }
 
@@ -13,7 +13,7 @@ export default function CourseProgress({ rows }: { rows: CourseProgressRow[] }) 
     <DashCard
       title="Course progress"
       subtitle="Published courses with the most learners"
-      actions={<Link href="/learning/course-progress" className="text-xs font-semibold" style={{ color: 'var(--primary)' }}>View all</Link>}
+      actions={<CardLink href="/learning/course-progress">View all</CardLink>}
     >
       {rows.length === 0 ? (
         <EmptyLine>No learners on published courses yet.</EmptyLine>

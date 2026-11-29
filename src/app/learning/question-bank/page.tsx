@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { saveError, Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard } from '@/components/ui';
+import { useState, useEffect, type ReactNode } from 'react';
+import { ChevronRight, Download, FolderOpen, FolderPlus, Plus, Search, SlidersHorizontal, Upload } from 'lucide-react';
+import { saveError, Alert, Button, DataTable, EmptyState, FormModal, ConfirmDialog, PageHeader, RowIconButton, SearchableSelect, SectionCard, TableSkeleton } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import QuestionSheetUpload from '@/components/learning/QuestionSheetUpload';
@@ -95,6 +96,74 @@ function linesToOptions(text: string): string | undefined {
   return lines.length ? JSON.stringify(lines) : undefined;
 }
 
+/** Options stored as a JSON array (or one plain string) → list of option texts. */
+function parseOptions(options: string | null): string[] {
+  const text = optionsToLines(options);
+  return text ? text.split('\n').map((l) => l.trim()).filter(Boolean) : [];
+}
+
+const TYPE_TONE: Record<string, { bg: string; fg: string }> = {
+  MCQ: { bg: 'var(--color-info-bg)', fg: 'var(--color-info-text)' },
+  MULTI_SELECT: { bg: 'var(--primary-light)', fg: 'var(--primary)' },
+  TRUE_FALSE: { bg: 'var(--color-success-bg)', fg: 'var(--color-success-text)' },
+  SHORT_ANSWER: { bg: 'var(--color-warning-bg)', fg: 'var(--color-warning-text)' },
+};
+
+function TypePill({ type }: { type: string }) {
+  const tone = TYPE_TONE[type] ?? { bg: 'var(--bg-subtle)', fg: 'var(--text-muted)' };
+  return (
+    <span className="inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
+      {QUESTION_TYPES.find((t) => t.value === type)?.label ?? type}
+    </span>
+  );
+}
+
+/** The correct answer as option letters (A, C) when it matches an option, else its text. */
+function AnswerKey({ options, stored }: { options: string | null; stored: string | null }) {
+  const answers = answerToLines(stored).split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!answers.length) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
+  const opts = parseOptions(options).map((o) => o.toLowerCase());
+  const keys = answers.map((a) => {
+    const i = opts.indexOf(a.toLowerCase());
+    return i >= 0 && i < 26 ? String.fromCharCode(65 + i) : a.length > 24 ? `${a.slice(0, 24)}…` : a;
+  });
+  return (
+    <span className="inline-flex max-w-[12rem] truncate rounded-md px-2 py-0.5 font-mono text-xs font-semibold"
+      style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success-text)' }} title={answers.join(' + ')}>
+      {keys.join(', ')}
+    </span>
+  );
+}
+
+function Meta({ children, strong, tone }: { children: ReactNode; strong?: boolean; tone?: 'info' }) {
+  return (
+    <span className="rounded px-1.5 py-0.5 text-[11px]"
+      style={tone === 'info'
+        ? { backgroundColor: 'var(--color-info-bg)', color: 'var(--color-info-text)' }
+        : { backgroundColor: 'var(--bg-subtle)', color: strong ? 'var(--text-primary)' : 'var(--text-muted)', fontWeight: strong ? 600 : 400 }}>
+      {children}
+    </span>
+  );
+}
+
+/** One entry in the groups list: the name selects it; edit / delete sit beside it. */
+function GroupItem({ title, meta, active, onSelect, actions }: { title: string; meta: ReactNode; active: boolean; onSelect: () => void; actions?: ReactNode }) {
+  return (
+    <div className="group flex items-start gap-1 rounded-xl border p-1 transition-colors"
+      style={{ borderColor: active ? 'var(--primary)' : 'transparent', backgroundColor: active ? 'var(--primary-light)' : undefined }}>
+      <button type="button" onClick={onSelect} aria-pressed={active}
+        className="min-w-0 flex-1 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-[var(--bg-hover)]">
+        <span className="flex items-start justify-between gap-2">
+          <span className="text-sm font-semibold leading-snug" style={{ color: active ? 'var(--primary)' : 'var(--text-primary)' }}>{title}</span>
+          {!actions && <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--text-muted)' }} />}
+        </span>
+        <span className="mt-1.5 flex flex-wrap gap-1">{meta}</span>
+      </button>
+      {actions && <div className="flex shrink-0 flex-col items-center gap-0.5 pt-0.5">{actions}</div>}
+    </div>
+  );
+}
+
 export default function QuestionBankPage() {
   const [groups, setGroups] = useState<Group[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -103,6 +172,7 @@ export default function QuestionBankPage() {
   const [refresh, setRefresh] = useState(0);
   const [groupFilter, setGroupFilter] = useState<number | ''>('');
   const [courseFilter, setCourseFilter] = useState<number | ''>('');
+  const [groupSearch, setGroupSearch] = useState('');
   const qf = useTableFilters(questions, QUESTION_FILTERS);
 
   const [groupModal, setGroupModal] = useState(false);
@@ -248,34 +318,59 @@ export default function QuestionBankPage() {
     setRefresh((n) => n + 1);
   };
 
-  const groupColumns: Column<Group>[] = [
-    { key: 'name', label: 'Group', sortable: true },
-    { key: 'description', label: 'Description', render: (r) => r.description ?? '—' },
-    {
-      key: 'usedIn', label: 'Used in',
-      render: (r) => r.usedIn?.length ? (
-        <div className="space-y-0.5">
-          {r.usedIn.map((u, i) => (
-            <div key={i} className="text-xs">
-              <span className="font-medium">{u.course}</span>
-              <span style={{ color: 'var(--text-muted)' }}> · {u.isFinal ? 'Final test' : u.lesson}</span>
-            </div>
-          ))}
-        </div>
-      ) : <span style={{ color: 'var(--text-muted)' }}>—</span>,
-    },
-    { key: 'questions', label: 'Questions', render: (r) => r._count?.questions ?? 0 },
-  ];
   // Course filter for the groups list: the courses any group is used in.
   const groupCourses = [...new Map(groups.flatMap((g) => g.usedIn ?? []).map((u) => [u.courseId, u.course])).entries()];
-  const shownGroups = courseFilter === '' ? groups : groups.filter((g) => g.usedIn?.some((u) => u.courseId === courseFilter));
+  const byCourse = courseFilter === '' ? groups : groups.filter((g) => g.usedIn?.some((u) => u.courseId === courseFilter));
+  const groupQuery = groupSearch.trim().toLowerCase();
+  const shownGroups = groupQuery
+    ? byCourse.filter((g) => g.name.toLowerCase().includes(groupQuery) || (g.description ?? '').toLowerCase().includes(groupQuery))
+    : byCourse;
+  const activeGroup = groupFilter === '' ? undefined : groups.find((g) => g.id === groupFilter);
+  const nameIn = (list: Opt[], id: number | null) => (id ? list.find((x) => x.id === id)?.name : undefined);
+  const totalMarks = questions.reduce((sum, q) => sum + (Number(q.maxScore) || 0), 0);
+
+  const editGroup = (r: Group) => { setEditGroupId(r.id); setGroupValues({ name: r.name, description: r.description ?? '', competencyId: r.competencyId ?? 0, skillId: r.skillId ?? 0, proficiencyLevelId: r.proficiencyLevelId ?? 0, trainingProgramId: r.trainingProgramId ?? 0, gradeId: r.gradeId ?? 0, passMark: r.passMark ?? '', durationMinutes: r.durationMinutes ?? '', randomQuestions: r.randomQuestions, negativeMarking: r.negativeMarking }); setGroupModal(true); };
+  const addGroup = () => { setEditGroupId(null); setGroupValues({}); setGroupModal(true); };
 
   const qColumns: Column<Question>[] = [
-    { key: 'question', label: 'Question', render: (r) => (r.question.length > 80 ? `${r.question.slice(0, 80)}…` : r.question) },
-    { key: 'groupId', label: 'Group', render: (r) => groups.find((g) => g.id === r.groupId)?.name ?? '—' },
-    { key: 'questionType', label: 'Type' },
-    { key: 'correctAnswer', label: 'Answer', render: (r) => answerToLines(r.correctAnswer).split('\n').join(' + ') || '—' },
-    { key: 'maxScore', label: 'Marks', render: (r) => Number(r.negativeMarks) > 0 ? `${r.maxScore} / −${Number(r.negativeMarks)}` : r.maxScore },
+    {
+      key: 'question', label: 'Question', sortable: true,
+      sortValue: (r) => [r.question, r.category, r.topic].filter(Boolean).join(' '),
+      render: (r) => {
+        const sub = [r.category, r.topic].filter(Boolean).join(' · ');
+        return (
+          <div className="min-w-[14rem] max-w-xl">
+            <p className="line-clamp-2 font-medium" style={{ color: 'var(--text-primary)' }} title={r.question}>{r.question}</p>
+            {sub && <p className="mt-0.5 truncate text-xs" style={{ color: 'var(--text-muted)' }}>{sub}</p>}
+          </div>
+        );
+      },
+    },
+    ...(groupFilter === '' ? [{
+      key: 'groupId', label: 'Group', sortable: true,
+      sortValue: (r: Question) => groups.find((g) => g.id === r.groupId)?.name ?? '',
+      render: (r: Question) => <span className="text-xs">{groups.find((g) => g.id === r.groupId)?.name ?? '—'}</span>,
+    } satisfies Column<Question>] : []),
+    {
+      key: 'questionType', label: 'Type', sortable: true,
+      sortValue: (r) => QUESTION_TYPES.find((t) => t.value === r.questionType)?.label ?? r.questionType,
+      render: (r) => <TypePill type={r.questionType} />,
+    },
+    {
+      key: 'options', label: 'Options', numeric: true,
+      numericValue: (r) => parseOptions(r.options).length,
+      render: (r) => { const n = parseOptions(r.options).length; return n ? `${n} opts` : <span style={{ color: 'var(--text-muted)' }}>—</span>; },
+    },
+    {
+      key: 'correctAnswer', label: 'Key',
+      sortValue: (r) => answerToLines(r.correctAnswer).split('\n').join(' '),
+      render: (r) => <AnswerKey options={r.options} stored={r.correctAnswer} />,
+    },
+    { key: 'maxScore', label: 'Marks', sortable: true, numeric: true, numericValue: (r) => Number(r.maxScore) || 0, render: (r) => `+${Number(r.maxScore)}` },
+    {
+      key: 'negativeMarks', label: 'Neg.', sortable: true, numeric: true, numericValue: (r) => Number(r.negativeMarks) || 0,
+      render: (r) => (Number(r.negativeMarks) > 0 ? <span style={{ color: 'var(--color-danger-text)' }}>−{Number(r.negativeMarks)}</span> : 0),
+    },
   ];
 
   return (
@@ -286,92 +381,177 @@ export default function QuestionBankPage() {
         description="Reusable question groups and items that feed assessments and online course tests. Upload a sheet to add a lesson's questions in one go."
         actions={
           <>
-            <Button variant="secondary" onClick={() => { setEditGroupId(null); setGroupValues({}); setGroupModal(true); }}>
-              + Group
+            <Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={() => { window.open('/api/question-bank-groups/template', '_blank', 'noopener'); }}>
+              Download template
             </Button>
-            <Button variant="secondary" disabled={!groups.length} onClick={() => setUploadOpen(true)}>
+            <Button variant="secondary" leftIcon={<Upload className="h-4 w-4" />} disabled={!groups.length} onClick={() => setUploadOpen(true)}>
               Upload sheet
             </Button>
-            <Button variant="primary" onClick={() => { setEditQId(null); setQValues({ questionType: 'MCQ', maxScore: 1 }); setQModal(true); }}>
-              + Question
+            <Button variant="primary" leftIcon={<Plus className="h-4 w-4" />} onClick={() => { setEditQId(null); setQValues({ questionType: 'MCQ', maxScore: 1 }); setQModal(true); }}>
+              Add question
             </Button>
           </>
         }
       />
 
-      <KPIGrid columns={3}>
-        <KPICard label="Groups" value={groups.length} tone="info" />
-        <KPICard label="Questions" value={questions.length} tone="info" />
-        <KPICard label="MCQ" value={questions.filter((q) => q.questionType === 'MCQ').length} tone="success" />
-      </KPIGrid>
-
       {error && <Alert tone="danger">{error}</Alert>}
 
-      <SectionCard
-        title="Question Groups"
-        count={loading ? undefined : shownGroups.length}
-        flush
-        actions={groupCourses.length > 0 ? (
-          <div className="w-56">
-            <SearchableSelect value={courseFilter} options={groupCourses.map(([id, title]) => ({ label: title, value: id }))}
-              onChange={(v) => setCourseFilter(v === '' ? '' : Number(v))} placeholder="All courses" />
+      <div className="grid items-start gap-4 lg:grid-cols-12">
+        {/* Question groups */}
+        <aside className="card flex flex-col p-4 lg:col-span-4 xl:col-span-3">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+              <FolderOpen className="h-4 w-4" style={{ color: 'var(--primary)' }} /> Question groups
+            </h2>
+            {!loading && (
+              <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}>
+                {shownGroups.length === groups.length ? groups.length : `${shownGroups.length} of ${groups.length}`}
+              </span>
+            )}
           </div>
-        ) : undefined}
-      >
-        <DataTable
-          variant="card"
-          columns={groupColumns}
-          data={shownGroups}
-          loading={loading}
-          onRowClick={(r) => setGroupFilter(r.id)}
-          onEdit={(r) => { setEditGroupId(r.id); setGroupValues({ name: r.name, description: r.description ?? '', competencyId: r.competencyId ?? 0, skillId: r.skillId ?? 0, proficiencyLevelId: r.proficiencyLevelId ?? 0, trainingProgramId: r.trainingProgramId ?? 0, gradeId: r.gradeId ?? 0, passMark: r.passMark ?? '', durationMinutes: r.durationMinutes ?? '', randomQuestions: r.randomQuestions, negativeMarking: r.negativeMarking }); setGroupModal(true); }}
-          onDelete={(r) => setDeleteGroupId(r.id)}
-        />
-      </SectionCard>
 
-      <SectionCard
-        title="Questions"
-        count={loading ? undefined : qf.filtered.length}
-        flush
-        actions={
-          <div className="w-56">
-            <SearchableSelect
-              value={groupFilter}
-              options={groups.map((g) => ({ label: g.name, value: g.id }))}
-              onChange={(v) => setGroupFilter(v === '' ? '' : Number(v))}
-              placeholder="All groups"
-            />
+          <div className="space-y-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+              <input className="form-control form-control-icon" value={groupSearch} onChange={(e) => setGroupSearch(e.target.value)}
+                placeholder="Find a group" aria-label="Find a group" />
+            </div>
+            {groupCourses.length > 0 && (
+              <SearchableSelect value={courseFilter} options={groupCourses.map(([id, title]) => ({ label: title, value: id }))}
+                onChange={(v) => setCourseFilter(v === '' ? '' : Number(v))} placeholder="All courses" />
+            )}
           </div>
-        }
-      >
-        <DataTable
-          variant="card"
-          columns={qColumns}
-          data={qf.filtered}
-          loading={loading}
-          filters={qf.controls}
-          onEdit={(r) => {
-            setEditQId(r.id);
-            setQValues({
-              groupId: r.groupId ?? undefined,
-              question: r.question,
-              questionType: r.questionType,
-              optionsText: optionsToLines(r.options),
-              correctAnswer: answerToLines(r.correctAnswer),
-              maxScore: r.maxScore,
-              negativeMarks: Number(r.negativeMarks ?? 0),
-              explanation: r.explanation ?? '',
-              category: r.category ?? '',
-              topic: r.topic ?? '',
-              competencyId: r.competencyId ?? 0,
-              skillId: r.skillId ?? 0,
-              proficiencyLevelId: r.proficiencyLevelId ?? 0,
-            });
-            setQModal(true);
-          }}
-          onDelete={(r) => setDeleteQId(r.id)}
-        />
-      </SectionCard>
+
+          <div className="mt-3 max-h-[36rem] space-y-1.5 overflow-y-auto pr-0.5">
+            {loading ? (
+              <TableSkeleton rows={4} />
+            ) : (
+              <>
+                <GroupItem active={groupFilter === ''} title="All questions" onSelect={() => setGroupFilter('')}
+                  meta={<Meta>{groups.length} group{groups.length === 1 ? '' : 's'}</Meta>} />
+                {shownGroups.map((g) => {
+                  const level = nameIn(levels, g.proficiencyLevelId);
+                  const skill = nameIn(skills, g.skillId);
+                  return (
+                    <GroupItem key={g.id} active={groupFilter === g.id} title={g.name} onSelect={() => setGroupFilter(g.id)}
+                      meta={
+                        <>
+                          <Meta strong>{g._count?.questions ?? 0} question{(g._count?.questions ?? 0) === 1 ? '' : 's'}</Meta>
+                          {level && <Meta>{level}</Meta>}
+                          {skill && <Meta>{skill}</Meta>}
+                          {g.durationMinutes ? <Meta>{g.durationMinutes} min</Meta> : null}
+                          {g.usedIn?.length ? <Meta tone="info">Used in {g.usedIn.length} test{g.usedIn.length === 1 ? '' : 's'}</Meta> : null}
+                        </>
+                      }
+                      actions={
+                        <>
+                          <RowIconButton kind="edit" label={`Edit group ${g.name}`} onClick={() => editGroup(g)} />
+                          <RowIconButton kind="delete" label={`Delete group ${g.name}`} onClick={() => setDeleteGroupId(g.id)} />
+                        </>
+                      } />
+                  );
+                })}
+                {shownGroups.length === 0 && (
+                  <EmptyState compact title={groups.length ? 'No group matches' : 'No question groups yet'}
+                    description={groups.length ? 'Try another name or course.' : 'A group holds the questions for one lesson test or final test.'} />
+                )}
+              </>
+            )}
+          </div>
+
+          <button type="button" onClick={addGroup}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed py-2.5 text-sm font-semibold transition-colors hover:bg-[var(--bg-hover)]"
+            style={{ borderColor: 'var(--border-strong)', color: 'var(--primary)' }}>
+            <FolderPlus className="h-4 w-4" /> New question group
+          </button>
+        </aside>
+
+        {/* Questions */}
+        <section className="min-w-0 space-y-4 lg:col-span-8 xl:col-span-9">
+          <div className="card flex flex-wrap items-start justify-between gap-4 p-5">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--primary)' }}>
+                {activeGroup ? 'Group' : 'All groups'}
+              </p>
+              <h2 className="mt-0.5 text-lg font-semibold leading-snug" style={{ color: 'var(--text-primary)' }}>
+                {activeGroup ? activeGroup.name : 'Every question in the bank'}
+              </h2>
+              {activeGroup?.description && <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>{activeGroup.description}</p>}
+              {activeGroup?.usedIn?.length ? (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {activeGroup.usedIn.map((u, i) => (
+                    <span key={i} className="rounded-md px-2 py-0.5 text-xs" style={{ backgroundColor: 'var(--color-info-bg)', color: 'var(--color-info-text)' }}>
+                      <span className="font-semibold">{u.course}</span> · {u.isFinal ? 'Final test' : u.lesson}
+                    </span>
+                  ))}
+                </div>
+              ) : activeGroup ? (
+                <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>Not used by any online course test yet.</p>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="flex divide-x rounded-xl border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                {(activeGroup
+                  ? [
+                      { label: 'Questions', value: loading ? '…' : String(questions.length) },
+                      { label: 'Marks', value: loading ? '…' : String(Math.round(totalMarks * 100) / 100) },
+                      ...(activeGroup.passMark != null ? [{ label: 'Pass mark', value: `${activeGroup.passMark}%` }] : []),
+                      ...(activeGroup.durationMinutes ? [{ label: 'Minutes', value: String(activeGroup.durationMinutes) }] : []),
+                    ]
+                  : [
+                      { label: 'Groups', value: loading ? '…' : String(groups.length) },
+                      { label: 'Questions', value: loading ? '…' : String(questions.length) },
+                      { label: 'MCQ', value: loading ? '…' : String(questions.filter((q) => q.questionType === 'MCQ').length) },
+                    ]
+                ).map((s) => (
+                  <div key={s.label} className="px-4 py-2 text-center" style={{ borderColor: 'var(--border-main)' }}>
+                    <div className="text-lg font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{s.value}</div>
+                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{s.label}</div>
+                  </div>
+                ))}
+              </div>
+              {activeGroup && (
+                <Button variant="secondary" size="sm" aria-label="Group settings" title="Group settings" onClick={() => editGroup(activeGroup)}>
+                  <SlidersHorizontal className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <SectionCard title="Questions" count={loading ? undefined : qf.filtered.length} flush>
+            <DataTable
+              variant="card"
+              columns={qColumns}
+              data={qf.filtered}
+              loading={loading}
+              filters={qf.controls}
+              clientPaging
+              searchPlaceholder="Search questions"
+              emptyMessage={activeGroup ? 'No questions in this group yet — add one or upload a sheet.' : 'No questions yet — add one or upload a sheet.'}
+              onEdit={(r) => {
+                setEditQId(r.id);
+                setQValues({
+                  groupId: r.groupId ?? undefined,
+                  question: r.question,
+                  questionType: r.questionType,
+                  optionsText: optionsToLines(r.options),
+                  correctAnswer: answerToLines(r.correctAnswer),
+                  maxScore: r.maxScore,
+                  negativeMarks: Number(r.negativeMarks ?? 0),
+                  explanation: r.explanation ?? '',
+                  category: r.category ?? '',
+                  topic: r.topic ?? '',
+                  competencyId: r.competencyId ?? 0,
+                  skillId: r.skillId ?? 0,
+                  proficiencyLevelId: r.proficiencyLevelId ?? 0,
+                });
+                setQModal(true);
+              }}
+              onDelete={(r) => setDeleteQId(r.id)}
+            />
+          </SectionCard>
+        </section>
+      </div>
 
       <FormModal title={editGroupId ? 'Edit Group' : 'Add Group'} fields={groupFields} initialValues={groupValues}
         isOpen={groupModal} onClose={() => setGroupModal(false)} onSubmit={submitGroup}

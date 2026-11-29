@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Alert, MiniBarChart, DonutChart, PageHeader, SectionCard, Spinner, Tabs } from '@/components/ui';
 import type { ActivitySeries, DesignationLevels } from '@/lib/learning/dashboardExtras';
 import SummaryCards from '@/components/learning/dashboard/SummaryCards';
@@ -8,7 +8,12 @@ import DesignationSkillLevels from '@/components/learning/dashboard/DesignationS
 import LearningActivity from '@/components/learning/dashboard/LearningActivity';
 import CourseProgress, { type CourseProgressRow } from '@/components/learning/dashboard/CourseProgress';
 import UpcomingSessions, { type UpcomingSession } from '@/components/learning/dashboard/UpcomingSessions';
+import SkillGapHeatmap from '@/components/learning/dashboard/SkillGapHeatmap';
+import TopSkillGaps from '@/components/learning/dashboard/TopSkillGaps';
+import ExpiringSoon from '@/components/learning/dashboard/ExpiringSoon';
+import WaitingForYou from '@/components/learning/dashboard/WaitingForYou';
 import { SkeletonBlock } from '@/components/learning/dashboard/parts';
+import { expiringLevels, gapHeatmap, topSkillGaps, type EmployeeLevelRow, type MatrixRow, type SkillInfo } from '@/components/learning/dashboard/derive';
 
 interface Kpis {
   tnaPending: number;
@@ -103,20 +108,20 @@ function StatTile({ label, value, hint, tone }: { label: string; value: string |
   );
 }
 
-/** Small attention chip — a quieter alternative to a full KPI card. */
-function AttentionChip({ label, value, tone }: { label: string; value: number; tone: 'warn' | 'info' | 'ok' }) {
-  const colors = {
-    warn: { bg: 'var(--color-warning-bg)', fg: 'var(--color-warning-text)' },
-    info: { bg: 'var(--color-info-bg)', fg: 'var(--color-info-text)' },
-    ok: { bg: 'var(--color-success-bg)', fg: 'var(--color-success-text)' },
-  }[tone];
-  return (
-    <div className="flex items-center justify-between gap-4 rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: colors.bg, color: colors.fg }}>
-      <span>{label}</span>
-      <span className="font-semibold">{value}</span>
-    </div>
-  );
+/** Read an existing GET endpoint for the overview blocks; null when it is unavailable. */
+async function getJson(url: string): Promise<unknown> {
+  try {
+    const res = await fetch(url);
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
 }
+
+/** /api/trainers and /api/training-venues return [{ id, name }]. */
+const nameMap = (j: unknown) => new Map(Array.isArray(j) ? (j as { id: number; name: string }[]).map((x) => [x.id, x.name] as const) : []);
+/** List endpoints that answer { data: [...] }. */
+const dataOf = <T,>(j: unknown): T[] | null => (j && typeof j === 'object' && Array.isArray((j as { data?: unknown }).data) ? (j as { data: T[] }).data : null);
 
 export default function TrainingDashboardPage() {
   const [kpis, setKpis] = useState<Kpis | null>(null);
@@ -126,6 +131,13 @@ export default function TrainingDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<DashTab>('overview');
+  // Overview blocks read from existing GET endpoints (skill matrix, levels, trainer / venue names).
+  const [matrix, setMatrix] = useState<MatrixRow[] | null>(null);
+  const [levels, setLevels] = useState<EmployeeLevelRow[] | null>(null);
+  const [skillInfo, setSkillInfo] = useState<SkillInfo[] | null>(null);
+  const [trainers, setTrainers] = useState<Map<number, string>>(() => new Map());
+  const [venues, setVenues] = useState<Map<number, string>>(() => new Map());
+  const [extrasLoading, setExtrasLoading] = useState(true);
 
   useEffect(() => {
     let mounted = true;
@@ -146,59 +158,114 @@ export default function TrainingDashboardPage() {
     return () => { mounted = false; };
   }, []);
 
+  useEffect(() => {
+    let mounted = true;
+    Promise.all([
+      getJson('/api/skill-matrix?view=employee'),
+      getJson('/api/employee-skill-levels'),
+      getJson('/api/skills'),
+      getJson('/api/trainers'),
+      getJson('/api/training-venues'),
+    ])
+      .then(([m, l, s, t, v]) => {
+        if (!mounted) return;
+        setMatrix(dataOf<MatrixRow>(m));
+        setLevels(dataOf<EmployeeLevelRow>(l));
+        setSkillInfo(dataOf<SkillInfo>(s));
+        setTrainers(nameMap(t));
+        setVenues(nameMap(v));
+      })
+      .finally(() => { if (mounted) setExtrasLoading(false); });
+    return () => { mounted = false; };
+  }, []);
+
   // Mandatory PENDING nominations are already inside nominationsPending, so
   // only the mandatory ones past approval are added here — no double count.
   const mandatoryApprovedPending = kpis?.mandatoryPendingPostApproval ?? 0;
 
+  const heatmap = useMemo(() => (matrix ? gapHeatmap(matrix) : null), [matrix]);
+  const topGaps = useMemo(() => (matrix ? topSkillGaps(matrix) : []), [matrix]);
+  const expiring = useMemo(
+    () => (matrix && levels && skillInfo ? expiringLevels(levels, skillInfo, matrix, new Date()) : []),
+    [matrix, levels, skillInfo],
+  );
+  const gapSpread = useMemo(() => {
+    if (!heatmap) return null;
+    const withGaps = heatmap.departments.filter((d) => d.total > 0);
+    return { departments: withGaps.length, top: withGaps[0] ?? null };
+  }, [heatmap]);
+
   return (
-    <div className="space-y-5">
-      {/* Friendly header */}
+    <div className="space-y-6">
       <PageHeader
         eyebrow="Learning"
-        title="Learning Dashboard"
+        title="Training Dashboard"
         description="Training health at a glance — switch tabs for full metrics and analytics."
+        actions={(
+          <Tabs<DashTab>
+            variant="segmented"
+            active={tab}
+            onChange={setTab}
+            tabs={[
+              { key: 'overview', label: 'Overview' },
+              { key: 'metrics', label: 'All Metrics' },
+              { key: 'analytics', label: 'Analytics' },
+            ]}
+          />
+        )}
       />
 
       {error && <Alert tone="danger">{error}</Alert>}
 
-      {/* Summary cards — skills at job level, online learners, classroom nominees, test scores */}
-      <SummaryCards data={online} loading={loading} />
+      {/* Six KPI tiles — skills met, open gaps, hours this month, courses completed, reviews, expiring levels */}
+      <SummaryCards data={online} loading={loading} gapSpread={gapSpread} />
 
-      {/* Quiet attention strip — actionable items as small chips, not big cards */}
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <AttentionChip label="Pending TNA requests" value={kpis?.tnaPending ?? 0} tone="warn" />
-        <AttentionChip label="Nominations awaiting approval" value={kpis?.nominationsPending ?? 0} tone="warn" />
-        <AttentionChip label="Feedback forms pending" value={kpis?.feedbackPending ?? 0} tone="warn" />
-        <AttentionChip label="Mandatory training pending (approved)" value={mandatoryApprovedPending} tone="warn" />
-        <AttentionChip label="Overdue online courses" value={online?.enrolOverdue ?? 0} tone="warn" />
-        <AttentionChip label="Test results to review" value={online?.testReviewsPending ?? 0} tone="warn" />
-        <AttentionChip label="Practical sign-offs waiting" value={online?.signOffsPending ?? 0} tone="warn" />
-        <AttentionChip label="Skill levels expiring (30 days)" value={online?.skillLevelsExpiringSoon ?? 0} tone="info" />
-      </div>
-
-      <Tabs<DashTab>
-        variant="segmented"
-        active={tab}
-        onChange={setTab}
-        tabs={[
-          { key: 'overview', label: 'Overview' },
-          { key: 'metrics', label: 'All Metrics' },
-          { key: 'analytics', label: 'Analytics' },
-        ]}
-      />
-
-      {/* ── Overview: skills by designation, learning activity, course progress, next sessions ── */}
+      {/* ── Overview: gap heatmap + hours, top gaps + expiring, sessions + waiting list, designation levels + course progress ── */}
       {tab === 'overview' && (
         loading && !online ? (
-          <div className="grid gap-4 lg:grid-cols-2">
-            {[0, 1, 2, 3].map((i) => <SkeletonBlock key={i} className="h-64" />)}
+          <div className="grid gap-4 xl:grid-cols-12">
+            <SkeletonBlock className="h-72 xl:col-span-7" />
+            <SkeletonBlock className="h-72 xl:col-span-5" />
+            <SkeletonBlock className="h-64 xl:col-span-6" />
+            <SkeletonBlock className="h-64 xl:col-span-6" />
           </div>
         ) : (
-          <div className="grid items-start gap-4 lg:grid-cols-2">
-            <DesignationSkillLevels rows={online?.designationLevels ?? []} />
-            <LearningActivity activity={online?.activity ?? null} />
-            <CourseProgress rows={online?.courseProgress ?? []} />
-            <UpcomingSessions rows={upcoming} />
+          <div className="space-y-4">
+            <div className="grid gap-4 xl:grid-cols-12">
+              <div className="min-w-0 xl:col-span-7"><SkillGapHeatmap map={heatmap} loading={extrasLoading} /></div>
+              <div className="min-w-0 xl:col-span-5"><LearningActivity activity={online?.activity ?? null} /></div>
+            </div>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <TopSkillGaps rows={topGaps} loading={extrasLoading} available={!!matrix} />
+              <ExpiringSoon rows={expiring} loading={extrasLoading} available={!!(matrix && levels && skillInfo)} />
+            </div>
+            <div className="grid gap-4 xl:grid-cols-12">
+              <div className="min-w-0 xl:col-span-7">
+                <UpcomingSessions
+                  rows={upcoming}
+                  trainers={trainers}
+                  venues={venues}
+                  month={online ? { nominees: online.classroomNominees, attended: online.classroomAttended, absent: online.classroomAbsent } : null}
+                />
+              </div>
+              <div className="min-w-0 xl:col-span-5">
+                <WaitingForYou
+                  counts={kpis || online ? {
+                    testReviews: online?.testReviewsPending ?? 0,
+                    signOffs: online?.signOffsPending ?? 0,
+                    nominations: kpis?.nominationsPending ?? 0,
+                    overdueCourses: online?.enrolOverdue ?? 0,
+                    trainingNeeds: kpis?.tnaPending ?? 0,
+                    feedback: kpis?.feedbackPending ?? 0,
+                    mandatory: mandatoryApprovedPending,
+                  } : null}
+                />
+              </div>
+            </div>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <DesignationSkillLevels rows={online?.designationLevels ?? []} />
+              <CourseProgress rows={online?.courseProgress ?? []} />
+            </div>
           </div>
         )
       )}
@@ -303,19 +370,19 @@ export default function TrainingDashboardPage() {
           <SectionCard title="Sessions per Month">
             <MiniBarChart
               data={charts.monthly.map((m) => ({ label: m.month, values: [m.scheduled, m.completed] }))}
-              series={[{ name: 'Scheduled', color: '#6366f1' }, { name: 'Completed', color: '#22c55e' }]}
+              series={[{ name: 'Scheduled', color: 'var(--primary)' }, { name: 'Completed', color: 'var(--color-success)' }]}
             />
           </SectionCard>
           <SectionCard title="Training Hours per Month">
             <MiniBarChart
               data={charts.monthly.map((m) => ({ label: m.month, values: [m.hours] }))}
-              series={[{ name: 'Hours', color: '#0ea5e9' }]}
+              series={[{ name: 'Hours', color: 'var(--color-info)' }]}
             />
           </SectionCard>
           <SectionCard title="Training Cost per Month (₹)">
             <MiniBarChart
               data={charts.costByMonth.map((m) => ({ label: m.month, values: [m.cost] }))}
-              series={[{ name: 'Cost', color: '#f59e0b' }]}
+              series={[{ name: 'Cost', color: 'var(--color-warning)' }]}
             />
           </SectionCard>
           <SectionCard title="Department-wise Training">
@@ -330,7 +397,7 @@ export default function TrainingDashboardPage() {
           <SectionCard title="Pre vs Post Score (avg %)">
             <MiniBarChart
               data={charts.preVsPost.map((p) => ({ label: p.name, values: [p.value] }))}
-              series={[{ name: 'Avg Score', color: '#8b5cf6' }]}
+              series={[{ name: 'Avg Score', color: 'var(--primary)' }]}
             />
           </SectionCard>
           <SectionCard title="Skill Proficiency Distribution">
@@ -339,7 +406,7 @@ export default function TrainingDashboardPage() {
           <SectionCard title="Effectiveness Trend (avg improvement by stage)">
             <MiniBarChart
               data={charts.effectivenessTrend.map((e) => ({ label: e.name, values: [e.value] }))}
-              series={[{ name: 'Improvement', color: '#10b981' }]}
+              series={[{ name: 'Improvement', color: 'var(--color-success)' }]}
             />
           </SectionCard>
           <SectionCard title="Nominations by Status">

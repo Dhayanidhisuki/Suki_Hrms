@@ -11,10 +11,14 @@
 
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  saveError, Alert, Button, DataTable, FormModal, FormSubmitError, InfoTip, KPICard, KPIGrid, PageHeader, PeriodFilter, SectionCard, Spinner, StatusBadge, StatusPillTabs, type Column, type BadgeTone, useConfirm,
+  Archive, ArrowLeft, ArrowRight, Award, BookOpen, Check, ChevronDown, ChevronUp, CircleCheck, Clock, FilePen, FileText, Flag, Info, Link2,
+  ListChecks, Lock, Pencil, PlayCircle, Plus, RotateCw, Save, Search, Send, Trash2, TrendingUp, TriangleAlert, UserPlus, Users, type LucideIcon,
+} from 'lucide-react';
+import {
+  saveError, Alert, Button, Checkbox, DataTable, DateInput, EmptyState, FormModal, FormSubmitError, InfoTip, KPICard, KPIGrid, OverlayModal, PageHeader, PeriodFilter,
+  SearchableSelect, SectionCard, Spinner, StatusBadge, StatusPillTabs, toneColors, type Column, type BadgeTone, useConfirm,
 } from '@/components/ui';
 import { useReportPeriod } from '@/hooks/useReportPeriod';
 import { usePersistedState } from '@/hooks/usePersistedState';
@@ -50,8 +54,14 @@ interface Enrollment {
   id: number; status: string; source: string; progressPct: string; dueDate: string | null; completedAt: string | null;
   employee: { id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string } | null;
 }
+/** /api/employees row — only what the assign dialog shows (its current job: department and designation). */
+interface EmployeeLite {
+  id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string;
+  jobInfos?: Array<{ department?: { id: number; name: string } | null; designation?: { id: number; name: string } | null }>;
+}
 
 const STATUS_TONE: Record<string, BadgeTone> = { DRAFT: 'neutral', PUBLISHED: 'success', ARCHIVED: 'danger' };
+const STATUS_LABEL: Record<string, string> = { DRAFT: 'Draft', PUBLISHED: 'Published', ARCHIVED: 'Archived' };
 const TYPES = [
   { value: 'VIDEO', label: 'Video (upload or YouTube / file link)' },
   { value: 'DOCUMENT', label: 'Document (upload or link: PDF / slides)' },
@@ -60,6 +70,15 @@ const TYPES = [
   { value: 'QUIZ', label: 'Test (Question Bank or typed questions)' },
   { value: 'FINAL_TEST', label: 'Final test (last module)' },
 ];
+/** Short chip label, colour and icon per lesson type (builder rows). */
+const LESSON_TYPE: Record<string, { short: string; tone: BadgeTone; Icon: LucideIcon }> = {
+  VIDEO: { short: 'Video', tone: 'info', Icon: PlayCircle },
+  DOCUMENT: { short: 'Document', tone: 'warning', Icon: FileText },
+  LINK: { short: 'Web link', tone: 'neutral', Icon: Link2 },
+  TEXT: { short: 'Reading', tone: 'success', Icon: BookOpen },
+  QUIZ: { short: 'Test', tone: 'accent', Icon: ListChecks },
+  FINAL_TEST: { short: 'Final test', tone: 'danger', Icon: Flag },
+};
 const SKILL_TIP = 'Link the course to a skill and the level it teaches. Passing raises the employee to the \'to\' level; it is also how auto-assign picks this course for a skill gap. Leave empty for general courses (safety, policy, induction).';
 
 const COURSE_STATUSES = ['PUBLISHED', 'DRAFT', 'ARCHIVED'];
@@ -74,12 +93,107 @@ const DATE_SCOPES = [{ value: 'all', label: 'All time' }, { value: 'period', lab
 
 const emptyModule = (): ModuleDraft => ({ id: null, title: '', contentType: 'TEXT', url: '', body: '', passMark: 70, durationMinutes: 5, quiz: [], requiredWatchPct: 90, testGroupId: '', testSettings: {}, repeatUrl: '' });
 
+// ── Presentation helpers (colours are tokens only — 4 themes × light/dark) ──
+const TILE_TONES: BadgeTone[] = ['info', 'warning', 'accent', 'danger', 'success'];
+const SOLID: Record<BadgeTone, string> = {
+  info: 'var(--color-info)', warning: 'var(--color-warning)', accent: 'var(--primary)', danger: 'var(--color-danger)', success: 'var(--color-success)', neutral: 'var(--text-muted)',
+};
+/** A stable colour per key (category, skill, person) so the same thing always reads the same. */
+const toneFor = (key: string | number | null | undefined): BadgeTone => {
+  let h = 0;
+  for (const c of String(key ?? '')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return TILE_TONES[h % TILE_TONES.length] ?? 'info';
+};
+/** "SAFE" / "CNC" from the category (or title) for the cover tile. */
+const coverAbbr = (r: CourseRow) => ((r.category || r.title || 'Course').trim().split(/[\s&/,.-]+/).find(Boolean) ?? 'CRS').slice(0, 4).toUpperCase();
+/** "01" from CRS-0001 — the course's running number. */
+const coverNo = (r: CourseRow) => {
+  const m = /(\d+)\s*$/.exec(r.code ?? '');
+  return String(m ? Number(m[1]) : r.id).padStart(2, '0');
+};
+const initials = (first: string, last: string) => `${first.trim()[0] ?? ''}${last.trim()[0] ?? ''}`.toUpperCase() || '?';
+const muted = { color: 'var(--text-muted)' } as const;
+const fieldLabel = 'mb-1 flex items-center gap-1 text-xs font-medium';
+
+function CoverTile({ row }: { row: CourseRow }) {
+  const tone = toneFor(row.category || row.title);
+  return (
+    <span
+      aria-hidden
+      className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl leading-none shadow-sm"
+      style={{ backgroundColor: SOLID[tone], color: 'var(--primary-foreground)' }}
+    >
+      <span className="text-[8px] font-bold tracking-wider opacity-90">{coverAbbr(row)}</span>
+      <span className="mt-0.5 text-sm font-bold tabular-nums">{coverNo(row)}</span>
+    </span>
+  );
+}
+
+function Bar({ pct, color, className = 'w-24' }: { pct: number; color: string; className?: string }) {
+  return (
+    <span className={`relative inline-block h-1.5 shrink-0 overflow-hidden rounded-full ${className}`} style={{ backgroundColor: 'var(--border-main)' }} aria-hidden>
+      <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.max(0, Math.min(100, pct))}%`, backgroundColor: color }} />
+    </span>
+  );
+}
+
+function Avatar({ id, first, last }: { id: number; first: string; last: string }) {
+  const c = toneColors(toneFor(id));
+  return (
+    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold" style={{ backgroundColor: c.bg, color: c.fg }} aria-hidden>
+      {initials(first, last)}
+    </span>
+  );
+}
+
+/** On/off switch for a course setting. */
+function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+      style={{ backgroundColor: checked ? 'var(--primary)' : 'var(--border-strong)' }}
+    >
+      <span className="inline-block h-5 w-5 rounded-full shadow transition-transform" style={{ backgroundColor: 'var(--primary-foreground)', transform: checked ? 'translateX(22px)' : 'translateX(2px)' }} />
+    </button>
+  );
+}
+
+function ToggleRow({ title, hint, checked, onChange, children }: { title: string; hint: string; checked: boolean; onChange: (v: boolean) => void; children?: ReactNode }) {
+  return (
+    <div className="rounded-xl border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{title}</p>
+          <p className="mt-0.5 text-xs" style={muted}>{hint}</p>
+        </div>
+        <Toggle checked={checked} onChange={onChange} label={title} />
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** A number box with its unit inside ("14 days", "12 months"). */
+function UnitInput({ value, onChange, unit, placeholder, min, max }: { value: number | string; onChange: (v: string) => void; unit: string; placeholder?: string; min?: number; max?: number }) {
+  return (
+    <div className="relative">
+      <input type="number" min={min} max={max} className="form-control" style={{ paddingRight: '4.25rem' }} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs" style={muted}>{unit}</span>
+    </div>
+  );
+}
+
 export default function CoursesPage() {
   const [rows, setRows] = useState<CourseRow[]>([]);
   const [skills, setSkills] = useState<Array<{ id: number; name: string }>>([]);
   const [levels, setLevels] = useState<Array<{ id: number; levelNumber: number; name: string }>>([]);
   const [departments, setDepartments] = useState<Array<{ id: number; name: string }>>([]);
-  const [employees, setEmployees] = useState<Array<{ id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string }>>([]);
+  const [employees, setEmployees] = useState<EmployeeLite[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -92,6 +206,17 @@ export default function CoursesPage() {
   /** Assign dialog, skill-linked course: each employee's current level of that skill (employeeId → level number). */
   const [assignLevels, setAssignLevels] = useState<Map<number, number> | null>(null);
   const [assignPicked, setAssignPicked] = useState<number[]>([]);
+  // Assign dialog: list filters, the whole-department pick, the due date, and the send state.
+  const [assignQuery, setAssignQuery] = useState('');
+  const [assignDeptFilter, setAssignDeptFilter] = useState('');
+  const [assignDesigFilter, setAssignDesigFilter] = useState('');
+  const [assignTab, setAssignTab] = useState<'all' | 'eligible' | 'at'>('all');
+  const [assignDept, setAssignDept] = useState<number | ''>('');
+  const [assignDue, setAssignDue] = useState('');
+  const [assignBusy, setAssignBusy] = useState(false);
+  const [assignError, setAssignError] = useState<string | null>(null);
+  /** Builder: the lesson whose editor is open (one at a time), for the course it belongs to. */
+  const [openLesson, setOpenLesson] = useState<{ courseId: number; index: number } | null>(null);
   const [testGroups, setTestGroups] = useState<Array<{ id: number; name: string; _count?: { questions: number } }>>([]);
   const [testDefaults, setTestDefaults] = useState<Record<string, string | number | boolean | null> | null>(null);
   /** Question upload opened from the builder: for one lesson (attach the group to it) or for any group. */
@@ -150,6 +275,8 @@ export default function CoursesPage() {
 
   const levelById = useMemo(() => new Map(levels.map((l) => [l.id, l])), [levels]);
   const levelNo = useCallback((id: number | null | undefined) => (id ? levelById.get(id)?.levelNumber ?? null : null), [levelById]);
+  const levelNameOf = (n: number) => levels.find((l) => l.levelNumber === n)?.name ?? '';
+  const skillName = (id: number | null | undefined) => (id ? skills.find((s) => s.id === id)?.name ?? 'Skill' : '');
   /** "CNC · L1 → L2" for a skill-linked course, else null. */
   const skillStep = useCallback((r: { skillId: number | null; skillFromLevelId?: number | null; skillLevelOnCompletionId: number | null }) => {
     if (!r.skillId) return null;
@@ -240,6 +367,13 @@ export default function CoursesPage() {
     setAssigning(row);
     setAssignPicked([]);
     setAssignLevels(null);
+    setAssignQuery('');
+    setAssignDeptFilter('');
+    setAssignDesigFilter('');
+    setAssignTab('all');
+    setAssignDept('');
+    setAssignDue('');
+    setAssignError(null);
     if (!row.skillId) return;
     const res = await fetch(`/api/employee-skill-levels?skillId=${row.skillId}`);
     if (!res.ok) return;
@@ -248,13 +382,12 @@ export default function CoursesPage() {
     setAssignLevels(new Map(list.filter((x) => x.currentLevel).map((x) => [x.employeeId, x.currentLevel!.levelNumber])));
   }, []);
 
-  const assign = async (values: Record<string, string | number | boolean>) => {
+  const assign = async (values: { employeeIds: number[]; departmentId: number | null; dueDate: string }) => {
     if (!assigning) return;
-    const ids = Array.isArray(values.employeeIds) ? (values.employeeIds as unknown as string[]).map(Number) : [];
     const res = await fetch(`/api/courses/${assigning.id}/assign`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ employeeIds: ids, departmentId: values.departmentId ? Number(values.departmentId) : null, dueDate: values.dueDate || null }),
+      body: JSON.stringify({ employeeIds: values.employeeIds, departmentId: values.departmentId ? Number(values.departmentId) : null, dueDate: values.dueDate || null }),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw saveError(body, 'Assign failed');
@@ -263,13 +396,44 @@ export default function CoursesPage() {
     await load();
     if (editing) await openEditor(editing);
   };
+  const submitAssign = async () => {
+    setAssignBusy(true);
+    setAssignError(null);
+    try {
+      await assign({ employeeIds: assignPicked, departmentId: assignDept === '' ? null : assignDept, dueDate: assignDue });
+    } catch (err) {
+      setAssignError(err instanceof Error ? err.message : 'Assign failed');
+    } finally {
+      setAssignBusy(false);
+    }
+  };
 
   const setModule = (i: number, patch: Partial<ModuleDraft>) => setModules((m) => m.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const move = (i: number, d: -1 | 1) => setModules((m) => {
     const n = [...m]; const t = i + d; if (t < 0 || t >= n.length) return m; [n[i], n[t]] = [n[t], n[i]]; return n;
   });
 
-  // ── List: period (created date) → dropdowns → status pills; KPIs follow everything but the pill. ──
+  // Builder: one lesson editor open at a time; it follows its lesson when lessons move or go.
+  const openIdx = editing && openLesson?.courseId === editing.id ? openLesson.index : null;
+  const setOpenIdx = (i: number | null) => setOpenLesson(editing && i != null ? { courseId: editing.id, index: i } : null);
+  const addLesson = () => {
+    setModules((m) => [...m, emptyModule()]);
+    setOpenIdx(modules.length);
+  };
+  const moveLesson = (i: number, d: -1 | 1) => {
+    const t = i + d;
+    if (t < 0 || t >= modules.length) return;
+    move(i, d);
+    if (openIdx === i) setOpenIdx(t);
+    else if (openIdx === t) setOpenIdx(i);
+  };
+  const removeLesson = (i: number) => {
+    setModules((x) => x.filter((_, j) => j !== i));
+    if (openIdx === i) setOpenIdx(null);
+    else if (openIdx != null && openIdx > i) setOpenIdx(openIdx - 1);
+  };
+
+  // ── List: period (created date) → dropdowns → status; KPIs follow everything but the status pick. ──
   const { period, setPeriod, from: periodFrom, to: periodTo, label: periodText } = useReportPeriod();
   const [dateScope, setDateScope] = usePersistedState<'all' | 'period'>('dateScope', 'all');
   const inPeriod = useMemo(
@@ -301,32 +465,117 @@ export default function CoursesPage() {
       total: list.length,
     };
   }, [tf.filtered]);
+  const categories = useMemo(() => [...new Set(rows.map((r) => r.category?.trim()).filter((c): c is string => !!c))].sort(), [rows]);
 
   const columns: Column<CourseRow>[] = [
-    { key: 'title', label: 'Course', render: (r) => (
-      <div className="leading-tight"><div className="font-medium">{r.title}</div>
-        <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{[r.code, r.category, skillStep(r)].filter(Boolean).join(' · ')}</div></div>
-    ) },
-    { key: 'modules', label: 'Modules', render: (r) => r._count?.modules ?? 0 },
-    { key: 'minutes', label: 'Minutes', render: (r) => r.estimatedMinutes },
-    { key: 'learners', label: 'Enrolled / done', render: (r) => `${r._count?.enrollments ?? 0} / ${r.completedCount ?? 0}` },
-    { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'} dot>{r.status}</StatusBadge> },
+    {
+      key: 'title', label: 'Course', sortable: true,
+      sortValue: (r) => [r.title, r.code, r.category, r.description].filter(Boolean).join(' '),
+      render: (r) => (
+        <div className="flex min-w-[16rem] max-w-[22rem] items-start gap-3 py-1">
+          <CoverTile row={r} />
+          <div className="min-w-0 leading-tight">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{r.title}</span>
+              {r.isMandatory && <StatusBadge tone="danger">Mandatory</StatusBadge>}
+              {r.issueCertificate && <span title="Issues a certificate" className="inline-flex"><Award className="h-3.5 w-3.5" style={{ color: 'var(--color-warning)' }} aria-label="Issues a certificate" /></span>}
+            </div>
+            <div className="mt-0.5 line-clamp-2 text-[11px]" style={muted}>
+              {[r.code, r.category, r.description].filter(Boolean).join(' · ')}
+            </div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'skill', label: 'Target skill & level', sortable: true,
+      sortValue: (r) => skillStep(r) ?? 'General',
+      render: (r) => {
+        const step = skillStep(r);
+        return step
+          ? <StatusBadge tone={toneFor(r.skillId)} dot>{step}</StatusBadge>
+          : <span className="text-xs" style={muted}>General course</span>;
+      },
+    },
+    {
+      key: 'content', label: 'Content', sortable: true,
+      sortValue: (r) => r.estimatedMinutes,
+      render: (r) => {
+        const n = r._count?.modules ?? 0;
+        return (
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs" style={{ color: 'var(--text-secondary)' }}>
+            <Clock className="h-3.5 w-3.5" style={muted} aria-hidden />
+            {n} lesson{n === 1 ? '' : 's'} · {r.estimatedMinutes} min
+          </span>
+        );
+      },
+    },
+    {
+      key: 'repeat', label: 'Repeat / refresher', sortable: true,
+      sortValue: (r) => r.repeatEveryMonths ?? null,
+      render: (r) => (r.repeatEveryMonths ? (
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs" style={{ color: 'var(--text-secondary)' }}>
+          <RotateCw className="h-3.5 w-3.5" style={muted} aria-hidden /> Every {r.repeatEveryMonths} month{r.repeatEveryMonths === 1 ? '' : 's'}
+        </span>
+      ) : <span style={muted}>—</span>),
+    },
+    {
+      key: 'learners', label: 'Enrolled & completion', sortable: true,
+      sortValue: (r) => { const e = r._count?.enrollments ?? 0; return e ? (r.completedCount ?? 0) / e : null; },
+      render: (r) => {
+        const enrolled = r._count?.enrollments ?? 0;
+        if (!enrolled) return <span className="text-xs" style={muted}>No learners yet</span>;
+        const pct = Math.round(((r.completedCount ?? 0) / enrolled) * 100);
+        const color = pct >= 70 ? 'var(--color-success)' : pct >= 40 ? 'var(--color-warning)' : 'var(--text-muted)';
+        return (
+          <span className="inline-flex items-center gap-2 whitespace-nowrap text-xs" title={`${r.completedCount ?? 0} of ${enrolled} completed`}>
+            <Bar pct={pct} color={color} />
+            <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{pct}%</span>
+            <span className="tabular-nums" style={muted}>({enrolled})</span>
+          </span>
+        );
+      },
+    },
+    {
+      key: 'status', label: 'Status', sortable: true,
+      sortValue: (r) => r.status,
+      render: (r) => <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'} dot>{STATUS_LABEL[r.status] ?? r.status}</StatusBadge>,
+    },
   ];
+
+  // ── Builder: lesson checks shared by the stage pipeline and the lesson rows. ──
+  const questionsOf = (id: number | '') => (id === '' ? 0 : testGroups.find((g) => g.id === id)?._count?.questions ?? 0);
+  const isTest = (m: ModuleDraft) => m.contentType === 'FINAL_TEST' || m.contentType === 'QUIZ' || (m.contentType === 'VIDEO' && m.testGroupId !== '');
+  const lacksQuestions = (m: ModuleDraft) => (m.contentType === 'QUIZ' && m.testGroupId === '' ? m.quiz.length === 0 : questionsOf(m.testGroupId) === 0);
+  /** What a lesson asks of the learner, or what it still lacks — the chips on its row. */
+  const lessonChips = (m: ModuleDraft): Array<{ text: string; tone: BadgeTone; warn?: boolean }> => {
+    const chips: Array<{ text: string; tone: BadgeTone; warn?: boolean }> = [];
+    if (m.contentType === 'VIDEO') chips.push(m.url ? { text: `Watch ${m.requiredWatchPct}% required`, tone: 'info' } : { text: 'No video yet', tone: 'warning', warn: true });
+    if (m.contentType === 'DOCUMENT') chips.push(m.url ? { text: 'Read the document', tone: 'neutral' } : { text: 'No file yet', tone: 'warning', warn: true });
+    if (m.contentType === 'LINK') chips.push(m.url ? { text: 'Open the link', tone: 'neutral' } : { text: 'No link yet', tone: 'warning', warn: true });
+    if (m.contentType === 'TEXT') chips.push(m.body.trim() ? { text: 'Read the text', tone: 'neutral' } : { text: 'No text yet', tone: 'warning', warn: true });
+    if (isTest(m)) {
+      const prefix = m.contentType === 'VIDEO' ? 'Test · ' : '';
+      const tone: BadgeTone = m.contentType === 'FINAL_TEST' ? 'danger' : 'accent';
+      if (lacksQuestions(m)) chips.push({ text: 'No questions added yet', tone: 'warning', warn: true });
+      else if (m.contentType === 'QUIZ' && m.testGroupId === '') chips.push({ text: `${m.quiz.length} question${m.quiz.length === 1 ? '' : 's'} · pass ${m.passMark}%`, tone });
+      else { const q = questionsOf(m.testGroupId); chips.push({ text: `${prefix}${q} question${q === 1 ? '' : 's'}`, tone }); }
+    }
+    return chips;
+  };
 
   // Stage pipeline: New course → Add lessons → Upload questions → Publish → Assign.
   const stages: Stage[] = (() => {
     if (!editing) return [];
-    const isTest = (m: ModuleDraft) => m.contentType === 'FINAL_TEST' || m.contentType === 'QUIZ' || (m.contentType === 'VIDEO' && m.testGroupId !== '');
     const tests = modules.filter(isTest);
-    const questionsOf = (id: number | '') => (id === '' ? 0 : testGroups.find((g) => g.id === id)?._count?.questions ?? 0);
-    const missing = tests.filter((m) => (m.contentType === 'QUIZ' && m.testGroupId === '' ? m.quiz.length === 0 : questionsOf(m.testGroupId) === 0));
+    const missing = tests.filter(lacksQuestions);
     const published = editing.status === 'PUBLISHED';
     const raw: Stage[] = [
       { key: 'course', label: 'New course', state: 'done', hint: editing.code },
       {
         key: 'lessons', label: 'Add lessons', state: modules.length ? 'done' : 'todo',
         hint: modules.length ? `${modules.length} lesson${modules.length === 1 ? '' : 's'}` : 'Videos, documents, tests',
-        actionLabel: '+ Add lesson', onAction: () => setModules((m) => [...m, emptyModule()]),
+        actionLabel: '+ Add lesson', onAction: addLesson,
       },
       {
         key: 'questions', label: 'Upload questions',
@@ -355,36 +604,74 @@ export default function CoursesPage() {
   // Assign dialog: for a skill-linked course, show each person's current level and
   // list people who need the course first; those already at the "to" level are marked.
   const assignToLevel = assigning?.skillId ? levelNo(assigning.skillLevelOnCompletionId) : null;
-  const assignOptions = (() => {
+  const assignFromLevel = assigning?.skillId ? levelNo(assigning.skillFromLevelId) : null;
+  const assignPeople = (() => {
     const base = employees.map((e) => {
       const cur = assignLevels?.get(e.id) ?? null;
-      const name = `${empId(e)} — ${e.firstName} ${e.lastName}`;
-      if (assignToLevel == null || assignLevels === null) return { label: name, value: e.id, done: false };
-      if (cur != null && cur >= assignToLevel) return { label: `${name} · Already at Level ${cur} — this course goes to Level ${assignToLevel}`, value: e.id, done: true };
-      return { label: `${name} · ${cur != null ? `Level ${cur}` : 'No level yet'}`, value: e.id, done: false };
+      const job = e.jobInfos?.[0];
+      const at = assignToLevel != null && assignLevels !== null && cur != null && cur >= assignToLevel;
+      return { e, cur, at, dept: job?.department?.name ?? '', desig: job?.designation?.name ?? '' };
     });
-    return [...base.filter((o) => !o.done), ...base.filter((o) => o.done)].map(({ label, value }) => ({ label, value }));
+    return [...base.filter((p) => !p.at), ...base.filter((p) => p.at)];
   })();
+  const assignDeptNames = [...new Set(assignPeople.map((p) => p.dept).filter(Boolean))].sort();
+  const assignDesigNames = [...new Set(assignPeople.map((p) => p.desig).filter(Boolean))].sort();
+  const assignQ = assignQuery.trim().toLowerCase();
+  const assignFiltered = assignPeople.filter((p) => (!assignDeptFilter || p.dept === assignDeptFilter)
+    && (!assignDesigFilter || p.desig === assignDesigFilter)
+    && (!assignQ || `${empId(p.e)} ${p.e.employeeCode} ${p.e.firstName} ${p.e.lastName}`.toLowerCase().includes(assignQ)));
+  const assignEligible = assignFiltered.filter((p) => !p.at);
+  const assignShown = assignTab === 'eligible' ? assignEligible : assignTab === 'at' ? assignFiltered.filter((p) => p.at) : assignFiltered;
+  const assignShownPicked = assignShown.filter((p) => assignPicked.includes(p.e.id)).length;
+  const togglePick = (id: number, on: boolean) => setAssignPicked((s) => (on ? (s.includes(id) ? s : [...s, id]) : s.filter((x) => x !== id)));
+  const pickMany = (ids: number[], on: boolean) => setAssignPicked((s) => (on ? [...new Set([...s, ...ids])] : s.filter((x) => !ids.includes(x))));
+  /** "Target match" / "Already at L3 — refresher only" … for one person, from their current level. */
+  const assignFit = (cur: number | null, at: boolean): { text: string; tone: BadgeTone; warn?: boolean } | null => {
+    if (assignToLevel == null) return null;
+    if (assignLevels === null) return { text: 'Loading…', tone: 'neutral' };
+    if (at) return { text: `Already at L${cur} — refresher only`, tone: 'warning', warn: true };
+    if (cur == null) return { text: 'No level yet', tone: 'neutral' };
+    if (assignFromLevel != null && cur < assignFromLevel) return { text: `Below L${assignFromLevel} — check the pre-requisite`, tone: 'info' };
+    return { text: `Target match (L${cur} → L${assignToLevel})`, tone: 'success' };
+  };
+  const levelTone = (n: number): BadgeTone => (n <= 1 ? 'info' : n === 2 ? 'warning' : n === 3 ? 'success' : 'accent');
   const assignAlreadyThere = assignToLevel == null || !assignLevels
     ? []
     : employees.filter((e) => assignPicked.includes(e.id) && (assignLevels.get(e.id) ?? -1) >= assignToLevel);
 
+  // Builder lesson totals (the "calculated curriculum" line).
+  const lessonMinutes = modules.reduce((s, m) => s + (Number(m.durationMinutes) || 0), 0);
+  const firstVideo = modules.findIndex((x) => x.contentType === 'VIDEO');
+  const firstTestable = modules.findIndex((x) => x.contentType === 'VIDEO' || x.contentType === 'QUIZ' || x.contentType === 'FINAL_TEST');
+  const stepErr = editing?.skillId ? levelStepError(editing.skillFromLevelId, editing.skillLevelOnCompletionId) : null;
+
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Learning"
-        title="Courses"
-        description="E-learning courses built from video, document, link, text and quiz modules. Publish, then assign to people or a department."
+        eyebrow={editing ? 'Learning · Online courses · Course builder' : 'Learning'}
+        title={editing ? `Course builder — ${editing.title || 'Untitled course'}` : 'Online Courses'}
+        description={editing
+          ? 'Course details, the skill step it teaches, and the lessons in the order learners take them.'
+          : 'Build courses from videos, documents, reading and tests, link them to a skill step, then assign them to people or a department.'}
         actions={editing ? (
           <div className="flex flex-wrap items-center gap-2">
             {/* Pluto's course-builder tutorial; the page's Tutorial switch turns it off too. */}
             <PageTour tourId={`${COURSES_TOUR_ID}.editor`} onOffId={COURSES_TOUR_ID} steps={COURSES_EDITOR_TOUR} variant="replay-link" />
-            <Button variant="ghost" onClick={() => setEditing(null)}>Back to list</Button>
+            <Button variant="ghost" onClick={() => setEditing(null)} leftIcon={<ArrowLeft className="h-4 w-4" />}>Back to courses</Button>
+            <span className="flex flex-wrap items-center gap-2" data-tour="publish">
+              <Button variant="secondary" disabled={busy} onClick={() => void save()} leftIcon={<Save className="h-4 w-4" />}>{busy ? 'Saving…' : 'Save'}</Button>
+              {editing.status !== 'PUBLISHED' && (
+                <Button variant="primary" disabled={busy || modules.length === 0} onClick={() => void save('PUBLISHED')} leftIcon={<Send className="h-4 w-4" />}>Save & publish</Button>
+              )}
+              {editing.status === 'PUBLISHED' && (
+                <Button variant="primary" onClick={() => void openAssign(editing)} leftIcon={<UserPlus className="h-4 w-4" />}>Assign…</Button>
+              )}
+            </span>
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <PageTour tourId={COURSES_TOUR_ID} steps={COURSES_PAGE_TOUR} ready={!loading} />
-            <span data-tour="add-course"><Button variant="primary" onClick={() => setCreateOpen(true)}>+ New Course</Button></span>
+            <span data-tour="add-course"><Button variant="primary" onClick={() => setCreateOpen(true)} leftIcon={<Plus className="h-4 w-4" />}>New course</Button></span>
           </div>
         )}
       />
@@ -394,203 +681,391 @@ export default function CoursesPage() {
       {editing ? (
         <>
           <CoursePipeline stages={stages} />
-          <SectionCard
-            title={editing.title}
-            description={`${[editing.code, skillStep(editing)].filter(Boolean).join(' · ')} · ${editing.estimatedMinutes} min${editing.issueCertificate ? ' · certificate' : ''}${editing.validityMonths ? ` (${editing.validityMonths} months)` : ''}`}
-            actions={<StatusBadge tone={STATUS_TONE[editing.status] ?? 'neutral'} dot>{editing.status}</StatusBadge>}
-          >
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-end gap-3 text-xs">
+
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+            {/* ── Course details ── */}
+            <SectionCard
+              title="Course details"
+              description={`${editing.code} · basic details and the skill it builds`}
+              actions={<StatusBadge tone={STATUS_TONE[editing.status] ?? 'neutral'} dot size="sm">{STATUS_LABEL[editing.status] ?? editing.status}</StatusBadge>}
+            >
+              <div className="space-y-4">
                 <label className="block">
-                  <span className="mb-1 flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>Skill <InfoTip text={SKILL_TIP} /></span>
-                  <select className="form-control w-56" value={editing.skillId ?? 0}
-                    onChange={(e) => {
-                      const id = Number(e.target.value) || null;
-                      setEditing({ ...editing, skillId: id, ...(id ? {} : { skillFromLevelId: null, skillLevelOnCompletionId: null }) });
-                    }}>
-                    <option value={0}>— None (general course) —</option>
-                    {skills.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  </select>
+                  <span className={fieldLabel} style={muted}>Course title <span style={{ color: 'var(--color-danger)' }}>*</span></span>
+                  <input className="form-control" value={editing.title} placeholder="e.g. Fire safety basics" onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
                 </label>
-                {editing.skillId ? (
-                  <>
-                    <label className="block">
-                      <span className="mb-1 flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>Takes the employee from <InfoTip text='The level the learner is at before this course. "Any level" if it suits everyone.' /></span>
-                      <select className="form-control w-48" value={editing.skillFromLevelId ?? 0}
-                        onChange={(e) => setEditing({ ...editing, skillFromLevelId: Number(e.target.value) || null })}>
-                        <option value={0}>Any level</option>
-                        {levels.map((l) => <option key={l.id} value={l.id}>{`${l.levelNumber} · ${l.name}`}</option>)}
-                      </select>
-                    </label>
-                    <label className="block">
-                      <span className="mb-1 flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>to <InfoTip text='The level the learner reaches after passing the final test. Must be higher than the "from" level.' /></span>
-                      <select className="form-control w-48" value={editing.skillLevelOnCompletionId ?? 0}
-                        style={levelStepError(editing.skillFromLevelId, editing.skillLevelOnCompletionId) ? { borderColor: 'var(--color-danger)' } : undefined}
-                        onChange={(e) => setEditing({ ...editing, skillLevelOnCompletionId: Number(e.target.value) || null })}>
-                        <option value={0}>— Do not change —</option>
-                        {levels.map((l) => <option key={l.id} value={l.id}>{`${l.levelNumber} · ${l.name}`}</option>)}
-                      </select>
-                    </label>
-                  </>
-                ) : null}
-              </div>
-              {editing.skillId && levelStepError(editing.skillFromLevelId, editing.skillLevelOnCompletionId) ? (
-                <p className="text-xs" style={{ color: 'var(--color-danger)' }}>The &quot;to&quot; level must be higher than the &quot;from&quot; level.</p>
-              ) : null}
-              <label className="flex flex-wrap items-center gap-2 text-xs" data-tour="course-repeat">
-                <span style={{ color: 'var(--text-muted)' }}>Repeat every</span>
-                <input type="number" min={1} max={120} className="form-control w-24" placeholder="—" value={editing.repeatEveryMonths ?? ''}
-                  onChange={(e) => setEditing({ ...editing, repeatEveryMonths: e.target.value ? Number(e.target.value) : null })} />
-                <span style={{ color: 'var(--text-muted)' }}>months after completion (blank = once). A video lesson can use a different video for repeats.</span>
-              </label>
-              {modules.length === 0 && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No modules yet — add the first one below.</p>}
-              {modules.map((m, i) => (
-                <div key={i} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
-                  <div className="grid gap-2 sm:grid-cols-12 sm:items-end">
-                    <div className="text-xs font-semibold sm:col-span-1" style={{ color: 'var(--text-muted)' }}>#{i + 1}</div>
-                    <label className="block text-xs sm:col-span-5">
-                      <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Module title</span>
-                      <input className="form-control" value={m.title} onChange={(e) => setModule(i, { title: e.target.value })} />
-                    </label>
-                    <label className="block text-xs sm:col-span-3">
-                      <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Type</span>
-                      <select className="form-control" data-tour={i === 0 ? 'module-type' : undefined} value={m.contentType} onChange={(e) => setModule(i, { contentType: e.target.value })}>
-                        {TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                      </select>
-                    </label>
-                    <label className="block text-xs sm:col-span-1">
-                      <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Min</span>
-                      <input type="number" min={0} className="form-control" value={m.durationMinutes} onChange={(e) => setModule(i, { durationMinutes: Number(e.target.value) })} />
-                    </label>
-                    <div className="flex justify-end gap-1 sm:col-span-2">
-                      <Button size="xs" variant="ghost" onClick={() => move(i, -1)} aria-label="Move up"><ArrowUp className="h-3.5 w-3.5" /></Button>
-                      <Button size="xs" variant="ghost" onClick={() => move(i, 1)} aria-label="Move down"><ArrowDown className="h-3.5 w-3.5" /></Button>
-                      <Button size="xs" variant="ghost" onClick={() => setModules((x) => x.filter((_, j) => j !== i))} aria-label="Remove"><Trash2 className="h-3.5 w-3.5" style={{ color: 'var(--color-danger)' }} /></Button>
-                    </div>
+                <label className="block">
+                  <span className={fieldLabel} style={muted}>Category</span>
+                  <input className="form-control" list="course-categories" value={editing.category ?? ''} placeholder="e.g. Safety, Quality, Technical"
+                    onChange={(e) => setEditing({ ...editing, category: e.target.value || null })} />
+                  <datalist id="course-categories">{categories.map((c) => <option key={c} value={c} />)}</datalist>
+                </label>
+
+                {/* Target skill progression */}
+                <div className="rounded-xl border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <p className="flex items-center gap-1 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Target skill progression <InfoTip text={SKILL_TIP} /></p>
+                    {editing.skillId
+                      ? <StatusBadge tone={toneFor(editing.skillId)} dot>{skillName(editing.skillId)}</StatusBadge>
+                      : <StatusBadge tone="neutral">General course</StatusBadge>}
                   </div>
-                  {(m.contentType === 'VIDEO' || m.contentType === 'DOCUMENT' || m.contentType === 'LINK') && (
-                    <div className="mt-2 flex flex-wrap items-end gap-3" data-tour={m.contentType === 'VIDEO' && modules.findIndex((x) => x.contentType === 'VIDEO') === i ? 'module-url' : undefined}>
-                      <label className="block min-w-0 flex-1 text-xs">
-                        <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>
-                          {m.contentType === 'LINK' ? 'URL' : m.contentType === 'VIDEO' ? 'Video link — or upload a video file' : 'Document link — or upload a file'}
-                        </span>
-                        {m.url.startsWith('/api/uploads/courses/') ? (
-                          <div className="form-control flex items-center justify-between gap-2">
-                            <span className="truncate">Uploaded file ✓</span>
-                            <button type="button" className="text-xs font-semibold" style={{ color: 'var(--primary)' }} onClick={() => setModule(i, { url: '' })}>Use a link instead</button>
-                          </div>
-                        ) : (
-                          <input className="form-control" placeholder={m.contentType === 'VIDEO' ? 'https://www.youtube.com/watch?v=… (Shorts and live links work) or https://…/video.mp4' : 'https://…'} value={m.url} onChange={(e) => setModule(i, { url: e.target.value })} />
-                        )}
-                      </label>
-                      {(m.contentType === 'VIDEO' || m.contentType === 'DOCUMENT') && (
-                        <LessonFileUpload
-                          courseId={editing.id}
-                          kind={m.contentType}
-                          onError={setError}
-                          onUploaded={(url, name) => setModule(i, { url, ...(m.title.trim() ? {} : { title: name.replace(/\.[^.]+$/, '') }) })}
-                        />
-                      )}
-                      {m.contentType === 'VIDEO' && (
-                        <label className="block text-xs">
-                          <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Watch required %</span>
-                          <input type="number" min={1} max={100} className="form-control w-28" value={m.requiredWatchPct}
-                            onChange={(e) => setModule(i, { requiredWatchPct: Number(e.target.value) })} />
+                  <label className="block">
+                    <span className={fieldLabel} style={muted}>Associated skill</span>
+                    <select className="form-control" value={editing.skillId ?? 0}
+                      onChange={(e) => {
+                        const id = Number(e.target.value) || null;
+                        setEditing({ ...editing, skillId: id, ...(id ? {} : { skillFromLevelId: null, skillLevelOnCompletionId: null }) });
+                      }}>
+                      <option value={0}>— None (general course) —</option>
+                      {skills.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </select>
+                  </label>
+                  {editing.skillId ? (
+                    <>
+                      <p className="mb-1 mt-3 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Level step</p>
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
+                        <label className="block">
+                          <span className={fieldLabel} style={muted}>Takes the employee from <InfoTip text='The level the learner is at before this course. "Any level" if it suits everyone.' /></span>
+                          <select className="form-control" value={editing.skillFromLevelId ?? 0}
+                            onChange={(e) => setEditing({ ...editing, skillFromLevelId: Number(e.target.value) || null })}>
+                            <option value={0}>Any level</option>
+                            {levels.map((l) => <option key={l.id} value={l.id}>{`${l.levelNumber} · ${l.name}`}</option>)}
+                          </select>
                         </label>
-                      )}
-                    </div>
-                  )}
-                  {m.contentType === 'VIDEO' && editing.repeatEveryMonths ? (
-                    <label className="mt-2 block text-xs">
-                      <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Video for repeat rounds (optional)</span>
-                      <input className="form-control" placeholder="Blank = the same video" value={m.repeatUrl} onChange={(e) => setModule(i, { repeatUrl: e.target.value })} />
-                    </label>
-                  ) : null}
-                  {m.contentType === 'VIDEO' && (
-                    <p className="mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      Only the parts actually played count — skipping ahead does not, and replays count once. The next lesson opens at this %.
-                    </p>
-                  )}
-                  {(m.contentType === 'TEXT' || m.contentType === 'VIDEO' || m.contentType === 'DOCUMENT' || m.contentType === 'LINK') && (
-                    <label className="mt-2 block text-xs">
-                      <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>{m.contentType === 'TEXT' ? 'Text the learner reads' : 'Notes for the learner (optional)'}</span>
-                      <textarea className="form-control" rows={m.contentType === 'TEXT' ? 6 : 2} value={m.body} onChange={(e) => setModule(i, { body: e.target.value })} />
-                    </label>
-                  )}
-                  {(m.contentType === 'VIDEO' || m.contentType === 'QUIZ' || m.contentType === 'FINAL_TEST') && (
-                    <div data-tour={modules.findIndex((x) => x.contentType === 'VIDEO' || x.contentType === 'QUIZ' || x.contentType === 'FINAL_TEST') === i ? 'module-test' : undefined}>
-                    <LessonTestEditor
-                      contentType={m.contentType}
-                      groups={testGroups}
-                      groupId={m.testGroupId}
-                      settings={m.testSettings}
-                      defaults={testDefaults}
-                      onChange={(patch) => setModule(i, patch)}
-                      onUploadQuestions={() => setUploadFor({ moduleIndex: i })}
-                    />
-                    </div>
-                  )}
-                  {m.contentType === 'QUIZ' && m.testGroupId === '' && (
-                    <div className="mt-2 space-y-2">
-                      <label className="flex items-center gap-2 text-xs">
-                        <span style={{ color: 'var(--text-muted)' }}>Pass mark %</span>
-                        <input type="number" min={1} max={100} className="form-control w-24" value={m.passMark} onChange={(e) => setModule(i, { passMark: Number(e.target.value) })} />
-                      </label>
-                      {m.quiz.map((q, qi) => (
-                        <div key={qi} className="rounded border p-2" style={{ borderColor: 'var(--border-main)' }}>
-                          <div className="flex gap-2">
-                            <input className="form-control" placeholder={`Question ${qi + 1}`} value={q.question}
-                              onChange={(e) => setModule(i, { quiz: m.quiz.map((x, k) => (k === qi ? { ...x, question: e.target.value } : x)) })} />
-                            <Button size="xs" variant="ghost" onClick={() => setModule(i, { quiz: m.quiz.filter((_, k) => k !== qi) })} aria-label="Remove question"><Trash2 className="h-3.5 w-3.5" /></Button>
-                          </div>
-                          <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
-                            {q.options.map((o, oi) => (
-                              <label key={oi} className="flex items-center gap-2 text-xs">
-                                <input type="radio" name={`m${i}q${qi}`} checked={q.answer === oi} onChange={() => setModule(i, { quiz: m.quiz.map((x, k) => (k === qi ? { ...x, answer: oi } : x)) })} />
-                                <input className="form-control" placeholder={`Option ${oi + 1}`} value={o}
-                                  onChange={(e) => setModule(i, { quiz: m.quiz.map((x, k) => (k === qi ? { ...x, options: x.options.map((y, z) => (z === oi ? e.target.value : y)) } : x)) })} />
-                              </label>
-                            ))}
-                          </div>
-                          <p className="mt-1 text-[10px]" style={{ color: 'var(--text-muted)' }}>Select the radio next to the correct option.</p>
-                        </div>
-                      ))}
-                      <Button size="xs" variant="secondary" onClick={() => setModule(i, { quiz: [...m.quiz, { question: '', options: ['', '', '', ''], answer: 0 }] })}>
-                        <Plus className="mr-1 h-3.5 w-3.5" /> Add question
-                      </Button>
-                    </div>
+                        <ArrowRight className="mb-3 h-4 w-4" style={muted} aria-hidden />
+                        <label className="block">
+                          <span className={fieldLabel} style={muted}>to <InfoTip text='The level the learner reaches after passing the final test. Must be higher than the "from" level.' /></span>
+                          <select className="form-control" value={editing.skillLevelOnCompletionId ?? 0}
+                            style={stepErr ? { borderColor: 'var(--color-danger)' } : undefined}
+                            onChange={(e) => setEditing({ ...editing, skillLevelOnCompletionId: Number(e.target.value) || null })}>
+                            <option value={0}>— Do not change —</option>
+                            {levels.map((l) => <option key={l.id} value={l.id}>{`${l.levelNumber} · ${l.name}`}</option>)}
+                          </select>
+                        </label>
+                      </div>
+                      <p className="mt-2 flex items-center gap-1 text-[11px] italic" style={{ color: stepErr ? 'var(--color-danger)' : 'var(--text-muted)' }}>
+                        <Info className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                        {stepErr ? 'The "to" level must be higher than the "from" level.' : '"to" must be a higher level than "from".'}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="mt-2 text-[11px]" style={muted}>No skill — a general course (safety, policy, induction).</p>
                   )}
                 </div>
-              ))}
-              <span data-tour="add-module" className="inline-flex"><Button variant="secondary" onClick={() => setModules((m) => [...m, emptyModule()])}><Plus className="mr-1 h-4 w-4" /> Add module</Button></span>
-            </div>
-            <div className="mt-4 flex flex-wrap gap-2" data-tour="publish">
-              <Button variant="secondary" disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</Button>
-              {editing.status !== 'PUBLISHED' && <Button variant="primary" disabled={busy || modules.length === 0} onClick={() => void save('PUBLISHED')}>Save & publish</Button>}
-              {editing.status === 'PUBLISHED' && <Button variant="primary" onClick={() => void openAssign(editing)}>Assign…</Button>}
-            </div>
-          </SectionCard>
 
-          <SectionCard title="Learners" count={enrollments.length}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block">
+                    <span className={fieldLabel} style={muted}>Length <InfoTip text="About how long the whole course takes. Counted as learning hours when completed." /></span>
+                    <UnitInput min={0} unit="minutes" value={editing.estimatedMinutes ?? 0} onChange={(v) => setEditing({ ...editing, estimatedMinutes: Number(v) || 0 })} />
+                  </label>
+                  <label className="block" data-tour="course-repeat">
+                    <span className={fieldLabel} style={muted}>Repeat every <InfoTip text="For refreshers: the course opens again this many months after the employee completes it. Blank = once. A video lesson can use a different video for repeats." /></span>
+                    <UnitInput min={1} max={120} unit="months" placeholder="—" value={editing.repeatEveryMonths ?? ''}
+                      onChange={(v) => setEditing({ ...editing, repeatEveryMonths: v ? Number(v) : null })} />
+                  </label>
+                </div>
+
+                <ToggleRow title="Mandatory course" hint="Everyone it is assigned to must finish it. Shows as mandatory in their course list."
+                  checked={!!editing.isMandatory} onChange={(v) => setEditing({ ...editing, isMandatory: v })} />
+                <ToggleRow title="Issue a certificate on completion" hint="Given when the learner finishes every lesson and passes its tests."
+                  checked={!!editing.issueCertificate} onChange={(v) => setEditing({ ...editing, issueCertificate: v })}>
+                  {editing.issueCertificate && (
+                    <label className="mt-3 block max-w-[14rem]">
+                      <span className={fieldLabel} style={muted}>Certificate valid for</span>
+                      <UnitInput min={1} unit="months" placeholder="No expiry" value={editing.validityMonths ?? ''}
+                        onChange={(v) => setEditing({ ...editing, validityMonths: v ? Number(v) : null })} />
+                    </label>
+                  )}
+                </ToggleRow>
+
+                <label className="block">
+                  <span className={fieldLabel} style={muted}>What the employee will learn</span>
+                  <textarea className="form-control" rows={4} value={editing.description ?? ''} placeholder="One or two lines shown on the course card."
+                    onChange={(e) => setEditing({ ...editing, description: e.target.value || null })} />
+                </label>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5" style={{ borderColor: 'color-mix(in srgb, var(--primary) 30%, var(--border-main))', backgroundColor: 'var(--primary-light)' }}>
+                  <span className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    <Clock className="h-4 w-4" style={{ color: 'var(--primary)' }} aria-hidden /> Lessons add up to
+                  </span>
+                  <span className="rounded-lg px-2.5 py-1 text-sm font-bold tabular-nums" style={{ backgroundColor: 'var(--bg-card)', color: 'var(--primary)' }}>
+                    {modules.length} lesson{modules.length === 1 ? '' : 's'} · {lessonMinutes} min
+                  </span>
+                </div>
+              </div>
+            </SectionCard>
+
+            {/* ── Course lessons ── */}
+            <SectionCard
+              title="Course lessons"
+              count={modules.length}
+              description="Learners take them in this order — use the arrows to move a lesson."
+              actions={<span data-tour="add-module" className="inline-flex"><Button variant="primary" size="sm" onClick={addLesson} leftIcon={<Plus className="h-4 w-4" />}>Add lesson</Button></span>}
+            >
+              <div className="space-y-3">
+                {modules.length === 0 && (
+                  <EmptyState compact icon={<BookOpen className="h-6 w-6" />} title="No lessons yet" description="Add the first one — a video, a document, some reading or a test." />
+                )}
+                {modules.map((m, i) => {
+                  const meta = LESSON_TYPE[m.contentType] ?? LESSON_TYPE.TEXT!;
+                  const tc = toneColors(meta.tone);
+                  const open = openIdx === i;
+                  const chips = lessonChips(m);
+                  const warn = chips.some((c) => c.warn);
+                  const final = m.contentType === 'FINAL_TEST';
+                  const finalNotLast = final && i !== modules.length - 1;
+                  const look = open
+                    ? { bg: 'var(--bg-card)', border: 'var(--primary)' }
+                    : final
+                      ? { bg: 'color-mix(in srgb, var(--color-danger) 6%, var(--bg-card))', border: 'color-mix(in srgb, var(--color-danger) 40%, var(--border-main))' }
+                      : warn
+                        ? { bg: 'var(--color-warning-bg)', border: 'color-mix(in srgb, var(--color-warning) 45%, var(--border-main))' }
+                        : { bg: 'var(--bg-card)', border: 'var(--border-main)' };
+                  return (
+                    <div key={i} className={`rounded-xl border p-3 transition-shadow ${open ? 'shadow-md ring-2 ring-[var(--primary-light)]' : ''}`} style={{ backgroundColor: look.bg, borderColor: look.border }}>
+                      {/* Row: order · number · type · title · minutes · requirement · edit / delete */}
+                      <div className="flex flex-wrap items-center gap-2" data-tour={i === firstVideo && !open ? 'module-url' : undefined}>
+                        <div className="flex shrink-0 flex-col">
+                          <button type="button" className="rounded p-0.5 hover:bg-[var(--bg-hover)] disabled:opacity-30" disabled={i === 0} onClick={() => moveLesson(i, -1)} aria-label="Move up" style={muted}>
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button type="button" className="rounded p-0.5 hover:bg-[var(--bg-hover)] disabled:opacity-30" disabled={i === modules.length - 1} onClick={() => moveLesson(i, 1)} aria-label="Move down" style={muted}>
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <span
+                          className="flex h-7 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold tabular-nums"
+                          style={open || final
+                            ? { backgroundColor: final ? 'var(--color-danger)' : 'var(--primary)', color: 'var(--primary-foreground)' }
+                            : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+                        >
+                          {String(i + 1).padStart(2, '0')}
+                        </span>
+                        {/* Type chip — the select sits invisibly on top, so the chip stays short while the list keeps the full descriptions. */}
+                        <label
+                          className="relative inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold focus-within:ring-2 focus-within:ring-[var(--primary)]"
+                          style={{ backgroundColor: tc.bg, color: tc.fg, borderColor: `color-mix(in srgb, ${tc.fg} 30%, transparent)` }}
+                          data-tour={i === 0 ? 'module-type' : undefined}
+                          title={TYPES.find((t) => t.value === m.contentType)?.label}
+                        >
+                          <meta.Icon className="h-3.5 w-3.5" aria-hidden />
+                          {meta.short}
+                          <ChevronDown className="h-3 w-3 opacity-70" aria-hidden />
+                          <select aria-label={`Lesson ${i + 1} type`} className="absolute inset-0 cursor-pointer opacity-0" value={m.contentType} onChange={(e) => setModule(i, { contentType: e.target.value })}>
+                            {TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                          </select>
+                        </label>
+                        <button type="button" onClick={() => setOpenIdx(open ? null : i)} className="min-w-0 flex-1 truncate text-left text-sm font-semibold" style={{ color: m.title.trim() ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+                          {m.title.trim() || 'Untitled lesson'}
+                        </button>
+                        <span className="shrink-0 text-xs tabular-nums" style={muted}>{m.durationMinutes || 0} min</span>
+                        <span className="flex flex-wrap items-center gap-1" data-tour={i === firstTestable && !open ? 'module-test' : undefined}>
+                          {chips.map((c) => (
+                            <StatusBadge key={c.text} tone={c.tone}>
+                              {c.warn && <TriangleAlert className="h-3 w-3" aria-hidden />}
+                              {c.text}
+                            </StatusBadge>
+                          ))}
+                        </span>
+                        <span className="ml-auto flex shrink-0 items-center gap-0.5">
+                          <Button size="xs" variant="ghost" onClick={() => setOpenIdx(open ? null : i)} aria-label={open ? 'Close lesson' : 'Edit lesson'} aria-expanded={open}>
+                            {open ? <ChevronUp className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
+                          </Button>
+                          <Button size="xs" variant="ghost" onClick={() => removeLesson(i)} aria-label="Remove"><Trash2 className="h-3.5 w-3.5" style={{ color: 'var(--color-danger)' }} /></Button>
+                        </span>
+                      </div>
+
+                      {final && (
+                        <p className="mt-2 flex items-center gap-1.5 border-t pt-2 text-xs font-medium" style={{ borderColor: 'color-mix(in srgb, var(--color-danger) 25%, transparent)', color: 'var(--color-danger)' }}>
+                          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                          {finalNotLast ? 'The final test must be the last lesson — move it to the end before saving.' : 'Must remain the last lesson.'}
+                        </p>
+                      )}
+
+                      {open && (
+                        <div className="learn-enter mt-3 space-y-3 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
+                          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
+                            <label className="block">
+                              <span className={fieldLabel} style={muted}>Lesson title</span>
+                              <input className="form-control" value={m.title} onChange={(e) => setModule(i, { title: e.target.value })} />
+                            </label>
+                            <label className="block">
+                              <span className={fieldLabel} style={muted}>Length</span>
+                              <UnitInput min={0} unit="min" value={m.durationMinutes} onChange={(v) => setModule(i, { durationMinutes: Number(v) })} />
+                            </label>
+                          </div>
+
+                          {(m.contentType === 'VIDEO' || m.contentType === 'DOCUMENT' || m.contentType === 'LINK') && (
+                            <div className="rounded-xl border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}
+                              data-tour={i === firstVideo ? 'module-url' : undefined}>
+                              <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                                    {m.contentType === 'VIDEO' ? 'Video content' : m.contentType === 'DOCUMENT' ? 'Document' : 'Web link'}
+                                  </p>
+                                  <p className="text-xs" style={muted}>
+                                    {m.contentType === 'VIDEO' ? 'A YouTube link, a video-file link, or upload MP4 / WebM up to 500 MB'
+                                      : m.contentType === 'DOCUMENT' ? 'A link, or upload a PDF, PowerPoint or Word file up to 50 MB'
+                                        : 'The page the learner opens'}
+                                  </p>
+                                </div>
+                                <span className="text-[10px] font-semibold uppercase tracking-wider" style={muted}>Lesson media</span>
+                              </div>
+                              <div className="flex flex-wrap items-end gap-3">
+                                <label className="block min-w-0 flex-1 text-xs">
+                                  <span className={fieldLabel} style={muted}>
+                                    {m.contentType === 'LINK' ? 'URL' : m.contentType === 'VIDEO' ? 'Video link — or upload a video file' : 'Document link — or upload a file'}
+                                  </span>
+                                  {m.url.startsWith('/api/uploads/courses/') ? (
+                                    <div className="form-control flex items-center justify-between gap-2">
+                                      <span className="flex min-w-0 items-center gap-1.5 truncate" style={{ color: 'var(--color-success-text)' }}><Check className="h-4 w-4 shrink-0" aria-hidden /> Uploaded file</span>
+                                      <button type="button" className="shrink-0 text-xs font-semibold" style={{ color: 'var(--primary)' }} onClick={() => setModule(i, { url: '' })}>Use a link instead</button>
+                                    </div>
+                                  ) : (
+                                    <input className="form-control" placeholder={m.contentType === 'VIDEO' ? 'https://www.youtube.com/watch?v=… (Shorts and live links work) or https://…/video.mp4' : 'https://…'} value={m.url} onChange={(e) => setModule(i, { url: e.target.value })} />
+                                  )}
+                                </label>
+                                {(m.contentType === 'VIDEO' || m.contentType === 'DOCUMENT') && (
+                                  <LessonFileUpload
+                                    courseId={editing.id}
+                                    kind={m.contentType}
+                                    onError={setError}
+                                    onUploaded={(url, name) => setModule(i, { url, ...(m.title.trim() ? {} : { title: name.replace(/\.[^.]+$/, '') }) })}
+                                  />
+                                )}
+                                {m.contentType === 'VIDEO' && (
+                                  <label className="block w-36 text-xs">
+                                    <span className={fieldLabel} style={muted}>Watch required</span>
+                                    <UnitInput min={1} max={100} unit="%" value={m.requiredWatchPct} onChange={(v) => setModule(i, { requiredWatchPct: Number(v) })} />
+                                  </label>
+                                )}
+                              </div>
+                              {m.contentType === 'VIDEO' && (
+                                <p className="mt-2 text-[11px]" style={muted}>
+                                  Only the parts actually played count — skipping ahead does not, and replays count once. The next lesson opens at this %.
+                                </p>
+                              )}
+                            </div>
+                          )}
+                          {m.contentType === 'VIDEO' && editing.repeatEveryMonths ? (
+                            <label className="block">
+                              <span className={fieldLabel} style={muted}><RotateCw className="h-3 w-3" aria-hidden /> Video for repeat rounds (optional)</span>
+                              <input className="form-control" placeholder="Blank = the same video" value={m.repeatUrl} onChange={(e) => setModule(i, { repeatUrl: e.target.value })} />
+                            </label>
+                          ) : null}
+                          {(m.contentType === 'TEXT' || m.contentType === 'VIDEO' || m.contentType === 'DOCUMENT' || m.contentType === 'LINK') && (
+                            <label className="block">
+                              <span className={fieldLabel} style={muted}>{m.contentType === 'TEXT' ? 'Text the learner reads' : 'Notes for the learner (optional)'}</span>
+                              <textarea className="form-control" rows={m.contentType === 'TEXT' ? 6 : 2} value={m.body} onChange={(e) => setModule(i, { body: e.target.value })} />
+                            </label>
+                          )}
+                          {(m.contentType === 'VIDEO' || m.contentType === 'QUIZ' || m.contentType === 'FINAL_TEST') && (
+                            <div data-tour={i === firstTestable ? 'module-test' : undefined}>
+                              <LessonTestEditor
+                                contentType={m.contentType}
+                                groups={testGroups}
+                                groupId={m.testGroupId}
+                                settings={m.testSettings}
+                                defaults={testDefaults}
+                                onChange={(patch) => setModule(i, patch)}
+                                onUploadQuestions={() => setUploadFor({ moduleIndex: i })}
+                              />
+                            </div>
+                          )}
+                          {m.contentType === 'QUIZ' && m.testGroupId === '' && (
+                            <div className="space-y-2">
+                              <label className="flex items-center gap-2 text-xs">
+                                <span style={muted}>Pass mark</span>
+                                <div className="w-28"><UnitInput min={1} max={100} unit="%" value={m.passMark} onChange={(v) => setModule(i, { passMark: Number(v) })} /></div>
+                              </label>
+                              {m.quiz.map((q, qi) => (
+                                <div key={qi} className="rounded-xl border p-2.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                                  <div className="flex gap-2">
+                                    <input className="form-control" placeholder={`Question ${qi + 1}`} value={q.question}
+                                      onChange={(e) => setModule(i, { quiz: m.quiz.map((x, k) => (k === qi ? { ...x, question: e.target.value } : x)) })} />
+                                    <Button size="xs" variant="ghost" onClick={() => setModule(i, { quiz: m.quiz.filter((_, k) => k !== qi) })} aria-label="Remove question"><Trash2 className="h-3.5 w-3.5" /></Button>
+                                  </div>
+                                  <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
+                                    {q.options.map((o, oi) => (
+                                      <label key={oi} className="flex items-center gap-2 text-xs">
+                                        <input type="radio" name={`m${i}q${qi}`} checked={q.answer === oi} style={{ accentColor: 'var(--primary)' }}
+                                          onChange={() => setModule(i, { quiz: m.quiz.map((x, k) => (k === qi ? { ...x, answer: oi } : x)) })} />
+                                        <input className="form-control" placeholder={`Option ${oi + 1}`} value={o}
+                                          onChange={(e) => setModule(i, { quiz: m.quiz.map((x, k) => (k === qi ? { ...x, options: x.options.map((y, z) => (z === oi ? e.target.value : y)) } : x)) })} />
+                                      </label>
+                                    ))}
+                                  </div>
+                                  <p className="mt-1 text-[10px]" style={muted}>Select the radio next to the correct option.</p>
+                                </div>
+                              ))}
+                              <Button size="xs" variant="secondary" onClick={() => setModule(i, { quiz: [...m.quiz, { question: '', options: ['', '', '', ''], answer: 0 }] })} leftIcon={<Plus className="h-3.5 w-3.5" />}>
+                                Add question
+                              </Button>
+                            </div>
+                          )}
+                          <div className="flex justify-end">
+                            <button type="button" className="text-xs font-semibold" style={{ color: 'var(--primary)' }} onClick={() => setOpenIdx(null)}>Done editing</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {modules.length > 0 && (
+                  <p className="border-t pt-3 text-xs" style={{ ...muted, borderColor: 'var(--border-main)' }}>
+                    Tip: lessons open one after another for the learner. Click a lesson’s title or the pencil to edit it.
+                  </p>
+                )}
+              </div>
+            </SectionCard>
+          </div>
+
+          <SectionCard title="Learners" count={enrollments.length} flush={enrollments.length > 0}>
             {enrollments.length === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Nobody enrolled yet.</p>
+              <EmptyState compact icon={<Users className="h-6 w-6" />} title="Nobody enrolled yet" description={editing.status === 'PUBLISHED' ? 'Use Assign… to enrol people or a whole department.' : 'Publish the course, then assign it.'} />
             ) : (
-              <table className="w-full text-sm">
-                <thead><tr className="text-left text-xs" style={{ color: 'var(--text-muted)' }}>
-                  <th className="px-2 py-1.5 font-medium">Employee</th><th className="px-2 py-1.5 font-medium">How</th><th className="px-2 py-1.5 font-medium">Progress</th><th className="px-2 py-1.5 font-medium">Due</th><th className="px-2 py-1.5 font-medium">Status</th>
-                </tr></thead>
-                <tbody>
-                  {enrollments.map((e) => (
-                    <tr key={e.id} className="border-t" style={{ borderColor: 'var(--border-main)' }}>
-                      <td className="px-2 py-1.5">{e.employee ? `${empId(e.employee)} — ${e.employee.firstName} ${e.employee.lastName}` : '—'}</td>
-                      <td className="px-2 py-1.5 text-xs">{e.source.toLowerCase()}</td>
-                      <td className="px-2 py-1.5 tabular-nums">{Number(e.progressPct)}%</td>
-                      <td className="px-2 py-1.5 text-xs">{e.dueDate ? e.dueDate.slice(0, 10) : '—'}</td>
-                      <td className="px-2 py-1.5"><StatusBadge tone={e.status === 'COMPLETED' ? 'success' : e.status === 'IN_PROGRESS' ? 'info' : 'neutral'} dot>{e.status}</StatusBadge></td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-[11px] uppercase tracking-wider" style={{ color: 'var(--text-muted)', backgroundColor: 'var(--bg-subtle)' }}>
+                      <th className="px-4 py-2.5 font-semibold">Employee</th>
+                      <th className="px-4 py-2.5 font-semibold">How</th>
+                      <th className="px-4 py-2.5 font-semibold">Progress</th>
+                      <th className="px-4 py-2.5 font-semibold">Due</th>
+                      <th className="px-4 py-2.5 font-semibold">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {enrollments.map((e) => {
+                      const pct = Number(e.progressPct);
+                      return (
+                        <tr key={e.id} className="border-t" style={{ borderColor: 'var(--border-main)' }}>
+                          <td className="px-4 py-2.5">
+                            {e.employee ? (
+                              <span className="flex items-center gap-2.5">
+                                <Avatar id={e.employee.id} first={e.employee.firstName} last={e.employee.lastName} />
+                                <span className="leading-tight">
+                                  <span className="block font-medium" style={{ color: 'var(--text-primary)' }}>{e.employee.firstName} {e.employee.lastName}</span>
+                                  <span className="block text-[11px]" style={muted}>{empId(e.employee)}</span>
+                                </span>
+                              </span>
+                            ) : '—'}
+                          </td>
+                          <td className="px-4 py-2.5 text-xs capitalize" style={{ color: 'var(--text-secondary)' }}>{e.source.toLowerCase()}</td>
+                          <td className="px-4 py-2.5">
+                            <span className="inline-flex items-center gap-2 text-xs">
+                              <Bar pct={pct} color={e.status === 'COMPLETED' ? 'var(--color-success)' : 'var(--primary)'} className="w-20" />
+                              <span className="tabular-nums">{pct}%</span>
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{e.dueDate ? e.dueDate.slice(0, 10) : '—'}</td>
+                          <td className="px-4 py-2.5"><StatusBadge tone={e.status === 'COMPLETED' ? 'success' : e.status === 'IN_PROGRESS' ? 'info' : 'neutral'} dot>{e.status}</StatusBadge></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             )}
           </SectionCard>
         </>
@@ -598,36 +1073,56 @@ export default function CoursesPage() {
         <div className="flex justify-center p-8"><Spinner /></div>
       ) : (
         <>
-        <KPIGrid columns={4}>
-          <KPICard label="Published" value={kpi.published} tone="success" subtitle={`of ${kpi.total} course${kpi.total === 1 ? '' : 's'}`} />
-          <KPICard label="Draft" value={kpi.draft} tone="warning" subtitle="Not yet live for employees" />
-          <KPICard label="Learners enrolled" value={kpi.enrolled} tone="info" subtitle={`${kpi.done} completed`} />
-          <KPICard label="Completion" value={`${kpi.pct}%`} tone="accent" subtitle="Completed ÷ enrolled" />
-        </KPIGrid>
-        <div className="flex flex-wrap items-center gap-3">
-          <StatusPillTabs items={DATE_SCOPES} value={dateScope} onChange={(v) => setDateScope(v as 'all' | 'period')} idPrefix="course-date-scope" />
-          <PeriodFilter value={period} onChange={setPeriod} disabled={dateScope === 'all'} />
-          {dateScope === 'period' && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Courses created in {periodText}</span>}
-        </div>
-        <StatusPillTabs items={tabs.items} value={tabs.value} onChange={tabs.setValue} idPrefix="course-status" />
-        <div data-tour="course-list">
-        <DataTable
-          variant="card"
-          clientPaging
-          columns={columns}
-          data={tabs.filtered}
-          onRowClick={(r) => void openEditor(r)}
-          filters={tf.controls}
-          emptyMessage={rows.length === 0 ? 'No courses yet. Click + New Course.' : 'No courses match these filters.'}
-          renderRowActions={(r) => (
-            <div className="flex gap-1.5">
-              <Button size="xs" variant="secondary" onClick={() => void openEditor(r)}>Open</Button>
-              {r.status === 'PUBLISHED' && <Button size="xs" variant="primary" onClick={() => void openAssign(r)}>Assign</Button>}
-              <Button size="xs" variant="ghost" onClick={() => void archive(r)}>Archive</Button>
-            </div>
-          )}
-        />
-        </div>
+          <KPIGrid columns={4}>
+            <KPICard label="Published" value={kpi.published} tone="success" icon={<CircleCheck />} subtitle={`Live for employees · of ${kpi.total} course${kpi.total === 1 ? '' : 's'}`} />
+            <KPICard label="Draft" value={kpi.draft} tone="warning" icon={<FilePen />} subtitle="Not yet live for employees" />
+            <KPICard label="Learners enrolled" value={kpi.enrolled} tone="info" icon={<Users />} subtitle={`${kpi.done} completed`} />
+            <KPICard
+              label="Avg completion"
+              value={`${kpi.pct}%`}
+              count={kpi.pct}
+              format={(n) => `${Math.round(n)}%`}
+              tone="accent"
+              icon={<TrendingUp />}
+              subtitle={<><Bar pct={kpi.pct} color="var(--primary)" className="w-16" /> completed ÷ enrolled</>}
+            />
+          </KPIGrid>
+          <div className="flex flex-wrap items-center gap-3">
+            <StatusPillTabs items={DATE_SCOPES} value={dateScope} onChange={(v) => setDateScope(v as 'all' | 'period')} idPrefix="course-date-scope" />
+            <PeriodFilter value={period} onChange={setPeriod} disabled={dateScope === 'all'} />
+            {dateScope === 'period' && <span className="text-xs" style={muted}>Courses created in {periodText}</span>}
+          </div>
+          <div data-tour="course-list">
+            <DataTable
+              variant="card"
+              clientPaging
+              columns={columns}
+              data={tabs.filtered}
+              onRowClick={(r) => void openEditor(r)}
+              searchPlaceholder="Search courses by title, code, skill or category…"
+              filters={(
+                <>
+                  <div className="w-44">
+                    <SearchableSelect
+                      value={tabs.value}
+                      options={tabs.items.map((it) => ({ value: it.value, label: `${it.value ? it.label : 'All statuses'}${it.count != null ? ` (${it.count})` : ''}` }))}
+                      onChange={(v) => tabs.setValue(String(v))}
+                      placeholder="All statuses"
+                    />
+                  </div>
+                  {tf.controls}
+                </>
+              )}
+              emptyMessage={rows.length === 0 ? 'No courses yet. Click New course.' : 'No courses match these filters.'}
+              renderRowActions={(r) => (
+                <div className="flex items-center gap-1.5">
+                  <Button size="xs" variant="secondary" onClick={() => void openEditor(r)} leftIcon={<Pencil className="h-3 w-3" />}>Open</Button>
+                  {r.status === 'PUBLISHED' && <Button size="xs" variant="primary" onClick={() => void openAssign(r)} leftIcon={<UserPlus className="h-3 w-3" />}>Assign</Button>}
+                  <Button size="xs" variant="ghost" onClick={() => void archive(r)} leftIcon={<Archive className="h-3 w-3" />}>Archive</Button>
+                </div>
+              )}
+            />
+          </div>
         </>
       )}
 
@@ -658,38 +1153,209 @@ export default function CoursesPage() {
         {/* Plays the first time the form opens; the page's Tutorial switch turns it off too. */}
         <PageTour tourId={`${COURSES_TOUR_ID}.form`} onOffId={COURSES_TOUR_ID} steps={COURSES_FORM_TOUR} variant="replay-link" />
       </FormModal>
-      <FormModal
-        title={assigning ? `Assign — ${assigning.title}` : 'Assign'}
-        fields={[
-          { name: 'employeeIds', label: 'Employees', type: 'multiselect', options: assignOptions, info: assignToLevel != null ? `Each name shows the person's current level of this skill. People already at Level ${assignToLevel} or above are marked; tick them only for a refresher.` : 'Pick one or more people.' },
-          { name: 'departmentId', label: 'And / or a whole department', type: 'select', options: [{ label: '— None —', value: 0 }, ...departments.map((d) => ({ label: d.name, value: d.id }))], info: 'Enrols everyone in that department. Anyone already enrolled is skipped.' },
-          { name: 'dueDate', label: 'Complete by', type: 'date', info: 'Optional. Learners see this due date, and reminders use it.' },
-        ]}
-        initialValues={{}}
-        isOpen={assigning !== null}
-        onClose={() => setAssigning(null)}
-        onSubmit={assign}
-        submitLabel="Assign"
-        onFieldChange={(name, value) => {
-          if (name === 'employeeIds') setAssignPicked(Array.isArray(value) ? (value as unknown as string[]).map(Number) : []);
-        }}
-      >
-        <div className="space-y-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-          {assignToLevel != null && (
-            <p>
-              This course takes people to <strong style={{ color: 'var(--text-primary)' }}>Level {assignToLevel}</strong> of {skills.find((s) => s.id === assigning?.skillId)?.name ?? 'this skill'}.
-              {assignLevels === null ? ' Loading current levels…' : ' Names show each person’s current level.'}
+
+      {/* ── Assign dialog ── */}
+      <OverlayModal
+        open={assigning !== null}
+        onClose={() => { if (!assignBusy) setAssigning(null); }}
+        size="xl"
+        title={assigning ? `Assign — ${assigning.title}${assignToLevel != null ? ` (${assignFromLevel != null ? `L${assignFromLevel}` : 'Any'} → L${assignToLevel})` : ''}` : 'Assign'}
+        subtitle={assignToLevel != null
+          ? 'Pick who should take this course. Passing it raises their skill level.'
+          : 'Pick people, a whole department, or both.'}
+        footer={(
+          <div className="w-full space-y-3">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="block w-44">
+                <span className={fieldLabel} style={muted}>Complete by <InfoTip text="Optional. Learners see this due date, and reminders use it." /></span>
+                <DateInput className="form-control" value={assignDue} onChange={(e) => setAssignDue(e.target.value)} />
+              </label>
+              <label className="block min-w-[14rem] flex-1">
+                <span className={fieldLabel} style={muted}>And / or a whole department <InfoTip text="Enrols everyone in that department. Anyone already enrolled is skipped." /></span>
+                <select className="form-control" value={assignDept} onChange={(e) => setAssignDept(e.target.value ? Number(e.target.value) : '')}>
+                  <option value="">— None —</option>
+                  {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              </label>
+            </div>
+            {assignError && <Alert tone="danger" onDismiss={() => setAssignError(null)}>{assignError}</Alert>}
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: assignPicked.length ? 'var(--primary)' : 'var(--border-strong)' }} aria-hidden />
+                {assignPicked.length} employee{assignPicked.length === 1 ? '' : 's'} selected
+              </span>
+              {assignPicked.length > 0 && (
+                <button type="button" className="text-xs font-medium" style={muted} onClick={() => setAssignPicked([])}>· Clear all</button>
+              )}
+              <span className="ml-auto flex items-center gap-2">
+                <Button variant="secondary" disabled={assignBusy} onClick={() => setAssigning(null)}>Cancel</Button>
+                <Button variant="primary" loading={assignBusy} disabled={assignPicked.length === 0 && assignDept === ''} onClick={() => void submitAssign()} leftIcon={<Send className="h-4 w-4" />}>
+                  {assignPicked.length > 0 ? `Assign ${assignPicked.length} employee${assignPicked.length === 1 ? '' : 's'}` : 'Assign'}
+                </Button>
+              </span>
+            </div>
+            <p className="flex items-start gap-1.5 text-[11px]" style={muted}>
+              <Info className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>
+                People already enrolled are left as they are.
+                {assignToLevel != null && ' A whole department enrols everyone in it, including people already at this level.'}
+              </span>
             </p>
-          )}
-          {assignAlreadyThere.length > 0 && (
-            <Alert tone="warning">
-              Already at or above Level {assignToLevel}: {assignAlreadyThere.map((e) => `${e.firstName} ${e.lastName} (Level ${assignLevels?.get(e.id)})`).join(', ')}. Keep them only if this is a refresher.
-            </Alert>
-          )}
-          {assignToLevel != null && <p>A whole department enrols everyone in it, including people already at this level.</p>}
-          <p>People already enrolled are left as they are.</p>
-        </div>
-      </FormModal>
+          </div>
+        )}
+      >
+        {assigning && (
+          <div className="space-y-3 pb-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StatusBadge tone="accent" dot>Course assignment</StatusBadge>
+              {assignToLevel != null && (
+                <StatusBadge tone="warning">Target: {skillName(assigning.skillId)} {assignFromLevel != null ? `L${assignFromLevel}` : 'Any'} → L{assignToLevel}</StatusBadge>
+              )}
+              {assigning.isMandatory && <StatusBadge tone="danger">Mandatory</StatusBadge>}
+              <span className="text-[11px] font-medium tracking-wide" style={muted}>{assigning.code}</span>
+            </div>
+            {assignToLevel != null && (
+              <p className="text-xs" style={muted}>
+                This course takes people to <strong style={{ color: 'var(--text-primary)' }}>Level {assignToLevel}</strong> of {skillName(assigning.skillId) || 'this skill'}.
+                {assignLevels === null ? ' Loading current levels…' : ' Each row shows the person’s current level.'}
+              </p>
+            )}
+
+            {/* Filters */}
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex min-w-[14rem] flex-1 items-center gap-2 rounded-xl border px-3 py-2 text-sm focus-within:ring-1" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
+                <Search className="h-4 w-4 shrink-0" aria-hidden />
+                <input type="text" value={assignQuery} onChange={(e) => setAssignQuery(e.target.value)} placeholder="Search employee name or code…"
+                  className="w-full bg-transparent focus:outline-none" style={{ color: 'var(--text-primary)' }} />
+              </label>
+              <div className="w-48">
+                <SearchableSelect value={assignDeptFilter} options={[{ value: '', label: 'Dept: All' }, ...assignDeptNames.map((d) => ({ value: d, label: d }))]} onChange={(v) => setAssignDeptFilter(String(v))} placeholder="Dept: All" />
+              </div>
+              <div className="w-48">
+                <SearchableSelect value={assignDesigFilter} options={[{ value: '', label: 'Designation: All' }, ...assignDesigNames.map((d) => ({ value: d, label: d }))]} onChange={(v) => setAssignDesigFilter(String(v))} placeholder="Designation: All" />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {assignToLevel != null ? (
+                <div className="inline-flex flex-wrap gap-1 rounded-xl p-1" role="tablist" aria-label="Show" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                  {([
+                    ['all', 'All', assignFiltered.length],
+                    ['eligible', 'Eligible', assignEligible.length],
+                    ['at', `Already at L${assignToLevel}+`, assignFiltered.length - assignEligible.length],
+                  ] as const).map(([key, label, n]) => {
+                    const active = assignTab === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setAssignTab(key)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${active ? 'shadow-sm' : ''}`}
+                        style={active ? { backgroundColor: 'var(--bg-card)', color: 'var(--primary)' } : { color: 'var(--text-secondary)' }}
+                      >
+                        {label}
+                        <span className="rounded px-1.5 text-[10px] tabular-nums" style={{ backgroundColor: active ? 'var(--primary-light)' : 'var(--bg-card)', color: active ? 'var(--primary)' : 'var(--text-muted)' }}>{n}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : <span className="text-xs" style={muted}>{assignFiltered.length} employee{assignFiltered.length === 1 ? '' : 's'}</span>}
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold disabled:opacity-40"
+                style={{ color: 'var(--primary)' }}
+                disabled={assignEligible.length === 0}
+                onClick={() => pickMany(assignEligible.map((p) => p.e.id), true)}
+              >
+                <ListChecks className="h-4 w-4" aria-hidden />
+                {assignToLevel != null ? `Select all eligible (${assignEligible.length})` : `Select all shown (${assignEligible.length})`}
+              </button>
+            </div>
+
+            {assignAlreadyThere.length > 0 && (
+              <Alert tone="warning">
+                Already at or above Level {assignToLevel}: {assignAlreadyThere.map((e) => `${e.firstName} ${e.lastName} (Level ${assignLevels?.get(e.id)})`).join(', ')}. Keep them only if this is a refresher.
+              </Alert>
+            )}
+
+            <div className="overflow-hidden rounded-xl border" style={{ borderColor: 'var(--border-main)' }}>
+              <div className="max-h-[22rem] overflow-y-auto">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 z-[1]" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                    <tr className="text-left text-[11px] uppercase tracking-wider" style={muted}>
+                      <th className="w-10 px-3 py-2.5">
+                        <Checkbox
+                          aria-label="Select all shown"
+                          checked={assignShown.length > 0 && assignShownPicked === assignShown.length}
+                          indeterminate={assignShownPicked > 0}
+                          disabled={assignShown.length === 0}
+                          onChange={(on) => pickMany(assignShown.map((p) => p.e.id), on)}
+                        />
+                      </th>
+                      <th className="px-3 py-2.5 font-semibold">Employee</th>
+                      <th className="px-3 py-2.5 font-semibold">Role & department</th>
+                      {assignToLevel != null && <th className="px-3 py-2.5 font-semibold">Current level</th>}
+                      {assignToLevel != null && <th className="px-3 py-2.5 font-semibold">Suitability</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {assignShown.length === 0 ? (
+                      <tr><td colSpan={assignToLevel != null ? 5 : 3} className="px-3 py-8 text-center text-xs" style={muted}>No employees match these filters.</td></tr>
+                    ) : assignShown.map((p) => {
+                      const picked = assignPicked.includes(p.e.id);
+                      const fit = assignFit(p.cur, p.at);
+                      return (
+                        <tr
+                          key={p.e.id}
+                          className="cursor-pointer border-t transition-colors hover:bg-[var(--bg-hover)]"
+                          style={{ borderColor: 'var(--border-main)', backgroundColor: picked ? 'var(--primary-light)' : p.at ? 'var(--color-warning-bg)' : undefined }}
+                          onClick={() => togglePick(p.e.id, !picked)}
+                        >
+                          <td className="px-3 py-2" onClick={(ev) => ev.stopPropagation()}>
+                            <Checkbox aria-label={`Select ${p.e.firstName} ${p.e.lastName}`} checked={picked} onChange={(on) => togglePick(p.e.id, on)} />
+                          </td>
+                          <td className="px-3 py-2">
+                            <span className="flex items-center gap-2.5">
+                              <Avatar id={p.e.id} first={p.e.firstName} last={p.e.lastName} />
+                              <span className="min-w-0 leading-tight">
+                                <span className="block truncate font-medium" style={{ color: 'var(--text-primary)' }}>{p.e.firstName} {p.e.lastName}</span>
+                                <span className="block text-[11px] tabular-nums" style={muted}>{empId(p.e)}</span>
+                              </span>
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 leading-tight">
+                            <span className="block text-sm" style={{ color: 'var(--text-primary)' }}>{p.desig || '—'}</span>
+                            <span className="block text-[11px]" style={muted}>{p.dept || '—'}</span>
+                          </td>
+                          {assignToLevel != null && (
+                            <td className="px-3 py-2">
+                              {p.cur != null
+                                ? <StatusBadge tone={levelTone(p.cur)}>L{p.cur}{levelNameOf(p.cur) ? ` ${levelNameOf(p.cur)}` : ''}</StatusBadge>
+                                : <span className="text-xs" style={muted}>{assignLevels === null ? '…' : '—'}</span>}
+                            </td>
+                          )}
+                          {assignToLevel != null && (
+                            <td className="px-3 py-2">
+                              {fit && (
+                                <StatusBadge tone={fit.tone} dot={!fit.warn}>
+                                  {fit.warn && <TriangleAlert className="h-3 w-3" aria-hidden />}
+                                  {fit.text}
+                                </StatusBadge>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+      </OverlayModal>
     </div>
   );
 }

@@ -15,6 +15,8 @@ import { emitPlatformEvent } from '@/lib/platform/events';
 import { prisma } from '@/lib/prisma';
 import { hasAnyPermission } from '@/lib/rbac';
 import type { PlatformActor } from '@/lib/platform/contracts';
+import { programTargets } from './programTargets';
+import { RESOLVABLE_NEED_STATUSES, needItemFilter } from './needMatch';
 
 export type LearningAuth = {
   companyId: number;
@@ -486,14 +488,12 @@ export async function resolveTnaIfGapClosed(
     const required = applicable.length ? Math.max(...applicable.map((r) => r.requiredLevel.levelNumber)) : 0;
     if (required <= 0 || currentLevelNumber < required) return 0;
 
-    // Gap closed → resolve open TNA requests for this employee+item.
-    // TNA only links competencyId, so skill closures can't be mapped to a
-    // specific request — skip rather than risk closing unrelated TNAs.
-    if (itemType !== 'COMPETENCY') return 0;
+    // Gap closed → resolve open TNA requests for this employee+item. A need names
+    // its competency or its skill (needItemFilter), so only that item's needs close.
     const open = await prisma.trainingNeedRequest.findMany({
       where: {
-        companyId, employeeId, competencyId: itemId, deletedAt: null,
-        status: { in: ['SUBMITTED', 'APPROVED', 'PLANNED'] },
+        companyId, employeeId, deletedAt: null, ...needItemFilter(itemType, itemId),
+        status: { in: [...RESOLVABLE_NEED_STATUSES] },
       },
     });
     if (open.length === 0) return 0;
@@ -510,9 +510,10 @@ export async function resolveTnaIfGapClosed(
 }
 
 /**
- * §51: when an assessment has promoteOnPass enabled, a PASS promotes the
- * employee's competency/skill to promoteToLevelId. Resolves the item via
- * the assessment's schedule→program (or direct program link). Audited.
+ * §51: when an assessment has promoteOnPass enabled, a PASS raises what the
+ * program is linked to — its skill and/or its competency (programTargets).
+ * Resolves the program via the assessment's schedule→program (or direct link).
+ * Audited per item.
  */
 export async function promoteOnAssessmentPass(opts: {
   companyId: number;
@@ -543,62 +544,50 @@ export async function promoteOnAssessmentPass(opts: {
     where: { id: programId, companyId },
     select: { competencyId: true, skillId: true, toLevelId: true, name: true },
   });
-  const itemType: 'COMPETENCY' | 'SKILL' | null = program?.competencyId ? 'COMPETENCY' : program?.skillId ? 'SKILL' : null;
-  const itemId = program?.competencyId ?? program?.skillId ?? null;
-  if (!itemType || !itemId) return { promoted: false };
+  const targets = programTargets(program);
+  if (!targets.length) return { promoted: false };
 
-  // Skills follow the learning masters (2026-11-28): the score goes through Score Bands
-  // (else the program's "to" level, else this assessment's level), and a skill that needs
-  // practical sign-off waits for the supervisor. Competencies keep the direct promotion.
-  if (itemType === 'SKILL') {
-    const { applyTrainingResult } = await import('./skillFlow');
-    const attempt = await prisma.assessmentAttempt.findFirst({ where: { id: attemptId, companyId }, select: { scorePercent: true } });
-    const out = await applyTrainingResult({
-      companyId, employeeId, skillId: itemId, scorePct: attempt?.scorePercent ?? null,
-      toLevelId: program?.toLevelId ?? assessment.promoteToLevelId, source: 'CLASSROOM', sourceId: programId, sourceTitle: program?.name ?? 'Classroom training',
+  let promoted = false;
+  for (const { itemType, itemId } of targets) {
+    // Skills follow the learning masters (2026-11-28): the score goes through Score Bands
+    // (else the program's "to" level, else this assessment's level), and a skill that needs
+    // practical sign-off waits for the supervisor.
+    if (itemType === 'SKILL') {
+      const { applyTrainingResult } = await import('./skillFlow');
+      const attempt = await prisma.assessmentAttempt.findFirst({ where: { id: attemptId, companyId }, select: { scorePercent: true } });
+      const out = await applyTrainingResult({
+        companyId, employeeId, skillId: itemId, scorePct: attempt?.scorePercent ?? null,
+        toLevelId: program?.toLevelId ?? assessment.promoteToLevelId, source: 'CLASSROOM', sourceId: programId, sourceTitle: program?.name ?? 'Classroom training',
+      });
+      await auditLearning(companyId, actor, 'AssessmentAttempt', attemptId, out.action === 'SIGN_OFF' ? 'SIGN_OFF_PENDING' : 'PROMOTE', null,
+        { employeeId, itemType, itemId, levelId: out.levelId, action: out.action });
+      if (out.action === 'RAISED') promoted = true;
+      continue;
+    }
+
+    // Competencies keep the direct promotion to this assessment's level.
+    const level = await prisma.skillLevel.findFirst({
+      where: { id: assessment.promoteToLevelId, companyId, deletedAt: null },
+      select: { id: true, levelNumber: true, name: true },
     });
-    await auditLearning(companyId, actor, 'AssessmentAttempt', attemptId, out.action === 'SIGN_OFF' ? 'SIGN_OFF_PENDING' : 'PROMOTE', null,
-      { employeeId, itemType, itemId, levelId: out.levelId, action: out.action });
-    return { promoted: out.action === 'RAISED', itemType, itemId };
-  }
-
-  const level = await prisma.skillLevel.findFirst({
-    where: { id: assessment.promoteToLevelId, companyId, deletedAt: null },
-    select: { id: true, levelNumber: true, name: true },
-  });
-  if (!level) return { promoted: false };
-
-  if (itemType === 'COMPETENCY') {
+    if (!level) continue;
     await prisma.employeeCompetency.upsert({
       where: { companyId_employeeId_competencyId: { companyId, employeeId, competencyId: itemId } },
       update: { currentLevelId: level.id },
       create: { companyId, employeeId, competencyId: itemId, currentLevelId: level.id },
     });
-  } else {
-    const existing = await prisma.employeeSkillLevel.findFirst({
-      where: { companyId, employeeId, skillId: itemId, deletedAt: null },
-      select: { id: true },
-    });
-    if (existing) {
-      await prisma.employeeSkillLevel.update({ where: { id: existing.id }, data: { currentLevelId: level.id } });
-    } else {
-      await prisma.employeeSkillLevel.create({
-        data: { companyId, employeeId, skillId: itemId, currentLevelId: level.id },
-      });
+    await auditLearning(companyId, actor, 'AssessmentAttempt', attemptId, 'PROMOTE', null,
+      { employeeId, itemType, itemId, levelId: level.id },
+      `Assessment pass promoted competency #${itemId} → ${level.name}`);
+    const resolved = await resolveTnaIfGapClosed(companyId, employeeId, itemType, itemId);
+    if (resolved > 0) {
+      await auditLearning(companyId, actor, 'TrainingNeedRequest', null, 'RESOLVE', null,
+        { employeeId, itemType, itemId, resolved },
+        `Gap closed — ${resolved} TNA request(s) resolved`);
     }
+    promoted = true;
   }
-
-  await auditLearning(companyId, actor, 'AssessmentAttempt', attemptId, 'PROMOTE', null,
-    { employeeId, itemType, itemId, levelId: level.id },
-    `Assessment pass promoted ${itemType.toLowerCase()} #${itemId} → ${level.name}`);
-
-  const resolved = await resolveTnaIfGapClosed(companyId, employeeId, itemType, itemId);
-  if (resolved > 0) {
-    await auditLearning(companyId, actor, 'TrainingNeedRequest', null, 'RESOLVE', null,
-      { employeeId, itemType, itemId, resolved },
-      `Gap closed — ${resolved} TNA request(s) resolved`);
-  }
-  return { promoted: true, itemType, itemId };
+  return { promoted, itemType: targets[0].itemType, itemId: targets[0].itemId };
 }
 
 /**
@@ -632,61 +621,55 @@ export async function promoteOnEffectiveness(opts: {
         select: { competencyId: true, skillId: true },
       })
     : null;
-  const itemType: 'COMPETENCY' | 'SKILL' | null = program?.competencyId ? 'COMPETENCY' : program?.skillId ? 'SKILL' : null;
-  const itemId = program?.competencyId ?? program?.skillId ?? null;
-  if (!itemType || !itemId) return { promoted: false };
+  const targets = programTargets(program);
+  if (!targets.length) return { promoted: false };
 
-  const current = itemType === 'COMPETENCY'
-    ? await prisma.employeeCompetency.findFirst({
-        where: { companyId, employeeId, competencyId: itemId, deletedAt: null },
-        include: { currentLevel: { select: { levelNumber: true } } },
-      })
-    : await prisma.employeeSkillLevel.findFirst({
-        where: { companyId, employeeId, skillId: itemId, deletedAt: null },
-        include: { currentLevel: { select: { levelNumber: true } } },
-      });
-  const currentNum = current?.currentLevel?.levelNumber ?? 0;
+  let promoted = false;
+  for (const { itemType, itemId } of targets) {
+    const current = itemType === 'COMPETENCY'
+      ? await prisma.employeeCompetency.findFirst({
+          where: { companyId, employeeId, competencyId: itemId, deletedAt: null },
+          include: { currentLevel: { select: { levelNumber: true } } },
+        })
+      : await prisma.employeeSkillLevel.findFirst({
+          where: { companyId, employeeId, skillId: itemId, deletedAt: null },
+          include: { currentLevel: { select: { levelNumber: true } } },
+        });
+    const currentNum = current?.currentLevel?.levelNumber ?? 0;
 
-  const nextLevel = await prisma.skillLevel.findFirst({
-    where: { companyId, deletedAt: null, levelNumber: { gt: currentNum } },
-    orderBy: { levelNumber: 'asc' },
-    select: { id: true, name: true },
-  });
-  if (!nextLevel) return { promoted: false }; // already at top
-
-  // Skills: one level up, but a skill that needs practical sign-off waits for the
-  // supervisor first (learning masters 2026-11-28); the level date starts its validity.
-  if (itemType === 'SKILL') {
-    const { applyTrainingResult } = await import('./skillFlow');
-    const out = await applyTrainingResult({
-      companyId, employeeId, skillId: itemId, scorePct: null, toLevelId: nextLevel.id,
-      source: 'CLASSROOM', sourceId: schedule?.trainingProgramId ?? trainingScheduleId, sourceTitle: 'Manager evaluation after training',
+    const nextLevel = await prisma.skillLevel.findFirst({
+      where: { companyId, deletedAt: null, levelNumber: { gt: currentNum } },
+      orderBy: { levelNumber: 'asc' },
+      select: { id: true, name: true },
     });
-    await auditLearning(companyId, actor, 'TrainingEffectiveness', effectivenessId, out.action === 'SIGN_OFF' ? 'SIGN_OFF_PENDING' : 'PROMOTE', null,
-      { employeeId, itemType, itemId, levelId: nextLevel.id, avgRating: Math.round(avg * 100) / 100, action: out.action });
-    return { promoted: out.action === 'RAISED' };
-  }
+    if (!nextLevel) continue; // already at top
 
-  if (itemType === 'COMPETENCY') {
+    // Skills: one level up, but a skill that needs practical sign-off waits for the
+    // supervisor first (learning masters 2026-11-28); the level date starts its validity.
+    if (itemType === 'SKILL') {
+      const { applyTrainingResult } = await import('./skillFlow');
+      const out = await applyTrainingResult({
+        companyId, employeeId, skillId: itemId, scorePct: null, toLevelId: nextLevel.id,
+        source: 'CLASSROOM', sourceId: schedule?.trainingProgramId ?? trainingScheduleId, sourceTitle: 'Manager evaluation after training',
+      });
+      await auditLearning(companyId, actor, 'TrainingEffectiveness', effectivenessId, out.action === 'SIGN_OFF' ? 'SIGN_OFF_PENDING' : 'PROMOTE', null,
+        { employeeId, itemType, itemId, levelId: nextLevel.id, avgRating: Math.round(avg * 100) / 100, action: out.action });
+      if (out.action === 'RAISED') promoted = true;
+      continue;
+    }
+
     await prisma.employeeCompetency.upsert({
       where: { companyId_employeeId_competencyId: { companyId, employeeId, competencyId: itemId } },
       update: { currentLevelId: nextLevel.id },
       create: { companyId, employeeId, competencyId: itemId, currentLevelId: nextLevel.id },
     });
-  } else if (current) {
-    await prisma.employeeSkillLevel.update({ where: { id: current.id }, data: { currentLevelId: nextLevel.id } });
-  } else {
-    await prisma.employeeSkillLevel.create({
-      data: { companyId, employeeId, skillId: itemId, currentLevelId: nextLevel.id },
-    });
+    await auditLearning(companyId, actor, 'TrainingEffectiveness', effectivenessId, 'PROMOTE', null,
+      { employeeId, itemType, itemId, levelId: nextLevel.id, avgRating: Math.round(avg * 100) / 100 },
+      `Manager eval (avg ${Math.round(avg * 100) / 100}/5) promoted competency #${itemId} → ${nextLevel.name}`);
+    await resolveTnaIfGapClosed(companyId, employeeId, itemType, itemId);
+    promoted = true;
   }
-
-  await auditLearning(companyId, actor, 'TrainingEffectiveness', effectivenessId, 'PROMOTE', null,
-    { employeeId, itemType, itemId, levelId: nextLevel.id, avgRating: Math.round(avg * 100) / 100 },
-    `Manager eval (avg ${Math.round(avg * 100) / 100}/5) promoted ${itemType.toLowerCase()} #${itemId} → ${nextLevel.name}`);
-
-  await resolveTnaIfGapClosed(companyId, employeeId, itemType, itemId);
-  return { promoted: true };
+  return { promoted };
 }
 
 /**

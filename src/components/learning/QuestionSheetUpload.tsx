@@ -6,8 +6,8 @@
 
 'use client';
 
-import { useState } from 'react';
-import { Download, Upload } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { CircleAlert, Download, FileSpreadsheet, FolderInput, RefreshCw, Upload } from 'lucide-react';
 import { Alert, Button, OverlayModal, SearchableSelect } from '@/components/ui';
 
 interface Props {
@@ -18,6 +18,12 @@ interface Props {
   /** Offer "+ New group" with this name filled in (course builder: the lesson's title). */
   newGroupName?: string;
   onUploaded: (groupId: number) => void;
+}
+
+const fileSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`);
+
+function Caption({ children }: { children: ReactNode }) {
+  return <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>{children}</span>;
 }
 
 export default function QuestionSheetUpload({ open, onClose, groups, initialGroupId, newGroupName, onUploaded }: Props) {
@@ -67,6 +73,14 @@ export default function QuestionSheetUpload({ open, onClose, groups, initialGrou
     }
   };
 
+  const hasRowErrors = rowErrors.length > 0;
+  const fileInput = (
+    <input type="file" accept=".xlsx,.xls,.csv" className="sr-only"
+      // Cleared on open so picking the same (corrected) file again still counts as a change.
+      onClick={(e) => { e.currentTarget.value = ''; }}
+      onChange={(e) => { reset(); setFile(e.target.files?.[0] ?? null); }} />
+  );
+
   return (
     <OverlayModal
       open={open}
@@ -80,55 +94,117 @@ export default function QuestionSheetUpload({ open, onClose, groups, initialGrou
         </Button>
       }
       footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={close}>Close</Button>
-          <Button variant="primary" disabled={!groupId || !file || busy || (groupId === -1 && !newName.trim())} onClick={() => void upload()}>
-            <Upload className="h-4 w-4" /> {busy ? 'Checking…' : 'Upload'}
-          </Button>
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            {hasRowErrors ? 'Fix the rows in the sheet, then upload it again.' : '.xlsx or .csv · use the template columns'}
+          </span>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={close}>Close</Button>
+            <Button variant="primary" disabled={!groupId || !file || busy || (groupId === -1 && !newName.trim())} onClick={() => void upload()}>
+              {hasRowErrors ? <RefreshCw className="h-4 w-4" /> : <Upload className="h-4 w-4" />}
+              {busy ? 'Checking…' : hasRowErrors ? 'Upload corrected sheet' : 'Upload'}
+            </Button>
+          </div>
         </div>
       }
     >
-      <div className="space-y-3">
-        <label className="block text-xs">
-          <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Question group</span>
-          <SearchableSelect value={groupId} options={[{ label: '+ New group', value: -1 }, ...groups.map((g) => ({ label: g.name, value: g.id }))]} onChange={(v) => setGroupId(v === '' ? '' : Number(v))} placeholder="Choose the group (e.g. Fire safety – lesson 1)" />
-        </label>
-        {groupId === -1 && (
-          <label className="block text-xs">
-            <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>New group name</span>
-            <input className="form-control" value={newName} maxLength={200} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. React Fundamentals – Lesson 1" />
+      <div className="space-y-4 pb-2">
+        {/* Target group */}
+        <div className="rounded-xl p-4" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+          <label className="block">
+            <Caption>Question group</Caption>
+            <SearchableSelect value={groupId} options={[{ label: '+ New group', value: -1 }, ...groups.map((g) => ({ label: g.name, value: g.id }))]} onChange={(v) => setGroupId(v === '' ? '' : Number(v))} placeholder="Choose the group (e.g. Fire safety – lesson 1)" />
           </label>
-        )}
-        <div className="flex flex-wrap gap-4 text-sm">
-          <label className="flex cursor-pointer items-center gap-2"><input type="radio" checked={mode === 'APPEND'} onChange={() => setMode('APPEND')} /> Add to the group</label>
-          <label className="flex cursor-pointer items-center gap-2"><input type="radio" checked={mode === 'REPLACE'} onChange={() => setMode('REPLACE')} /> Replace the group&apos;s questions</label>
+          {groupId === -1 && (
+            <label className="mt-3 block">
+              <Caption>New group name</Caption>
+              <input className="form-control" value={newName} maxLength={200} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. React Fundamentals – Lesson 1" />
+            </label>
+          )}
         </div>
-        <label className="block text-xs">
-          <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Sheet (.xlsx or .csv)</span>
-          <input type="file" accept=".xlsx,.xls,.csv" className="form-control" onChange={(e) => { reset(); setFile(e.target.files?.[0] ?? null); }} />
-        </label>
+
+        {/* Sheet */}
+        <div>
+          <Caption>Sheet (.xlsx or .csv)</Caption>
+          {file ? (
+            <div className="flex items-center gap-3 rounded-xl border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>
+                <FileSpreadsheet className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{file.name}</p>
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{fileSize(file.size)}</p>
+              </div>
+              <label className="shrink-0 cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors hover:bg-[var(--bg-hover)] focus-within:ring-2 focus-within:ring-[var(--primary)]" style={{ color: 'var(--primary)' }}>
+                Change file
+                {fileInput}
+              </label>
+            </div>
+          ) : (
+            <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-4 py-6 text-center transition-colors hover:bg-[var(--bg-hover)] focus-within:ring-2 focus-within:ring-[var(--primary)]"
+              style={{ borderColor: 'var(--border-strong)' }}>
+              <FolderInput className="h-6 w-6" style={{ color: 'var(--primary)' }} />
+              <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Choose the question sheet</span>
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Download the template above if you don&apos;t have one.</span>
+              {fileInput}
+            </label>
+          )}
+        </div>
+
         {done && <Alert tone="success">{done}</Alert>}
-        {error && <Alert tone="danger">{error}</Alert>}
-        {rowErrors.length > 0 && (
-          <div className="max-h-72 overflow-auto rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
-            <table className="w-full text-sm">
-              <thead>
-                <tr style={{ backgroundColor: 'var(--bg-subtle)' }}>
-                  <th className="w-16 px-3 py-2 text-left text-xs font-semibold">Row</th>
-                  <th className="px-3 py-2 text-left text-xs font-semibold">What to fix</th>
-                </tr>
-              </thead>
-              <tbody>
+
+        {error && hasRowErrors ? (
+          <div className="space-y-3">
+            <div className="flex gap-3 rounded-xl border p-4" style={{ borderColor: 'var(--color-danger)', backgroundColor: 'var(--color-danger-bg)' }} role="alert">
+              <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" style={{ color: 'var(--color-danger)' }} />
+              <div className="min-w-0 text-sm" style={{ color: 'var(--color-danger-text)' }}>
+                <p className="font-semibold">Nothing saved — fix {rowErrors.length} row{rowErrors.length === 1 ? '' : 's'} and upload again</p>
+                <p className="mt-0.5 text-xs">{error}</p>
+              </div>
+            </div>
+            <div>
+              <p className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+                Rows to fix
+                <span className="rounded-full px-1.5 py-0.5 text-[10px]" style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger-text)' }}>{rowErrors.length}</span>
+              </p>
+              <ul className="max-h-72 space-y-1.5 overflow-auto pr-1">
                 {rowErrors.map((e, i) => (
-                  <tr key={i} className="border-t" style={{ borderColor: 'var(--border-main)' }}>
-                    <td className="px-3 py-1.5 tabular-nums">{e.row}</td>
-                    <td className="px-3 py-1.5" style={{ color: 'var(--color-danger)' }}>{e.message}</td>
-                  </tr>
+                  <li key={i} className="flex items-start gap-3 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                    <span className="shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums" style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger-text)', boxShadow: 'inset 0 0 0 1px var(--color-danger)' }}>
+                      Row {e.row}
+                    </span>
+                    <span className="min-w-0 text-sm" style={{ color: 'var(--text-primary)' }}>{e.message}</span>
+                  </li>
                 ))}
-              </tbody>
-            </table>
+              </ul>
+            </div>
           </div>
-        )}
+        ) : error ? (
+          <Alert tone="danger">{error}</Alert>
+        ) : null}
+
+        {/* Add to / replace */}
+        <div className="rounded-xl p-4" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+          <Caption>What to do with the group&apos;s questions</Caption>
+          <div role="radiogroup" className="grid gap-3 sm:grid-cols-2">
+            {([
+              { value: 'APPEND', title: 'Add to the group', hint: 'The sheet\'s questions are added to the ones already there.' },
+              { value: 'REPLACE', title: 'Replace the group\'s questions', hint: 'The questions now in the group are retired and the sheet takes their place.' },
+            ] as const).map((o) => {
+              const on = mode === o.value;
+              return (
+                <label key={o.value} className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors"
+                  style={{ borderColor: on ? 'var(--primary)' : 'var(--border-main)', backgroundColor: on ? 'var(--primary-light)' : 'var(--bg-card)' }}>
+                  <input type="radio" className="mt-0.5" style={{ accentColor: 'var(--primary)' }} checked={on} onChange={() => setMode(o.value)} />
+                  <span>
+                    <span className="block text-sm font-semibold" style={{ color: on ? 'var(--primary)' : 'var(--text-primary)' }}>{o.title}</span>
+                    <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{o.hint}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
       </div>
     </OverlayModal>
   );

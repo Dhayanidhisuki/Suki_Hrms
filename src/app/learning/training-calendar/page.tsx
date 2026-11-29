@@ -1,8 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef, type FormEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
-import { saveError, FormSubmitError, Alert, Button, Checkbox, DataTable, EmptyState, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, Spinner, StatusBadge, StatusPillTabs, Tabs, toneColors, useConfirm } from '@/components/ui';
+import { Check, Clock, Info, Link2, Presentation, X } from 'lucide-react';
+import { saveError, FormSubmitError, Alert, Button, Checkbox, ConfirmDialog, DataTable, EmptyState, Field, InfoTip, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, Spinner, StatusBadge, StatusPillTabs, Tabs, toneColors, useConfirm } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef, FieldValue } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
@@ -74,6 +76,19 @@ const methods = ['CLASSROOM', 'ONLINE', 'OJT', 'SEMINAR', 'WORKSHOP'];
 // Where each built-in method happens. A TrainingMethod master row's own `mode`
 // (ONLINE | OFFLINE | BLENDED) wins over this for the same name.
 const STATIC_METHOD_MODES: Record<string, string> = { CLASSROOM: 'OFFLINE', OJT: 'OFFLINE', SEMINAR: 'OFFLINE', WORKSHOP: 'OFFLINE', ONLINE: 'ONLINE' };
+// Radio-card name and caption for the built-in methods in the session drawer.
+const METHOD_CARD: Record<string, { label: string; sub: string }> = {
+  CLASSROOM: { label: 'Classroom', sub: 'Room or training bay' },
+  ONLINE: { label: 'Online live', sub: 'Teams / Zoom / Meet' },
+  OJT: { label: 'On-the-job (OJT)', sub: 'On the shop floor' },
+  SEMINAR: { label: 'Seminar', sub: 'In person · venue' },
+  WORKSHOP: { label: 'Workshop', sub: 'Hands-on · venue' },
+};
+const MODE_SUB: Record<string, string> = {
+  ONLINE: 'Online · meeting link',
+  OFFLINE: 'In person · venue',
+  BLENDED: 'Blended · venue and link',
+};
 // No built-in mentoring method — a master method named like one counts.
 const isMentoringMethod = (m: unknown) => typeof m === 'string' && /mentor|coach/i.test(m);
 
@@ -504,6 +519,16 @@ export default function TrainingCalendarPage() {
   const showVenue = (v: Record<string, unknown>) => methodMode(v.method) !== 'ONLINE';
   const showMeetingLink = (v: Record<string, unknown>) => methodMode(v.method) !== 'OFFLINE';
   const showMentorDetails = (v: Record<string, unknown>) => isMentoringMethod(v.method) || Number(v.mentorId) > 0;
+  // Radio-card text for a method: built-in methods get a friendly name; the
+  // caption follows the method's mode (a master row's own mode wins).
+  const methodCard = (m: string) => {
+    const known = METHOD_CARD[m];
+    const masterMode = methodModes[m];
+    return {
+      label: known?.label ?? m,
+      sub: masterMode ? MODE_SUB[masterMode] ?? 'Venue or meeting link' : known?.sub ?? MODE_SUB[methodMode(m) ?? ''] ?? 'Venue or meeting link',
+    };
+  };
 
   const handleSave = async (values: Record<string, FieldValue>) => {
     const startTime = toHHmm(typeof values.startTime === 'string' ? values.startTime : '');
@@ -836,17 +861,17 @@ export default function TrainingCalendarPage() {
         <YearGrid records={gridRecords} year={yearAnchor} onYear={setYearAnchor} statusColor={statusColor} />
       )}
 
-      <FormModal
-        title={editing ? 'Edit Schedule' : 'Add Schedule'}
-        fields={fields}
-        initialValues={initialValues}
-        isOpen={modalOpen}
-        onClose={() => { setModalOpen(false); setEditing(null); setPrefill(null); }}
-        onSubmit={handleSave}
-        onFieldChange={onFieldChange}
-        layout="two-column"
-        submitLabel={editing ? 'Update' : 'Create'}
-      />
+      {modalOpen && (
+        <SessionDrawer
+          editing={Boolean(editing)}
+          fields={fields}
+          initialValues={initialValues}
+          onClose={() => { setModalOpen(false); setEditing(null); setPrefill(null); }}
+          onSubmit={handleSave}
+          onFieldChange={onFieldChange}
+          methodCard={methodCard}
+        />
+      )}
 
       {checklistFor && (
         <OverlayModal
@@ -1112,6 +1137,459 @@ export default function TrainingCalendarPage() {
         </OverlayModal>
       )}
     </div>
+  );
+}
+
+/* ── Add / Edit session drawer ───────────────────────────────────────────────
+ * Same contract as the FormModal it replaced — the page's `fields` (labels,
+ * options, info, showIf), initial values, required check, FormSubmitError
+ * mapping onto fields, the onFieldChange duration suggestion and the
+ * discard-changes prompt — laid out as grouped sections: What · When · Where ·
+ * Who · Extras. Mounted only while open, so every open starts from that open's
+ * initial values (edit pre-fill, ?programId= prefill or a blank form).
+ */
+type FormValues = Record<string, FieldValue | undefined>;
+type NarrowValues = Record<string, string | number | boolean | undefined>;
+const narrowValues = (v: FormValues) => v as NarrowValues;
+const isBlank = (v: FieldValue | undefined) => v === undefined || v === null || v === '';
+const normalizeValue = (v: FieldValue | undefined) => (isBlank(v) ? '' : typeof v === 'object' ? JSON.stringify(v) : v);
+
+// Every field the drawer places by name; anything else in `fields` is shown under Extras.
+const PLACED_FIELDS = new Set([
+  'trainingProgramId', 'title',
+  'scheduledDate', 'startTime', 'endTime', 'duration',
+  'method', 'venueId', 'meetingLink',
+  'trainerId', 'coTrainerId', 'coordinator', 'maxParticipants', 'targetDepartmentId', 'targetEmployeeIds',
+  'checklistId', 'status', 'resourceIds', 'mentorId', 'mentorRole', 'mentorStartDate', 'mentorEndDate', 'mentorOutcome',
+]);
+
+/** "3.25" hours → "3 h 15 m". */
+const hoursText = (h: number) => {
+  const total = Math.round(h * 60);
+  return `${Math.floor(total / 60)} h ${String(total % 60).padStart(2, '0')} m`;
+};
+
+function DrawerSection({ tag, title, children }: { tag: string; title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center gap-2.5 border-b pb-2.5" style={{ borderColor: 'var(--border-main)' }}>
+        <span
+          className="rounded-md border px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wider"
+          style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}
+        >
+          {tag}
+        </span>
+        <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{title}</h3>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+interface SessionDrawerProps {
+  editing: boolean;
+  fields: FieldDef[];
+  initialValues: FormValues;
+  onClose: () => void;
+  onSubmit: (values: Record<string, FieldValue>) => Promise<void>;
+  onFieldChange: (name: string, value: string | number | boolean, values: NarrowValues) => NarrowValues | void;
+  methodCard: (method: string) => { label: string; sub: string };
+}
+
+function SessionDrawer({ editing, fields, initialValues, onClose, onSubmit, onFieldChange, methodCard }: SessionDrawerProps) {
+  // What the form opened with — a field's defaultValue fills whatever the initial values left unset.
+  const [seeded] = useState<FormValues>(() => {
+    let seed = initialValues;
+    for (const f of fields) {
+      if (f.defaultValue !== undefined && seed[f.name] === undefined) seed = { ...seed, [f.name]: f.defaultValue };
+    }
+    return seed;
+  });
+  const [values, setValues] = useState<FormValues>(seeded);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const fieldRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  // Latest values for the change handler, so onFieldChange runs as a plain call (not inside a setState updater).
+  const valuesRef = useRef<FormValues>(seeded);
+
+  const handleChange = (name: string, value: FieldValue) => {
+    const merged = { ...valuesRef.current, [name]: value };
+    const suggested = onFieldChange(name, value as string | number | boolean, narrowValues(merged));
+    const next = suggested ? { ...merged, ...suggested } : merged;
+    valuesRef.current = next;
+    setValues(next);
+    setErrors((prev) => ({ ...prev, [name]: '' }));
+  };
+
+  const dirty = fields.some((f) => normalizeValue(values[f.name]) !== normalizeValue(seeded[f.name]));
+
+  // Every "close without saving" path (backdrop, ×, Cancel, Escape) asks first when something changed.
+  const requestClose = useCallback(() => {
+    if (submitting) return;
+    if (dirty) setConfirmDiscard(true);
+    else onClose();
+  }, [submitting, dirty, onClose]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !confirmDiscard) requestClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmDiscard, requestClose]);
+
+  const focusField = (name: string | undefined) => {
+    if (name) fieldRefs.current[name]?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setSubmitError(null);
+    const newErrors: Record<string, string> = {};
+    for (const f of fields) {
+      if (f.showIf && !f.showIf(narrowValues(values))) continue;
+      const isRequired = f.required || Boolean(f.requiredIf?.(narrowValues(values)));
+      if (!isRequired) continue;
+      const v = values[f.name];
+      if (isBlank(v) || ((f.type === 'multiselect' || f.type === 'toggles') && Array.isArray(v) && v.length === 0)) {
+        newErrors[f.name] = f.type === 'toggles' ? `Pick at least one: ${f.label}` : `${f.label} is required`;
+      }
+    }
+    if (Object.keys(newErrors).length > 0) {
+      setErrors(newErrors);
+      setSubmitting(false);
+      focusField(fields.find((f) => newErrors[f.name])?.name);
+      return;
+    }
+    try {
+      await onSubmit(values as Record<string, FieldValue>);
+      onClose();
+    } catch (err) {
+      if (err instanceof FormSubmitError) {
+        const onForm = fields.filter((f) => err.fieldErrors[f.name]);
+        const notOnForm = Object.keys(err.fieldErrors).filter((k) => !fields.some((f) => f.name === k));
+        setErrors((prev) => ({ ...prev, ...Object.fromEntries(onForm.map((f) => [f.name, `${f.label} ${err.fieldErrors[f.name]}`])) }));
+        const parts = [...onForm.map((f) => `${f.label} ${err.fieldErrors[f.name]}`), ...notOnForm.map((k) => `${k} ${err.fieldErrors[k]}`)];
+        setSubmitError(`Please correct: ${parts.join('; ')}`);
+        focusField(onForm[0]?.name);
+      } else {
+        setSubmitError(err instanceof Error ? err.message : 'Submission failed');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  /** The field's definition when it is on screen for the current values. */
+  const shown = (name: string) => {
+    const f = fields.find((x) => x.name === name);
+    return f && !f.hidden && (!f.showIf || f.showIf(narrowValues(values))) ? f : null;
+  };
+  const renderField = (name: string, full = false) => {
+    const f = shown(name);
+    if (!f) return null;
+    return (
+      <div
+        key={name}
+        data-field={name}
+        ref={(el) => { fieldRefs.current[name] = el; }}
+        className={full ? 'sm:col-span-2' : ''}
+      >
+        <Field
+          def={f.requiredIf ? { ...f, required: f.required || f.requiredIf(narrowValues(values)) } : f}
+          value={values[name]}
+          error={errors[name]}
+          onChange={(v) => handleChange(name, v)}
+        />
+      </div>
+    );
+  };
+
+  // When — the duration chip shows whether it still matches the times (Auto) or was typed over.
+  const s0 = minutesOf(values.startTime);
+  const e0 = minutesOf(values.endTime);
+  const timesBad = s0 !== null && e0 !== null && e0 <= s0;
+  const calcDuration = s0 !== null && e0 !== null && e0 > s0 ? Math.round(((e0 - s0) / 60) * 4) / 4 : null;
+  const durationRaw = values.duration;
+  const durationNum = (typeof durationRaw === 'number' || typeof durationRaw === 'string') && durationRaw !== '' && !Number.isNaN(Number(durationRaw))
+    ? Number(durationRaw)
+    : null;
+  const durationAuto = calcDuration !== null && durationNum === calcDuration;
+  const durationDef = shown('duration');
+
+  // Where — every method the select offered, as radio cards (plus a saved one no longer listed).
+  const methodDef = shown('method');
+  const methodValue = isBlank(values.method) ? '' : String(values.method);
+  const methodOptions = (methodDef?.options ?? []).map((o) => String(o.value));
+  if (methodValue && !methodOptions.includes(methodValue)) methodOptions.push(methodValue);
+  const venueShown = Boolean(shown('venueId'));
+  const linkShown = Boolean(shown('meetingLink'));
+  const whereHint = !methodValue
+    ? 'Pick a method — online methods ask for a meeting link, in-person ones for a venue.'
+    : !linkShown && venueShown
+      ? 'The meeting link appears when an online or blended method is picked.'
+      : linkShown && !venueShown
+        ? 'The venue appears when an in-person or blended method is picked.'
+        : null;
+
+  const leftovers = fields.filter((f) => !PLACED_FIELDS.has(f.name));
+  const mentorDetails = ['mentorRole', 'mentorStartDate', 'mentorEndDate', 'mentorOutcome'].some((n) => shown(n));
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-sm" onClick={requestClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="session-drawer-title"
+        className="animate-slide-in-right flex h-full w-full max-w-2xl flex-col overflow-hidden shadow-2xl"
+        style={{ backgroundColor: 'var(--bg-card)', borderLeft: '1px solid var(--border-main)' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b px-6 py-5" style={{ borderColor: 'var(--border-main)' }}>
+          <div className="min-w-0">
+            <span
+              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[10.5px] font-bold uppercase tracking-wider"
+              style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
+            >
+              <Presentation className="h-3.5 w-3.5" aria-hidden="true" />
+              Classroom · Training sessions
+            </span>
+            <h2 id="session-drawer-title" className="mt-2.5 text-xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+              {editing ? 'Edit session' : 'Add session'}
+            </h2>
+            <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+              Schedule an instructor-led, online or on-the-job session and book its venue and resources.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={requestClose}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[var(--bg-hover)]"
+            style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+            aria-label="Close"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-6 py-6">
+            <DrawerSection tag="What" title="Course & session identity">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {renderField('trainingProgramId', true)}
+                {renderField('title', true)}
+              </div>
+            </DrawerSection>
+
+            <DrawerSection tag="When" title="Schedule & duration">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="sm:col-span-3">{renderField('scheduledDate')}</div>
+                {renderField('startTime')}
+                {renderField('endTime')}
+                {durationDef && (
+                  <div data-field="duration" ref={(el) => { fieldRefs.current.duration = el; }} className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="session-duration" className="form-label mb-0">
+                        {durationDef.label}
+                        {durationDef.info && <InfoTip text={durationDef.info} label={`About ${durationDef.label}`} />}
+                      </label>
+                      <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        {durationAuto ? 'Calculated' : durationNum !== null ? 'Typed in' : 'From the times'}
+                      </span>
+                    </div>
+                    <div
+                      className="flex h-10 items-center gap-2 rounded-lg border px-3"
+                      style={{ backgroundColor: 'var(--bg-subtle)', borderColor: errors.duration ? 'var(--color-danger)' : 'var(--border-main)' }}
+                    >
+                      <Clock className="h-4 w-4 shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+                      <input
+                        id="session-duration"
+                        type="number"
+                        value={isBlank(durationRaw) ? '' : String(durationRaw)}
+                        onChange={(e) => handleChange('duration', e.target.value === '' ? '' : Number(e.target.value))}
+                        step={durationDef.step ?? 'any'}
+                        min={durationDef.min}
+                        max={durationDef.max}
+                        placeholder="—"
+                        autoComplete="off"
+                        className="w-12 min-w-0 flex-1 bg-transparent text-sm font-semibold tabular-nums outline-none"
+                        style={{ color: 'var(--text-primary)' }}
+                      />
+                      {durationNum !== null && (
+                        <span className="whitespace-nowrap text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{hoursText(durationNum)}</span>
+                      )}
+                      {durationAuto && (
+                        <span className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
+                          Auto
+                        </span>
+                      )}
+                    </div>
+                    {errors.duration && <span className="form-error mt-0">{errors.duration}</span>}
+                  </div>
+                )}
+              </div>
+              <p className="flex items-start gap-2 text-xs" style={{ color: timesBad ? 'var(--color-danger)' : 'var(--text-muted)' }}>
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: timesBad ? 'var(--color-danger)' : 'var(--color-info)' }} aria-hidden="true" />
+                {timesBad
+                  ? 'End must be after start — change the times before saving.'
+                  : 'End must be after start. Duration fills in from the times; a venue or trainer already booked at that time is refused on save.'}
+              </p>
+            </DrawerSection>
+
+            <DrawerSection tag="Where" title="Delivery method & location">
+              {methodDef && (
+                <div data-field="method" ref={(el) => { fieldRefs.current.method = el; }}>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="form-label mb-0">
+                      {methodDef.label}
+                      {methodDef.info && <InfoTip text={methodDef.info} label={`About ${methodDef.label}`} />}
+                    </span>
+                    {methodValue && (
+                      <button type="button" onClick={() => handleChange('method', '')} className="text-xs hover:underline" style={{ color: 'var(--text-muted)' }}>
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <div role="radiogroup" aria-label={methodDef.label} className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    {methodOptions.map((m) => {
+                      const on = methodValue === m;
+                      const card = methodCard(m);
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          role="radio"
+                          aria-checked={on}
+                          onClick={() => handleChange('method', m)}
+                          className="flex items-start gap-3 rounded-xl border p-3 text-left transition hover:border-[var(--primary)]"
+                          style={on
+                            ? { borderColor: 'var(--primary)', backgroundColor: 'var(--primary-light)', boxShadow: '0 0 0 1px var(--primary)' }
+                            : { borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+                        >
+                          <span
+                            className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2"
+                            style={{ borderColor: on ? 'var(--primary)' : 'var(--border-main)' }}
+                            aria-hidden="true"
+                          >
+                            {on && <span className="h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--primary)' }} />}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold" style={{ color: on ? 'var(--primary)' : 'var(--text-primary)' }}>{card.label}</span>
+                            <span className="block truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>{card.sub}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {renderField('venueId', true)}
+                {renderField('meetingLink', true)}
+              </div>
+              {whereHint && (
+                <p
+                  className="flex items-center gap-2 rounded-lg border border-dashed px-3 py-2.5 text-xs"
+                  style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                >
+                  <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {whereHint}
+                </p>
+              )}
+            </DrawerSection>
+
+            <DrawerSection tag="Who" title="Staffing & target attendees">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {renderField('trainerId')}
+                {renderField('coTrainerId')}
+                {renderField('coordinator')}
+                {renderField('maxParticipants')}
+                {renderField('targetDepartmentId', true)}
+                {renderField('targetEmployeeIds', true)}
+              </div>
+            </DrawerSection>
+
+            <DrawerSection tag="Extras" title="Checklist, resources & status">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {renderField('checklistId')}
+                {renderField('status')}
+                {renderField('resourceIds', true)}
+                {leftovers.map((f) => renderField(f.name, f.span === 'full' || f.type === 'textarea' || f.type === 'multiselect'))}
+              </div>
+              {shown('mentorId') && (
+                <div className="space-y-4 rounded-xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                  <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                    Mentoring <span className="font-normal" style={{ color: 'var(--text-muted)' }}>— only for a mentoring arrangement</span>
+                  </p>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    {renderField('mentorId', !mentorDetails)}
+                    {renderField('mentorRole')}
+                    {renderField('mentorStartDate')}
+                    {renderField('mentorEndDate')}
+                    {renderField('mentorOutcome', true)}
+                  </div>
+                </div>
+              )}
+            </DrawerSection>
+
+            {submitError && (
+              <div
+                className="rounded-xl px-3 py-2 text-sm"
+                style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger-text)', border: '1px solid color-mix(in srgb, var(--color-danger) 30%, transparent)' }}
+              >
+                {submitError}
+              </div>
+            )}
+          </div>
+
+          {/* Footer — pinned below the scrolling sections */}
+          <div
+            className="flex shrink-0 items-center justify-between gap-3 border-t px-6 py-4"
+            style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}
+          >
+            <span className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+              {dirty && (
+                <>
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--color-warning)' }} aria-hidden="true" />
+                  Unsaved changes
+                </>
+              )}
+            </span>
+            <div className="flex gap-2">
+              <button type="button" onClick={requestClose} className="form-btn-cancel cursor-pointer">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                data-form-action="submit"
+                disabled={submitting}
+                className="form-btn-save inline-flex cursor-pointer items-center gap-1.5 disabled:opacity-50"
+              >
+                <Check className="h-4 w-4" aria-hidden="true" />
+                {submitting ? 'Saving...' : editing ? 'Save changes' : 'Save session'}
+              </button>
+            </div>
+          </div>
+        </form>
+
+        <ConfirmDialog
+          title="Discard unsaved changes?"
+          message="You have changes in this form that haven't been saved. Close it and lose them?"
+          confirmLabel="Discard"
+          cancelLabel="Keep editing"
+          isOpen={confirmDiscard}
+          onConfirm={onClose}
+          onClose={() => setConfirmDiscard(false)}
+        />
+      </div>
+    </div>,
+    document.body,
   );
 }
 

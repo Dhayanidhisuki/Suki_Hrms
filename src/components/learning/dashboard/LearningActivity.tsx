@@ -3,96 +3,101 @@
 import { useState } from 'react';
 import { Tabs } from '@/components/ui';
 import type { ActivitySeries } from '@/lib/learning/dashboardExtras';
-import { DashCard, EmptyLine } from './parts';
+import { DashCard, EmptyLine, SERIES } from './parts';
 
 type Range = 'day' | 'week' | 'month';
 
-/** Series colours — mid-tones that read on light and dark cards. */
-const TOTAL = 'var(--primary)';
-const ONLINE = '#6366f1';
-const CLASSROOM = '#14b8a6';
-
-const RANGE_NOTE: Record<Range, string> = { day: 'last 7 days', week: 'last 8 weeks', month: 'last 6 months' };
+const TITLE: Record<Range, string> = { day: 'Training hours by day', week: 'Training hours by week', month: 'Training hours by month' };
+const NOTE: Record<Range, string> = { day: 'last 7 days', week: 'last 8 weeks', month: 'last 6 months' };
+const TOTAL_LABEL: Record<Range, string> = { day: '7-day total', week: '8-week total', month: '6-month total' };
 const fmt = (n: number) => (Math.round(n * 10) / 10).toLocaleString('en-IN');
 
-/** Chart box in SVG units; lines are drawn with preserveAspectRatio="none", dots and labels in HTML so they don't stretch. */
-const W = 600;
-const H = 180;
-const PAD_Y = 14;
+function Legend() {
+  return (
+    <span className="flex items-center gap-3 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+      {([['Online', SERIES.online], ['Classroom', SERIES.classroom]] as const).map(([label, c]) => (
+        <span key={label} className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: c }} aria-hidden />{label}
+        </span>
+      ))}
+    </span>
+  );
+}
 
-/** Line chart of learning hours: total (area), online (video + tests) and classroom (session hours × attendees). */
+/** Stacked bars of learning hours: online (video + tests) and classroom (session hours × attendees). */
 export default function LearningActivity({ activity }: { activity: ActivitySeries | null }) {
-  const [range, setRange] = useState<Range>('week');
+  const [range, setRange] = useState<Range>('month');
   const buckets = activity?.[range] ?? [];
   const totals = buckets.map((b) => b.online + b.classroom);
   const max = Math.max(1, ...totals);
-  const total = totals.reduce((n, v) => n + v, 0);
-  const n = buckets.length;
-  const xPct = (i: number) => (n <= 1 ? 50 : (i / (n - 1)) * 100);
-  const yPct = (v: number) => ((PAD_Y + (1 - v / max) * (H - PAD_Y * 2)) / H) * 100;
-  const pts = (vals: number[]) => vals.map((v, i) => `${(xPct(i) / 100) * W},${(yPct(v) / 100) * H}`);
-  const line = (vals: number[]) => `M${pts(vals).join(' L')}`;
-  const area = (vals: number[]) => `${line(vals)} L${W},${H} L0,${H} Z`;
-  const online = buckets.map((b) => b.online);
-  const classroom = buckets.map((b) => b.classroom);
+  const sum = totals.reduce((n, v) => n + v, 0);
+  const onlineSum = buckets.reduce((n, b) => n + b.online, 0);
+  const classroomSum = sum - onlineSum;
+  const lead = sum > 0 && onlineSum !== classroomSum
+    ? classroomSum > onlineSum
+      ? `Classroom leading (${Math.round((classroomSum / sum) * 100)}%)`
+      : `Online leading (${Math.round((onlineSum / sum) * 100)}%)`
+    : null;
 
   return (
     <DashCard
-      title="Learning activity"
-      subtitle={`${fmt(total)} learning hours · ${RANGE_NOTE[range]}`}
+      title={TITLE[range]}
+      subtitle={`Online vs classroom · ${NOTE[range]}`}
       actions={(
-        <Tabs<Range>
-          variant="segmented"
-          active={range}
-          onChange={setRange}
-          tabs={[{ key: 'day', label: 'Daily' }, { key: 'week', label: 'Weekly' }, { key: 'month', label: 'Monthly' }]}
-        />
+        <div className="flex flex-col items-end gap-2">
+          <Tabs<Range>
+            variant="segmented"
+            active={range}
+            onChange={setRange}
+            tabs={[{ key: 'day', label: 'Daily' }, { key: 'week', label: 'Weekly' }, { key: 'month', label: 'Monthly' }]}
+          />
+          <Legend />
+        </div>
       )}
-    >
-      {!activity || n === 0 ? (
-        <EmptyLine>Learning activity is not available right now.</EmptyLine>
-      ) : (
+      footer={buckets.length > 0 ? (
         <>
-          <div className="relative h-48 w-full" role="img" aria-label={`Learning hours, ${RANGE_NOTE[range]}: ${buckets.map((b, i) => `${b.label} ${fmt(totals[i]!)} h`).join(', ')}`}>
-            {/* Grid lines at 0, ½ and max. */}
-            {[0, 0.5, 1].map((g) => (
-              <div key={g} className="absolute inset-x-0 border-t border-dashed" style={{ top: `${yPct(max * g)}%`, borderColor: 'var(--border-main)' }}>
-                <span className="absolute -top-2.5 right-0 bg-[var(--bg-card)] pl-1 text-[10px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{fmt(max * g)} h</span>
-              </div>
-            ))}
-            <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" aria-hidden>
-              <path d={area(totals)} fill={TOTAL} fillOpacity={0.1} />
-              <path d={line(totals)} fill="none" stroke={TOTAL} strokeWidth={2.5} vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
-              <path d={line(classroom)} fill="none" stroke={CLASSROOM} strokeWidth={1.75} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-              <path d={line(online)} fill="none" stroke={ONLINE} strokeWidth={1.75} strokeDasharray="2 3" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-            </svg>
-            {buckets.map((b, i) => (
-              <div
-                key={b.label}
-                className="group absolute -translate-x-1/2 -translate-y-1/2"
-                style={{ left: `${xPct(i)}%`, top: `${yPct(totals[i]!)}%` }}
-              >
-                <span className="block h-2.5 w-2.5 rounded-full border-2" style={{ backgroundColor: 'var(--bg-card)', borderColor: TOTAL }} />
-                <span className="pointer-events-none absolute bottom-4 left-1/2 hidden -translate-x-1/2 whitespace-nowrap rounded-lg border px-2 py-1 text-[11px] shadow-sm group-hover:block" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
-                  <b>{b.label}</b> · {fmt(totals[i]!)} h<br />
-                  <span style={{ color: 'var(--text-muted)' }}>{fmt(b.online)} online · {fmt(b.classroom)} classroom</span>
+          <span>{TOTAL_LABEL[range]}: <b className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(sum)} hrs</b></span>
+          {lead && <span className="font-semibold" style={{ color: 'var(--primary)' }}>{lead}</span>}
+        </>
+      ) : undefined}
+    >
+      {!activity || buckets.length === 0 ? (
+        <EmptyLine>Training hours are not available right now.</EmptyLine>
+      ) : (
+        <div
+          className="flex h-56 items-end gap-2 sm:gap-3"
+          role="img"
+          aria-label={`Training hours, ${NOTE[range]}: ${buckets.map((b, i) => `${b.label} ${fmt(totals[i]!)} h (${fmt(b.online)} online, ${fmt(b.classroom)} classroom)`).join('; ')}`}
+        >
+          {buckets.map((b, i) => {
+            const total = totals[i]!;
+            const last = i === buckets.length - 1;
+            return (
+              <div key={`${b.label}-${i}`} className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5">
+                <span className="text-[10px] font-semibold tabular-nums" style={{ color: last ? 'var(--primary)' : 'var(--text-muted)' }}>
+                  {total > 0 ? `${fmt(total)}h` : ''}
+                </span>
+                <div
+                  className="flex w-full max-w-12 flex-col overflow-hidden rounded-t-md transition-opacity group-hover:opacity-85"
+                  style={{
+                    height: `${total > 0 ? Math.max(3, (total / max) * 74) : 0}%`,
+                    boxShadow: last && total > 0 ? '0 0 0 2px var(--bg-card), 0 0 0 3.5px var(--primary-subtle)' : undefined,
+                  }}
+                  title={`${b.label}: ${fmt(total)} h — ${fmt(b.online)} online · ${fmt(b.classroom)} classroom`}
+                >
+                  {b.classroom > 0 && <span style={{ flexGrow: b.classroom, backgroundColor: SERIES.classroom }} />}
+                  {b.online > 0 && <span style={{ flexGrow: b.online, backgroundColor: SERIES.online }} />}
+                </div>
+                <span
+                  className="w-full truncate text-center text-[11px]"
+                  style={{ color: last ? 'var(--text-primary)' : 'var(--text-muted)', fontWeight: last ? 600 : 400 }}
+                >
+                  {b.label}
                 </span>
               </div>
-            ))}
-          </div>
-          <div className="relative mt-2 h-4">
-            {buckets.map((b, i) => (
-              <span key={b.label} className="absolute -translate-x-1/2 whitespace-nowrap text-[10px]" style={{ left: `${xPct(i)}%`, color: 'var(--text-muted)' }}>{b.label}</span>
-            ))}
-          </div>
-          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
-            {([['Total', TOTAL, 'solid'], ['Online', ONLINE, 'dotted'], ['Classroom', CLASSROOM, 'dashed']] as const).map(([label, c, s]) => (
-              <span key={label} className="inline-flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                <span className="w-4 border-t-2" style={{ borderColor: c, borderStyle: s }} />{label}
-              </span>
-            ))}
-          </div>
-        </>
+            );
+          })}
+        </div>
       )}
     </DashCard>
   );
