@@ -111,7 +111,8 @@ COPY --chown=nextjs:nodejs --from=build /app/next.config.* ./
 # Ownership is set by COPY --chown above. Never add `chown -R /app` here: it stores a
 # second copy of every file in a new layer (about 1 GB per build). Only the empty
 # directories the app writes to are created and chowned.
-RUN mkdir -p /app/uploads /app/.next/cache \n && chown nextjs:nodejs /app /app/uploads /app/.next /app/.next/cache
+RUN mkdir -p /app/uploads /app/.next/cache \
+ && chown nextjs:nodejs /app /app/uploads /app/.next /app/.next/cache
 USER nextjs
 
 EXPOSE 3000
