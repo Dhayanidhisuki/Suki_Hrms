@@ -202,6 +202,9 @@ export default function CoursesPage() {
   const [modules, setModules] = useState<ModuleDraft[]>([]);
   const [busy, setBusy] = useState(false);
   const [assigning, setAssigning] = useState<CourseRow | null>(null);
+  // Bulk assign (2026-11-30, Suresh): ticked course rows → one dialog → every ticked course.
+  const [selectedCourses, setSelectedCourses] = useState<Set<number>>(() => new Set());
+  const [assignBulk, setAssignBulk] = useState<CourseRow[] | null>(null);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
   /** Assign dialog, skill-linked course: each employee's current level of that skill (employeeId → level number). */
   const [assignLevels, setAssignLevels] = useState<Map<number, number> | null>(null);
@@ -363,7 +366,26 @@ export default function CoursesPage() {
     else { setNotice('Course archived.'); await load(); }
   };
 
+  const resetAssignPicker = () => {
+    setAssignPicked([]);
+    setAssignLevels(null);
+    setAssignQuery('');
+    setAssignDeptFilter('');
+    setAssignDesigFilter('');
+    setAssignTab('all');
+    setAssignDept('');
+    setAssignDue('');
+    setAssignError(null);
+  };
+  const openBulkAssign = (list: CourseRow[]) => {
+    setAssigning(null);
+    resetAssignPicker();
+    setAssignBulk(list);
+  };
+  const closeAssign = () => { setAssigning(null); setAssignBulk(null); };
+
   const openAssign = useCallback(async (row: CourseRow) => {
+    setAssignBulk(null);
     setAssigning(row);
     setAssignPicked([]);
     setAssignLevels(null);
@@ -383,16 +405,30 @@ export default function CoursesPage() {
   }, []);
 
   const assign = async (values: { employeeIds: number[]; departmentId: number | null; dueDate: string }) => {
-    if (!assigning) return;
-    const res = await fetch(`/api/courses/${assigning.id}/assign`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ employeeIds: values.employeeIds, departmentId: values.departmentId ? Number(values.departmentId) : null, dueDate: values.dueDate || null }),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw saveError(body, 'Assign failed');
-    setAssigning(null);
-    setNotice(`Assigned: ${body.created} new enrolment(s), ${body.existing} already enrolled. They see it under Services → My Courses.`);
+    const targets = assignBulk ?? (assigning ? [assigning] : []);
+    if (!targets.length) return;
+    const payload = JSON.stringify({ employeeIds: values.employeeIds, departmentId: values.departmentId ? Number(values.departmentId) : null, dueDate: values.dueDate || null });
+    // One call per course (the single-course assign, unchanged); a failed course doesn't stop the rest.
+    let created = 0;
+    let existing = 0;
+    const failed: string[] = [];
+    for (const c of targets) {
+      const res = await fetch(`/api/courses/${c.id}/assign`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (targets.length === 1) throw saveError(body, 'Assign failed');
+        failed.push(`${c.title}: ${body.error ?? 'failed'}`);
+        continue;
+      }
+      created += body.created ?? 0;
+      existing += body.existing ?? 0;
+    }
+    if (failed.length === targets.length) throw new Error(failed.join(' · '));
+    const bulk = assignBulk !== null;
+    closeAssign();
+    if (bulk) setSelectedCourses(new Set());
+    setNotice(`${bulk ? `Assigned ${targets.length - failed.length} course(s)` : 'Assigned'}: ${created} new enrolment(s), ${existing} already enrolled. They see it under Services → My Courses.`);
+    if (failed.length) setError(`Not assigned — ${failed.join(' · ')}`);
     await load();
     if (editing) await openEditor(editing);
   };
@@ -1092,12 +1128,31 @@ export default function CoursesPage() {
             <PeriodFilter value={period} onChange={setPeriod} disabled={dateScope === 'all'} />
             {dateScope === 'period' && <span className="text-xs" style={muted}>Courses created in {periodText}</span>}
           </div>
-          <div data-tour="course-list">
+          <div data-tour="course-list" className="space-y-2">
+            {selectedCourses.size > 0 && (() => {
+              const picked = rows.filter((r) => selectedCourses.has(r.id));
+              const ready = picked.filter((r) => r.status === 'PUBLISHED');
+              return (
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border px-4 py-2.5" style={{ borderColor: 'var(--primary)', backgroundColor: 'var(--primary-light)' }}>
+                  <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{picked.length} course{picked.length === 1 ? '' : 's'} selected</span>
+                  {ready.length < picked.length && <span className="text-xs" style={muted}>{picked.length - ready.length} not published — skipped</span>}
+                  <span className="ml-auto flex items-center gap-2">
+                    <Button size="sm" variant="ghost" onClick={() => setSelectedCourses(new Set())}>Clear</Button>
+                    <Button size="sm" variant="primary" disabled={ready.length === 0} onClick={() => openBulkAssign(ready)} leftIcon={<UserPlus className="h-4 w-4" />}>
+                      Assign selected ({ready.length})
+                    </Button>
+                  </span>
+                </div>
+              );
+            })()}
             <DataTable
               variant="card"
               clientPaging
               columns={columns}
               data={tabs.filtered}
+              selectedKeys={selectedCourses}
+              onToggleRow={(r) => setSelectedCourses((s) => { const n = new Set(s); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })}
+              onToggleAll={(checked) => setSelectedCourses(checked ? new Set(tabs.filtered.map((r) => r.id)) : new Set())}
               onRowClick={(r) => void openEditor(r)}
               searchPlaceholder="Search courses by title, code, skill or category…"
               filters={(
@@ -1156,13 +1211,17 @@ export default function CoursesPage() {
 
       {/* ── Assign dialog ── */}
       <OverlayModal
-        open={assigning !== null}
-        onClose={() => { if (!assignBusy) setAssigning(null); }}
+        open={assigning !== null || assignBulk !== null}
+        onClose={() => { if (!assignBusy) closeAssign(); }}
         size="xl"
-        title={assigning ? `Assign — ${assigning.title}${assignToLevel != null ? ` (${assignFromLevel != null ? `L${assignFromLevel}` : 'Any'} → L${assignToLevel})` : ''}` : 'Assign'}
-        subtitle={assignToLevel != null
-          ? 'Pick who should take this course. Passing it raises their skill level.'
-          : 'Pick people, a whole department, or both.'}
+        title={assignBulk
+          ? `Assign ${assignBulk.length} course${assignBulk.length === 1 ? '' : 's'}`
+          : assigning ? `Assign — ${assigning.title}${assignToLevel != null ? ` (${assignFromLevel != null ? `L${assignFromLevel}` : 'Any'} → L${assignToLevel})` : ''}` : 'Assign'}
+        subtitle={assignBulk
+          ? 'Everyone you pick is enrolled in every course listed. Pick people, a whole department, or both.'
+          : assignToLevel != null
+            ? 'Pick who should take this course. Passing it raises their skill level.'
+            : 'Pick people, a whole department, or both.'}
         footer={(
           <div className="w-full space-y-3">
             <div className="flex flex-wrap items-end gap-3">
@@ -1188,7 +1247,7 @@ export default function CoursesPage() {
                 <button type="button" className="text-xs font-medium" style={muted} onClick={() => setAssignPicked([])}>· Clear all</button>
               )}
               <span className="ml-auto flex items-center gap-2">
-                <Button variant="secondary" disabled={assignBusy} onClick={() => setAssigning(null)}>Cancel</Button>
+                <Button variant="secondary" disabled={assignBusy} onClick={closeAssign}>Cancel</Button>
                 <Button variant="primary" loading={assignBusy} disabled={assignPicked.length === 0 && assignDept === ''} onClick={() => void submitAssign()} leftIcon={<Send className="h-4 w-4" />}>
                   {assignPicked.length > 0 ? `Assign ${assignPicked.length} employee${assignPicked.length === 1 ? '' : 's'}` : 'Assign'}
                 </Button>
@@ -1204,17 +1263,32 @@ export default function CoursesPage() {
           </div>
         )}
       >
-        {assigning && (
+        {(assigning || assignBulk) && (
           <div className="space-y-3 pb-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <StatusBadge tone="accent" dot>Course assignment</StatusBadge>
-              {assignToLevel != null && (
-                <StatusBadge tone="warning">Target: {skillName(assigning.skillId)} {assignFromLevel != null ? `L${assignFromLevel}` : 'Any'} → L{assignToLevel}</StatusBadge>
-              )}
-              {assigning.isMandatory && <StatusBadge tone="danger">Mandatory</StatusBadge>}
-              <span className="text-[11px] font-medium tracking-wide" style={muted}>{assigning.code}</span>
-            </div>
-            {assignToLevel != null && (
+            {assignBulk ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <StatusBadge tone="accent" dot>Bulk assignment</StatusBadge>
+                {assignBulk.map((c) => {
+                  const to = c.skillId ? levelNo(c.skillLevelOnCompletionId) : null;
+                  const from = c.skillId ? levelNo(c.skillFromLevelId) : null;
+                  return (
+                    <StatusBadge key={c.id} tone="neutral">
+                      {c.title}{to != null ? ` · ${skillName(c.skillId)} ${from != null ? `L${from}` : 'Any'} → L${to}` : ''}
+                    </StatusBadge>
+                  );
+                })}
+              </div>
+            ) : assigning && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <StatusBadge tone="accent" dot>Course assignment</StatusBadge>
+                {assignToLevel != null && (
+                  <StatusBadge tone="warning">Target: {skillName(assigning.skillId)} {assignFromLevel != null ? `L${assignFromLevel}` : 'Any'} → L{assignToLevel}</StatusBadge>
+                )}
+                {assigning.isMandatory && <StatusBadge tone="danger">Mandatory</StatusBadge>}
+                <span className="text-[11px] font-medium tracking-wide" style={muted}>{assigning.code}</span>
+              </div>
+            )}
+            {assigning && assignToLevel != null && (
               <p className="text-xs" style={muted}>
                 This course takes people to <strong style={{ color: 'var(--text-primary)' }}>Level {assignToLevel}</strong> of {skillName(assigning.skillId) || 'this skill'}.
                 {assignLevels === null ? ' Loading current levels…' : ' Each row shows the person’s current level.'}
