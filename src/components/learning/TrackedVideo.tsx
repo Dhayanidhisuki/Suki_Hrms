@@ -8,16 +8,25 @@
  *
  *   The ranges go to the watch endpoint every 10 s while playing, on pause and
  *   end, and when the page is hidden; the server merges them and answers with
- *   the watch %. The video starts at the saved resume position.
+ *   the watch %.
  *
- *   The iframe sets its own referrer policy: the app sends no referrer to other
- *   sites (Referrer-Policy: same-origin), and YouTube refuses to play without
- *   one (Error 153).
+ *   The video starts at the resume position saved when the lesson opened (from
+ *   the beginning when that is within the last few seconds). Mount one player
+ *   per lesson (key it): later changes to `startAt` are ignored, so a progress
+ *   refresh never rebuilds or restarts the video.
+ *
+ *   The YouTube iframe is created here, not by React, because the API's
+ *   destroy() removes the element from the page. It sets its own referrer
+ *   policy: the app sends no referrer to other sites (Referrer-Policy:
+ *   same-origin), and YouTube refuses to play without one (Error 153).
+ *
+ *   A video that cannot be played says why under the player.
  */
 
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert } from '@/components/ui';
 import { mergeSegments, type Segment } from '@/lib/learning/videoWatch';
 import { videoSource } from '@/lib/learning/videoSource';
 
@@ -47,13 +56,15 @@ interface Props {
 }
 
 const REPORT_EVERY_MS = 10_000;
+/** A saved position this close to the end opens the video from the beginning instead. */
+const END_MARGIN_SECONDS = 5;
 
 /* ── YouTube IFrame API (loaded once, on demand) ─────────────────────────── */
 interface YtPlayer {
   getCurrentTime(): number;
   getDuration(): number;
   getPlayerState(): number;
-  seekTo(s: number, allowSeekAhead: boolean): void;
+  cueVideoById(videoId: string, startSeconds?: number): void;
   destroy(): void;
 }
 type YtNamespace = { Player: new (el: HTMLIFrameElement, opts: { events?: Record<string, (e: { data: number }) => void> }) => YtPlayer };
@@ -61,7 +72,7 @@ declare global {
   interface Window { YT?: YtNamespace; onYouTubeIframeAPIReady?: () => void }
 }
 let ytReady: Promise<YtNamespace> | null = null;
-function loadYouTubeApi(): Promise<YtNamespace> {
+export function loadYouTubeApi(): Promise<YtNamespace> {
   if (window.YT?.Player) return Promise.resolve(window.YT);
   if (ytReady) return ytReady;
   ytReady = new Promise((resolve, reject) => {
@@ -79,17 +90,27 @@ const YT_PLAYING = 1;
 const YT_PAUSED = 2;
 const YT_ENDED = 0;
 
+/** Why YouTube refused the video (IFrame API onError codes). */
+export function youTubeProblem(code: number): string {
+  // 101 / 150: embedding turned off by the owner — YouTube also sends it for some unavailable videos.
+  if (code === 101 || code === 150) return 'YouTube will not play this video inside the app (its owner may have turned that off, or it is unavailable). Please ask HR to change the video link.';
+  if (code === 100) return 'This YouTube video was removed or made private. Please ask HR to change the video link.';
+  return 'This YouTube video could not be played. Reload the page; if it still fails, ask HR to check the link.';
+}
+
 export default function TrackedVideo({ endpoint, url, title, startAt, initialPct, requiredPct, onReport, onError, onPlayingChange }: Props) {
   const source = videoSource(url);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const frameRef = useRef<HTMLIFrameElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   const ytRef = useRef<YtPlayer | null>(null);
   const segs = useRef<Segment[]>([]);
   const dirty = useRef(false);
   const durationRef = useRef(0);
   const sending = useRef(false);
   const [pct, setPct] = useState(initialPct);
-  const [ytSrc, setYtSrc] = useState<string | null>(null);
+  const [resumeAt] = useState(startAt);
+  /** Why the video cannot be played, shown under the player. */
+  const [problem, setProblem] = useState<string | null>(null);
   const cb = useRef({ onReport, onError, onPlayingChange });
   useEffect(() => { cb.current = { onReport, onError, onPlayingChange }; }, [onReport, onError, onPlayingChange]);
 
@@ -149,34 +170,54 @@ export default function TrackedVideo({ endpoint, url, title, startAt, initialPct
     };
   }, [report]);
 
-  // YouTube: build the iframe URL on the client (needs the page origin), then attach the API.
+  // YouTube: build the iframe on the client (needs the page origin), then attach the API.
   const ytId = source.kind === 'youtube' ? source.id : null;
   useEffect(() => {
-    if (!ytId) return;
+    const box = boxRef.current;
+    if (!ytId || !box) return;
     const q = new URLSearchParams({ enablejsapi: '1', rel: '0', playsinline: '1', modestbranding: '1', origin: window.location.origin });
-    if (startAt > 0) q.set('start', String(Math.floor(startAt)));
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setYtSrc(`https://www.youtube-nocookie.com/embed/${ytId}?${q.toString()}`);
-  }, [ytId, startAt]);
+    if (resumeAt > 0) q.set('start', String(Math.floor(resumeAt)));
+    const frame = document.createElement('iframe');
+    frame.title = title;
+    frame.className = 'h-full w-full';
+    frame.allow = 'accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen';
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
+    frame.allowFullscreen = true;
+    frame.src = `https://www.youtube-nocookie.com/embed/${ytId}?${q.toString()}`;
+    box.appendChild(frame);
 
-  useEffect(() => {
-    if (!ytId || !ytSrc || !frameRef.current) return;
     let cancelled = false;
     let poll = 0;
     let last: number | null = null;
+    // A saved position at the very end would open the video already finished.
+    // Checked once, as soon as YouTube knows the length.
+    let resumeChecked = resumeAt <= 0;
+    const checkResume = () => {
+      const p = ytRef.current;
+      if (resumeChecked || !p || typeof p.getDuration !== 'function') return;
+      const d = p.getDuration();
+      if (!(d > 0)) return;
+      resumeChecked = true;
+      if (resumeAt >= d - END_MARGIN_SECONDS) p.cueVideoById(ytId, 0);
+    };
     loadYouTubeApi().then((YT) => {
-      if (cancelled || !frameRef.current) return;
-      ytRef.current = new YT.Player(frameRef.current, {
+      if (cancelled) return;
+      ytRef.current = new YT.Player(frame, {
         events: {
+          onReady: checkResume,
           onStateChange: (e) => {
+            checkResume();
+            if (e.data === YT_PLAYING) setProblem(null);
             cb.current.onPlayingChange?.(e.data === YT_PLAYING);
             if (e.data === YT_PAUSED || e.data === YT_ENDED) void report({ force: true });
           },
+          onError: (e) => setProblem(youTubeProblem(e.data)),
         },
       });
       poll = window.setInterval(() => {
         const p = ytRef.current;
         if (!p || typeof p.getPlayerState !== 'function') return;
+        checkResume();
         const d = p.getDuration();
         if (d > 0) durationRef.current = d;
         const state = p.getPlayerState();
@@ -198,27 +239,17 @@ export default function TrackedVideo({ endpoint, url, title, startAt, initialPct
       window.clearInterval(poll);
       try { ytRef.current?.destroy(); } catch { /* already gone */ }
       ytRef.current = null;
+      box.replaceChildren();
     };
-  }, [ytId, ytSrc, report]);
+  }, [ytId, resumeAt, title, report]);
 
   const reached = pct >= requiredPct;
   return (
     <div className="space-y-2">
       <div className="overflow-hidden rounded-xl" style={{ backgroundColor: '#000' }}>
         {source.kind === 'youtube' ? (
-          <div className="aspect-video w-full">
-            {ytSrc && (
-              <iframe
-                ref={frameRef}
-                src={ytSrc}
-                title={title}
-                className="h-full w-full"
-                allow="accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen"
-                referrerPolicy="strict-origin-when-cross-origin"
-                allowFullScreen
-              />
-            )}
-          </div>
+          // Filled by the effect above — React renders nothing inside it.
+          <div ref={boxRef} className="aspect-video w-full" />
         ) : (
           <video
             ref={videoRef}
@@ -231,15 +262,16 @@ export default function TrackedVideo({ endpoint, url, title, startAt, initialPct
             onLoadedMetadata={(e) => {
               const v = e.currentTarget;
               durationRef.current = v.duration;
-              if (startAt > 0 && startAt < v.duration - 2) v.currentTime = startAt;
+              if (resumeAt > 0 && resumeAt < v.duration - END_MARGIN_SECONDS) v.currentTime = resumeAt;
             }}
-            onPlay={() => cb.current.onPlayingChange?.(true)}
+            onPlay={() => { setProblem(null); cb.current.onPlayingChange?.(true); }}
             onPause={() => { cb.current.onPlayingChange?.(false); void report({ force: true }); }}
             onEnded={() => { cb.current.onPlayingChange?.(false); void report({ force: true }); }}
-            onError={() => cb.current.onError?.('This video could not be played — check the link with HR')}
+            onError={() => setProblem('This video could not be played. Please ask HR to check the file or link.')}
           />
         )}
       </div>
+      {problem && <Alert tone="danger">{problem}</Alert>}
       <div>
         <div className="mb-1 flex items-center justify-between text-xs">
           <span style={{ color: 'var(--text-muted)' }}>
