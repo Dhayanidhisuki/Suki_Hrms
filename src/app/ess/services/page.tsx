@@ -254,6 +254,14 @@ const GROUPS: { key: TileDef['group']; title: string }[] = [
   { key: 'more', title: 'Loans, benefits and learning' },
 ];
 
+/**
+ * The page's one set of columns, by the width of the left column (container
+ * query): the balance cards go 2 → 4 and the tiles 1 → 2 → 4 with the same
+ * gaps, so a tile always starts and ends under a balance card.
+ */
+const COLS_BALANCE = 'grid grid-cols-2 gap-3 @2xl:grid-cols-4 @4xl:gap-4';
+const COLS_TILES = 'grid grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-4 @4xl:gap-4';
+
 /** Pages reached from the header instead of a tile. */
 const HEADER_LINKS = new Set(['/ess/services', '/ess/approval-history']);
 
@@ -363,26 +371,34 @@ function ServiceTile({ leaf, def, ctx, loading }: { leaf: NavLeaf; def: TileDef;
       onPointerMove={tiltTowardPointer}
       onPointerLeave={resetTilt}
     >
-      <div className="flex items-center gap-3">
+      {/* Icon beside the name and its status line; the action sits on the
+          bottom edge so every tile in a row ends on the same line. */}
+      <div className="flex items-start gap-2.5">
         <span className={fx.badge}>
-          <Icon className="h-5 w-5" aria-hidden />
+          <Icon className="h-[18px] w-[18px]" aria-hidden />
         </span>
-        <span className={`min-w-0 truncate text-sm font-semibold ${fx.raised}`} style={{ color: 'var(--text-primary)' }}>
-          {leaf.label}
-        </span>
+        <div className="min-w-0 flex-1">
+          <p className={`line-clamp-2 text-[13.5px] font-semibold leading-snug ${fx.raised}`} style={{ color: 'var(--text-primary)' }}>
+            {leaf.label}
+          </p>
+          <div className={`mt-0.5 min-h-4 text-xs ${fx.raisedSoft}`} style={{ color: 'var(--text-muted)' }}>
+            {loading && !status.text && !status.chip ? (
+              <span className="block h-3 w-24 animate-pulse rounded" style={{ backgroundColor: 'var(--bg-subtle)' }} />
+            ) : (
+              status.text && <span className="line-clamp-2">{status.text}</span>
+            )}
+          </div>
+        </div>
       </div>
-      <div className={`mt-2.5 flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-xs ${fx.raisedSoft}`} style={{ color: 'var(--text-muted)' }}>
-        {loading && !status.text && !status.chip ? (
-          <span className="h-3 w-28 animate-pulse rounded" style={{ backgroundColor: 'var(--bg-subtle)' }} />
-        ) : (
-          <>
-            {status.text && <span>{status.text}</span>}
-            {status.chip && <StatusBadge tone={status.chip.tone} dot>{status.chip.label}</StatusBadge>}
-          </>
-        )}
-      </div>
+      {/* Chips get the tile's full width: beside the icon, a long one
+          ("Clocked out 11:30 pm") was cut off on narrow tiles. */}
+      {status.chip && (
+        <div className={`-mt-1 flex ${fx.raisedSoft}`}>
+          <StatusBadge tone={status.chip.tone} dot>{status.chip.label}</StatusBadge>
+        </div>
+      )}
       <div
-        className="mt-3 flex items-center justify-between border-t pt-2.5 text-xs font-semibold"
+        className="mt-auto flex items-center justify-between gap-2 border-t pt-2 text-xs font-semibold"
         style={{ borderColor: 'var(--border-light)', color: 'var(--primary)' }}
       >
         {def.action}
@@ -527,7 +543,9 @@ export default function EssServicesHomePage() {
     : null;
 
   return (
-    <div className="space-y-5">
+    // Capped and centred: on a very wide monitor the page keeps its shape
+    // instead of stretching every card across the screen.
+    <div className="mx-auto w-full max-w-[1440px] space-y-5">
       <PageHeader
         eyebrow="Self Service"
         title="My Services"
@@ -544,9 +562,14 @@ export default function EssServicesHomePage() {
         }
       />
 
+      {/* One grid for the whole page: the balance cards and every row of tiles
+          share the same columns (2 → 4, by the width of this column, not the
+          screen), so their edges line up; requests sit in a rail on the right. */}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="@container min-w-0 space-y-5">
       {/* Two per row on phones (the shared KPIGrid stacks one per row, which
-          pushed every service tile below the first screen); four on desktop. */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+          pushed every service tile below the first screen). */}
+      <div className={COLS_BALANCE}>
         <BalanceCard
           label="Waiting for approval"
           icon={Clock}
@@ -596,17 +619,21 @@ export default function EssServicesHomePage() {
         </p>
       )}
 
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="space-y-5">
           {GROUPS.map((group) => {
             const items = leaves.filter((l) => (TILES[l.href] ?? FALLBACK_TILE).group === group.key);
             if (items.length === 0) return null;
             return (
               <section key={group.key}>
-                <h2 className="mb-2.5 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                <h2 className="mb-2.5 flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
                   {group.title}
+                  <span
+                    className="rounded-full px-2 text-[11px] font-medium leading-5"
+                    style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                  >
+                    {items.length}
+                  </span>
                 </h2>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div className={COLS_TILES}>
                   {items.map((leaf) => (
                     <ServiceTile key={leaf.href} leaf={leaf} def={TILES[leaf.href] ?? FALLBACK_TILE} ctx={ctx} loading={loading} />
                   ))}
@@ -616,6 +643,7 @@ export default function EssServicesHomePage() {
           })}
         </div>
 
+        {/* Rail: requests and the next holiday, beside the tiles on wide screens. */}
         <div className="space-y-5">
           <SectionCard title="Your open requests" count={loading || history === null ? undefined : open.length + untrackedTotal}>
             {loading ? (
