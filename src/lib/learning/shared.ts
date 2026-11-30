@@ -565,12 +565,17 @@ export async function promoteOnAssessmentPass(opts: {
       continue;
     }
 
-    // Competencies keep the direct promotion to this assessment's level.
+    // Competencies keep the direct promotion to this assessment's level — upwards only.
     const level = await prisma.skillLevel.findFirst({
       where: { id: assessment.promoteToLevelId, companyId, deletedAt: null },
       select: { id: true, levelNumber: true, name: true },
     });
     if (!level) continue;
+    const held = await prisma.employeeCompetency.findFirst({
+      where: { companyId, employeeId, competencyId: itemId, deletedAt: null },
+      include: { currentLevel: { select: { levelNumber: true } } },
+    });
+    if ((held?.currentLevel?.levelNumber ?? 0) >= level.levelNumber) continue;
     await prisma.employeeCompetency.upsert({
       where: { companyId_employeeId_competencyId: { companyId, employeeId, competencyId: itemId } },
       update: { currentLevelId: level.id },

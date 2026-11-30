@@ -28,6 +28,7 @@ import { empId } from '@/lib/employeeId';
 import LessonTestEditor, { type LessonTestSettings } from '@/components/learning/LessonTestEditor';
 import PageTour from '@/components/tour/PageTour';
 import LessonFileUpload from '@/components/learning/LessonFileUpload';
+import YouTubeLinkCheck from '@/components/learning/YouTubeLinkCheck';
 import QuestionSheetUpload from '@/components/learning/QuestionSheetUpload';
 import CoursePipeline, { type Stage } from '@/components/learning/CoursePipeline';
 import { COURSES_EDITOR_TOUR, COURSES_FORM_TOUR, COURSES_PAGE_TOUR, COURSES_TOUR_ID } from '@/components/learning/courseTours';
@@ -976,6 +977,7 @@ export default function CoursesPage() {
                                   </label>
                                 )}
                               </div>
+                              {m.contentType === 'VIDEO' && <YouTubeLinkCheck url={m.url} />}
                               {m.contentType === 'VIDEO' && (
                                 <p className="mt-2 text-[11px]" style={muted}>
                                   Only the parts actually played count — skipping ahead does not, and replays count once. The next lesson opens at this %.
@@ -987,6 +989,7 @@ export default function CoursesPage() {
                             <label className="block">
                               <span className={fieldLabel} style={muted}><RotateCw className="h-3 w-3" aria-hidden /> Video for repeat rounds (optional)</span>
                               <input className="form-control" placeholder="Blank = the same video" value={m.repeatUrl} onChange={(e) => setModule(i, { repeatUrl: e.target.value })} />
+                              <YouTubeLinkCheck url={m.repeatUrl} />
                             </label>
                           ) : null}
                           {(m.contentType === 'TEXT' || m.contentType === 'VIDEO' || m.contentType === 'DOCUMENT' || m.contentType === 'LINK') && (

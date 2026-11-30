@@ -10703,6 +10703,78 @@ model CourseLearningDay {
   @@map("CourseLearningDay")
 }
 
+/// Learning certificate design: an editable built-in layout, or the company's own PDF.
+model CertificateTemplate {
+  id             Int       @id @default(autoincrement())
+  companyId      Int
+  name           String    @db.NVarChar(100)
+  kind           String    @db.NVarChar(20) // DESIGN | UPLOAD
+  style          String?   @db.NVarChar(20) // DESIGN: CLASSIC | MODERN
+  title          String?   @db.NVarChar(150)
+  introText      String?   @db.NVarChar(200)
+  completionText String?   @db.NVarChar(200)
+  noteText       String?   @db.NVarChar(500)
+  filePath       String?   @db.NVarChar(500) // UPLOAD: the company's PDF with {{placeholders}}
+  fileName       String?   @db.NVarChar(200)
+  isDefault      Boolean   @default(false)
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([companyId])
+  @@map("CertificateTemplate")
+}
+
+/// Which template an online course (COURSE) or classroom program (PROGRAM) prints with.
+model CertificateTemplateAssignment {
+  id         Int    @id @default(autoincrement())
+  companyId  Int
+  targetType String @db.NVarChar(20)
+  targetId   Int
+  templateId Int
+
+  @@unique([companyId, targetType, targetId])
+  @@map("CertificateTemplateAssignment")
+}
+
+model CertificateSetting {
+  id                    Int      @id @default(autoincrement())
+  companyId             Int      @unique
+  signatoryName         String?  @db.NVarChar(100)
+  signatoryTitle        String?  @db.NVarChar(100)
+  signaturePath         String?  @db.NVarChar(500)
+  showLogo              Boolean  @default(true)
+  showSeal              Boolean  @default(true)
+  numberFormat          String?  @db.NVarChar(40) // tokens {YYYY} and {SEQ4}
+  defaultValidityMonths Int?
+  updatedAt             DateTime @updatedAt
+
+  @@map("CertificateSetting")
+}
+
+/// Manager evaluation after an online course — one per enrolment and repeat cycle.
+model CourseEffectiveness {
+  id                      Int      @id @default(autoincrement())
+  companyId               Int
+  enrollmentId            Int
+  courseId                Int
+  employeeId              Int
+  cycle                   Int      @default(1)
+  applicationOfLearning   Int?
+  behavioralChange        Int?
+  skillImprovement        Int?
+  productivityImprovement Int?
+  qualityImprovement      Int?
+  remarks                 String?  @db.NVarChar(500)
+  evaluatedByUserId       Int?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  @@unique([companyId, enrollmentId, cycle])
+  @@index([companyId, employeeId])
+  @@map("CourseEffectiveness")
+}
+
 /// A retest ordered by HR or the reporting manager (BRD FR-23, FR-25). For a final test,
 /// lessonIdsJson lists the lessons the learner must watch and pass again.
 model CourseRetest {

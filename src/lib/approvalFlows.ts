@@ -109,7 +109,7 @@ const APPROVAL_PAGES: Record<string, string> = {
   VISITOR_PASS: '/approvals/visitor/pass',
   GNR: '/visitor/gnr',
   TRAINING_NOMINATION: '/approvals/learning/nominations',
-  TRAINING_EXTERNAL: '/learning/external',
+  TRAINING_EXTERNAL: '/approvals/learning/external-training',
   DOCUMENT_VERIFICATION: '/documents',
 };
 

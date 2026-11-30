@@ -92,6 +92,7 @@ const fields: FieldDef[] = [
     { value: 'LEGAL_REGULATORY', label: 'Legal / Regulatory' },
     { value: 'SUCCESSION_PLANNING', label: 'Succession Planning' },
     { value: 'REFRESHER', label: 'Refresher' },
+    { value: 'RETRAINING', label: 'Retraining' },
     // legacy values still accepted by the API
     { value: 'EMPLOYEE', label: 'Employee (legacy)' },
     { value: 'GAP', label: 'Gap (legacy)' },
@@ -158,6 +159,7 @@ const SOURCE_STYLE: Record<string, { icon: IconType; tone: BadgeTone; short?: st
   LEGAL_REGULATORY: { icon: Scale, tone: 'danger' },
   SUCCESSION_PLANNING: { icon: Users, tone: 'accent', short: 'Succession' },
   REFRESHER: { icon: RefreshCw, tone: 'success' },
+  RETRAINING: { icon: RefreshCw, tone: 'warning' },
   SYSTEM: { icon: Cpu, tone: 'neutral' },
   OTHER: { icon: Tag, tone: 'neutral' },
 };

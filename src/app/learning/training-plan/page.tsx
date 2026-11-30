@@ -169,6 +169,9 @@ export default function TrainingPlanPage() {
   const [actionReason, setActionReason] = useState('');
   const [needGroups, setNeedGroups] = useState<Array<{ programId: number; programName: string; needs: number; employees: number; mandatory: boolean; high: boolean }>>([]);
   const [needsOpen, setNeedsOpen] = useState(false);
+  /** Approved needs with no program yet, and the program picked for each. */
+  const [noProgram, setNoProgram] = useState<Array<{ needId: number; employee: string; item: string | null; reason: string | null; suggestedProgramId: number | null }>>([]);
+  const [picked, setPicked] = useState<Record<number, number>>({});
   const [schedulingLine, setSchedulingLine] = useState<TrainingPlanLine | null>(null);
 
   // Lookups for the forms (programs, competencies, trainers, departments, employees).
@@ -200,7 +203,11 @@ export default function TrainingPlanPage() {
       ]);
       if (!mounted) return;
       if (plansRes.ok) setPlans((await plansRes.json()).data ?? []);
-      if (needsRes.ok) setNeedGroups((await needsRes.json()).data ?? []);
+      if (needsRes.ok) {
+        const body = await needsRes.json();
+        setNeedGroups(body.data ?? []);
+        setNoProgram(body.withoutProgram ?? []);
+      }
     })();
     return () => { mounted = false; };
   }, [refresh]);
@@ -355,6 +362,19 @@ export default function TrainingPlanPage() {
       setError((await res.json().catch(() => null))?.error ?? 'Delete failed');
       return;
     }
+    setRefresh((n) => n + 1);
+  };
+
+  const saveProgram = async (needId: number, programId: number) => {
+    setError(null);
+    const res = await fetch('/api/learning-automation/plan-needs', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ needId, programId }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) { setError(body.error ?? 'Could not set the program'); return; }
+    setNotice('Program saved — the need can now be added to the plan.');
     setRefresh((n) => n + 1);
   };
 
@@ -565,6 +585,30 @@ export default function TrainingPlanPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
       {notice && <Alert tone="success" onDismiss={() => setNotice(null)}>{notice}</Alert>}
+
+      {noProgram.length > 0 && (
+        <SectionCard title="Approved needs without a program" count={noProgram.length} description="Choose the training for each one. It can then be added to the plan.">
+          <ul className="space-y-2">
+            {noProgram.map((n) => {
+              const value = picked[n.needId] ?? n.suggestedProgramId ?? 0;
+              return (
+                <li key={n.needId} className="flex flex-wrap items-center gap-3 rounded-xl border px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold">{n.employee}{n.item ? ` · ${n.item}` : ''}</div>
+                    {n.reason && <div className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>{n.reason}</div>}
+                  </div>
+                  <select className="form-control w-64 max-w-full" aria-label={`Training program for ${n.employee}`} value={value}
+                    onChange={(e) => setPicked((p) => ({ ...p, [n.needId]: Number(e.target.value) }))}>
+                    <option value={0}>Choose a program…</option>
+                    {programs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                  <Button size="xs" variant="primary" disabled={!value} onClick={() => void saveProgram(n.needId, value)}>Save</Button>
+                </li>
+              );
+            })}
+          </ul>
+        </SectionCard>
+      )}
 
       {/* ── 1. Plans of the year ── */}
       <SectionCard title={`Plans for FY ${fy}`} count={yearPlans.length} description="Click a plan to see and edit its trainings.">

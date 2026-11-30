@@ -19,6 +19,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { assessmentAttemptSchema } from '@/lib/validations/learning';
 import { learningAuth, auditLearning, notifyLearning, promoteOnAssessmentPass, isLearningAdmin, canGradeAssessment, callerEmployeeId } from '@/lib/learning/shared';
+import { applyIfSessionClosed } from '@/lib/learning/sessionOutcome';
 
 const TIMER_GRACE_SECONDS = 60;
 const NEGATIVE_MARK_RATIO = 0.25;
@@ -248,6 +249,7 @@ export async function POST(request: NextRequest) {
     if (result === 'PASS') {
       await promoteOnAssessmentPass({ companyId, actor, employeeId, assessmentId: parsed.data.assessmentId, attemptId: openAttempt.id });
     }
+    await applyIfSessionClosed(companyId, actor, parsed.data.assessmentId, employeeId).catch((err) => console.warn('[assessment] session result failed', err));
     notifyLearning(companyId, 'FEEDBACK_PENDING', {
       moduleCode: 'TRDV',
       sourceEntityType: 'AssessmentAttempt',
@@ -282,6 +284,7 @@ export async function POST(request: NextRequest) {
   if (result === 'PASS') {
     await promoteOnAssessmentPass({ companyId, actor, employeeId, assessmentId: parsed.data.assessmentId, attemptId: attempt.id });
   }
+  await applyIfSessionClosed(companyId, actor, parsed.data.assessmentId, employeeId).catch((err) => console.warn('[assessment] session result failed', err));
   return NextResponse.json(attempt, { status: 201 });
 }
 
@@ -356,5 +359,6 @@ export async function PATCH(request: NextRequest) {
   if (result === 'PASS') {
     await promoteOnAssessmentPass({ companyId, actor, employeeId: attempt.employeeId, assessmentId: attempt.assessmentId, attemptId });
   }
+  await applyIfSessionClosed(companyId, actor, attempt.assessmentId, attempt.employeeId).catch((err) => console.warn('[assessment] session result failed', err));
   return NextResponse.json(updated);
 }

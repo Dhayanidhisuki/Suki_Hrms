@@ -196,7 +196,13 @@ function ContinueSection({ data, onGo }: { data: Home; onGo: (enrollmentId: numb
   return (
     <HomeCard className="h-full">
       <SectionTitle icon={<BookOpen className="h-4 w-4" />}
-        right={<Link href="/ess/my-courses" className="text-xs font-semibold" style={{ color: 'var(--primary)' }}>All my courses →</Link>}>Continue learning</SectionTitle>
+        right={(
+          <span className="flex flex-wrap justify-end gap-x-3">
+            <Link href="/ess/my-courses" className="text-xs font-semibold" style={{ color: 'var(--primary)' }}>All my courses →</Link>
+            {/* Classroom side: session tests, feedback and requests are on My Trainings. */}
+            <Link href="/ess/my-trainings" className="text-xs font-semibold" style={{ color: 'var(--primary)' }}>My trainings →</Link>
+          </span>
+        )}>Continue learning</SectionTitle>
       {!first ? (
         <p className="py-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Nothing to continue. Courses HR or your manager assigns appear here — or join one below.</p>
       ) : (
@@ -249,8 +255,8 @@ function ContinueSection({ data, onGo }: { data: Home; onGo: (enrollmentId: numb
         <ul className="mt-3 space-y-2">
           {dated.map((r, i) => {
             const d = r.date ? new Date(r.date) : null;
-            return (
-              <li key={i} className="flex items-center gap-3 rounded-xl border px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+            const row = (
+              <>
                 <span className="flex w-12 shrink-0 flex-col items-center rounded-lg py-1" style={{ backgroundColor: r.overdue ? 'var(--color-danger-bg)' : 'var(--primary-light)', color: r.overdue ? 'var(--color-danger-text)' : 'var(--primary)' }}>
                   <span className="text-[10px] font-semibold uppercase">{d ? d.toLocaleDateString(undefined, { month: 'short' }) : '—'}</span>
                   <span className="text-lg font-bold leading-none">{d ? d.getDate() : ''}</span>
@@ -267,6 +273,19 @@ function ContinueSection({ data, onGo }: { data: Home; onGo: (enrollmentId: numb
                     </span>
                   )}
                 </span>
+              </>
+            );
+            const box = 'flex items-center gap-3 rounded-xl border px-3 py-2';
+            return (
+              <li key={i}>
+                {r.kind === 'SESSION' ? (
+                  <Link href="/ess/my-trainings" className={`${box} transition-colors hover:border-[var(--primary)]`} style={{ borderColor: 'var(--border-main)' }}>
+                    {row}
+                    <ChevronRight className="h-4 w-4 shrink-0" style={{ color: 'var(--text-subtle)' }} aria-hidden />
+                  </Link>
+                ) : (
+                  <div className={box} style={{ borderColor: 'var(--border-main)' }}>{row}</div>
+                )}
               </li>
             );
           })}

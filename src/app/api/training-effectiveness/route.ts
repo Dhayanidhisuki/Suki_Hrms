@@ -14,7 +14,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { trainingEffectivenessSchema } from '@/lib/validations/learning';
-import { learningAuth, auditLearning, promoteOnEffectiveness, canEvaluateSchedule, callerEmployeeId } from '@/lib/learning/shared';
+import { learningAuth, auditLearning, canEvaluateSchedule, callerEmployeeId } from '@/lib/learning/shared';
+import { applyManagerEvaluation, withoutManagerRatings } from '@/lib/learning/sessionOutcome';
 
 export async function GET(request: NextRequest) {
   const auth = learningAuth(request);
@@ -66,8 +67,12 @@ export async function POST(request: NextRequest) {
     else effectivenessRating = 'POOR';
   }
 
+  const callerEmp = await callerEmployeeId(companyId, actor);
   const data = {
-    ...parsed.data,
+    // The trainee's own evaluation cannot fill the manager's section.
+    ...(callerEmp === parsed.data.employeeId ? withoutManagerRatings(parsed.data) : parsed.data),
+    employeeId: parsed.data.employeeId,
+    trainingScheduleId: parsed.data.trainingScheduleId,
     companyId,
     scoreImprovement,
     effectivenessRating,
@@ -76,7 +81,6 @@ export async function POST(request: NextRequest) {
 
   // §4: HR/Admin, the schedule's mentor/trainer, or the employee themself
   // (self-evaluation) may submit an effectiveness record.
-  const callerEmp = await callerEmployeeId(companyId, actor);
   if (callerEmp !== parsed.data.employeeId && !(await canEvaluateSchedule(request, companyId, parsed.data.trainingScheduleId, actor))) {
     return NextResponse.json({ error: 'Only HR, the assigned mentor/trainer, or the employee may submit this evaluation' }, { status: 403 });
   }
@@ -112,20 +116,9 @@ export async function POST(request: NextRequest) {
   // §52: strong manager evaluation promotes proficiency one level and can
   // close the open TNA loop (opt-in by data — only fires when manager
   // ratings were actually submitted).
-  await promoteOnEffectiveness({
-    companyId,
-    actor,
-    employeeId: parsed.data.employeeId,
-    trainingScheduleId: parsed.data.trainingScheduleId,
-    effectivenessId: record.id,
-    managerRatings: [
-      record.applicationOfLearning,
-      record.behavioralChange,
-      record.skillImprovement,
-      record.productivityImprovement,
-      record.qualityImprovement,
-    ],
-  });
+  // §52: a strong manager evaluation raises a level; a low one asks for retraining.
+  await applyManagerEvaluation({ companyId, actor, record, previous: existing })
+    .catch((err) => console.warn('[effectiveness] applying the evaluation failed', err));
 
   return NextResponse.json(record, { status: 201 });
 }

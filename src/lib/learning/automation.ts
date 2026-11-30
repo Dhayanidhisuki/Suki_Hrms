@@ -371,6 +371,50 @@ export async function approvedUnplannedNeeds(companyId: number) {
   return [...groups.values()];
 }
 
+/**
+ * Approved needs that name no training program yet — the yearly plan cannot
+ * group them, so HR picks the program there. `suggestedProgramId` is an active
+ * program for the same skill / competency, when there is one.
+ */
+export async function approvedNeedsWithoutProgram(companyId: number) {
+  const needs = await prisma.trainingNeedRequest.findMany({
+    where: { companyId, deletedAt: null, status: 'APPROVED', trainingProgramId: null },
+    select: { id: true, employeeId: true, skillId: true, competencyId: true, reason: true, priority: true },
+    orderBy: { id: 'asc' },
+  });
+  if (!needs.length) return [];
+  const ids = (key: 'employeeId' | 'skillId' | 'competencyId') => [...new Set(needs.map((n) => n[key]).filter((x): x is number => x != null))];
+  const [employees, skills, competencies, programs] = await Promise.all([
+    prisma.employee.findMany({ where: { companyId, id: { in: ids('employeeId') } }, select: { id: true, firstName: true, lastName: true, employeeCode: true } }),
+    prisma.skill.findMany({ where: { companyId, id: { in: ids('skillId') } }, select: { id: true, name: true } }),
+    prisma.competency.findMany({ where: { companyId, id: { in: ids('competencyId') } }, select: { id: true, name: true } }),
+    prisma.trainingProgram.findMany({ where: { companyId, deletedAt: null, isActive: true }, select: { id: true, skillId: true, competencyId: true } }),
+  ]);
+  return needs.map((n) => {
+    const e = employees.find((x) => x.id === n.employeeId);
+    const match = programs.find((p) => (n.skillId != null && p.skillId === n.skillId) || (n.competencyId != null && p.competencyId === n.competencyId));
+    return {
+      needId: n.id,
+      employee: e ? `${[e.firstName, e.lastName].filter(Boolean).join(' ')} (${e.employeeCode})` : `#${n.employeeId}`,
+      item: skills.find((s) => s.id === n.skillId)?.name ?? competencies.find((c) => c.id === n.competencyId)?.name ?? null,
+      reason: n.reason,
+      priority: n.priority,
+      suggestedProgramId: match?.id ?? null,
+    };
+  });
+}
+
+/** Gives an approved, program-less need its training program. */
+export async function setNeedProgram(companyId: number, needId: number, programId: number) {
+  const program = await prisma.trainingProgram.findFirst({ where: { id: programId, companyId, deletedAt: null }, select: { id: true } });
+  if (!program) return { error: 'Training program not found' as const };
+  const done = await prisma.trainingNeedRequest.updateMany({
+    where: { id: needId, companyId, deletedAt: null, status: 'APPROVED', trainingProgramId: null },
+    data: { trainingProgramId: program.id },
+  });
+  return done.count ? { updated: true as const } : { error: 'This need is no longer waiting for a program' as const };
+}
+
 export async function addNeedsToPlan(companyId: number, planId: number, plannedMonth: number, programIds: number[] | null) {
   const plan = await prisma.trainingPlan.findFirst({ where: { id: planId, companyId, deletedAt: null }, select: { id: true, status: true } });
   if (!plan) return { error: 'Plan not found' as const };

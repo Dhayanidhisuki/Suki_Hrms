@@ -7,17 +7,40 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { learningAuth, isLearningHrOrAdmin, auditLearning } from '@/lib/learning/shared';
-import { addNeedsToPlan, approvedUnplannedNeeds } from '@/lib/learning/automation';
+import { addNeedsToPlan, approvedNeedsWithoutProgram, approvedUnplannedNeeds, setNeedProgram } from '@/lib/learning/automation';
 import { safeErrorMessage } from '@/lib/safeError';
 
 export async function GET(request: NextRequest) {
   const auth = learningAuth(request);
   if ('error' in auth) return auth.error;
   if (!(await isLearningHrOrAdmin(request))) return NextResponse.json({ error: 'HR / L&D admin only' }, { status: 403 });
-  const groups = await approvedUnplannedNeeds(auth.companyId);
+  const [groups, withoutProgram] = await Promise.all([approvedUnplannedNeeds(auth.companyId), approvedNeedsWithoutProgram(auth.companyId)]);
   return NextResponse.json({
     data: groups.map((g) => ({ programId: g.program.id, programName: g.program.name, needs: g.needIds.length, employees: g.employeeIds.length, mandatory: g.mandatory, high: g.high })),
+    withoutProgram,
   });
+}
+
+/** PATCH { needId, programId } — HR picks the program for an approved need that has none. */
+export async function PATCH(request: NextRequest) {
+  try {
+    const auth = learningAuth(request);
+    if ('error' in auth) return auth.error;
+    if (!(await isLearningHrOrAdmin(request))) return NextResponse.json({ error: 'HR / L&D admin only' }, { status: 403 });
+    const body = (await request.json().catch(() => ({}))) as { needId?: unknown; programId?: unknown };
+    const needId = Number(body.needId);
+    const programId = Number(body.programId);
+    if (!Number.isInteger(needId) || !Number.isInteger(programId) || programId <= 0) {
+      return NextResponse.json({ error: 'Choose a training program' }, { status: 400 });
+    }
+    const result = await setNeedProgram(auth.companyId, needId, programId);
+    if ('error' in result) return NextResponse.json({ error: result.error }, { status: 409 });
+    await auditLearning(auth.companyId, auth.actor, 'TrainingNeedRequest', needId, 'SET_PROGRAM', null, { programId }, 'Training program chosen at planning');
+    return NextResponse.json(result);
+  } catch (err) {
+    console.error('[learning-automation/plan-needs] set program failed', err);
+    return NextResponse.json({ error: safeErrorMessage(err, 'Could not set the program') }, { status: 500 });
+  }
 }
 
 export async function POST(request: NextRequest) {

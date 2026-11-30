@@ -19,6 +19,7 @@ import LessonTest from '@/components/learning/LessonTest';
 import CourseCelebration from '@/components/learning/CourseCelebration';
 import PlutoGuide from '@/components/learning/PlutoGuide';
 import { CourseCard, CourseCover, LessonPath, ProgressRing, TYPE_LABEL, coverFromUrl, fmtMinutes, type CourseCardData, type PathLesson } from '@/components/learning/LearnUI';
+import { downloadFile } from '@/lib/downloadUrl';
 import '@/components/learning/learning.css';
 
 interface LearnerModule {
@@ -365,7 +366,24 @@ export default function MyCoursesPage() {
         eyebrow="Services"
         title={open ? 'My Courses' : 'My Courses'}
         description={open ? undefined : 'Your assigned courses and learning paths, and courses you can join.'}
-        actions={open ? <Button variant="ghost" onClick={() => setOpenId(null)}>← All my courses</Button> : undefined}
+        actions={open ? (
+          <>
+            {open.status === 'COMPLETED' && open.course.issueCertificate && (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setError(null);
+                  downloadFile(`/api/training-certificates/pdf?enrollmentId=${open.id}`).catch((err) =>
+                    setError(err instanceof Error ? err.message : 'Download failed'),
+                  );
+                }}
+              >
+                Download certificate
+              </Button>
+            )}
+            <Button variant="ghost" onClick={() => setOpenId(null)}>← All my courses</Button>
+          </>
+        ) : undefined}
       />
       {data?.celebrate?.[0] && (
         <CourseCelebration

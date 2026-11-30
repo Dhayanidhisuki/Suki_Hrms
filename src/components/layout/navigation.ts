@@ -355,6 +355,14 @@ export const navigation: NavModule[] = [
             { label: "Resources", href: "/masters/learning/resources" },
           ] },
           { label: "Learning Policy", short: "Policy", href: "/masters/learning/policies", ready: true },
+          // Certificate designs, signatory, numbering and which course prints with which template.
+          { label: "Certificate Templates", short: "Certificates", href: "/masters/learning/certificate-templates", ready: true },
+          { label: "Other Setup", href: "/masters/learning/budgets", ready: true, tabs: [
+            { label: "Training Budgets", short: "Budgets", href: "/masters/learning/budgets" },
+            { label: "Certification Master", href: "/masters/learning/certifications" },
+            { label: "Training Documents", href: "/masters/learning/documents" },
+            { label: "Industry Setup", href: "/masters/learning/industry-setup" },
+          ] },
         ],
       },
       {
@@ -678,48 +686,49 @@ export const navigation: NavModule[] = [
     short: "Learning",
     href: "/learning",
     groups: [
-      // 2026-11-27 (Suresh: "too many menus — delete the unused ones"): the menu
-      // now holds only what the Online Learning BRD uses. The classroom-training
-      // pages (sessions, nominations, plans, assessments, effectiveness,
-      // certificates, induction, OJT, compliance, external, IDP, recommendations,
-      // reports, audit, skill coverage) are off the menu but not deleted — they
-      // still open by URL, and putting a line back here restores one.
+      // 2026-11-30 (Suresh): five links, every Learning page a tab, in the order the work happens. Brings back the pages taken off on 2026-11-27.
       // Setup lives under Masters → Learning; Test Review under Approvals → Learning.
       {
-        label: "Online Learning",
+        label: "Learning",
         items: [
-          { label: "Training Dashboard", short: "Dashboard", href: "/learning/dashboard", ready: true },
+          // Start here. selfService + managerOnly + hrAlso: a reporting manager rates their own team here.
+          // The grid (employees × skills, click a gap to assign training) first; the old gap list stays as a tab.
+          { label: "Skill Matrix", href: "/learning/skill-grid", ready: true, selfService: true, managerOnly: true, hrAlso: true, tabs: [
+            { label: "Grid", href: "/learning/skill-grid" },
+            { label: "Gap list", href: "/learning/skill-matrix" },
+          ] },
           // Course builder (lessons, videos, tests, final test), learning paths, progress report (BRD FR-34).
-          { label: "Online Courses", href: "/learning/courses", ready: true, tabs: [
+          // A course raises its linked skill when the final test is accepted (BRD FR-29).
+          { label: "Online Training", href: "/learning/courses", ready: true, tabs: [
             { label: "Courses", href: "/learning/courses" },
             { label: "Learning Paths", href: "/learning/learning-paths" },
             { label: "Course Progress", short: "Progress", href: "/learning/course-progress" },
           ] },
-          // A course raises its linked skill when the final test is accepted (BRD FR-29).
-          // selfService + managerOnly + hrAlso: a reporting manager rates their own team here.
-          // The grid (employees × skills, click a gap to assign training) first; the old gap list stays as a tab.
-          { label: "Skill Matrix", short: "Skills", href: "/learning/skill-grid", ready: true, selfService: true, managerOnly: true, hrAlso: true, tabs: [
-            { label: "Grid", href: "/learning/skill-grid" },
-            { label: "Gap list", href: "/learning/skill-matrix" },
-          ] },
-          // Appraisals already raise training needs; BRD §7 (phase 6) turns them into course suggestions.
-          { label: "Training Needs", short: "Needs", href: "/learning/training-needs", ready: true },
-          // 2026-11-28: the client trains classroom + online, so the classroom cycle is back —
-          // one link, its steps as tabs (a skill gap's classroom training arrives here as an
-          // approved need → plan → session → nominations → assessment).
-          { label: "Classroom Training", short: "Classroom", href: "/learning/training-calendar", ready: true, tabs: [
-            { label: "Sessions", href: "/learning/training-calendar" },
-            { label: "Nominations", href: "/learning/nominations" },
+          // The classroom cycle: need → plan → session → nominations → test → effectiveness.
+          // Appraisals raise needs here, and a skill gap's classroom training arrives as an approved need.
+          { label: "Classroom Training", href: "/learning/training-needs", ready: true, tabs: [
+            { label: "Training Needs", short: "Needs", href: "/learning/training-needs" },
             { label: "Yearly Plan", href: "/learning/training-plan" },
             { label: "Monthly Plan", href: "/learning/monthly-plan" },
+            { label: "Sessions", href: "/learning/training-calendar" },
+            { label: "Nominations", href: "/learning/nominations" },
             { label: "Assessments", short: "Tests", href: "/learning/assessments" },
             { label: "Effectiveness", href: "/learning/effectiveness" },
-            { label: "Certificates", href: "/learning/certificates" },
           ] },
-          { label: "Training Reports", short: "Reports", href: "/learning/reports", ready: true, tabs: [
-            { label: "Reports", href: "/learning/reports" },
-            { label: "Skill Coverage", short: "Coverage", href: "/learning/skill-coverage" },
-            { label: "Audit Trail", short: "Audit", href: "/learning/audit" },
+          { label: "Other Training", href: "/learning/induction", ready: true, tabs: [
+            { label: "Induction", href: "/learning/induction" },
+            { label: "On-the-Job Training", short: "On-the-Job (OJT)", href: "/learning/ojt" },
+            { label: "External Training", href: "/learning/external" },
+            { label: "Development Plan", short: "Development Plan (IDP)", href: "/learning/idp" },
+            { label: "Compliance", href: "/learning/compliance" },
+            { label: "Recommendations", href: "/learning/recommendations" },
+          ] },
+          { label: "Results", href: "/learning/dashboard", ready: true, tabs: [
+            { label: "Training Dashboard", short: "Dashboard", href: "/learning/dashboard" },
+            { label: "Certificates", href: "/learning/certificates" },
+            { label: "Training Reports", short: "Reports", href: "/learning/reports" },
+            { label: "Skill Coverage", href: "/learning/skill-coverage" },
+            { label: "Audit Trail", href: "/learning/audit" },
           ] },
         ],
       },
@@ -876,6 +885,7 @@ export const navigation: NavModule[] = [
           { label: "Test Review", href: "/approvals/learning/test-review", ready: true },
           // Hands-on check before a skill that needs it moves up a level (Masters → Skills).
           { label: "Practical Sign-off", short: "Sign-off", href: "/approvals/learning/practical-signoff", ready: true },
+          { label: "External Training Approval", short: "External Training", href: "/approvals/learning/external-training", ready: true },
         ],
       },
       {

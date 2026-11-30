@@ -14,6 +14,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Alert, Button, Checkbox, DataTable, FormModal, InfoTip, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusFilterTabs, statusTone, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { downloadFile } from '@/lib/downloadUrl';
 
 interface ScheduleLite {
   id: number;
@@ -47,6 +48,7 @@ interface HistoryRow {
   attendanceStatus: string;
   attendancePercent: number | null;
   result: string;
+  certificateNumber?: string | null;
 }
 
 interface TrainingRequest {
@@ -528,6 +530,26 @@ export default function MyTrainingsPage() {
     { key: 'attendanceStatus', label: 'Attendance' },
     { key: 'attendancePercent', label: 'Attendance %', render: (r) => (r.attendancePercent != null ? `${r.attendancePercent}%` : '—') },
     { key: 'result', label: 'Result' },
+    {
+      key: 'certificateNumber',
+      label: 'Certificate',
+      render: (r) =>
+        r.certificateNumber ? (
+          <button
+            type="button"
+            className="text-sm font-semibold hover:underline"
+            style={{ color: 'var(--primary)' }}
+            onClick={() => {
+              setError(null);
+              downloadFile(`/api/training-certificates/pdf?number=${encodeURIComponent(r.certificateNumber ?? '')}`).catch((err) =>
+                setError(err instanceof Error ? err.message : 'Download failed'),
+              );
+            }}
+          >
+            Download PDF
+          </button>
+        ) : '—',
+    },
   ];
 
   const assessmentColumns: Column<AssessmentRow>[] = [

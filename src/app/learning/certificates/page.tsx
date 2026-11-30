@@ -12,6 +12,7 @@ import type { ReportPeriod } from '@/lib/reportPeriod';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 import { empId } from '@/lib/employeeId';
+import { downloadFile } from '@/lib/downloadUrl';
 
 interface Certificate {
   id: number;
@@ -248,6 +249,26 @@ export default function CertificatesPage() {
       },
     },
     { key: 'filePath', label: 'File', render: (r) => (r.filePath ? 'Attached' : '—') },
+    {
+      key: 'download',
+      label: 'Certificate',
+      render: (r) => (
+        <button
+          type="button"
+          className="text-sm font-semibold hover:underline"
+          style={{ color: 'var(--primary)' }}
+          onClick={(e) => {
+            e.stopPropagation();
+            setError(null);
+            downloadFile(`/api/training-certificates/pdf?id=${r.id}`).catch((err) =>
+              setError(err instanceof Error ? err.message : 'Download failed'),
+            );
+          }}
+        >
+          Download PDF
+        </button>
+      ),
+    },
   ];
 
   return (

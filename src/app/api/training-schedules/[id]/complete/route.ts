@@ -3,11 +3,11 @@
  *
  * Business rules enforced:
  *  - Schedule cannot be closed without attendance (§51).
- *  - On COMPLETED: write a TrainingHistory row per attendee, update
- *    EmployeeCompetency.currentLevel when the schedule's program/plan-line
- *    is linked to a competency, and emit TRAINING_COMPLETED.
+ *  - On COMPLETED: write a TrainingHistory row per attendee, raise the level of
+ *    those who passed the session test (or ask for retraining), and emit
+ *    TRAINING_COMPLETED.
  *
- * Only touches Learning-owned tables (TrainingHistory, EmployeeCompetency).
+ * Only touches Learning-owned tables.
  * Never writes to Employee, JobInfo, EmployeeSkill, or payroll tables.
  */
 
@@ -16,6 +16,8 @@ import { prisma } from '@/lib/prisma';
 import {
   learningAuth, auditLearning, notifyLearning, isLearningHrOrAdmin, isScheduleTrainer, callerEmployeeId,
 } from '@/lib/learning/shared';
+import { applySessionResult } from '@/lib/learning/sessionOutcome';
+import { certificateExpiry, nextCertificateNumber } from '@/lib/learning/certificateConfig';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = learningAuth(request);
@@ -132,6 +134,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // Write a TrainingHistory row per attendee + update competency levels.
   const historyIds: number[] = [];
   const certIds: number[] = [];
+  const presentIds: number[] = [];
   for (const att of schedule.attendances) {
     const attended =
       att.status === 'PRESENT' || att.status === 'LATE' || att.status === 'PARTIAL';
@@ -140,6 +143,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       minAttendance == null ||
       (att.attendancePercent != null && Number(att.attendancePercent) >= minAttendance);
     const present = attended && meetsMin;
+    if (present) presentIds.push(att.employeeId);
     const history = await prisma.trainingHistory.create({
       data: {
         companyId,
@@ -164,25 +168,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     // Auto-issue a certificate to qualifying attendees when required (§51).
     if (present && certRequired) {
-      const last = await prisma.trainingCertificate.findFirst({
-        where: { companyId },
-        orderBy: { id: 'desc' },
-        select: { certificateNumber: true },
-      });
-      const seq = (parseInt(last?.certificateNumber?.replace(/\D/g, '') ?? '0', 10) || 0) + 1;
-      const validity = schedule.trainingProgram?.validityMonths;
+      // Number and default validity follow Masters → Learning → Certificates.
       const issueDate = new Date();
-      const expiryDate =
-        validity != null
-          ? new Date(new Date().setMonth(new Date().getMonth() + validity))
-          : null;
+      const expiryDate = await certificateExpiry(companyId, schedule.trainingProgram?.validityMonths, issueDate);
       const cert = await prisma.trainingCertificate.create({
         data: {
           companyId,
           employeeId: att.employeeId,
           trainingScheduleId: schedule.id,
           trainingProgramId: schedule.trainingProgramId,
-          certificateNumber: `CERT${String(seq).padStart(4, '0')}`,
+          certificateNumber: await nextCertificateNumber(companyId, issueDate),
           issueDate,
           expiryDate,
           issuedByUserId: actor.userId,
@@ -195,21 +190,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       });
     }
 
-    // Update EmployeeCompetency.currentLevel only for present attendees when
-    // the training is linked to a competency. We bump to the highest skill
-    // level defined for the company as a proxy for "trained" — the actual
-    // post-assessment score (Phase 3) will refine this later.
-    if (present && competencyId) {
-      const existing = await prisma.employeeCompetency.findFirst({
-        where: { companyId, employeeId: att.employeeId, competencyId, deletedAt: null },
-      });
-      if (existing) {
-        // Mark that training was completed; the L&D admin or a post-assessment
-        // will set the precise new currentLevel. We do NOT auto-promote here
-        // because only authorized users / approved assessments may change
-        // proficiency (BRD §51).
-      }
-    }
   }
 
   // Mark schedule as completed.
@@ -217,6 +197,20 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     where: { id: scheduleId },
     data: { status: newStatus },
   });
+
+  // Attended and passed the session test → level up; tried and not passed → retraining
+  // need for approval (src/lib/learning/sessionOutcome.ts). A failure here never
+  // undoes the close.
+  const outcomes = { RAISED: 0, SIGN_OFF: 0, RETRAINING: 0, NONE: 0 };
+  if (newStatus === 'COMPLETED') {
+    for (const employeeId of presentIds) {
+      try {
+        outcomes[await applySessionResult({ companyId, actor, scheduleId, employeeId })] += 1;
+      } catch (err) {
+        console.warn('[training close] session result failed', scheduleId, employeeId, err);
+      }
+    }
+  }
 
   await auditLearning(companyId, actor, 'TrainingSchedule', scheduleId, newStatus, schedule, updated, `Closed with ${historyIds.length} history rows, ${certIds.length} certificates`);
   notifyLearning(companyId, 'TRAINING_COMPLETED', {
@@ -227,5 +221,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     data: { Training: { Id: scheduleId, Program: schedule.trainingProgram?.name ?? '', Attendees: historyIds.length } },
   });
 
-  return NextResponse.json({ status: newStatus, historyRows: historyIds.length, certificatesIssued: certIds.length });
+  return NextResponse.json({
+    status: newStatus, historyRows: historyIds.length, certificatesIssued: certIds.length,
+    levelsRaised: outcomes.RAISED, signOffsWaiting: outcomes.SIGN_OFF, retrainingNeeds: outcomes.RETRAINING,
+  });
 }

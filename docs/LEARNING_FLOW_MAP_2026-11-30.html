@@ -1,0 +1,282 @@
+<meta charset="utf-8">
+<title>Learning Module Flow</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: summary and breaks first, then each route as a numbered path, then the page register. */
+:root{
+  --bg:#f5f7f8; --card:#ffffff; --ink:#17222b; --muted:#566673; --line:#d9e0e5; --accent:#0f6d7a; --accent-soft:#e2f1f3;
+  --ok:#1d7a46; --ok-bg:#e3f4ea; --gap:#8a5a00; --gap-bg:#fcf0d2; --view:#3b5b8c; --view-bg:#e6eefa; --dead:#a3342c; --dead-bg:#fbe5e3;
+  --display:'Space Grotesk','Inter',system-ui,sans-serif; --text:'Inter',system-ui,-apple-system,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#10161b; --card:#182128; --ink:#e7eef3; --muted:#9db0bd; --line:#2b3942; --accent:#59c3d1; --accent-soft:#143239;
+  --ok:#6fd59a; --ok-bg:#143325; --gap:#f0c260; --gap-bg:#3a2e10; --view:#9cbcf0; --view-bg:#1b2a44; --dead:#ff9b92; --dead-bg:#42201d; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#10161b; --card:#182128; --ink:#e7eef3; --muted:#9db0bd; --line:#2b3942; --accent:#59c3d1; --accent-soft:#143239;
+  --ok:#6fd59a; --ok-bg:#143325; --gap:#f0c260; --gap-bg:#3a2e10; --view:#9cbcf0; --view-bg:#1b2a44; --dead:#ff9b92; --dead-bg:#42201d; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.6 var(--text);margin:0}
+.wrap{max-width:1040px;margin:0 auto;padding-block:28px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font:700 30px/1.2 var(--display);margin:0 0 6px;text-wrap:balance}
+h2{font:700 20px/1.3 var(--display);margin:40px 0 6px;text-wrap:balance}
+h3{font:600 15px/1.4 var(--display);margin:0 0 4px}
+p{margin:0 0 10px;max-width:70ch}
+.lead{color:var(--muted)}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0}
+nav a{font-size:13px;color:var(--accent);text-decoration:none;border:1px solid var(--line);background:var(--card);border-radius:6px;padding:4px 10px}
+nav a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cycle{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:14px}
+.stage{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:8px;padding:12px;min-width:0}
+.stage b{display:block;font:600 14px var(--display)}
+.stage span{display:block;font-size:13px;color:var(--muted)}
+.two{display:grid;gap:6px;margin-top:6px}
+.two i{font-style:normal;font-size:12.5px;background:var(--accent-soft);border-radius:5px;padding:3px 8px}
+.breaks{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:8px;counter-reset:b}
+.breaks li{counter-increment:b;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px 12px 48px;position:relative}
+.breaks li::before{content:counter(b);position:absolute;left:14px;top:13px;width:22px;height:22px;border-radius:50%;background:var(--dead-bg);color:var(--dead);font:700 12px/22px var(--display);text-align:center}
+.breaks b{display:block}
+.breaks span{color:var(--muted);font-size:13.5px}
+.path{list-style:none;margin:14px 0 0;padding:0}
+.path>li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;position:relative;padding-bottom:14px}
+.path>li:not(:last-child)::after{content:"";position:absolute;left:14px;top:30px;bottom:2px;width:2px;background:var(--line)}
+.n{width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--bg);font:700 13px/30px var(--display);text-align:center}
+.step{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-width:0}
+.step p{margin:0;font-size:14px}
+.where{font-size:12.5px;color:var(--accent);font-weight:600}
+.who{font-size:12px;color:var(--muted);margin-left:8px}
+.fork{margin-top:8px;display:grid;gap:4px}
+.fork div{font-size:13px;border-radius:6px;padding:5px 10px;background:var(--view-bg)}
+.fork div.yes{background:var(--ok-bg)} .fork div.stop{background:var(--dead-bg)}
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;margin-top:12px}
+table{border-collapse:collapse;width:100%;min-width:620px;font-size:13.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 12px;border-bottom:1px solid var(--line)}
+th{font:600 11.5px var(--display);letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+tr.group td{background:var(--accent-soft);font:600 13px var(--display)}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;border-radius:4px;padding:1px 7px;white-space:nowrap}
+.ok{background:var(--ok-bg);color:var(--ok)} .gap{background:var(--gap-bg);color:var(--gap)} .view{background:var(--view-bg);color:var(--view)} .dead{background:var(--dead-bg);color:var(--dead)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button{font:500 13px var(--text);background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 12px;cursor:pointer}
+button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.legend{display:grid;gap:4px;margin-top:12px;font-size:13px;color:var(--muted)}
+.note{font-size:13px;color:var(--muted);margin-top:10px}
+</style>
+
+<div class="wrap">
+<h1>Learning Module Flow</h1>
+<p class="lead">How Suki HRMS Learning runs from masters to renewal, for online and classroom training, and which pages are joined up. Read from the code on main, 30 Nov 2026.</p>
+<nav>
+  <a href="#breaks">Where it breaks</a><a href="#masters">Masters</a><a href="#needs">Gaps and needs</a><a href="#online">Online</a><a href="#classroom">Classroom</a><a href="#effect">Effectiveness</a><a href="#renew">Renewal</a><a href="#pages">Every page</a>
+</nav>
+
+<h2>The whole cycle</h2>
+<div class="cycle">
+  <div class="stage"><b>1. Set up</b><span>Skills, levels, role requirements, catalogue, tests, trainers</span></div>
+  <div class="stage"><b>2. Find the gap</b><span>Skill Matrix, a request, an appraisal, or an expiring certificate</span></div>
+  <div class="stage"><b>3. Train</b><div class="two"><i>Online: course in My Courses</i><i>Classroom: need, plan, session</i></div></div>
+  <div class="stage"><b>4. Prove it</b><span>Test, test review, practical sign-off, effectiveness</span></div>
+  <div class="stage"><b>5. Record and renew</b><span>Level, history, certificate, expiry starts step 2 again</span></div>
+</div>
+
+<h2 id="breaks">Where the flow breaks</h2>
+<p class="lead">Most serious first.</p>
+<ol class="breaks">
+  <li><b>Closing a classroom session does not raise the skill level or close the need.</b><span>The level rises only if the session test is set to promote on pass, or the manager's evaluation averages 4 out of 5 or more, or HR edits the Skill Matrix by hand. Otherwise the same gap stays open after training.</span></li>
+  <li><b>A weak evaluation or a failed classroom test leads nowhere.</b><span>No retraining need is raised and nothing is assigned. HR has to notice and act.</span></li>
+  <li><b>Online courses have no effectiveness evaluation.</b><span>Effectiveness exists only for classroom sessions.</span></li>
+  <li><b>An approved need with no training program never reaches the Yearly Plan.</b><span>The plan only offers approved needs that already have a program.</span></li>
+  <li><b>External training can only be approved on a page that is in no menu.</b><span>Approvals → Learning has no External Training page.</span></li>
+  <li><b>Eleven screens cannot be opened from any menu.</b><span>Induction, OJT, IDP, External Training, Compliance, Recommendations, Budgets, Certification Master, Training Documents, Industry Setup, and the tab page that holds the first six. Budgets are still used by planning and reports, and new joiners can still be given induction automatically, but HR cannot set either up from the menu.</span></li>
+  <li><b>Some saved data is used by nothing else.</b><span>Monthly Plan, Certification Master, Training Documents and OJT. Providers is read only by the hidden External Training page.</span></li>
+  <li><b>The Skills tab on an employee profile is a separate list.</b><span>The Skill Matrix does not read it, so a skill entered there never counts.</span></li>
+  <li><b>The employee's Learning home shows classroom sessions but does not link to My Trainings.</b><span>Tests and feedback are in My Trainings, so the employee has to find it in the menu.</span></li>
+</ol>
+
+<h2 id="masters">1. Set up the masters</h2>
+<p class="lead">All under Masters → Learning. Set them in this order.</p>
+<div class="scroll"><table>
+  <thead><tr><th>Order</th><th>Master</th><th>What it feeds</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>Skill Levels, Skills, Competencies and Role Requirements</td><td>Who needs what. Skill Matrix, courses, programs, score bands, reports.</td></tr>
+    <tr><td>2</td><td>Training Catalogue, Classroom Programs</td><td>Which course or program lifts which skill from one level to the next.</td></tr>
+    <tr><td>3</td><td>Question Bank, Score Bands, Online Course Settings, Checklists</td><td>Test questions, the level a score earns, test rules, practical check points.</td></tr>
+    <tr><td>4</td><td>Trainers, Venues, Methods, Mentors, Resources</td><td>Choices on the classroom session form.</td></tr>
+    <tr><td>5</td><td>Learning Roles, Learning Policy</td><td>Who may assign, review and sign off. Rules for closing a session.</td></tr>
+    <tr><td>Optional</td><td>Auto-assign, Performance Link</td><td>Gives training by itself for a gap, or after an appraisal.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="needs">2. Gaps and training needs</h2>
+<div class="scroll"><table>
+  <thead><tr><th>Started by</th><th>Where</th><th>What it creates</th></tr></thead>
+  <tbody>
+    <tr><td>HR or manager sees a gap</td><td>Learning → Skill Matrix (Grid or Gap list)</td><td>An online course assignment, or a training need</td></tr>
+    <tr><td>HR raises it</td><td>Learning → Training Needs</td><td>A training need</td></tr>
+    <tr><td>Employee asks</td><td>My Trainings</td><td>A training need</td></tr>
+    <tr><td>Appraisal is finalised</td><td>Performance, using Performance Link</td><td>A training need, and a course if auto-assign is on</td></tr>
+    <tr><td>Certificate near expiry (automatic)</td><td>Hourly job, 60 days ahead</td><td>A refresher need, or the online course opens again</td></tr>
+    <tr><td>Auto-assign (automatic, optional)</td><td>Masters → Learning → Auto-assign</td><td>The matching training for an open gap</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="online">3. Online route</h2>
+<ol class="path">
+  <li><div class="n">1</div><div class="step"><span class="where">Learning → Online Courses → Courses</span><span class="who">HR</span><p>Build the course: videos, reading, links, documents, lesson tests and a final test. Link it to a skill step if it should raise a level.</p></div></li>
+  <li><div class="n">2</div><div class="step"><span class="where">Courses, Learning Paths, Skill Matrix, Auto-assign, or My Courses → Explore</span><span class="who">HR, manager, system or employee</span><p>The course reaches the employee.</p></div></li>
+  <li><div class="n">3</div><div class="step"><span class="where">My Courses</span><span class="who">Employee</span><p>Lessons open in order. A video counts once 90% is really watched. Lesson tests must be passed.</p>
+    <div class="fork"><div class="stop">A video that will not play locks every lesson after it. On 30 Nov one React video (lesson 3, Components) was still blocked by YouTube and needs a new link. The player's blank-screen fault has been fixed in code, not yet committed.</div></div></div></li>
+  <li><div class="n">4</div><div class="step"><span class="where">Approvals → Learning → Test Review</span><span class="who">HR or reporting manager</span><p>Needed when the course has a final test.</p>
+    <div class="fork"><div class="yes">Accepted: the course completes.</div><div>Retest ordered: back to step 3.</div></div></div></li>
+  <li><div class="n">5</div><div class="step"><span class="where">Automatic</span><p>Training history is written. A certificate is issued if the course gives one. If the course tests a skill, Score Bands decide the new level.</p></div></li>
+  <li><div class="n">6</div><div class="step"><span class="where">Approvals → Learning → Practical Sign-off</span><span class="who">Supervisor</span><p>Only for skills that need a hands-on check.</p>
+    <div class="fork"><div class="yes">Passed or not needed: the level goes up in the Skill Matrix.</div><div>Not passed: the level does not change.</div></div></div></li>
+  <li><div class="n">7</div><div class="step"><span class="where">Learning → Online Courses → Course Progress</span><span class="who">HR, manager</span><p>Follow every learner.</p></div></li>
+</ol>
+
+<h2 id="classroom">4. Classroom (offline) route</h2>
+<ol class="path">
+  <li><div class="n">1</div><div class="step"><span class="where">Learning → Training Needs</span><span class="who">HR, manager</span><p>Approve, return or reject the need.</p></div></li>
+  <li><div class="n">2</div><div class="step"><span class="where">Learning → Classroom Training → Yearly Plan</span><span class="who">HR</span><p>Add approved needs that have a program, approve the plan, then Schedule. This creates the session with those learners already approved.</p>
+    <div class="fork"><div>Other way: Sessions → add a session, then Nominations, then Approvals → Learning → Nomination Approval.</div></div></div></li>
+  <li><div class="n">3</div><div class="step"><span class="where">Classroom Training → Sessions</span><span class="who">HR, trainer</span><p>Mark attendance, by hand or QR check-in.</p></div></li>
+  <li><div class="n">4</div><div class="step"><span class="where">Classroom Training → Tests, taken in My Trainings</span><span class="who">Employee</span><p>Session test and feedback.</p>
+    <div class="fork"><div class="yes">Pass, with promote on pass set: level goes up (after sign-off if the skill needs it).</div><div class="stop">Fail: nothing happens by itself.</div></div></div></li>
+  <li><div class="n">5</div><div class="step"><span class="where">Classroom Training → Sessions → Close session</span><span class="who">HR, trainer</span><p>Blocked until attendance is marked, and until tests and feedback are in if the session or policy requires them. Writes training history and certificates. Attendance below the policy minimum counts as incomplete.</p>
+    <div class="fork"><div class="stop">The level and the training need are not changed here.</div></div></div></li>
+  <li><div class="n">6</div><div class="step"><span class="where">Classroom Training → Effectiveness</span><span class="who">HR, trainer, mentor or employee</span><p>See the next section.</p></div></li>
+</ol>
+<p class="note">Monthly Plan is a side view of the Yearly Plan. Nothing after it reads what you enter there.</p>
+
+<h2 id="effect">5. Training effectiveness</h2>
+<ol class="path">
+  <li><div class="n">1</div><div class="step"><span class="where">Sessions → Evaluate, or automatic</span><p>Blank evaluations are also created 30, 60 and 90 days after a completed session for people who attended.</p></div></li>
+  <li><div class="n">2</div><div class="step"><span class="where">Classroom Training → Effectiveness</span><p>Enter before and after scores, and five manager ratings: applying the learning, behaviour, skill, productivity, quality.</p>
+    <div class="fork"><div>If no rating is picked, score improvement gives it: 75 or more Excellent, 50 Good, 25 Average, below that Poor.</div></div></div></li>
+  <li><div class="n">3</div><div class="step"><span class="where">Automatic</span><p>The rating is saved on the training history.</p>
+    <div class="fork"><div class="yes">Manager average 4 or more: one level up (a skill that needs sign-off waits for it).</div><div class="stop">Below 4, or no manager ratings: nothing else happens.</div></div></div></li>
+  <li><div class="n">4</div><div class="step"><span class="where">Dashboard, Training Reports, My Trainings</span><p>Results are shown here.</p></div></li>
+</ol>
+
+<h2 id="renew">6. Certificates and renewal</h2>
+<p>Course completion and session close both issue certificates. An hourly job sends expiry alerts, raises a refresher need or reopens the online course, reopens repeating courses and expires skill levels past their validity. A refresher need starts again at step 1 of the classroom route.</p>
+
+<h2 id="pages">7. Every page: joined up or not</h2>
+<div class="legend">
+  <div><span class="tag ok">Connected</span> takes data from other pages and passes it on.</div>
+  <div><span class="tag gap">Gap</span> connected, but one link in the chain is missing.</div>
+  <div><span class="tag view">View only</span> shows results. Ending there is expected.</div>
+  <div><span class="tag dead">Dead end</span> what is saved there is used by nothing else in Learning.</div>
+  <div>A page is <b>orphaned</b> when it is a dead end or is not in any menu.</div>
+</div>
+<p class="note">Most screens marked as not in a menu were taken off it on purpose on 27 Nov to cut unused menus. They still open by address.</p>
+<div class="filters" id="filters"></div>
+<div class="scroll"><table>
+  <thead><tr><th>Page</th><th>Flow</th><th>In menu</th><th>Takes from → passes to</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table></div>
+
+<h2>How this was checked</h2>
+<p class="note">Each Learning page was traced to the data it reads and writes, then the key steps (test pass, course completion, session close, evaluation, planning, scheduled jobs) were read in the code. The screens were not clicked through one by one, so confirm a break on screen before planning work on it. This replaces the 29 Nov flow map on one point: evaluating a session does not raise a level unless the manager average is 4 or more.</p>
+</div>
+
+<script>
+(function(){
+  // [page, status, inMenu, link]
+  var G = [
+    ['Masters → Learning', [
+      ['Skill Levels','ok',1,'Skills, requirements, courses, score bands → Skill Matrix'],
+      ['Skills','ok',1,'Skill Levels → courses, programs, sign-off'],
+      ['Competencies & Role Requirements','ok',1,'Levels → Skill Matrix, needs, yearly plan'],
+      ['Training Catalogue','ok',1,'Skills → courses and programs'],
+      ['Classroom Programs','ok',1,'Catalogue → needs, plan, sessions'],
+      ['Auto-assign','ok',1,'Gaps → course or need (off by default)'],
+      ['Score Bands','ok',1,'Test scores → new level'],
+      ['Online Course Settings','ok',1,'Test rules → My Courses'],
+      ['Question Bank','ok',1,'Lesson tests and classroom tests'],
+      ['Checklists','ok',1,'Sessions and Practical Sign-off'],
+      ['Learning Roles','gap',1,'Controls skill assign, test review and sign-off. Not nomination approval.'],
+      ['Performance Link','ok',1,'Appraisal → needs and courses'],
+      ['Trainers','ok',1,'Sessions, plans, reports'],
+      ['Venues','ok',1,'Sessions and nominations'],
+      ['Providers','dead',1,'Only the hidden External Training page reads it'],
+      ['Methods','ok',1,'Session form'],
+      ['Mentors','ok',1,'Sessions, evaluation, My Trainings'],
+      ['Resources','ok',1,'Sessions'],
+      ['Learning Policy','ok',1,'Nominations, session close, external training']
+    ]],
+    ['Learning & Development', [
+      ['Training Dashboard','view',1,'Everything → links to matrix, needs, approvals'],
+      ['Online Courses: Courses','ok',1,'Skills, Question Bank → My Courses'],
+      ['Online Courses: Learning Paths','ok',1,'Courses → My Courses'],
+      ['Online Courses: Course Progress','view',1,'My Courses results'],
+      ['Skill Matrix: Grid','ok',1,'Role requirements → course or need'],
+      ['Skill Matrix: Gap list','ok',1,'Role requirements → need'],
+      ['Training Needs','gap',1,'Matrix, requests, appraisal → plan. Needs with no program stop here.'],
+      ['Classroom: Sessions','gap',1,'Plan → attendance, history, certificates. Close does not raise levels.'],
+      ['Classroom: Nominations','ok',1,'Sessions → Nomination Approval → attendance'],
+      ['Classroom: Yearly Plan','ok',1,'Approved needs → sessions and nominations'],
+      ['Classroom: Monthly Plan','dead',1,'Reads the yearly plan. Nothing reads it.'],
+      ['Classroom: Tests','gap',1,'Question Bank → level on pass. Fail does nothing.'],
+      ['Classroom: Effectiveness','gap',1,'Sessions → level if 4 or more. Low result does nothing.'],
+      ['Classroom: Certificates','ok',1,'Sessions, courses → renewal needs'],
+      ['Training Reports','view',1,'Classroom records, and online completions in training history'],
+      ['Skill Coverage','view',1,'Levels → links to gap list'],
+      ['Audit Trail','view',1,'Change log']
+    ]],
+    ['Approvals → Learning', [
+      ['Nomination Approval','ok',1,'Nominations → attendance sheet'],
+      ['Test Review','ok',1,'Final tests → completion or retest'],
+      ['Practical Sign-off','ok',1,'Passed training → level']
+    ]],
+    ['Employee and manager screens', [
+      ['Learning (employee home)','gap',1,'Links to My Courses, My Skills, goals. No link to My Trainings.'],
+      ['My Courses','ok',1,'Assignments → Test Review, history, level'],
+      ['My Trainings','ok',1,'Requests, tests, feedback → HR pages'],
+      ['My Skills','view',1,'Levels and gaps → links to My Courses'],
+      ['Team Learning','view',1,'Team progress'],
+      ['Employee profile: Training','view',1,'Assigned training → links to progress, nominations, needs'],
+      ['Employee profile: Skills tab','dead',1,'Separate list. Skill Matrix does not read it.']
+    ]],
+    ['Not in any menu', [
+      ['Training Operations (tab page)','gap',0,'Holds the six screens below. Reached only from External Training and IDP notifications.'],
+      ['Induction','gap',0,'Auto-assigned to joiners → My Trainings. HR setup is hidden.'],
+      ['External Training','gap',0,'Approval and certificate happen only here'],
+      ['Compliance','view',0,'Mandatory nominations'],
+      ['Recommendations','view',0,'Gaps, certificates, evaluations → suggestions'],
+      ['IDP','dead',0,'Read only by Recommendations, itself hidden'],
+      ['OJT','dead',0,'Nothing reads it'],
+      ['Training Budgets','gap',0,'Used by yearly plan, costs, dashboard, reports'],
+      ['Certification Master','dead',0,'Certificates are issued without it'],
+      ['Training Documents','dead',0,'Nothing reads it'],
+      ['Industry Setup','gap',0,'One-time loader for skills, programs and policy']
+    ]]
+  ];
+  var NAME = {ok:'Connected', gap:'Gap', view:'View only', dead:'Dead end'};
+  var all = []; G.forEach(function(g){ all = all.concat(g[1]); });
+  var orphan = function(r){ return r[1]==='dead' || !r[2]; };
+  var F = [['all','All',function(){return true}],['orphan','Orphaned',orphan],['ok','Connected'],['gap','Gap'],['view','View only'],['dead','Dead end']];
+  var current = 'all';
+  var box = document.getElementById('filters'), body = document.getElementById('rows');
+  function test(f){ return f[2] || function(r){ return r[1]===f[0]; }; }
+  function draw(){
+    var f = F.filter(function(x){return x[0]===current})[0], keep = test(f), html = '';
+    G.forEach(function(g){
+      var rows = g[1].filter(keep);
+      if(!rows.length) return;
+      html += '<tr class="group"><td colspan="4">'+g[0]+'</td></tr>';
+      rows.forEach(function(r){
+        html += '<tr><td>'+r[0]+'</td><td><span class="tag '+r[1]+'">'+NAME[r[1]]+'</span></td><td>'+(r[2]?'Yes':'<span class="tag dead">No</span>')+'</td><td>'+r[3]+'</td></tr>';
+      });
+    });
+    body.innerHTML = html;
+    box.querySelectorAll('button').forEach(function(b){ b.setAttribute('aria-pressed', String(b.dataset.k===current)); });
+  }
+  F.forEach(function(f){
+    var b = document.createElement('button'); b.type='button'; b.dataset.k=f[0];
+    b.textContent = f[1]+' ('+all.filter(test(f)).length+')';
+    b.addEventListener('click', function(){ current=f[0]; draw(); });
+    box.appendChild(b);
+  });
+  draw();
+})();
+</script>

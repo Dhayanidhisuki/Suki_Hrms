@@ -10,7 +10,7 @@ interface Resource { id: number; name: string; resourceType: string | null; quan
 
 const fields: FieldDef[] = [
   { name: 'name', label: 'Resource Name', type: 'text', required: true, placeholder: 'e.g. Epson Projector 1' },
-  { name: 'resourceType', label: 'Type', type: 'select', info: 'What kind of item this is. Pick Other if none fits.', options: [{ label: 'Projector', value: 'PROJECTOR' }, { label: 'Laptop', value: 'LAPTOP' }, { label: 'Camera', value: 'CAMERA' }, { label: 'Microphone', value: 'MIC' }, { label: 'Lab Equipment', value: 'LAB' }, { label: 'Software License', value: 'SOFTWARE' }, { label: 'Other', value: 'OTHER' }] },
+  { name: 'resourceType', label: 'Type', type: 'select', info: 'What kind of item this is. Pick Other if none fits.', options: [{ label: 'Projector', value: 'PROJECTOR' }, { label: 'Laptop', value: 'LAPTOP' }, { label: 'Camera', value: 'CAMERA' }, { label: 'Microphone', value: 'MIC' }, { label: 'Machine', value: 'MACHINE' }, { label: 'Lab Equipment', value: 'LAB' },{ label: 'Software License', value: 'SOFTWARE' }, { label: 'Other', value: 'OTHER' }] },
   { name: 'venueId', label: 'Venue', type: 'select', typeToSearch: true, placeholder: 'Optional',
     info: 'The training room where this item is kept. Leave empty if it moves around or is not tied to a room.' },
   { name: 'serialNumber', label: 'Serial / License No.', type: 'text',

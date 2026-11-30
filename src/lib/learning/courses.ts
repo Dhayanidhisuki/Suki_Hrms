@@ -19,6 +19,7 @@ import { notifyCourseEvent } from './courseNotify';
 import { requiredWatchPct } from './videoWatch';
 import { lessonVideoUrl, recordCycleHistory } from './courseRepeat';
 import { applyTrainingResult } from './skillFlow';
+import { certificateExpiry, nextCertificateNumber } from './certificateConfig';
 
 export const PATH_INCLUDE = {
   courses: {
@@ -206,10 +207,9 @@ async function onCourseCompleted(companyId: number, enrollmentId: number) {
   // Certificate (optional).
   let certificateNumber: string | null = null;
   if (c.issueCertificate) {
-    const last = await prisma.trainingCertificate.findFirst({ where: { companyId }, orderBy: { id: 'desc' }, select: { certificateNumber: true } });
-    const seq = (parseInt(last?.certificateNumber?.replace(/\D/g, '') ?? '0', 10) || 0) + 1;
-    certificateNumber = `CERT${String(seq).padStart(4, '0')}`;
-    const expiry = c.validityMonths ? new Date(new Date(now).setMonth(now.getMonth() + c.validityMonths)) : null;
+    // Number and default validity follow Masters → Learning → Certificates.
+    certificateNumber = await nextCertificateNumber(companyId, now);
+    const expiry = await certificateExpiry(companyId, c.validityMonths || null, now);
     const cert = await prisma.trainingCertificate.create({
       data: { companyId, employeeId: e.employeeId, certificateNumber, issueDate: now, expiryDate: expiry },
     });
