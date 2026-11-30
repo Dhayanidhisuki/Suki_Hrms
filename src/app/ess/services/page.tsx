@@ -39,6 +39,7 @@ import { EmptyState, PageHeader, SectionCard, StatusBadge, type BadgeTone } from
 import { navigation, type NavLeaf } from '@/components/layout/navigation';
 import { canSeeLeaf, navigationFor, type NavViewer } from '@/components/layout/navAccess';
 import { fetchCurrentUser } from '@/lib/currentUser';
+import { leaveShortName } from '@/lib/leave/leaveNames';
 import fx from './services3d.module.css';
 import {
   REQUEST_STATUS_LABEL,
@@ -314,7 +315,8 @@ function BalanceCard({
   count: number | null;
   format: (n: number) => string;
   suffix?: (n: number) => string;
-  subtitle?: string;
+  /** One line, or several (one per leave type) shown under each other. */
+  subtitle?: string | string[];
 }) {
   const shown = useCountUp(count);
   return (
@@ -331,9 +333,20 @@ function BalanceCard({
           <span className="ml-1.5 text-sm font-medium" style={{ color: 'var(--text-muted)' }}>{suffix(count)}</span>
         )}
       </p>
-      <p className="relative mt-0.5 min-h-4 truncate text-xs" style={{ color: 'var(--text-muted)' }} title={subtitle}>
-        {subtitle}
-      </p>
+      {Array.isArray(subtitle) ? (
+        // Side by side ("CL: 11   CO: 1   EL: 15"), wrapping only when the card is narrow.
+        <ul className="relative mt-0.5 flex min-h-4 flex-wrap gap-x-3 gap-y-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+          {subtitle.map((line) => (
+            <li key={line} className="whitespace-nowrap">
+              {line}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="relative mt-0.5 min-h-4 truncate text-xs" style={{ color: 'var(--text-muted)' }} title={subtitle}>
+          {subtitle}
+        </p>
+      )}
     </div>
   );
 }
@@ -507,8 +520,8 @@ export default function EssServicesHomePage() {
       : Object.values(dash.requests).reduce((s, n) => s + (Number(n) || 0), 0);
   const leaveTotal = dash ? dash.leaveBalances.reduce((s, b) => s + b.available, 0) : 0;
   const leaveSplit = dash
-    ? dash.leaveBalances.filter((b) => b.available > 0).slice(0, 4).map((b) => `${b.code} ${num(b.available)}`).join(' · ')
-    : '';
+    ? dash.leaveBalances.filter((b) => b.available > 0).slice(0, 4).map((b) => `${leaveShortName(b)}: ${num(b.available)}`)
+    : [];
   const daysToHoliday = nextHoliday
     ? Math.round((Date.parse(nextHoliday.date.slice(0, 10)) - Date.parse(new Date().toISOString().slice(0, 10))) / 86_400_000)
     : null;
@@ -550,7 +563,7 @@ export default function EssServicesHomePage() {
           count={loading || !dash ? null : leaveTotal}
           format={(n) => num(Math.round(n * 2) / 2)}
           suffix={(n) => (n === 1 ? 'day' : 'days')}
-          subtitle={leaveSplit || undefined}
+          subtitle={leaveSplit.length ? leaveSplit : undefined}
         />
         <BalanceCard
           label="Permission left"

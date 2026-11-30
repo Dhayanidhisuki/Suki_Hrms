@@ -1,5 +1,6 @@
 /**
- * Leave balance per employee, as one short line ("CL 3 · SL 2.5") and a total —
+ * Leave balance per employee, as one line ("CL: 3 · SL: 2.5"; screens show one
+ * type per line) and a total —
  * the Leave balance column on Daily / Monthly Attendance and in their bulk
  * upload sheets. Same figures as Leave Entry: closing balance of each active
  * paid leave type for the year, comp-off from its own balance.
@@ -10,7 +11,7 @@ import { leaveShortName } from '@/lib/leave/leaveNames';
 
 export interface LeaveBalanceLine {
   total: number;
-  /** "CL 3 · SL 2.5"; "0" when the employee has no balance yet. */
+  /** "CL: 3 · SL: 2.5"; "0" when the employee has no balance yet. */
   text: string;
 }
 
@@ -45,7 +46,7 @@ export async function loadLeaveBalances(employeeIds: number[], year: number): Pr
       const v = t.code === 'COMPOFF' ? compOffOf.get(id) : byKey.get(`${id}|${t.id}`);
       if (v === undefined) continue;
       total += v;
-      parts.push(`${leaveShortName(t)} ${days(v)}`);
+      parts.push(`${leaveShortName(t)}: ${days(v)}`);
     }
     out.set(id, { total: Math.round(total * 100) / 100, text: parts.join(' · ') || '0' });
   }

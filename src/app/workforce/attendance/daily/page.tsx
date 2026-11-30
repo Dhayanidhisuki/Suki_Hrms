@@ -1242,8 +1242,11 @@ export default function DailyAttendancePage() {
     {
       key: 'leaveBalance', label: 'Leave balance', numericValue: (r) => r.leaveBalance?.total ?? 0,
       render: (r) => (
-        <span className="whitespace-nowrap text-xs tabular-nums" style={{ color: r.leaveBalance ? 'var(--text-primary)' : 'var(--text-muted)' }}>
-          {r.leaveBalance?.text ?? '—'}
+        // One leave type per line ("Casual Leave: 3"), so full names stay readable.
+        <span className="flex flex-col text-xs tabular-nums" style={{ color: r.leaveBalance ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+          {r.leaveBalance
+            ? r.leaveBalance.text.split(' · ').map((part) => <span key={part} className="whitespace-nowrap">{part}</span>)
+            : '—'}
         </span>
       ),
     },
