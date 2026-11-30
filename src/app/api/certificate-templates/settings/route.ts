@@ -6,8 +6,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { auditLearning } from '@/lib/learning/shared';
-import { certificateAdmin } from '@/lib/learning/certificateAdmin';
+import { auditLearning, learningAuth } from '@/lib/learning/shared';
+import { notCertificateAdmin } from '@/lib/learning/certificateAdmin';
 import { isValidNumberFormat } from '@/lib/learning/certificateConfig';
 import { logoTypeOf } from '@/lib/document-placeholders';
 import { saveUploadedFile } from '@/lib/file-storage';
@@ -17,8 +17,10 @@ const MAX_IMAGE = 1024 * 1024;
 
 export async function PUT(request: NextRequest) {
   try {
-    const auth = await certificateAdmin(request);
+    const auth = learningAuth(request);
     if ('error' in auth) return auth.error;
+    const denied = await notCertificateAdmin(request);
+    if (denied) return denied;
     const { companyId, actor } = auth;
     const form = await request.formData().catch(() => null);
     if (!form) return NextResponse.json({ error: 'Nothing to save' }, { status: 400 });

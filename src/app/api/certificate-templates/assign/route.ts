@@ -3,8 +3,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { auditLearning } from '@/lib/learning/shared';
-import { certificateAdmin } from '@/lib/learning/certificateAdmin';
+import { auditLearning, learningAuth } from '@/lib/learning/shared';
+import { notCertificateAdmin } from '@/lib/learning/certificateAdmin';
 import { safeErrorMessage } from '@/lib/safeError';
 
 const schema = z.object({
@@ -15,8 +15,10 @@ const schema = z.object({
 
 export async function PUT(request: NextRequest) {
   try {
-    const auth = await certificateAdmin(request);
+    const auth = learningAuth(request);
     if ('error' in auth) return auth.error;
+    const denied = await notCertificateAdmin(request);
+    if (denied) return denied;
     const { companyId, actor } = auth;
     const parsed = schema.safeParse(await request.json().catch(() => ({})));
     if (!parsed.success) return NextResponse.json({ error: 'Choose a course or program and a template' }, { status: 400 });

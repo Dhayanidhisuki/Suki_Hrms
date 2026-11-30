@@ -3,13 +3,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { isLearningHrOrAdmin, learningAuth } from '@/lib/learning/shared';
+import { isLearningHrOrAdmin } from '@/lib/learning/shared';
 
-export async function certificateAdmin(request: NextRequest) {
-  const auth = learningAuth(request);
-  if ('error' in auth) return auth;
-  if (!(await isLearningHrOrAdmin(request))) return { error: NextResponse.json({ error: 'HR / L&D admin only' }, { status: 403 }) };
-  return auth;
+/** 403 unless HR / L&D admin. Each handler signs the caller in with learningAuth first. */
+export async function notCertificateAdmin(request: NextRequest): Promise<NextResponse | null> {
+  return (await isLearningHrOrAdmin(request)) ? null : NextResponse.json({ error: 'HR / L&D admin only' }, { status: 403 });
 }
 
 const text = (max: number) => z.string().trim().max(max).nullable().optional().transform((v) => v || null);

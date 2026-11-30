@@ -7,8 +7,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { auditLearning } from '@/lib/learning/shared';
-import { certificateAdmin, designSchema, makeDefault } from '@/lib/learning/certificateAdmin';
+import { auditLearning, learningAuth } from '@/lib/learning/shared';
+import { notCertificateAdmin, designSchema, makeDefault } from '@/lib/learning/certificateAdmin';
 import { certificatePlaceholder } from '@/lib/learning/certificatePlaceholders';
 import { readPlaceholders } from '@/lib/document-placeholders';
 import { saveUploadedFile } from '@/lib/file-storage';
@@ -18,8 +18,10 @@ const MAX_PDF = 5 * 1024 * 1024;
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = await certificateAdmin(request);
+    const auth = learningAuth(request);
     if ('error' in auth) return auth.error;
+    const denied = await notCertificateAdmin(request);
+    if (denied) return denied;
     const { companyId } = auth;
     const [templates, setting, assignments, courses, programs] = await Promise.all([
       prisma.certificateTemplate.findMany({ where: { companyId, deletedAt: null }, orderBy: { name: 'asc' } }),
@@ -43,8 +45,10 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const auth = await certificateAdmin(request);
+    const auth = learningAuth(request);
     if ('error' in auth) return auth.error;
+    const denied = await notCertificateAdmin(request);
+    if (denied) return denied;
     const { companyId, actor } = auth;
 
     let created;

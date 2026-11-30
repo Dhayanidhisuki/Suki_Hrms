@@ -5,8 +5,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { auditLearning } from '@/lib/learning/shared';
-import { certificateAdmin, designSchema, makeDefault } from '@/lib/learning/certificateAdmin';
+import { auditLearning, learningAuth } from '@/lib/learning/shared';
+import { notCertificateAdmin, designSchema, makeDefault } from '@/lib/learning/certificateAdmin';
 import { safeErrorMessage } from '@/lib/safeError';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -18,8 +18,10 @@ async function find(companyId: number, params: Ctx['params']) {
 
 export async function PUT(request: NextRequest, { params }: Ctx) {
   try {
-    const auth = await certificateAdmin(request);
+    const auth = learningAuth(request);
     if ('error' in auth) return auth.error;
+    const denied = await notCertificateAdmin(request);
+    if (denied) return denied;
     const { companyId, actor } = auth;
     const existing = await find(companyId, params);
     if (!existing) return NextResponse.json({ error: 'Template not found' }, { status: 404 });
@@ -46,8 +48,10 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
 
 export async function DELETE(request: NextRequest, { params }: Ctx) {
   try {
-    const auth = await certificateAdmin(request);
+    const auth = learningAuth(request);
     if ('error' in auth) return auth.error;
+    const denied = await notCertificateAdmin(request);
+    if (denied) return denied;
     const { companyId, actor } = auth;
     const existing = await find(companyId, params);
     if (!existing) return NextResponse.json({ error: 'Template not found' }, { status: 404 });

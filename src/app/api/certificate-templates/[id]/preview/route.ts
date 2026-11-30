@@ -2,15 +2,18 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { certificateAdmin } from '@/lib/learning/certificateAdmin';
+import { notCertificateAdmin } from '@/lib/learning/certificateAdmin';
+import { learningAuth } from '@/lib/learning/shared';
 import { certificateSetting } from '@/lib/learning/certificateConfig';
 import { generateCertificatePdf } from '@/lib/learning/certificatePdf';
 import { safeErrorMessage } from '@/lib/safeError';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await certificateAdmin(request);
+    const auth = learningAuth(request);
     if ('error' in auth) return auth.error;
+    const denied = await notCertificateAdmin(request);
+    if (denied) return denied;
     const { companyId } = auth;
     const id = Number((await params).id);
     const template = id ? await prisma.certificateTemplate.findFirst({ where: { id, companyId, deletedAt: null } }) : null;
