@@ -608,9 +608,9 @@ export default function EssServicesHomePage() {
             {loading ? (
               <PanelSkeleton />
             ) : history === null ? (
-              <EmptyState compact title="Requests not available" description="Your requests could not be loaded right now." />
+              <EmptyState mascot compact title="Requests not available" description="Your requests could not be loaded right now." />
             ) : open.length + untracked.length === 0 ? (
-              <EmptyState compact title="No requests waiting" description="Anything you apply for shows here until it is decided." />
+              <EmptyState mascot compact title="No requests waiting" description="Anything you apply for shows here until it is decided." />
             ) : (
               <ul>
                 {open.slice(0, 5).map((row) => (
@@ -644,9 +644,9 @@ export default function EssServicesHomePage() {
             {loading ? (
               <PanelSkeleton />
             ) : history === null ? (
-              <EmptyState compact title="Decisions not available" description="Your requests could not be loaded right now." />
+              <EmptyState mascot compact title="Decisions not available" description="Your requests could not be loaded right now." />
             ) : decided.length === 0 ? (
-              <EmptyState compact title="No decisions yet" description="Approved and rejected requests show here." />
+              <EmptyState mascot compact title="No decisions yet" description="Approved and rejected requests show here." />
             ) : (
               <ul>
                 {decided.map((row) => {

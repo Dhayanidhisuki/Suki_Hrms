@@ -11,6 +11,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import type { RobotScreen } from './AssistantRobot';
 
 export type PlutoMood = 'wave' | 'jump' | 'love' | 'surprised' | 'think' | 'happy' | 'dance';
 
@@ -28,6 +29,10 @@ export interface PlutoStatus {
   carrying: boolean;
   /** Requests waiting on someone (0 when none or unknown). */
   pending: number;
+  /** What the chest screen shows; absent = its usual dials. */
+  screen?: RobotScreen;
+  /** Party hat: the employee's birthday, or a holiday today. */
+  hat?: boolean;
 }
 
 const GENERAL: PlutoStatus = {
@@ -72,6 +77,8 @@ async function load(viewer: Viewer): Promise<PlutoStatus> {
 
   const tips: PlutoTip[] = [];
   let mood: PlutoMood | null = null;
+  let screen: RobotScreen | undefined;
+  let hat = false;
   const services = viewer.essServicesEnabled !== false;
 
   // 1. A decision in the last two days is the best news to lead with.
@@ -84,6 +91,7 @@ async function load(viewer: Viewer): Promise<PlutoStatus> {
     const approved = recent.status === 'approved';
     tips.push({ text: `Your ${recent.moduleLabel} request was ${approved ? 'approved' : 'rejected'}`, href: '/ess/approval-history' });
     mood = approved ? 'happy' : 'surprised';
+    screen = approved ? { kind: 'tick' } : { kind: 'cross' };
   }
 
   // 2. Requests still waiting on someone.
@@ -98,6 +106,8 @@ async function load(viewer: Viewer): Promise<PlutoStatus> {
   if (waiting > 0) {
     tips.push({ text: `${plural(waiting, 'request')} waiting for approval`, href: services ? '/ess/services' : '/ess/approval-history' });
     mood ??= 'think';
+    // The pending count stays on the chest; a fresh decision only flashes in the bubble.
+    screen = { kind: 'count', value: waiting };
   }
 
   // 3. Clock-in / clock-out nudge, only where the web punch is switched on.
@@ -119,6 +129,8 @@ async function load(viewer: Viewer): Promise<PlutoStatus> {
     if (days === 0) {
       tips.unshift({ text: `Happy ${next.name}!`, href: '/ess/holiday-calendar' });
       mood = 'dance';
+      hat = true;
+      screen = { kind: 'party' };
     } else if (days <= 30) {
       tips.push({ text: days === 1 ? `${next.name} is tomorrow` : `${next.name} in ${days} days`, href: '/ess/holiday-calendar' });
     }
@@ -129,10 +141,12 @@ async function load(viewer: Viewer): Promise<PlutoStatus> {
     const name = dash.profile?.firstName;
     tips.unshift({ text: name ? `Happy birthday, ${name}!` : 'Happy birthday!' });
     mood = 'dance';
+    hat = true;
+    screen = { kind: 'party' };
   }
 
   if (tips.length === 0) tips.push({ text: 'All caught up — nothing waiting on you' });
-  return { tips, mood, carrying: waiting > 0, pending: waiting };
+  return { tips, mood, carrying: waiting > 0, pending: waiting, screen, hat };
 }
 
 export function usePlutoStatus(viewer: Viewer | null): PlutoStatus {

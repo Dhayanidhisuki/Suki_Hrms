@@ -300,7 +300,7 @@ export default function EssBenefitsPage() {
         </div>
       ) : benefits.length === 0 ? (
         <div className="card">
-          <EmptyState
+          <EmptyState mascot
             title="You are not enrolled in any benefits yet"
             description={canRequest ? 'Use “Request a benefit” to ask HR for one.' : 'Contact HR if you think this is wrong.'}
           />

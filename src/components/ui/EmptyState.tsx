@@ -1,6 +1,7 @@
 'use client';
 
 import { ReactNode } from 'react';
+import AssistantRobot from '@/components/assistant/AssistantRobot';
 
 interface EmptyStateProps {
   title: string;
@@ -8,6 +9,8 @@ interface EmptyStateProps {
   icon?: ReactNode;
   action?: ReactNode;
   compact?: boolean;
+  /** Opt-in: show Pluto (the assistant mascot) instead of the icon. */
+  mascot?: boolean;
 }
 
 const DefaultIcon = () => (
@@ -19,15 +22,19 @@ const DefaultIcon = () => (
 );
 
 /** Friendly placeholder for empty tables/queues. */
-export default function EmptyState({ title, description, icon, action, compact }: EmptyStateProps) {
+export default function EmptyState({ title, description, icon, action, compact, mascot }: EmptyStateProps) {
   return (
     <div className={`flex flex-col items-center justify-center text-center ${compact ? 'py-6' : 'py-10'}`}>
-      <div
-        className="mb-3 flex h-12 w-12 items-center justify-center rounded-full"
-        style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
-      >
-        {icon ?? <DefaultIcon />}
-      </div>
+      {mascot ? (
+        <AssistantRobot quiet className={compact ? 'mb-1 h-20 w-20' : 'mb-2 h-28 w-28'} />
+      ) : (
+        <div
+          className="mb-3 flex h-12 w-12 items-center justify-center rounded-full"
+          style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+        >
+          {icon ?? <DefaultIcon />}
+        </div>
+      )}
       <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
         {title}
       </p>

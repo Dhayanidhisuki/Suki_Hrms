@@ -77,14 +77,14 @@ export default function ShiftChangePage() {
         </div>
       ) : requests.length === 0 ? (
         <div className="card">
-          <EmptyState title="No shift change requests yet" description="Requests to change your work shift show here." />
+          <EmptyState mascot title="No shift change requests yet" description="Requests to change your work shift show here." />
         </div>
       ) : (
         <div className="space-y-4">
           <StatusFilterTabs tabs={tabs} className="mb-0" />
           {tabs.filtered.length === 0 && (
             <div className="card">
-              <EmptyState compact title={`No ${tabs.value} shift change requests`} />
+              <EmptyState mascot compact title={`No ${tabs.value} shift change requests`} />
             </div>
           )}
           {tabs.filtered.map((req) => (

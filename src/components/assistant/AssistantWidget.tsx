@@ -235,7 +235,16 @@ export default function AssistantWidget() {
         data-label={hoverLabel}
         className="assistant-launcher assistant-launcher--robot fixed bottom-2 right-0 z-50 flex items-center justify-center transition-transform duration-300 ease-out"
       >
-        <AssistantRobot className="assistant-launcher__robot" excited={hovered} reading={open} busy={open && busy} />
+        <AssistantRobot
+          className="assistant-launcher__robot"
+          excited={hovered}
+          reading={open}
+          busy={open && busy}
+          preferMood={pluto.mood ?? undefined}
+          carrying={pluto.carrying}
+          screen={pluto.screen}
+          hat={pluto.hat}
+        />
       </button>
 
       {!open && teaserVisible && tip && (
