@@ -249,6 +249,12 @@ function drawCompanyBlock(page: PDFPage, chrome: LetterChrome, opts: LetterheadO
 }
 
 /**
+ * How far below the letterhead's clear line the title's baseline sits: the
+ * 12.5pt capitals (~9pt tall) plus a gap, so the title is printed on white.
+ */
+const TITLE_CLEARANCE = 20;
+
+/**
  * Company block (over the letterhead artwork, when one is uploaded), the
  * document title and the Ref/Date row. Returns the y the body should start
  * at. The company's branding wins over the passed name/address, which are the
@@ -270,8 +276,9 @@ export function drawLetterhead(page: PDFPage, chrome: LetterChrome, opts: Letter
       const offset = Math.max(30, (band - 30 - companyLines(chrome, opts).height) / 2);
       drawCompanyBlock(page, chrome, opts, PAGE.height - offset);
     }
-    // The body starts under the artwork's top band.
-    y = bodyTop(chrome) + 26;
+    // The body starts under the artwork's top band: the title's capitals sit
+    // fully below the clear line (with a small gap), never on the band itself.
+    y = bodyTop(chrome) + 26 - TITLE_CLEARANCE;
   } else {
     y = drawCompanyBlock(page, chrome, opts, M.top);
     y -= 26;
