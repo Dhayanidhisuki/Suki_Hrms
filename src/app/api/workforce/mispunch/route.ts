@@ -110,7 +110,8 @@ export async function GET(request: NextRequest) {
       };
     });
     // Likely cost if nothing more is fixed: missing punches with no request waiting or approved.
-    const stillOpen = days.filter((d) => d.status === 'MissingPunch' && !(d.request && d.request.status !== 'rejected'));
+    // A withdrawn (cancelled) request covers the day no more than a rejected one.
+    const stillOpen = days.filter((d) => d.status === 'MissingPunch' && !(d.request && !['rejected', 'cancelled'].includes(d.request.status)));
     const deduction = mispunchDeduction(stillOpen.length, 0, { ...policy.deduct, offDayPaid: false });
 
     return NextResponse.json({

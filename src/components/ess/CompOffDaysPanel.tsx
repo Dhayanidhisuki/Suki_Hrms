@@ -93,11 +93,20 @@ export default function CompOffDaysPanel() {
   const p = data?.policy;
   const rows = data?.days ?? [];
   const open = rows.filter((r) => r.remaining > 0);
-  const expiringSoon = open.filter((r) => {
-    const n = daysUntil(r.useBy);
-    return n !== null && n <= 7;
-  }).length;
-  const cashPending = rows.filter((r) => r.request && ['pending_manager', 'pending_hr', 'approved'].includes(r.request.status)).length;
+  // The cards say "days", so sum days (half-day credits count as 0.5), not rows.
+  const sumDays = (list: DayRow[], pick: (r: DayRow) => number) => Math.round(list.reduce((s, r) => s + pick(r), 0) * 100) / 100;
+  const expiringSoon = sumDays(
+    open.filter((r) => {
+      const n = daysUntil(r.useBy);
+      return n !== null && n <= 7;
+    }),
+    (r) => r.remaining,
+  );
+  // Still waiting for a decision — approved ones are settled, not "requested".
+  const cashPending = sumDays(
+    rows.filter((r) => r.request && ['pending_manager', 'pending_hr'].includes(r.request.status)),
+    (r) => r.days,
+  );
 
   const columns: Column<DayRow>[] = [
     { key: 'earnedOn', label: 'Earned for', render: (r) => fmt(r.earnedOn) },

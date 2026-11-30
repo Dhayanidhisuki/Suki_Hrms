@@ -131,6 +131,15 @@ interface AnnouncementItem {
 /** "2.5h", "4h" — trailing zeros are noise on a dashboard tile. */
 const hrs = (n: number) => `${Number(n).toFixed(2).replace(/\.?0+$/, '')}h`;
 
+/** Decimal hours as "22 min" / "1h 38m" — permission is asked for in minutes, and 1.63h reads as nothing. */
+const hm = (n: number) => {
+  const total = Math.round(Number(n) * 60);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+};
+
 const FLAG_META: Record<string, { label: string; color: string }> = {
   present:   { label: 'Present',   color: '#4f7df3' },
   late:      { label: 'Late',      color: '#f0b429' },
@@ -143,6 +152,8 @@ const FLAG_META: Record<string, { label: string; color: string }> = {
   weeklyOff: { label: 'Off',       color: '#94a3b8' },
   missing:   { label: 'Missing',   color: '#ec4899' },
   onDuty:    { label: 'On Duty',   color: '#0ea5e9' },
+  wfh:       { label: 'WFH',       color: '#8b5cf6' },
+  shiftPending: { label: 'Shift Pending', color: '#64748b' },
   lop:       { label: 'LOP',       color: '#b91c1c' },
   none:      { label: 'No Data',   color: '#3d4756' },
 };
@@ -158,12 +169,15 @@ const STATUS_TO_FLAG: Record<string, string> = {
   HalfDay: 'halfDay',
   Absent: 'absent',
   Leave: 'leave',
-  Permission: 'leave',
+  // A permission day is a worked day with a short gap — same flag as the daily chart.
+  Permission: 'shortDay',
   Holiday: 'holiday',
   WeeklyOff: 'weeklyOff',
   MissingPunch: 'missing',
   OnDuty: 'onDuty',
+  WFH: 'wfh',
   LOP: 'lop',
+  ShiftPending: 'shiftPending',
 };
 
 function flagForDay(d: DayRow | undefined): keyof typeof FLAG_META {
@@ -181,7 +195,9 @@ function flagForDay(d: DayRow | undefined): keyof typeof FLAG_META {
     case 'MissingPunch': return 'missing';
     case 'Permission': return 'shortDay';
     case 'OnDuty': return 'onDuty';
+    case 'WFH': return 'wfh';
     case 'LOP': return 'lop';
+    case 'ShiftPending': return 'shiftPending';
     default: return 'present';
   }
 }
@@ -406,10 +422,12 @@ function DashboardOverview() {
         // A status the employee never had would be a flat zero line; drop it
         // rather than crowd the legend with it.
         .filter(([, values]) => values.some((v) => v > 0))
+        // A status this page has no flag for keeps its own name rather than
+        // being lumped in as "No Data".
         .map(([status, values]) => ({
-          name: FLAG_META[STATUS_TO_FLAG[status] ?? 'none']?.label ?? status,
+          name: FLAG_META[STATUS_TO_FLAG[status]]?.label ?? status,
           values,
-          color: FLAG_META[STATUS_TO_FLAG[status] ?? 'none']?.color,
+          color: FLAG_META[STATUS_TO_FLAG[status]]?.color,
         }))
         .sort((a, b) => a.name.localeCompare(b.name)),
     };
@@ -627,7 +645,22 @@ function DashboardOverview() {
                 per-day hours bar chart moved below — it answers a different
                 question (how long did I work) than this one (how did my days
                 break down). */}
-            <FlagBars columns={flagSeries.columns} series={flagSeries.series} onSelect={setSelectedPeriod} />
+            <FlagBars
+              columns={flagSeries.columns}
+              series={flagSeries.series}
+              onSelect={setSelectedPeriod}
+              // Month and Year views plot several periods; the headline counts
+              // only the one the month/year picker points at. Week view already
+              // holds just the picked month's weeks, so it counts them all.
+              focus={
+                flagRange === 'month'
+                  ? flagSeries.sorts.indexOf(`${year}-${String(month).padStart(2, '0')}`)
+                  : flagRange === 'year'
+                    ? flagSeries.sorts.indexOf(String(year))
+                    : null
+              }
+              focusLabel={flagRange === 'year' ? `Figures for ${year}` : `Figures for ${MONTH_NAMES[month - 1]} ${year}`}
+            />
           </div>
         </SectionCard>
       </div>
@@ -888,9 +921,9 @@ function DashboardOverview() {
               </div>
               <div className="mt-2 flex items-baseline gap-1">
                 <span className="text-2xl font-bold" style={{ color: data.permission.remainingHours > 0 ? 'var(--color-info)' : '#ef5a3c' }}>
-                  {hrs(data.permission.remainingHours)}
+                  {hm(data.permission.remainingHours)}
                 </span>
-                <span className="text-xs" style={muted}>left of {hrs(data.permission.freeHoursPerMonth)}</span>
+                <span className="text-xs" style={muted}>left of {hm(data.permission.freeHoursPerMonth)}</span>
               </div>
               <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-subtle)' }}>
                 <div
@@ -902,8 +935,9 @@ function DashboardOverview() {
                 />
               </div>
               <div className="mt-2 flex justify-between text-xs" style={muted}>
-                <span>Used {hrs(data.permission.usedHours)}</span>
-                {data.permission.pendingHours > 0 && <span>{hrs(data.permission.pendingHours)} awaiting approval</span>}
+                {/* usedHours already includes the pending hours, so "Used" shows the approved part only. */}
+                <span>Used {hm(data.permission.approvedHours)}</span>
+                {data.permission.pendingHours > 0 && <span>{hm(data.permission.pendingHours)} awaiting approval</span>}
               </div>
               <Link href="/ess/permission" className="mt-3 block text-center text-xs font-semibold" style={{ color: 'var(--color-info)' }}>
                 Apply for permission →

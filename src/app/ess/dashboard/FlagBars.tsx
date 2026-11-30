@@ -17,8 +17,9 @@ const rank = (name: string) => {
 };
 
 /** Days that count as worked, and days that are not working days at all. */
-const WORKED: Record<string, number> = { Present: 1, 'On Duty': 1, Late: 1, 'Early Out': 1, 'Short Day': 1, 'Half Day': 0.5 };
-const NON_WORKING = new Set(['Off', 'Holiday']);
+const WORKED: Record<string, number> = { Present: 1, 'On Duty': 1, WFH: 1, Late: 1, 'Early Out': 1, 'Short Day': 1, 'Half Day': 0.5 };
+// Shift Pending is still undecided, so it counts neither for nor against the rate.
+const NON_WORKING = new Set(['Off', 'Holiday', 'Shift Pending']);
 const TROUBLE = new Set(['LOP', 'Absent', 'Missing']);
 
 /** Worked days ÷ working days for one period, as a whole percentage (null when there were no working days). */
@@ -43,15 +44,29 @@ export function FlagBars({
   columns,
   series,
   onSelect,
+  focus,
+  focusLabel,
 }: {
   columns: string[];
   series: FlagSeries[];
   onSelect: (index: number) => void;
+  /**
+   * The period the page's month/year picker points at. The headline figures
+   * and the legend count that period only; the trend line still shows every
+   * period for comparison. Omit (or null) to count every column — used when
+   * all columns already belong to the picked period (the weeks of one month).
+   * -1 means the picked period has no attendance rows at all.
+   */
+  focus?: number | null;
+  /** Shown above the headline so it is clear which period the figures cover. */
+  focusLabel?: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const ordered = [...series].sort((a, b) => rank(a.name) - rank(b.name));
   const totals = columns.map((_, i) => ordered.reduce((sum, s) => sum + (s.values[i] ?? 0), 0));
-  const grand = ordered.map((s) => ({ ...s, total: s.values.reduce((a, b) => a + b, 0) }));
+  const inFocus = (values: number[]) =>
+    focus == null ? values.reduce((a, b) => a + b, 0) : focus >= 0 ? (values[focus] ?? 0) : 0;
+  const grand = ordered.map((s) => ({ ...s, total: inFocus(s.values) })).filter((s) => s.total > 0);
 
   if (columns.length === 0) {
     return (
@@ -61,18 +76,26 @@ export function FlagBars({
     );
   }
 
-  // Headline: overall rate across everything shown, plus the three figures people look for.
-  const all: FlagSeries[] = ordered.map((s) => ({ ...s, values: [s.values.reduce((a, b) => a + b, 0)] }));
-  const overall = attendanceRate(all, 0);
+  // Headline: the picked period's rate, plus the figures people look for.
+  // Days worked uses the same weights as the rate (a half day is half a day
+  // worked), so the two always agree.
+  const overall = attendanceRate(grand.map((s) => ({ ...s, values: [s.total] })), 0);
   const sumOf = (...names: string[]) => grand.filter((s) => names.includes(s.name)).reduce((n, s) => n + s.total, 0);
+  const worked = grand.reduce((n, s) => n + s.total * (WORKED[s.name] ?? 0), 0);
   const headline = [
-    { label: 'Days worked', value: sumOf('Present', 'On Duty', 'Late', 'Early Out', 'Short Day'), color: 'var(--color-info)' },
-    { label: 'Leave', value: sumOf('Leave', 'Half Day'), color: '#a855f7' },
-    { label: 'Absent / LOP', value: sumOf('Absent', 'LOP', 'Missing'), color: 'var(--color-danger)' },
+    { label: 'Days worked', value: worked, color: 'var(--color-info)' },
+    { label: 'Leave', value: sumOf('Leave'), color: '#a855f7' },
+    { label: 'Absent / LOP', value: sumOf('Absent', 'LOP'), color: 'var(--color-danger)' },
+    { label: 'Missing punch', value: sumOf('Missing'), color: '#ec4899' },
   ];
 
   return (
     <div>
+      {focusLabel && (
+        <p className="mb-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+          {focusLabel}
+        </p>
+      )}
       <div className={fx.headline}>
         <div className={fx.rate} style={{ '--pct': overall ?? 0 } as CSSProperties}>
           <span className={fx.ring} aria-hidden />

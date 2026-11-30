@@ -99,15 +99,18 @@ export default function MyTeamPage() {
   const balanceFor = (m: TeamMember, leaveMasterId: number) =>
     m.leaveByType.find((lt) => lt.leaveMasterId === leaveMasterId);
 
-  // Team-wide total per leave type, for the KPI cards above the table.
+  // Team-wide total per leave type, for the KPI cards above the table — over
+  // the filtered rows, so the cards follow the same filters as the table.
+  // Rounded to one decimal: summing per-person decimals gives 3.9000000000000004.
+  const round1 = (n: number) => Math.round(n * 10) / 10;
   const teamTotalsByType = useMemo(
     () =>
       leaveTypes.map((lt) => {
-        const available = members.reduce((sum, m) => sum + (balanceFor(m, lt.leaveMasterId)?.available ?? 0), 0);
-        const used = members.reduce((sum, m) => sum + (balanceFor(m, lt.leaveMasterId)?.used ?? 0), 0);
+        const available = round1(f.filtered.reduce((sum, m) => sum + Number(balanceFor(m, lt.leaveMasterId)?.available ?? 0), 0));
+        const used = round1(f.filtered.reduce((sum, m) => sum + Number(balanceFor(m, lt.leaveMasterId)?.used ?? 0), 0));
         return { ...lt, available, used };
       }),
-    [leaveTypes, members]
+    [leaveTypes, f.filtered]
   );
 
   const exportRows = () =>
@@ -208,7 +211,7 @@ export default function MyTeamPage() {
               key={lt.leaveMasterId}
               name={lt.name}
               available={lt.available}
-              total={lt.available + lt.used}
+              total={round1(lt.available + lt.used)}
               color={leaveCardColor(i)}
             />
           ))}

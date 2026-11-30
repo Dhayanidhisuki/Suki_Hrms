@@ -40,8 +40,10 @@ async function buildEligibility(employeeId: number, companyId: number) {
       include: { leaveMaster: true },
     }),
     prisma.payrollLine.findFirst({
-      where: { employeeId },
-      orderBy: { payrollRun: { year: 'desc' } },
+      // Latest finished payroll (same rule as the dashboard's latest payslip):
+      // newest month, not any month of the newest year, and never a draft run.
+      where: { employeeId, payrollRun: { companyId, status: { in: ['APPROVED', 'LOCKED'] } } },
+      orderBy: [{ payrollRun: { year: 'desc' } }, { payrollRun: { month: 'desc' } }],
       include: { components: { include: { salaryComponent: true } } },
     }),
   ]);

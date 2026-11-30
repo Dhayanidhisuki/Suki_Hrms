@@ -52,6 +52,8 @@ interface LeaveBalanceRow {
   openingBalance: string;
   accrued: string;
   availed: string;
+  carryForwardIn?: string;
+  adjusted?: string;
   closingBalance: string;
   previousClosingBalance: number | null;
   leaveMaster: { id: number; code: string; name: string };
@@ -474,10 +476,13 @@ function EssLeavePageInner() {
     }
     const b = balanceByTypeId.get(t.id);
     const closing = b ? Number(b.closingBalance) : 0;
-    const max = b ? Number(b.openingBalance) + Number(b.accrued) : 0;
+    // Same total as the dashboard: carried-forward and HR adjustments are part of the allotment.
+    const max = b ? Number(b.openingBalance) + Number(b.accrued) + Number(b.carryForwardIn ?? 0) + Number(b.adjusted ?? 0) : 0;
     const prev = b?.previousClosingBalance ?? null;
     const deltaPct = prev !== null && prev > 0 ? Math.round(((closing - prev) / prev) * 100) : null;
-    return <GaugeCard key={`type-${t.id}`} label={t.name} value={Math.round(closing)} max={max} deltaPct={deltaPct} tone={tone} />;
+    // Half days are real balance — 1.5 must not show as 2.
+    const shown = Math.round(closing * 100) / 100;
+    return <GaugeCard key={`type-${t.id}`} label={t.name} value={shown} max={max} deltaPct={deltaPct} tone={tone} />;
   });
 
   return (
