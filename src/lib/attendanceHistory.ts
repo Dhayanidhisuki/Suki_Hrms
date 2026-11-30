@@ -364,7 +364,7 @@ async function upsertDailyAttendanceOnce(
       isHolidayWorked: values.isHolidayWorked ?? existing?.isHolidayWorked ?? false,
     };
     if (day.isWeeklyOffWorked || day.isHolidayWorked || existingPending) {
-      const { otEligible, candidate } = await compOffCandidateFor(db, employeeId, day);
+      const { otEligible, candidate } = await compOffCandidateFor(db, employeeId, day, date);
       if (candidate) {
         if (existingPending) {
           // Already queued — keep its stage so a re-sync never restarts a manager's approval.
@@ -528,4 +528,21 @@ async function upsertDailyAttendanceOnce(
   // A changed punch re-settles the day's approved permission.
   await settlePermissionUsage(db, employeeId, date);
   return { outcome: 'updated' };
+}
+
+/**
+ * Re-run the comp-off queue check for a day whose punches did not change but
+ * whose qualifying hours did — e.g. a permission approved after the day was
+ * written (approved permission counts toward the comp-off minimum). Re-writes
+ * the day's own weekly-off / holiday flags, which makes the upsert above
+ * re-evaluate and queue (or un-queue) it; nothing else on the row changes.
+ * A day already approved or rejected is left alone.
+ */
+export async function recheckCompOffQueue(db: Db, employeeId: number, date: Date, actor: { userId: number | null; changedBySource: string }): Promise<UpsertResult> {
+  const row = await db.dailyAttendance.findUnique({
+    where: { employeeId_date: { employeeId, date } },
+    select: { isWeeklyOffWorked: true, isHolidayWorked: true },
+  });
+  if (!row || (!row.isWeeklyOffWorked && !row.isHolidayWorked)) return { outcome: 'unchanged' };
+  return upsertDailyAttendanceWithHistory(db, employeeId, date, { isWeeklyOffWorked: row.isWeeklyOffWorked, isHolidayWorked: row.isHolidayWorked }, actor);
 }

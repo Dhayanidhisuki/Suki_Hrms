@@ -24,6 +24,7 @@ import { isAdminRequest } from '@/lib/adminApproval';
 import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
 import { effectivePermissionHours, settlePermissionUsage } from '@/lib/permissionUsage';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
+import { recheckCompOffQueue } from '@/lib/attendanceHistory';
 import { refuseSelfApproval } from '@/lib/selfApproval';
 import { changeSentence, clockValue, parseClock, recordApprovalEdits, stageLabelFor, trailTime12, wallClockOn } from '@/lib/approvalEdits';
 
@@ -159,6 +160,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     });
     // If the day's punches are already in, give back what wasn't needed straight away.
     await settlePermissionUsage(prisma, record.employeeId, record.date);
+    // Approved permission counts toward comp-off hours on a weekly off / holiday,
+    // so a short day may now qualify — re-check its comp-off queue.
+    await recheckCompOffQueue(prisma, record.employeeId, record.date, { userId, changedBySource: 'manual' });
 
     // Fire-and-forget: a notification must never fail the decision.
     await notifyEssRequest({
