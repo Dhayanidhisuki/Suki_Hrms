@@ -7,9 +7,10 @@
  * ./HrIllustration, module chips) on the left, sign-in form on the right; the
  * Log In button carries a periodic shimmer.
  * Everything fits one viewport — no page scroll at 100% zoom.
- * There is no "remember me": a session ends when the browser closes or after
- * 30 idle minutes (security audit 2026-11-07, H1). `?expired=1` shows why the
- * user landed back here.
+ * "Remember me" (2026-11-30) only keeps the Email / Emp ID filled in on this
+ * device (localStorage); it never keeps anyone signed in — a session still ends
+ * when the browser closes or after 30 idle minutes (security audit 2026-11-07,
+ * H1). `?expired=1` shows why the user landed back here.
  */
 
 'use client';
@@ -37,6 +38,9 @@ const LOGIN_LOGO_GRADIENT = {
   '--logo-grad-3': '#bfecff',
 } as React.CSSProperties;
 
+/** Where "Remember me" keeps the login ID on this device. Never the password. */
+const REMEMBER_KEY = 'login:rememberedId';
+
 export default function LoginPage() {
   const router = useRouter();
   const toast = useToast();
@@ -45,13 +49,23 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [expired, setExpired] = useState(false);
+  const [remember, setRemember] = useState(false);
 
-  // Read the URL after mount — reading it during render would make the
-  // server-rendered markup differ from the first client render.
+  // Read the URL and the remembered ID after mount — reading them during render
+  // would make the server-rendered markup differ from the first client render.
   useEffect(() => {
-    // Syncing from a browser-only source after mount is the point here.
+    // Syncing from browser-only sources after mount is the point here.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setExpired(new URLSearchParams(window.location.search).get('expired') === '1');
+    try {
+      const saved = localStorage.getItem(REMEMBER_KEY);
+      if (saved) {
+        setEmail(saved);
+        setRemember(true);
+      }
+    } catch {
+      /* storage blocked — the box just starts empty */
+    }
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -77,6 +91,13 @@ export default function LoginPage() {
         throw new Error(message);
       }
 
+      // Remember me: keep (or forget) the login ID on this device.
+      try {
+        if (remember) localStorage.setItem(REMEMBER_KEY, email.trim());
+        else localStorage.removeItem(REMEMBER_KEY);
+      } catch {
+        /* storage blocked — nothing to remember */
+      }
       clearCurrentUser();
       // A new session starts with every page's default filters.
       clearRememberedFilters();
@@ -201,7 +222,17 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <label className="flex cursor-pointer select-none items-center gap-2 text-[13px] font-medium" style={{ color: INK }}>
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+                className="h-4 w-4 cursor-pointer rounded border-gray-300"
+                style={{ accentColor: BLUE }}
+              />
+              Remember me
+            </label>
             <Link
               href="/forgot-password"
               className="text-[13px] font-semibold transition hover:underline"
