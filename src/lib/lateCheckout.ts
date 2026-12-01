@@ -14,6 +14,11 @@
  *     calculates OT from shift end and it goes to the normal OT approval queue — nothing is
  *     paid until approved (managers can approve fewer minutes than calculated).
  *
+ * Already checked in today (2 Dec 2026): a biometric device cannot ask "close yesterday first", so
+ * the employee may already have today's check-in when they open the web or the app. The open day
+ * is still offered then, next to today's own punch. It closes at its shift end with no OT — the
+ * click says nothing about when they left — and real late work goes through a Mis-punch request.
+ *
  * The click time is always kept: AttendanceSourceDay.lastSeenAt on the open day's web row.
  * The outcome is tagged on that row's sourceRowId (it flows to DailyAttendance.outSourceRef),
  * so the OT approval screen can mark these rows "Late checkout".
@@ -50,6 +55,11 @@ export interface OpenDay {
   /** Shift end for that day, IST wall clock. */
   shiftEnd: Date;
   otEligible: boolean;
+  /**
+   * Today's check-in (IST wall clock) when the employee has already checked in today, typically on
+   * the biometric device. Null while today has no check-in — then the open day must be closed first.
+   */
+  todayIn: Date | null;
 }
 
 /** Shift end for the shift occurrence the check-in belongs to, as an IST wall clock. */
@@ -67,8 +77,9 @@ export async function shiftEndFor(employeeId: number, date: Date, inTime: Date):
 
 /**
  * The employee's open day, if any: the most recent earlier day with a check-in and no
- * check-out, offered only while today has no check-in and nothing but week-offs / holidays
- * lie between it and today. Older open days go through the Mis-punch request instead.
+ * check-out, offered only while nothing but week-offs / holidays lie between it and today.
+ * Older open days go through the Mis-punch request instead. A check-in today does not hide
+ * it (see `OpenDay.todayIn`): the device takes today's punch without asking about yesterday.
  */
 export async function findOpenDay(employeeId: number, today: Date): Promise<OpenDay | null> {
   const from = new Date(today.getTime() - LOOKBACK_DAYS * DAY_MS);
@@ -84,10 +95,13 @@ export async function findOpenDay(employeeId: number, today: Date): Promise<Open
     }),
   ]);
 
-  // Already checked in today (any source): yesterday is no longer closable from here.
+  // Today's check-in from any source (or the day's merged record). It no longer hides the open
+  // day; it only changes what the Check Out is worth (resolveCheckoutOut).
   const todayKey = today.getTime();
-  if (earliestIn(sourceRows.filter((r) => r.date.getTime() === todayKey))) return null;
-  if (dailyRows.some((r) => r.date.getTime() === todayKey && r.inTime)) return null;
+  const todayIn =
+    earliestIn(sourceRows.filter((r) => r.date.getTime() === todayKey))?.inTime ??
+    dailyRows.find((r) => r.date.getTime() === todayKey && r.inTime)?.inTime ??
+    null;
 
   const earlier = sourceRows.filter((r) => r.date.getTime() < todayKey);
   if (earlier.length === 0) return null;
@@ -121,7 +135,7 @@ export async function findOpenDay(employeeId: number, today: Date): Promise<Open
   // the out before the in. Leave the day as Missing Punch for the Mis-punch request.
   if (shiftEnd.getTime() <= firstIn.inTime.getTime()) return null;
 
-  return { date, inTime: firstIn.inTime, inSource: firstIn.source, shiftEnd, otEligible: jobInfo?.overtimeAllowed ?? false };
+  return { date, inTime: firstIn.inTime, inSource: firstIn.source, shiftEnd, otEligible: jobInfo?.overtimeAllowed ?? false, todayIn };
 }
 
 /** Whether a Check Out at `clickWall` (IST wall clock) for `open` counts as a late check-out. */
@@ -138,6 +152,14 @@ export function resolveCheckoutOut(
   clickWall: Date,
   reason: 'worked' | 'forgot' | null
 ): { outTime: Date; ref: string | null } | { error: string } {
+  // Already checked in today: they left and came back, so the click is not when they left. The
+  // day closes at shift end, no OT and no reason asked (a click before shift end is still an
+  // ordinary punch-out). Real late work goes through a Mis-punch request.
+  if (open.todayIn) {
+    return clickWall.getTime() <= open.shiftEnd.getTime()
+      ? { outTime: clickWall, ref: null }
+      : { outTime: open.shiftEnd, ref: lateCheckoutRef('shift_end') };
+  }
   if (!isLateCheckout(open, clickWall)) return { outTime: clickWall, ref: null };
   if (!open.otEligible) return { outTime: open.shiftEnd, ref: lateCheckoutRef('shift_end') };
   if (reason === 'worked') return { outTime: clickWall, ref: lateCheckoutRef('worked') };

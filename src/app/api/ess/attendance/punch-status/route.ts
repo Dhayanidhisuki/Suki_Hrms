@@ -37,7 +37,8 @@ export async function GET(request: NextRequest) {
   // Likewise a check-out on the device or the app: show it (last out wins); they can still punch out again here.
   const effectiveOut = await loadEffectiveOut(employeeId, today);
   // An earlier day still checked in with no check-out: the card offers only Check Out for it
-  // (src/lib/lateCheckout.ts) until it is closed.
+  // (src/lib/lateCheckout.ts) until it is closed. When today already has a check-in (the device
+  // took it without asking), the open day is offered next to today's punch: `todayCheckedIn`.
   const open = await findOpenDay(employeeId, today);
 
   // Stored as an IST wall clock; the page wants the real instant for its clock and timer.
@@ -55,8 +56,12 @@ export async function GET(request: NextRequest) {
           inTime: fromIstWallClock(open.inTime),
           inSourceLabel: SOURCE_LABEL[open.inSource] ?? open.inSource,
           shiftEnd: fromIstWallClock(open.shiftEnd),
-          otEligible: open.otEligible,
+          // After a check-in today the day closes at shift end with no OT, whatever the job says, so
+          // no "worked late / forgot" choice is offered. Reported as false here so the web card and
+          // the mobile app, which both key that choice on this flag, skip it.
+          otEligible: open.otEligible && !open.todayIn,
           lateAfterMinutes: LATE_CHECKOUT_AFTER_MINUTES,
+          todayCheckedIn: open.todayIn !== null,
         }
       : null,
   });

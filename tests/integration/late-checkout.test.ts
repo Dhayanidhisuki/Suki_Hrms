@@ -42,16 +42,25 @@ afterAll(async () => {
 });
 
 describe('web late check-out', () => {
-  it('finds the open day, and not once today has a check-in', async () => {
+  it('finds the open day, and still offers it after a device check-in today (closing at shift end)', async () => {
     await prisma.attendanceSourceDay.create({ data: { employeeId, date: D, source: 'hrms', inTime: wall('2093-03-10T06:00:00') } });
     await reconcileAttendanceDay(prisma, employeeId, D, { companyId, userId: null });
 
     const open = await findOpenDay(employeeId, TODAY);
     expect(open?.date.toISOString().slice(0, 10)).toBe('2093-03-10');
     expect(open?.inTime.toISOString()).toBe('2093-03-10T06:00:00.000Z');
+    expect(open?.todayIn).toBeNull();
 
+    // The device takes today's punch without asking about yesterday: the open day stays on offer,
+    // and its Check Out is worth shift end only — "worked late" is not honoured.
     const todayIn = await prisma.attendanceSourceDay.create({ data: { employeeId, date: TODAY, source: 'biometric', inTime: wall('2093-03-11T06:05:00') } });
-    expect(await findOpenDay(employeeId, TODAY)).toBeNull();
+    const afterDeviceIn = await findOpenDay(employeeId, TODAY);
+    expect(afterDeviceIn?.date.toISOString().slice(0, 10)).toBe('2093-03-10');
+    expect(afterDeviceIn?.todayIn?.toISOString()).toBe('2093-03-11T06:05:00.000Z');
+    expect(resolveCheckoutOut(afterDeviceIn!, wall('2093-03-11T09:00:00'), 'worked')).toEqual({
+      outTime: afterDeviceIn!.shiftEnd,
+      ref: lateCheckoutRef('shift_end'),
+    });
     await prisma.attendanceSourceDay.delete({ where: { id: todayIn.id } });
   });
 

@@ -16,6 +16,10 @@
  * src/lib/lateCheckout.ts) shows only Check Out for that day; Punch In for
  * today appears once it is closed. An OT-eligible employee checking out
  * long after shift end picks "Worked late" or "Forgot to punch out" first.
+ *
+ * When today already has a check-in (the biometric device took it without
+ * asking about yesterday), the open day is shown above today's own punch:
+ * one Check Out closes it at its shift end, and today's buttons stay usable.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -55,6 +59,8 @@ type OpenDay = {
   shiftEnd: string;
   otEligible: boolean;
   lateAfterMinutes: number;
+  /** Today already has a check-in (device or app): the open day closes at shift end, beside today's punch. */
+  todayCheckedIn?: boolean;
 };
 type Status = { inTime: string | null; outTime: string | null; inSourceLabel?: string | null; outSourceLabel?: string | null; openDay?: OpenDay | null } | null;
 type CameraMode = 'in' | 'out' | 'checkout' | null;
@@ -98,8 +104,10 @@ export default function AttendancePunchCard() {
   useEffect(() => { fetchStatus(); }, [fetchStatus]);
 
   const openDay = status?.openDay ?? null;
+  // The open day holds today's punch back only while today has no check-in yet.
+  const blocking = Boolean(openDay && !openDay.todayCheckedIn);
   // Live ticking timer while punched in and not yet punched out.
-  const ongoing = !openDay && Boolean(status?.inTime) && !status?.outTime;
+  const ongoing = !blocking && Boolean(status?.inTime) && !status?.outTime;
   useEffect(() => {
     if (!ongoing) {
       if (tickRef.current) clearInterval(tickRef.current);
@@ -150,7 +158,9 @@ export default function AttendancePunchCard() {
         mode === 'in'
           ? 'Punched in successfully.'
           : mode === 'checkout'
-            ? `Checked out for ${closing ? fmtDay(closing.date) : 'that day'}. You can punch in for today now.`
+            ? closing?.todayCheckedIn
+              ? `Checked out for ${fmtDay(closing.date)}. That day is closed.`
+              : `Checked out for ${closing ? fmtDay(closing.date) : 'that day'}. You can punch in for today now.`
             : 'Punched out successfully.'
       );
       setLateReason(null);
@@ -175,8 +185,8 @@ export default function AttendancePunchCard() {
     ? fmtElapsed(status.inTime, status.outTime ? new Date(status.outTime).getTime() : now)
     : '00:00:00';
 
-  const stateLabel = openDay ? 'CHECK-OUT PENDING' : done ? 'COMPLETED' : ongoing ? 'ONGOING' : 'NOT PUNCHED IN';
-  const stateColor = openDay ? 'var(--color-warning)' : done ? 'var(--color-success)' : ongoing ? 'var(--primary)' : 'var(--text-muted)';
+  const stateLabel = blocking ? 'CHECK-OUT PENDING' : done ? 'COMPLETED' : ongoing ? 'ONGOING' : 'NOT PUNCHED IN';
+  const stateColor = blocking ? 'var(--color-warning)' : done ? 'var(--color-success)' : ongoing ? 'var(--primary)' : 'var(--text-muted)';
 
   // A late check-out by an OT-eligible employee needs a reason before the camera opens.
   const lateForOt = Boolean(
@@ -227,7 +237,10 @@ export default function AttendancePunchCard() {
           <>
             <Alert tone="warning" className="w-full text-left">
               You didn&apos;t check out on <strong>{fmtDay(openDay.date)}</strong> (punched in at {fmtTime(openDay.inTime)}
-              {openDay.inSourceLabel ? ` via ${openDay.inSourceLabel}` : ''}). Check out to close that day, then punch in for today.
+              {openDay.inSourceLabel ? ` via ${openDay.inSourceLabel}` : ''}).{' '}
+              {openDay.todayCheckedIn
+                ? `You are already checked in today, so that day will close at its shift end, ${fmtTime(openDay.shiftEnd)}, with no OT. If you worked later, raise a Mis-punch request instead.`
+                : 'Check out to close that day, then punch in for today.'}
             </Alert>
             {lateForOt && (
               <div className="w-full text-left">
@@ -261,22 +274,22 @@ export default function AttendancePunchCard() {
                 </div>
               </div>
             )}
-            <Button variant="danger" disabled={submitting || !canCheckOut} onClick={() => setCameraMode('checkout')} className="w-full">
+            <Button variant={blocking ? 'danger' : 'secondary'} disabled={submitting || !canCheckOut} onClick={() => setCameraMode('checkout')} className="w-full">
               <LogOut className="mr-2 h-4 w-4" /> Check Out for {fmtDay(openDay.date)}
             </Button>
           </>
         )}
-        {!openDay && !punchedIn && (
+        {!blocking && !punchedIn && (
           <Button variant="primary" disabled={submitting} onClick={() => setCameraMode('in')} className="w-full">
             <LogIn className="mr-2 h-4 w-4" /> Punch In
           </Button>
         )}
-        {!openDay && punchedIn && !punchedOut && (
+        {!blocking && punchedIn && !punchedOut && (
           <Button variant="danger" disabled={submitting} onClick={() => setCameraMode('out')} className="w-full">
             <LogOut className="mr-2 h-4 w-4" /> Punch Out
           </Button>
         )}
-        {!openDay && done && (
+        {!blocking && done && (
           <>
             <div className="flex items-center gap-1.5 text-sm font-medium" style={{ color: 'var(--color-success)' }}>
               <CheckCircle2 className="h-4 w-4" /> Punched out{status?.outSourceLabel ? ` on ${status.outSourceLabel}` : ''} at {fmtTime(status?.outTime ?? null)}

@@ -63,8 +63,9 @@ export async function POST(request: NextRequest) {
 
   // An earlier day is still open (checked in, never checked out): it must be closed first, so its
   // check-out and today's check-in stay two separate punches (src/lib/lateCheckout.ts).
+  // Once today has a check-in (device or app) there is nothing to hold back: the checks below answer.
   const open = await findOpenDay(employeeId, today);
-  if (open) {
+  if (open && !open.todayIn) {
     const day = open.date.toISOString().slice(0, 10);
     return NextResponse.json(
       { error: `You didn't check out on ${day}. Check out for that day first, then punch in.`, openDayDate: day },
