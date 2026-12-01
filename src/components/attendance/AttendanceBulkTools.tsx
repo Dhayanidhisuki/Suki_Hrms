@@ -23,6 +23,7 @@ export type { MusterTemplateRow } from '@/lib/attendanceMusterRead';
 
 export const BULK_STATUS_OPTIONS = [
   { value: 'Present', label: 'Present' },
+  { value: 'WFH', label: 'Work from home' },
   { value: 'Absent', label: 'Absent' },
   { value: 'HalfDay', label: 'Half day' },
   { value: 'OnDuty', label: 'On duty' },
@@ -35,7 +36,27 @@ export const BULK_STATUS_OPTIONS = [
 ];
 const STATUS_LABEL: Record<string, string> = Object.fromEntries(BULK_STATUS_OPTIONS.map((o) => [o.value, o.label]));
 export const statusLabel = (s: string | null | undefined) => (s ? STATUS_LABEL[s] ?? s : '');
-const TIMED = new Set(['Present', 'HalfDay', 'OnDuty']);
+const TIMED = new Set(['Present', 'WFH', 'HalfDay', 'OnDuty']);
+
+/**
+ * "Change to" choices (2026-12-01): the statuses, with Leave split into a full
+ * day and the two half-leave + half-present combinations (the leave half is
+ * the chosen leave type, e.g. CL; the other half is saved as present).
+ */
+const LEAVE_CHOICES: Record<string, { halfDay: boolean; halfSession: 'first' | 'second' | null }> = {
+  Leave: { halfDay: false, halfSession: null },
+  'Leave:first': { halfDay: true, halfSession: 'first' },
+  'Leave:second': { halfDay: true, halfSession: 'second' },
+};
+const CHANGE_TO_OPTIONS = BULK_STATUS_OPTIONS.flatMap((o) =>
+  o.value === 'Leave'
+    ? [
+        { value: 'Leave', label: 'Leave (full day)' },
+        { value: 'Leave:first', label: 'Leave 1st half + Present 2nd half' },
+        { value: 'Leave:second', label: 'Present 1st half + Leave 2nd half' },
+      ]
+    : [o],
+);
 
 interface LeaveTypeOption { id: number; code: string; name: string }
 
@@ -106,22 +127,22 @@ export function BulkStatusBar({
   const toast = useToast();
   const [status, setStatus] = useState('');
   const [leaveId, setLeaveId] = useState<number | ''>('');
-  const [halfDay, setHalfDay] = useState(false);
   const [remarks, setRemarks] = useState('');
   const [busy, setBusy] = useState(false);
-  const leaveTypes = useLeaveTypes(status === 'Leave');
+  const leaveChoice = LEAVE_CHOICES[status];
+  const leaveTypes = useLeaveTypes(!!leaveChoice);
 
   const apply = async () => {
     if (!status) return toast.error('Pick a status first');
-    if (status === 'Leave' && !leaveId) return toast.error('Pick the leave type');
+    if (leaveChoice && !leaveId) return toast.error('Pick the leave type');
     if (requireReason && !remarks.trim()) return toast.error("Enter a reason — it is saved to every day's history");
     setBusy(true);
     try {
       const items = targets.map((t) => ({
         employeeId: t.employeeId,
         date: t.date,
-        status,
-        ...(status === 'Leave' ? { leaveMasterId: Number(leaveId), halfDay } : {}),
+        status: leaveChoice ? 'Leave' : status,
+        ...(leaveChoice ? { leaveMasterId: Number(leaveId), ...leaveChoice } : {}),
         ...(remarks.trim() ? { remarks: remarks.trim() } : {}),
       }));
       const { summary, results } = await postBulk(items, false, 'select');
@@ -152,27 +173,27 @@ export function BulkStatusBar({
         {targets.length} selected
       </span>
       {children}
-      <div className="w-40">
-        <SearchableSelect value={status} onChange={(v) => setStatus(String(v))} placeholder="Change to…" options={BULK_STATUS_OPTIONS} />
+      <div className={leaveChoice?.halfSession ? 'w-64' : 'w-44'}>
+        <SearchableSelect value={status} onChange={(v) => setStatus(String(v))} placeholder="Change to…" options={CHANGE_TO_OPTIONS} />
       </div>
-      {status === 'Leave' && (
-        <>
-          <div className="w-44">
-            <SearchableSelect
-              value={leaveId}
-              onChange={(v) => setLeaveId(v === '' ? '' : Number(v))}
-              placeholder="Leave type"
-              options={leaveTypes.map((t) => ({ value: t.id, label: t.name }))}
-            />
-          </div>
-          <label className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-            <input type="checkbox" checked={halfDay} onChange={(e) => setHalfDay(e.target.checked)} /> Half day
-          </label>
-        </>
+      {leaveChoice && (
+        <div className="w-44">
+          <SearchableSelect
+            value={leaveId}
+            onChange={(v) => setLeaveId(v === '' ? '' : Number(v))}
+            placeholder={leaveChoice.halfSession ? 'Leave type (half)' : 'Leave type'}
+            options={leaveTypes.map((t) => ({ value: t.id, label: t.name }))}
+          />
+        </div>
       )}
       {TIMED.has(status) && (
         <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
           In / Out = each person&apos;s shift timing
+        </span>
+      )}
+      {leaveChoice?.halfSession && (
+        <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+          Present half = that half of the shift (a half day&apos;s own punches are kept)
         </span>
       )}
       {status && (

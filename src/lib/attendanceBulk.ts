@@ -31,6 +31,17 @@
  *                 minutes, 0 = not deducted. Needs the LOM approval permission,
  *                 never one's own day, and no LOM approvers in Approval Chain.
  * A row may carry only these (no status): the saved day keeps its status.
+ *
+ * 2026-12-01:
+ *   - status WFH: the day is saved Present (shift timing, as Present) and an
+ *     approved one-day Work From Home request is recorded, exactly what
+ *     approving a WFH request does — so the grid shows WFH and payroll reads P.
+ *   - Leave with `halfDay` + `halfSession` ('first' | 'second' = the half that
+ *     is leave): half leave + half present. The worked half keeps the day's
+ *     punches (not a full Present day's), else takes that half of the shift;
+ *     the day is HalfDay linked to
+ *     the half-day leave, with late / early / OT cleared (the other half is
+ *     leave). Allowed on a day that reads Present — it is rewritten first.
  */
 
 import { prisma } from '@/lib/prisma';
@@ -46,15 +57,16 @@ import { chainStart } from '@/lib/approvalChainEngine';
 import { dayLomMinutes } from '@/lib/dayLom';
 
 export const BULK_STATUSES = [
-  'Present', 'Absent', 'HalfDay', 'WeeklyOff', 'Holiday', 'Leave', 'Permission', 'OnDuty', 'MissingPunch', 'LOP',
+  'Present', 'Absent', 'HalfDay', 'WeeklyOff', 'Holiday', 'Leave', 'Permission', 'OnDuty', 'MissingPunch', 'LOP', 'WFH',
 ] as const;
 export type BulkStatus = (typeof BULK_STATUSES)[number];
 
 /** Statuses whose day carries punch times — filled from the shift when not given. */
-export const TIMED_STATUSES = new Set<BulkStatus>(['Present', 'HalfDay', 'OnDuty']);
+export const TIMED_STATUSES = new Set<BulkStatus>(['Present', 'HalfDay', 'OnDuty', 'WFH']);
 
 const STATUS_ALIASES: Record<string, BulkStatus> = {
   present: 'Present', p: 'Present',
+  wfh: 'WFH', 'work from home': 'WFH',
   absent: 'Absent', a: 'Absent',
   halfday: 'HalfDay', 'half day': 'HalfDay', half: 'HalfDay', h: 'HalfDay', hd: 'HalfDay',
   weeklyoff: 'WeeklyOff', 'weekly off': 'WeeklyOff', wo: 'WeeklyOff', w: 'WeeklyOff', off: 'WeeklyOff',
@@ -130,6 +142,8 @@ export interface BulkItemIn {
   leaveMasterId?: number | null;
   leaveType?: string | null;
   halfDay?: boolean;
+  /** With halfDay: the half that is leave — the other half is saved as present. */
+  halfSession?: 'first' | 'second' | null;
   /** Fill missing In / Out from the shift for Present / Half day / On duty. Default true. */
   useShiftTimes?: boolean;
   /** Shift master code or name for this day (blank = the employee's own shift). */
@@ -183,6 +197,11 @@ interface Prepared {
   remarks: string | null;
   leaveMasterId: number | null;
   halfDay: boolean;
+  /** Half leave + half present: the half that is leave, and the leave code for the remarks. */
+  halfSession: 'first' | 'second' | null;
+  leaveCode: string | null;
+  /** WFH: an approved WFH request already covers the day. */
+  hasWfh: boolean;
   shiftMasterId: number | null;
   existingStatus: string | null;
   existingHasPunch: boolean;
@@ -202,7 +221,7 @@ const DAY_SELECT = {
   lomApprovalStatus: true, lomApprovedMinutes: true,
 } as const;
 /** Statuses a day can be late / early on. */
-const LOM_STATUSES = new Set<BulkStatus>(['Present', 'HalfDay', 'OnDuty', 'Permission', 'MissingPunch']);
+const LOM_STATUSES = new Set<BulkStatus>(['Present', 'HalfDay', 'OnDuty', 'Permission', 'MissingPunch', 'WFH']);
 
 /**
  * Checks every item (and, unless dryRun, applies the changing ones).
@@ -408,6 +427,25 @@ export async function processAttendanceBulk(
     let outMins = keep ? parseTime(wallClock(existing?.outTime)) : parseTime(it.outTime);
     if (Number.isNaN(inMins) || Number.isNaN(outMins)) { fail('In / Out must look like 09:30'); continue; }
 
+    /** The day's shift: start, end and half its length (minutes); null when it has no timing. */
+    const shiftSpan = async (): Promise<{ start: number; end: number; half: number } | null> => {
+      if (pickedShift) {
+        const s = parseTime(pickedShift.startTime);
+        const e = parseTime(pickedShift.endTime);
+        if (s === null || e === null || Number.isNaN(s) || Number.isNaN(e)) return null;
+        return { start: s, end: e, half: Math.round(((e - s + 24 * 60) % (24 * 60) || 24 * 60) / 2) };
+      }
+      let cfg = shiftConfigs.get(emp.id);
+      if (!cfg) { cfg = await resolveEmployeeShiftConfig(emp.id); shiftConfigs.set(emp.id, cfg); }
+      const shift = await resolveDailyShiftWithOverride(emp.id, date, cfg);
+      if (shift.startMinutes === null || shift.endMinutes === null) return null;
+      return { start: shift.startMinutes, end: shift.endMinutes, half: Math.round(shift.standardMinutes / 2) };
+    };
+
+    // Half leave + half present: which half is the leave.
+    const halfSession = status === 'Leave' && it.halfDay && (it.halfSession === 'first' || it.halfSession === 'second') ? it.halfSession : null;
+    let leaveCode: string | null = null;
+
     let leaveMasterId: number | null = null;
     if (keep) {
       // punches stay as saved
@@ -417,8 +455,27 @@ export async function processAttendanceBulk(
       if (!lm) { fail(it.leaveType ? `Leave type "${it.leaveType}" not found` : 'Pick a leave type'); continue; }
       leaveMasterId = lm.id;
       res.leaveType = lm.name;
-      inMins = null;
-      outMins = null;
+      if (halfSession) {
+        // The worked half: typed times, else the day's own punches (unless they are a
+        // full Present day — history keeps those), else that half of the shift.
+        leaveCode = lm.code;
+        if (inMins === null && outMins === null && existing?.inTime && existing?.outTime && existing.status !== 'Present') {
+          inMins = parseTime(wallClock(existing.inTime));
+          outMins = parseTime(wallClock(existing.outTime));
+        } else if ((inMins === null || outMins === null) && it.useShiftTimes !== false) {
+          const span = await shiftSpan();
+          if (span) {
+            const mid = (span.start + span.half) % (24 * 60);
+            inMins ??= halfSession === 'first' ? mid : span.start;
+            outMins ??= halfSession === 'first' ? span.end : mid;
+          }
+        }
+        const leaveHalf = halfSession === 'first' ? '1st' : '2nd';
+        res.note = `${lm.code} ${leaveHalf} half · Present ${halfSession === 'first' ? '2nd' : '1st'} half`;
+      } else {
+        inMins = null;
+        outMins = null;
+      }
     } else if (!TIMED_STATUSES.has(status)) {
       // Absent, Weekly off, Holiday, LOP... carry no punches.
       if (status !== 'MissingPunch' && status !== 'Permission') { inMins = null; outMins = null; }
@@ -445,10 +502,17 @@ export async function processAttendanceBulk(
     res.outTime = outMins === null ? null : hhmm(outMins);
 
     const remarks = it.remarks === undefined ? (existing?.remarks ?? null) : (it.remarks?.trim() || null);
+    // WFH is a Present day with an approved WFH request over it.
+    const hasWfh = status === 'WFH'
+      ? !!(await prisma.wfhRequest.findFirst({
+          where: { employeeId: emp.id, status: 'approved', fromDate: { lte: date }, toDate: { gte: date } },
+          select: { id: true },
+        }))
+      : false;
     const same =
       existing &&
       !anyTyped &&
-      existing.status === status &&
+      (status === 'WFH' ? existing.status === 'Present' && hasWfh : existing.status === status) &&
       wallClock(existing.inTime) === res.inTime &&
       wallClock(existing.outTime) === res.outTime &&
       (existing.remarks ?? null) === remarks &&
@@ -471,7 +535,8 @@ export async function processAttendanceBulk(
 
     if (status === 'Leave') {
       const halfDay = !!it.halfDay;
-      const checked = await validateLeaveSubmission({ companyId, employeeId: emp.id, leaveMasterId: leaveMasterId!, fromDate: date, toDate: date, isHalfDay: halfDay });
+      // Half leave + half present rewrites a Present day as the worked half first.
+      const checked = await validateLeaveSubmission({ companyId, employeeId: emp.id, leaveMasterId: leaveMasterId!, fromDate: date, toDate: date, isHalfDay: halfDay, ignoreWorkedDay: !!halfSession });
       if (!checked.ok) { fail(checked.error); continue; }
     }
 
@@ -495,6 +560,9 @@ export async function processAttendanceBulk(
       remarks,
       leaveMasterId,
       halfDay: !!it.halfDay,
+      halfSession,
+      leaveCode,
+      hasWfh,
       shiftMasterId: pickedShift?.id ?? null,
       existingStatus: existing?.status ?? null,
       existingHasPunch: !!(existing?.inTime || existing?.outTime),
@@ -534,8 +602,18 @@ export async function processAttendanceBulk(
       if (!('res' in p) || p.res.result !== 'change') continue;
       try {
         if (p.status === 'Leave') {
-          // Approving leave skips a day that still reads Present — clear it first.
-          if (p.existingStatus === 'Present' || p.existingHasPunch) {
+          if (p.halfSession) {
+            // Half leave + half present: the day becomes the worked half first
+            // (its punches; nothing late / early / OT — the other half is leave).
+            const worked = p.inMins !== null && p.outMins !== null ? (p.outMins - p.inMins + 24 * 60) % (24 * 60) : 0;
+            await saveAttendanceDay(companyId, userId, {
+              employeeId: p.employeeId, date: p.date, status: 'HalfDay', inTime: p.inTime, outTime: p.outTime,
+              workingMinutes: worked, lateMinutes: 0, earlyOutMinutes: 0, otMinutesCalculated: 0, manualMetrics: true,
+              remarks: p.remarks,
+              ...(p.shiftMasterId ? { shiftMasterId: p.shiftMasterId } : {}),
+            }, { refreshSummary: false });
+          } else if (p.existingStatus === 'Present' || p.existingHasPunch) {
+            // Approving leave skips a day that still reads Present — clear it first.
             await saveAttendanceDay(companyId, userId, {
               employeeId: p.employeeId, date: p.date, status: 'Absent', inTime: null, outTime: null,
               workingMinutes: 0, lateMinutes: 0, earlyOutMinutes: 0, otMinutesCalculated: 0, remarks: p.remarks,
@@ -550,11 +628,21 @@ export async function processAttendanceBulk(
             leaveMaster: { code: checked.leaveMaster.code, isPaid: checked.leaveMaster.isPaid, countSandwichedNonWorking: (await prisma.leaveMaster.findUniqueOrThrow({ where: { id: p.leaveMasterId! }, select: { countSandwichedNonWorking: true } })).countSandwichedNonWorking },
           });
           if (!created.ok) throw new Error(created.error);
+          if (p.halfSession) {
+            // Which half was leave lives in the remarks (there is no column for it).
+            const first = p.halfSession === 'first';
+            const note = `${p.leaveCode} ${first ? '1st' : '2nd'} half · Present ${first ? '2nd' : '1st'} half`;
+            await prisma.dailyAttendance.update({
+              where: { employeeId_date: { employeeId: p.employeeId, date: p.date } },
+              data: { remarks: (p.remarks ? `${note} — ${p.remarks}` : note).slice(0, 500), lateMinutes: 0, earlyOutMinutes: 0, otMinutesCalculated: 0 },
+            });
+          }
         } else {
           await saveAttendanceDay(companyId, userId, {
             employeeId: p.employeeId,
             date: p.date,
-            status: p.status,
+            // WFH is stored as Present; the approved WFH request below makes the grid show WFH.
+            status: p.status === 'WFH' ? 'Present' : p.status,
             inTime: p.inTime,
             outTime: p.outTime,
             ...p.metrics,
@@ -562,6 +650,21 @@ export async function processAttendanceBulk(
             ...(p.shiftMasterId ? { shiftMasterId: p.shiftMasterId } : {}),
             ...(p.permission !== null ? { permissionOverrideMinutes: p.permission } : {}),
           }, { refreshSummary: false, ...(p.ot !== null ? { manualOtMinutes: p.ot } : {}) });
+          if (p.status === 'WFH' && !p.hasWfh) {
+            // Same record approving a WFH request leaves behind.
+            await prisma.wfhRequest.create({
+              data: {
+                employeeId: p.employeeId,
+                fromDate: p.date,
+                toDate: p.date,
+                reason: (p.remarks ?? 'Marked from attendance').slice(0, 500),
+                remarks: 'Marked by HR in attendance',
+                status: 'approved',
+                approvedByUserId: userId,
+                approvedAt: new Date(),
+              },
+            });
+          }
           if (p.lom !== null) {
             await prisma.dailyAttendance.update({
               where: { employeeId_date: { employeeId: p.employeeId, date: p.date } },

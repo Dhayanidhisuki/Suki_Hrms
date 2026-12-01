@@ -36,6 +36,7 @@ const itemSchema = z.object({
   leaveMasterId: z.number().int().positive().nullable().optional(),
   leaveType: z.string().max(100).nullable().optional(),
   halfDay: z.boolean().optional(),
+  halfSession: z.enum(['first', 'second']).nullable().optional(),
   useShiftTimes: z.boolean().optional(),
   shift: z.string().max(100).nullable().optional(),
   keepIfSame: z.boolean().optional(),

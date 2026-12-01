@@ -28,6 +28,12 @@ export interface SubmissionInput {
   actor?: 'EMPLOYEE' | 'HR';
   /** A supporting document is attached (Leave Policy "document beyond N days"). */
   hasDocument?: boolean;
+  /**
+   * The caller rewrites the day's own attendance before the leave is entered
+   * (attendance bulk edit, half-day leave + present half), so a Present / punched
+   * day is not a reason to refuse here. Default false.
+   */
+  ignoreWorkedDay?: boolean;
 }
 
 export type SubmissionResult =
@@ -74,7 +80,7 @@ export async function validateLeaveSubmission(input: SubmissionInput): Promise<S
   if (plan.count === 0) {
     return { ok: false, status: 400, error: 'No working days in this range — every date is a weekly off or holiday.' };
   }
-  const worked = input.isHalfDay ? plan.workedFullDayDates : plan.punchedDates;
+  const worked = input.ignoreWorkedDay ? [] : input.isHalfDay ? plan.workedFullDayDates : plan.punchedDates;
   if (worked.length > 0) {
     return {
       ok: false,

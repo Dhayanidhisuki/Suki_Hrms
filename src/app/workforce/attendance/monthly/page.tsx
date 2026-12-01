@@ -1009,18 +1009,6 @@ export default function MonthlyAttendancePage() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant={selectDays ? 'primary' : undefined}
-              onClick={() => {
-                setSelectDays((v) => !v);
-                setDaySel(new Set());
-                setSelected(new Set());
-                setPop(null);
-              }}
-              title="Click days to select them, then change their status (Ctrl / Cmd + click also selects). Ticking an employee selects all their working days."
-            >
-              {selectDays ? 'Done selecting' : 'Select days'}
-            </Button>
             <Button onClick={() => setUploadOpen(true)} title="Download the month as Excel, edit, upload">
               Bulk upload
             </Button>
@@ -1238,6 +1226,19 @@ export default function MonthlyAttendancePage() {
           />
         </div>
         {extraFilters.controls}
+        {/* Beside the filters (2026-12-01): pick days in the grid below. */}
+        <Button
+          variant={selectDays ? 'primary' : undefined}
+          onClick={() => {
+            setSelectDays((v) => !v);
+            setDaySel(new Set());
+            setSelected(new Set());
+            setPop(null);
+          }}
+          title="Click days to select them, then change their status (Ctrl / Cmd + click also selects). Ticking an employee selects all their working days."
+        >
+          {selectDays ? 'Done selecting' : 'Select days'}
+        </Button>
         <span className="ml-auto text-[13px]" style={{ color: 'var(--text-secondary)' }}>
           {filtering ? (
             <>
@@ -1555,6 +1556,9 @@ export default function MonthlyAttendancePage() {
               </span>
               <Button size="sm" disabled={busy || !verifiable.length} onClick={() => bulkVerify(true)}>
                 Verify
+              </Button>
+              <Button size="sm" disabled={busy || !verifiable.length} onClick={() => bulkVerify(false)}>
+                Unverify
               </Button>
             </>
           )}
