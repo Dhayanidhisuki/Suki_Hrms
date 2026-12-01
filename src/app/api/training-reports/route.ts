@@ -12,6 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { learningAuth } from '@/lib/learning/shared';
+import { managerAverage } from '@/lib/learning/sessionOutcome';
 import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 import { istWallClock } from '@/lib/attendancePunch';
 
@@ -44,6 +45,25 @@ async function employeeNames(ids: number[]) {
 }
 
 type Cell = string | number | null;
+
+/** Manager evaluations of online courses, in the effectiveness report's columns. */
+async function onlineEffectivenessRows(companyId: number): Promise<Cell[][]> {
+  try {
+    const data = await prisma.courseEffectiveness.findMany({ where: { companyId }, orderBy: { updatedAt: 'desc' } });
+    if (!data.length) return [];
+    const name = await employeeNames(data.map((d) => d.employeeId));
+    const courses = await prisma.course.findMany({ where: { companyId }, select: { id: true, title: true } });
+    const titles = new Map(courses.map((c) => [c.id, c.title]));
+    return data.map((e) => {
+      const avg = managerAverage(e);
+      const rating = avg == null ? null : avg >= 4.5 ? 'EXCELLENT' : avg >= 3.5 ? 'GOOD' : avg >= 2.5 ? 'AVERAGE' : 'POOR';
+      return [`ONL-${e.id}`, name(e.employeeId), `Online: ${titles.get(e.courseId) ?? `#${e.courseId}`}`, `ROUND ${e.cycle}`, null, null, null, rating, e.updatedAt.toISOString().slice(0, 10)];
+    });
+  } catch (err) {
+    console.warn('[training-reports] online evaluations not read', err);
+    return [];
+  }
+}
 
 export async function GET(request: NextRequest) {
   const auth = learningAuth(request);
@@ -165,6 +185,8 @@ export async function GET(request: NextRequest) {
       const effSched = new Map(effScheds.map((x) => [x.id, x.title ?? `#${x.id}`]));
       columns = ['ID', 'Employee', 'Schedule', 'Stage', 'Pre', 'Post', 'Improvement', 'Rating', 'Evaluated'];
       rows = data.map((e) => [e.id, name(e.employeeId), effSched.get(e.trainingScheduleId) ?? `#${e.trainingScheduleId}`, e.evaluationStage, e.preScore, e.postScore, e.scoreImprovement, e.effectivenessRating, e.evaluationDate?.toISOString().slice(0, 10) ?? null]);
+      // Online courses are evaluated separately (manager ratings only).
+      rows.push(...(await onlineEffectivenessRows(companyId)));
       break;
     }
 

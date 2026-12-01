@@ -28,6 +28,7 @@ interface Row {
   course: { id: number; title: string; mandatory: boolean };
   cycle: number; status: string; progressPct: number; dueDate: string | null; overdue: boolean; completedAt: string | null;
   bestScore: number | null; attempts: number; screenExits: number; lastVisit: string | null; lessons: Lesson[];
+  earlierRounds?: { cycle: number; completedAt: string; scorePct: number | null }[];
 }
 
 const TONE: Record<string, BadgeTone> = { ENROLLED: 'neutral', IN_PROGRESS: 'info', COMPLETED: 'success' };
@@ -161,6 +162,12 @@ function CurriculumBreakdown({ r, code }: { r: Row; code: string | undefined }) 
           {r.screenExits > 0 && <Exits n={r.screenExits} />}
         </div>
       </div>
+      {!!r.earlierRounds?.length && (
+        <p className="text-[11px]" style={muted}>
+          <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>Earlier rounds: </span>
+          {r.earlierRounds.map((h) => `Round ${h.cycle} completed ${d(h.completedAt)}${h.scorePct != null ? ` (${h.scorePct}%)` : ''}`).join(' · ')}
+        </p>
+      )}
       <div className="overflow-x-auto rounded-xl border" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}>
         <table className="w-full text-xs">
           <thead>

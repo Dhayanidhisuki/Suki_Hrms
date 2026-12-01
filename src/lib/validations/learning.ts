@@ -477,6 +477,8 @@ export const trainingCertificateSchema = z.object({
   issueDate: blankAsNull(z.coerce.date().nullable().optional()),
   expiryDate: blankAsNull(z.coerce.date().nullable().optional()),
   filePath: z.string().max(500).nullable().optional(),
+  // Certification Master entry — kept in TrainingCertificateLink, not on the certificate.
+  certificationId: blankAsNull(z.coerce.number().int().nonnegative().nullable().optional()),
 });
 
 // ── Phase 7: Skill master chain (BRD §29, §47) ───────────────────────────────

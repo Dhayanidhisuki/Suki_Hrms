@@ -27,7 +27,7 @@ export async function courseProgressReport(companyId: number, scope: ReviewScope
   });
   if (!enrollments.length) return [];
   const ids = enrollments.map((e) => e.id);
-  const [employees, attempts] = await Promise.all([
+  const [employees, attempts, earlier] = await Promise.all([
     prisma.employee.findMany({
       where: { companyId, id: { in: [...new Set(enrollments.map((e) => e.employeeId))] } },
       select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true },
@@ -36,6 +36,12 @@ export async function courseProgressReport(companyId: number, scope: ReviewScope
       where: { enrollmentId: { in: ids }, result: { in: ['PASS', 'FAIL'] } },
       select: { enrollmentId: true, moduleId: true, round: true, result: true, scorePct: true, screenExits: true, submittedAt: true },
     }),
+    // Rounds already finished on repeating courses.
+    prisma.courseCycleHistory.findMany({
+      where: { companyId, enrollmentId: { in: ids } },
+      select: { enrollmentId: true, cycle: true, completedAt: true, scorePct: true },
+      orderBy: { cycle: 'asc' },
+    }).catch(() => []),
   ]);
   const emp = new Map(employees.map((e) => [e.id, e]));
   const today = new Date(new Date().toISOString().slice(0, 10));
@@ -77,6 +83,9 @@ export async function courseProgressReport(companyId: number, scope: ReviewScope
       screenExits: lessons.reduce((s, l) => s + l.screenExits, 0),
       lastVisit,
       lessons,
+      earlierRounds: earlier
+        .filter((h) => h.enrollmentId === e.id)
+        .map((h) => ({ cycle: h.cycle, completedAt: h.completedAt, scorePct: h.scorePct != null ? Number(h.scorePct) : null })),
     };
   });
 }

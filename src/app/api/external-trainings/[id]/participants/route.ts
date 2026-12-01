@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { externalParticipantUpdateSchema } from '@/lib/validations/learning';
 import { learningAuth, auditLearning } from '@/lib/learning/shared';
+import { applyExternalCompletion } from '@/lib/learning/practicalOutcomes';
 
 // §35: real participant records on an external training — replaces the loose
 // employeeIds CSV for new flows (CSV is kept in sync for display/legacy).
@@ -115,6 +116,11 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   // Keep the certificateIssued flag on the parent in sync.
   if (record.certificateId && !training.certificateIssued) {
     await prisma.externalTraining.update({ where: { id: trainingId }, data: { certificateIssued: true } });
+  }
+  // Marked completed after the training itself was completed — it still counts.
+  if (record.status === 'COMPLETED') {
+    await applyExternalCompletion(companyId, actor, trainingId, [record.employeeId])
+      .catch((err) => console.warn('[external-training] applying completion failed', err));
   }
   await syncEmployeeIdsCsv(companyId, trainingId);
   return NextResponse.json(record);

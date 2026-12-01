@@ -247,6 +247,17 @@ function IdpContent() {
     setRefresh((n) => n + 1);
   };
 
+  const [notice, setNotice] = useState<string | null>(null);
+  /** The plan's goal goes to Training Needs, where it is approved like any other. */
+  const raiseNeed = async (id: number) => {
+    setError(null);
+    setNotice(null);
+    const res = await fetch(`/api/idp/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'RAISE_NEED' }) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) { setError(body.error ?? 'Could not raise the training need'); return; }
+    setNotice('Training need raised — it is waiting for approval under Training Needs.');
+  };
+
   const columns: Column<Idp>[] = [
     { key: 'employeeId', label: 'Employee', sortable: true, render: (r) => <span className="font-medium">{employeeText(r.employeeId)}</span>, sortValue: (r) => employeeText(r.employeeId) },
     { key: 'title', label: 'Goal', sortable: true },
@@ -257,6 +268,12 @@ function IdpContent() {
     {
       key: 'status', label: 'Status',
       render: (r) => <StatusBadge tone={STATUS_TONE[r.status] ?? 'info'}>{r.status.replace('_', ' ')}</StatusBadge>,
+    },
+    {
+      key: 'need', label: 'Training',
+      render: (r) => (r.status === 'COMPLETED' || r.status === 'CANCELLED'
+        ? '—'
+        : <Button size="xs" variant="secondary" onClick={(e) => { e.stopPropagation(); void raiseNeed(r.id); }}>Raise need</Button>),
     },
     {
       key: 'actions', label: 'Approval',
@@ -332,6 +349,7 @@ function IdpContent() {
       </KPIGrid>
 
       {error && <Alert tone="danger">{error}</Alert>}
+      {notice && <Alert tone="success" onDismiss={() => setNotice(null)}>{notice}</Alert>}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <StatusFilterTabs tabs={tabs} className="" />

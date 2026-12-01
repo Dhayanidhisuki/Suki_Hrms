@@ -10725,6 +10725,18 @@ model CertificateTemplate {
   @@map("CertificateTemplate")
 }
 
+/// Which Certification Master entry a certificate was issued for (one per certificate).
+model TrainingCertificateLink {
+  id              Int      @id @default(autoincrement())
+  companyId       Int
+  certificateId   Int      @unique
+  certificationId Int
+  createdAt       DateTime @default(now())
+
+  @@index([companyId, certificationId])
+  @@map("TrainingCertificateLink")
+}
+
 /// Which template an online course (COURSE) or classroom program (PROGRAM) prints with.
 model CertificateTemplateAssignment {
   id         Int    @id @default(autoincrement())

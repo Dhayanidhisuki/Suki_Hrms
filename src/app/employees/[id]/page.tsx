@@ -56,6 +56,7 @@ import {
 } from '@/lib/employee-form-fields';
 import PreJoiningNegotiation from '@/components/employees/PreJoiningNegotiation';
 import { EmployeeTabReadOnlyContext, useEmployeeTabReadOnly } from '@/components/employees/tabAccess';
+import EmployeeSkillLevelsCard from '@/components/learning/EmployeeSkillLevelsCard';
 import { fetchCurrentUser } from '@/lib/currentUser';
 import { employeeMasterLevel, employeeTabLevels } from '@/lib/pageAccess/employeeTabs';
 import type { PageLevel } from '@/lib/pageAccess/catalog';
@@ -1498,6 +1499,7 @@ export default function EmployeeProfilePage() {
       {shownTab === 'benefits' && (
         <EmployeeBenefitsTab employeeId={employeeId} onDirtyChange={setActiveTabDirty} />
       )}
+      {shownTab === 'skills' && <EmployeeSkillLevelsCard employeeId={employeeId} />}
       {shownTab === 'skills' && (
         <RepeatableListTab<SkillRow>
           apiBasePath={`/api/employees/${employeeId}/skills`}

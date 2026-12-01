@@ -173,6 +173,8 @@ export default function MyTrainingsPage() {
   const [feedbackModal, setFeedbackModal] = useState<number | null>(null); // trainingScheduleId
   const [requestModal, setRequestModal] = useState(false);
   const [inductions, setInductions] = useState<InductionAssignment[]>([]);
+  // Materials and policies of the employee's own trainings, and papers addressed to them.
+  const [documents, setDocuments] = useState<{ id: number; title: string; docType: string; createdAt: string }[]>([]);
   const [competencyOpts, setCompetencyOpts] = useState<{ id: number; name: string }[]>([]);
   const [programOpts, setProgramOpts] = useState<{ id: number; name: string }[]>([]);
   // §24/§26: take-test state.
@@ -210,10 +212,11 @@ export default function MyTrainingsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [res, iRes, aRes] = await Promise.all([
+      const [res, iRes, aRes, dRes] = await Promise.all([
         fetch('/api/my-trainings'),
         fetch('/api/my-trainings/induction'),
         fetch('/api/my-trainings/assessments'),
+        fetch('/api/training-documents?mine=1'),
       ]);
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to fetch');
       const json: { data: MyTrainings } = await res.json();
@@ -228,6 +231,7 @@ export default function MyTrainingsPage() {
         const aJson = await aRes.json();
         setAssessments(aJson.data ?? []);
       }
+      if (dRes.ok) setDocuments((await dRes.json()).data ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -797,6 +801,32 @@ export default function MyTrainingsPage() {
           emptyMessage="No completed trainings yet."
         />
       </section>
+
+      {documents.length > 0 && (
+        <SectionCard title="Training Documents" count={documents.length}>
+          <ul className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
+            {documents.map((d) => (
+              <li key={d.id} className="flex items-center justify-between gap-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)' }}>
+                <span style={{ color: 'var(--text-primary)' }}>
+                  {d.title}
+                  <span className="ml-2 text-xs" style={{ color: 'var(--text-muted)' }}>{d.docType.replace(/_/g, ' ').toLowerCase()} · {d.createdAt.slice(0, 10)}</span>
+                </span>
+                <button
+                  type="button"
+                  className="shrink-0 text-sm font-semibold hover:underline"
+                  style={{ color: 'var(--primary)' }}
+                  onClick={() => {
+                    setError(null);
+                    downloadFile(`/api/training-documents/${d.id}?download=1`).catch((err) => setError(err instanceof Error ? err.message : 'Download failed'));
+                  }}
+                >
+                  Download
+                </button>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      )}
 
       <FormModal
         title="Training Feedback"

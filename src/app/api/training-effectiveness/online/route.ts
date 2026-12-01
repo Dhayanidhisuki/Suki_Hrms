@@ -2,6 +2,7 @@
  * Effectiveness of online courses.
  *   GET   completed courses with their manager evaluation, if any.
  *         HR / L&D admin sees everyone; a reporting manager their direct reports.
+ *         ?team=1 limits anyone to their own direct reports.
  *   POST  { enrollmentId, ratings 1–5, remarks } — HR / L&D admin or the
  *         employee's reporting manager; nobody evaluates themselves.
  */
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest) {
     const auth = learningAuth(request);
     if ('error' in auth) return auth.error;
     const { companyId, actor } = auth;
-    const hr = await isLearningHrOrAdmin(request);
+    const hr = request.nextUrl.searchParams.get('team') !== '1' && (await isLearningHrOrAdmin(request));
     const me = await callerEmployeeId(companyId, actor);
     const team = hr ? null : [...(await selfAndTeamEmployeeIds(companyId, actor))].filter((id) => id !== me);
 

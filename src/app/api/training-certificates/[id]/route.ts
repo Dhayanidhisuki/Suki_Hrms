@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { trainingCertificateSchema } from '@/lib/validations/learning';
 import { learningAuth, auditLearning } from '@/lib/learning/shared';
+import { setCertificationLink } from '@/lib/learning/certificateLink';
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = learningAuth(request);
@@ -21,13 +22,18 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
   // certificateNumber is non-nullable — keep the existing number when the
   // payload omits it or sends null.
-  const { certificateNumber, ...rest } = parsed.data;
+  const { certificateNumber, certificationId, ...rest } = parsed.data;
+  if (certificationId && !(await prisma.certificationMaster.findFirst({ where: { id: certificationId, companyId, deletedAt: null }, select: { id: true } }))) {
+    return NextResponse.json({ error: 'Certification not found' }, { status: 400 });
+  }
   const record = await prisma.trainingCertificate.update({
     where: { id: numericId },
     data: { ...rest, ...(certificateNumber ? { certificateNumber } : {}) },
   });
+  // Left out of the payload = unchanged; blank or 0 = cleared.
+  const linked = certificationId === undefined ? true : await setCertificationLink(companyId, numericId, certificationId || null);
   await auditLearning(companyId, actor, 'TrainingCertificate', numericId, 'UPDATE', existing, record);
-  return NextResponse.json(record);
+  return NextResponse.json(linked ? record : { ...record, warning: 'Saved, but the certification was not — the database update has not been applied yet.' });
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, DataTable, EmptyState, InfoTip, KPICard, KPIGrid, PageHeader, SectionCard, Spinner, StatusBadge, type Column } from '@/components/ui';
 import AppraisalLearningPanel from '@/components/learning/AppraisalLearningPanel';
+import OnlineEvaluations from '@/components/learning/OnlineEvaluations';
 import { useTableFilters } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
@@ -109,6 +110,7 @@ export default function TeamLearningPage() {
           >
             <DataTable columns={columns} data={f.filtered} filters={filterDefs.length ? f.controls : undefined} rowKey={(m) => m.employee.id} onRowClick={(m) => setOpen(m)} />
           </SectionCard>
+          <OnlineEvaluations teamOnly />
         </>
       )}
     </div>

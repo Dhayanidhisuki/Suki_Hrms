@@ -24,6 +24,7 @@ interface Certificate {
   expiryDate: string | null;
   filePath: string | null;
   daysToExpiry: number | null;
+  certificationId?: number | null;
 }
 
 interface Employee { id: number; firstName: string; lastName: string | null; employeeCode: string; oldEmployeeCode: string | null }
@@ -76,6 +77,7 @@ export default function CertificatesPage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [certifications, setCertifications] = useState<{ id: number; name: string; validityMonths: number | null }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -153,12 +155,17 @@ export default function CertificatesPage() {
       setLoading(true);
       setError(null);
       try {
-        const [cRes, empRes, pRes, sRes] = await Promise.all([
+        const [cRes, empRes, pRes, sRes, mRes] = await Promise.all([
           fetch('/api/training-certificates'),
           fetch('/api/employees?limit=500'),
           fetch('/api/training-programs'),
           fetch('/api/training-schedules?limit=200'),
+          fetch('/api/certification-masters'),
         ]);
+        if (mRes.ok) {
+          const mJson = await mRes.json();
+          if (mounted) setCertifications(Array.isArray(mJson) ? mJson : mJson.data ?? []);
+        }
         const [cJson, empJson, pJson, sJson] = await Promise.all([cRes.json(), empRes.json(), pRes.json(), sRes.json()]);
         if (!mounted) return;
         const now = Date.now();
@@ -182,6 +189,11 @@ export default function CertificatesPage() {
 
   const fields: FieldDef[] = [
     { name: 'employeeId', label: 'Employee', type: 'select', required: true, options: employees.map((e) => ({ label: empLabel(e), value: e.id })) },
+    {
+      name: 'certificationId', label: 'Certification', type: 'select',
+      options: [{ label: '— None —', value: 0 }, ...certifications.map((c) => ({ label: c.validityMonths ? `${c.name} (${c.validityMonths} months)` : c.name, value: c.id }))],
+      info: 'From the Certification master, e.g. a forklift licence from outside. Its name is printed on the certificate, and if you leave Expiry Date empty it is worked out from the validity.',
+    },
     {
       name: 'trainingProgramId', label: 'Training Program', type: 'select',
       options: programs.map((p) => ({ label: p.name, value: p.id })),
@@ -212,6 +224,8 @@ export default function CertificatesPage() {
       body: JSON.stringify(values),
     });
     if (!res.ok) throw saveError(await res.json().catch(() => null), 'Save failed');
+    const saved = await res.json().catch(() => null);
+    if (saved?.warning) setNotice(saved.warning);
     setRefresh((n) => n + 1);
   };
 
@@ -233,6 +247,7 @@ export default function CertificatesPage() {
     { key: 'certificateNumber', label: 'Cert No.', sortable: true },
     { key: 'employeeId', label: 'Employee', render: (r) => empName(r.employeeId) },
     { key: 'trainingProgramId', label: 'Program', render: (r) => programName(r.trainingProgramId) },
+    { key: 'certificationId', label: 'Certification', render: (r) => certifications.find((c) => c.id === r.certificationId)?.name ?? '—' },
     { key: 'trainingScheduleId', label: 'Schedule', render: (r) => schedName(r.trainingScheduleId) },
     { key: 'issueDate', label: 'Issued', render: (r) => (r.issueDate ? r.issueDate.slice(0, 10) : '—') },
     {
@@ -314,6 +329,7 @@ export default function CertificatesPage() {
           setEditingId(r.id);
           setInitialValues({
             employeeId: r.employeeId,
+            certificationId: r.certificationId ?? 0,
             trainingProgramId: r.trainingProgramId ?? undefined,
             trainingScheduleId: r.trainingScheduleId ?? undefined,
             certificateNumber: r.certificateNumber,

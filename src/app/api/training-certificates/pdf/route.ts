@@ -13,6 +13,7 @@ import { prisma } from '@/lib/prisma';
 import { isLearningHrSide, learningAuth, selfAndTeamEmployeeIds } from '@/lib/learning/shared';
 import { generateCertificatePdf } from '@/lib/learning/certificatePdf';
 import { certificateSetting, certificateTemplateFor } from '@/lib/learning/certificateConfig';
+import { certificationsOf } from '@/lib/learning/certificateLink';
 import { safeErrorMessage } from '@/lib/safeError';
 
 const notFound = () => NextResponse.json({ error: 'No certificate found' }, { status: 404 });
@@ -66,16 +67,18 @@ export async function GET(request: NextRequest) {
     ]);
     if (!employee) return NextResponse.json({ error: 'The employee on this certificate was not found' }, { status: 422 });
 
-    const title = history?.programName.replace(/^E-learning:\s*/, '') || enrollment?.course.title || program?.name || schedule?.title;
+    // A certificate issued for a Certification Master entry carries that name.
+    const certification = (await certificationsOf(companyId, [cert.id])).get(cert.id);
+    const title = certification?.name || history?.programName.replace(/^E-learning:\s*/, '') || enrollment?.course.title || program?.name || schedule?.title;
     if (!title) {
-      return NextResponse.json({ error: 'This certificate has no course or training program — add one to it first' }, { status: 422 });
+      return NextResponse.json({ error: 'This certificate has no course, training program or certification — add one to it first' }, { status: 422 });
     }
     const online = history?.method === 'E-LEARNING' || !!enrollment;
 
     // The course's or program's own template (Masters → Learning → Certificates).
     // A repeating course drops the enrolment link, so fall back to the course by name.
     const courseId = online
-      ? enrollment?.courseId ?? (await prisma.course.findFirst({ where: { companyId, title }, select: { id: true } }))?.id
+      ? enrollment?.courseId ?? (await prisma.course.findFirst({ where: { companyId, title: history?.programName.replace(/^E-learning:\s*/, '') ?? title }, select: { id: true } }))?.id
       : null;
     const programId = online ? null : cert.trainingProgramId ?? schedule?.trainingProgramId ?? null;
     const [template, setup] = await Promise.all([

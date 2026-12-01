@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
     sourceEntityType: 'IndividualDevelopmentPlan',
     sourceEntityId: record.id,
     subjectEmpId: record.employeeId,
-    linkPath: '/learning/operations',
+    linkPath: '/learning/idp',
     data: { Request: { Source: 'IDP', Priority: 'NORMAL' } },
   });
   return NextResponse.json(record, { status: 201 });

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ojtAssignmentSchema } from '@/lib/validations/learning';
 import { learningAuth, auditLearning } from '@/lib/learning/shared';
+import { applyOjtCompletion } from '@/lib/learning/practicalOutcomes';
 
 export async function GET(request: NextRequest) {
   const auth = learningAuth(request);
@@ -33,5 +34,8 @@ export async function POST(request: NextRequest) {
     data: { ...parsed.data, companyId },
   });
   await auditLearning(companyId, actor, 'OjtAssignment', record.id, 'CREATE', null, record);
+  if (record.status === 'COMPLETED') {
+    await applyOjtCompletion(companyId, actor, record.id).catch((err) => console.warn('[ojt] applying completion failed', err));
+  }
   return NextResponse.json(record, { status: 201 });
 }

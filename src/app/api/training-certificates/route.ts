@@ -10,7 +10,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { trainingCertificateSchema } from '@/lib/validations/learning';
 import { typedOrNextCode } from '@/lib/master-code';
-import { nextCertificateNumber } from '@/lib/learning/certificateConfig';
+import { certificateExpiry, nextCertificateNumber } from '@/lib/learning/certificateConfig';
+import { certificationsOf, setCertificationLink } from '@/lib/learning/certificateLink';
 import { learningAuth, auditLearning, notifyLearning, isLearningHrSide, selfAndTeamEmployeeIds } from '@/lib/learning/shared';
 
 export async function GET(request: NextRequest) {
@@ -39,7 +40,8 @@ export async function GET(request: NextRequest) {
     },
     orderBy: { issueDate: 'desc' },
   });
-  return NextResponse.json({ data });
+  const linked = await certificationsOf(companyId, data.map((c) => c.id));
+  return NextResponse.json({ data: data.map((c) => ({ ...c, certificationId: linked.get(c.id)?.certificationId ?? null })) });
 }
 
 export async function POST(request: NextRequest) {
@@ -53,6 +55,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
+  const { certificationId, ...fields } = parsed.data;
+  const certification = certificationId
+    ? await prisma.certificationMaster.findFirst({ where: { id: certificationId, companyId, deletedAt: null } })
+    : null;
+  if (certificationId && !certification) return NextResponse.json({ error: 'Certification not found' }, { status: 400 });
+
   // A typed number is kept unless taken; a blank one gets the next number in the
   // format set under Masters → Learning → Certificates. Deleted rows count too.
   let certificateNumber = String(parsed.data.certificateNumber ?? '').trim();
@@ -65,15 +73,22 @@ export async function POST(request: NextRequest) {
     certificateNumber = await nextCertificateNumber(companyId);
   }
 
+  const issueDate = fields.issueDate ?? new Date();
+  // No expiry typed: the certification's validity gives it.
+  const expiryDate = fields.expiryDate
+    ?? (certification?.validityMonths ? await certificateExpiry(companyId, certification.validityMonths, issueDate) : null);
+
   const record = await prisma.trainingCertificate.create({
     data: {
-      ...parsed.data,
+      ...fields,
       certificateNumber,
       companyId,
       issuedByUserId: actor.userId,
-      issueDate: parsed.data.issueDate ?? new Date(),
+      issueDate,
+      expiryDate,
     },
   });
+  const linked = certification ? await setCertificationLink(companyId, record.id, certification.id) : true;
 
   await auditLearning(companyId, actor, 'TrainingCertificate', record.id, 'CREATE', null, record, `Issued ${certificateNumber}`);
   notifyLearning(companyId, 'TRAINING_COMPLETED', {
@@ -84,5 +99,8 @@ export async function POST(request: NextRequest) {
     linkPath: '/ess/my-trainings',
     data: { Certificate: { Number: certificateNumber } },
   });
-  return NextResponse.json(record, { status: 201 });
+  return NextResponse.json(
+    linked ? record : { ...record, warning: 'The certificate was issued, but its certification was not saved — the database update has not been applied yet.' },
+    { status: 201 },
+  );
 }

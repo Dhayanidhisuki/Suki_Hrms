@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { externalTrainingUpdateSchema } from '@/lib/validations/learning';
 import { learningAuth, auditLearning, isLearningAdmin, learningApprovalStep, notifyLearning } from '@/lib/learning/shared';
+import { applyExternalCompletion } from '@/lib/learning/practicalOutcomes';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = learningAuth(request);
@@ -92,6 +93,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         where: { companyId, externalTrainingId: numericId, status: 'NOMINATED', deletedAt: null },
         data: { status: 'COMPLETED' },
       });
+      // Completed participants get training history and the program's level.
+      await applyExternalCompletion(companyId, actor, numericId)
+        .catch((err) => console.warn('[external-training] applying completion failed', err));
     }
     await auditLearning(companyId, actor, 'ExternalTraining', numericId, action, existing, record, reason);
     return NextResponse.json(record);
@@ -134,7 +138,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     moduleCode: 'TRDV',
     sourceEntityType: 'ExternalTraining',
     sourceEntityId: numericId,
-    linkPath: '/learning/operations',
+    linkPath: '/learning/external',
     data: { Training: { Title: record.title, Status: record.status } },
   });
   return NextResponse.json(record);

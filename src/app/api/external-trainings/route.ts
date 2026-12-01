@@ -118,7 +118,7 @@ export async function POST(request: NextRequest) {
     moduleCode: 'TRDV',
     sourceEntityType: 'ExternalTraining',
     sourceEntityId: record.id,
-    linkPath: '/learning/operations',
+    linkPath: '/approvals/learning/external-training',
     data: { Request: { Source: 'EXTERNAL', Priority: 'NORMAL' } },
   });
   return NextResponse.json(record, { status: 201 });

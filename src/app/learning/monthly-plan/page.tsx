@@ -91,6 +91,11 @@ const ACTIONS: Record<string, { action: string; label: string; variant: ButtonVa
   ],
 };
 
+interface Session { id: number; trainingProgramId: number; scheduledDate: string | null; status: string; }
+
+// Sessions can be created from a line only once the plan has been approved.
+const SESSION_STATUSES = ['APPROVED', 'SCHEDULED', 'IN_PROGRESS'];
+
 // Actions that used an amber fill — shown as warning-tinted secondary buttons.
 const WARNING_ACTIONS = new Set(['REVIEW', 'RETURN', 'POSTPONE']);
 
@@ -115,6 +120,50 @@ export default function MonthlyPlanPage() {
   const [detail, setDetail] = useState<MonthlyPlan | null>(null);
   const [lineForm, setLineForm] = useState({ trainingProgramId: '', plannedDate: '', trainerId: '', venueId: '', participantCount: '', estimatedCost: '' });
   const [refresh, setRefresh] = useState(0);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [sessionDates, setSessionDates] = useState<Record<number, string>>({});
+  const [sessionBusy, setSessionBusy] = useState<number | null>(null);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+
+  // The sessions already on the calendar for the open plan's month.
+  const detailMonth = detail ? `${detail.year}-${String(detail.month).padStart(2, '0')}` : null;
+  const loadSessions = useCallback(async () => {
+    setSessionError(null);
+    if (!detailMonth) { setSessions([]); return; }
+    const res = await fetch(`/api/training-schedules?month=${detailMonth}&limit=500`);
+    if (res.ok) setSessions((await res.json()).data ?? []);
+  }, [detailMonth]);
+
+  useEffect(() => {
+    const t = setTimeout(() => void loadSessions(), 0);
+    return () => clearTimeout(t);
+  }, [loadSessions]);
+
+  const sessionFor = (l: PlanLine) => sessions.find((x) =>
+    x.status !== 'CANCELLED' && x.trainingProgramId === l.trainingProgramId
+    && (!l.plannedDate || x.scheduledDate?.slice(0, 10) === l.plannedDate.slice(0, 10)));
+
+  const createSession = async (l: PlanLine) => {
+    const date = l.plannedDate?.slice(0, 10) ?? sessionDates[l.id];
+    if (!date) return;
+    setSessionBusy(l.id);
+    setSessionError(null);
+    const res = await fetch('/api/training-schedules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        trainingProgramId: l.trainingProgramId, scheduledDate: date, trainerId: l.trainerId, venueId: l.venueId,
+        method: l.method, duration: l.duration, maxParticipants: l.participantCount,
+      }),
+    });
+    setSessionBusy(null);
+    if (!res.ok) {
+      const e = await res.json().catch(() => ({}));
+      setSessionError(e.error ?? 'Could not create the session');
+      return;
+    }
+    await loadSessions();
+  };
 
   useEffect(() => {
     const load = async () => {
@@ -393,6 +442,7 @@ export default function MonthlyPlanPage() {
             </div>
 
             <h3 className="mb-2 text-sm font-medium" style={{ color: 'var(--text-muted)' }}>Plan Lines ({detail.lines.length})</h3>
+            {sessionError && <Alert tone="danger" className="mb-2">{sessionError}</Alert>}
             <table className="mb-4 w-full text-left text-sm" style={{ color: 'var(--text-primary)' }}>
               <thead>
                 <tr style={{ color: 'var(--text-muted)' }}>
@@ -402,6 +452,7 @@ export default function MonthlyPlanPage() {
                   <th className="py-1 pr-2 font-medium">Venue</th>
                   <th className="py-1 pr-2 font-medium">Participants</th>
                   <th className="py-1 pr-2 font-medium">Est. Cost</th>
+                  {SESSION_STATUSES.includes(detail.status) && <th className="py-1 pr-2 font-medium">Session</th>}
                 </tr>
               </thead>
               <tbody>
@@ -413,9 +464,25 @@ export default function MonthlyPlanPage() {
                     <td className="py-1.5 pr-2">{venues.find((v) => v.id === l.venueId)?.name ?? '—'}</td>
                     <td className="py-1.5 pr-2">{l.participantCount ?? '—'}</td>
                     <td className="py-1.5 pr-2">{l.estimatedCost != null ? Number(l.estimatedCost).toLocaleString() : '—'}</td>
+                    {SESSION_STATUSES.includes(detail.status) && (
+                      <td className="py-1.5 pr-2">
+                        {sessionFor(l) ? (
+                          <StatusBadge tone="success">On calendar</StatusBadge>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {!l.plannedDate && (
+                              <DateInput value={sessionDates[l.id] ?? ''} onChange={(e) => setSessionDates((d) => ({ ...d, [l.id]: e.target.value }))} className="form-control w-36" />
+                            )}
+                            <Button size="xs" variant="secondary" disabled={sessionBusy === l.id || (!l.plannedDate && !sessionDates[l.id])} onClick={() => void createSession(l)}>
+                              Create session
+                            </Button>
+                          </div>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
-                {detail.lines.length === 0 && <tr><td colSpan={6} className="py-4 text-center" style={{ color: 'var(--text-muted)' }}>No lines yet.</td></tr>}
+                {detail.lines.length === 0 && <tr><td colSpan={SESSION_STATUSES.includes(detail.status) ? 7 : 6} className="py-4 text-center" style={{ color: 'var(--text-muted)' }}>No lines yet.</td></tr>}
               </tbody>
             </table>
 

@@ -686,12 +686,19 @@ export const navigation: NavModule[] = [
     short: "Learning",
     href: "/learning",
     groups: [
-      // 2026-11-30 (Suresh): five links, every Learning page a tab, in the order the work happens. Brings back the pages taken off on 2026-11-27.
+      // 2026-11-30 (Suresh): five links, every Learning page a tab: Dashboard first (2026-12-01), then in the order the work happens. Brings back the pages taken off on 2026-11-27.
       // Setup lives under Masters → Learning; Test Review under Approvals → Learning.
       {
         label: "Learning",
         items: [
-          // Start here. selfService + managerOnly + hrAlso: a reporting manager rates their own team here.
+          { label: "Dashboard", href: "/learning/dashboard", ready: true, tabs: [
+            { label: "Training Dashboard", short: "Dashboard", href: "/learning/dashboard" },
+            { label: "Certificates", href: "/learning/certificates" },
+            { label: "Training Reports", short: "Reports", href: "/learning/reports" },
+            { label: "Skill Coverage", href: "/learning/skill-coverage" },
+            { label: "Audit Trail", href: "/learning/audit" },
+          ] },
+          // selfService + managerOnly + hrAlso: a reporting manager rates their own team here.
           // The grid (employees × skills, click a gap to assign training) first; the old gap list stays as a tab.
           { label: "Skill Matrix", href: "/learning/skill-grid", ready: true, selfService: true, managerOnly: true, hrAlso: true, tabs: [
             { label: "Grid", href: "/learning/skill-grid" },
@@ -722,13 +729,6 @@ export const navigation: NavModule[] = [
             { label: "Development Plan", short: "Development Plan (IDP)", href: "/learning/idp" },
             { label: "Compliance", href: "/learning/compliance" },
             { label: "Recommendations", href: "/learning/recommendations" },
-          ] },
-          { label: "Results", href: "/learning/dashboard", ready: true, tabs: [
-            { label: "Training Dashboard", short: "Dashboard", href: "/learning/dashboard" },
-            { label: "Certificates", href: "/learning/certificates" },
-            { label: "Training Reports", short: "Reports", href: "/learning/reports" },
-            { label: "Skill Coverage", href: "/learning/skill-coverage" },
-            { label: "Audit Trail", href: "/learning/audit" },
           ] },
         ],
       },

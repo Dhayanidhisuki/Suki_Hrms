@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { saveUploadedFile } from '@/lib/file-storage';
-import { learningAuth, auditLearning, canAccessDocument } from '@/lib/learning/shared';
+import { learningAuth, auditLearning, canAccessDocument, isLearningHrSide } from '@/lib/learning/shared';
+import { documentFilterFor } from '@/lib/learning/documentAccess';
 
 // GET /api/training-documents — document library (BRD §38).
 export async function GET(request: NextRequest) {
   const auth = learningAuth(request);
   if ('error' in auth) return auth.error;
-  const { companyId } = auth;
+  const { companyId, actor } = auth;
 
   const { searchParams } = new URL(request.url);
   const docType = searchParams.get('docType');
@@ -27,10 +28,13 @@ export async function GET(request: NextRequest) {
     orderBy: { createdAt: 'desc' },
   });
 
+  // An ESS-only login (and ?mine=1) gets only the employee's own documents.
+  const mayRead = await documentFilterFor(request, companyId, actor, searchParams.get('mine') === '1');
+
   // §38: role-restricted documents are hidden from callers whose role isn't
   // listed (admins see everything).
   const visible = [] as typeof data;
-  for (const doc of data) {
+  for (const doc of data.filter(mayRead)) {
     if (await canAccessDocument(request, doc.accessRoles)) visible.push(doc);
   }
 
@@ -42,6 +46,7 @@ export async function POST(request: NextRequest) {
   const auth = learningAuth(request);
   if ('error' in auth) return auth.error;
   const { companyId, actor } = auth;
+  if (!(await isLearningHrSide(request))) return NextResponse.json({ error: 'HR / L&D only' }, { status: 403 });
 
   const form = await request.formData().catch(() => null);
   if (!form) return NextResponse.json({ error: 'Expected multipart form data' }, { status: 400 });

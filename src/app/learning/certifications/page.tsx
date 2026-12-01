@@ -71,7 +71,7 @@ export default function CertificationsPage() {
       <PageHeader
         eyebrow="Learning"
         title="Certification Types"
-        description="Certifications employees can hold — issuing body, validity and whether they're mandatory. This is the list of recognised certifications, kept for reference."
+        description="Certifications employees can hold — issuing body, validity and whether they're mandatory. Pick one when issuing a certificate under Training Certificates: its name is printed and its validity sets the expiry date."
         actions={
           <Button variant="primary" onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}>
             + Add Certification
