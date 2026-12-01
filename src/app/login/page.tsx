@@ -24,7 +24,6 @@ import { clearCurrentUser } from '@/lib/currentUser';
 import { clearRememberedFilters, markTabSignedIn } from '@/lib/sessionClient';
 import GradientWaves from '@/components/ui/GradientWaves';
 import { HrIllustration } from './HrIllustration';
-import AssistantRobot from '@/components/assistant/AssistantRobot';
 import OnDutyLocationSender from '@/components/tracking/OnDutyLocationSender';
 
 const BLUE = '#1d6fbf';
@@ -371,8 +370,6 @@ function BrandPanel() {
 
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
         <HrIllustration className="h-full max-h-[400px] w-full" />
-        {/* Pluto, the in-app assistant, says hello */}
-        <AssistantRobot forceMood="wave" className="pointer-events-none absolute bottom-0 right-0 h-32 w-32 lg:h-36 lg:w-36" />
       </div>
 
       <div className="relative grid shrink-0 grid-cols-2 gap-2">

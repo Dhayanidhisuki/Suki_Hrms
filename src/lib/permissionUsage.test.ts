@@ -35,8 +35,8 @@ describe('permission actually used (option B, partial return)', () => {
     expect(usage.get(1)).toBe(20);
     expect(usage.get(4)).toBe(20);
   });
-  it('balances use the used hours once settled', () => {
+  it('balances always count the full applied hours (2026-12-01: nothing given back)', () => {
     expect(effectivePermissionHours({ hours: 0.5, usedHours: null })).toBe(0.5);
-    expect(effectivePermissionHours({ hours: 0.5, usedHours: 0.33 })).toBe(0.33);
+    expect(effectivePermissionHours({ hours: 0.5, usedHours: 0.33 })).toBe(0.5);
   });
 });

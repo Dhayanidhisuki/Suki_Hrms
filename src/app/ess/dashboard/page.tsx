@@ -736,9 +736,14 @@ function DashboardOverview() {
             valueFormatter={(v, row) =>
               `${v} hrs · ${(row as { status?: string } | undefined)?.status ?? ''}`
             }
-            xTickAngle={-45}
-            xTickHeight={48}
-            xTickFontSize={9}
+            // Axis prints the day number only ("29", not "29 Nov" — the card
+            // already names the month) and skips numbers that would overlap on
+            // a phone; the tooltip still says "29 Nov".
+            xTickFormatter={(label) => label.split(' ')[0]}
+            xInterval="preserveStartEnd"
+            xTickAngle={0}
+            xTickHeight={28}
+            xTickFontSize={10}
             onBarClick={(row, i) => setSelectedDay({ day: i + 1, record: (row as { record: DayRow | null }).record })}
           />
         </div>

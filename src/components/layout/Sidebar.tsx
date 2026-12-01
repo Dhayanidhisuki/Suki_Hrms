@@ -61,7 +61,18 @@ function CollapsedTooltip({ label }: { label: string }) {
 /** How often the Approvals rail re-checks pending counts without a reload. */
 const COUNTS_POLL_MS = 60_000;
 
-export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarProps) {
+export default function Sidebar({ open, onClose, collapsed: railCollapsed, onToggleCollapse }: SidebarProps) {
+  // Phones always get the full drawer — the desktop's saved "collapsed rail"
+  // choice opened a 72px icon strip over a grey screen there.
+  const [isPhone, setIsPhone] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const sync = () => setIsPhone(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  const collapsed = railCollapsed && !isPhone;
   const pathname = usePathname();
   const [openModule, setOpenModule] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -508,15 +519,21 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
 
   return (
     <>
+      {/* Phone drawer + its backdrop sit above the top bar (z-40) and Pluto's
+          layer (z-50), so nothing floats over the open menu. */}
       {open && (
-        <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={onClose} aria-hidden />
+        <div className="fixed inset-0 z-[60] bg-black/40 md:hidden" onClick={onClose} aria-hidden />
       )}
 
       <aside
-        className={`fixed left-0 top-0 z-40 flex shrink-0 flex-col self-start overflow-visible rounded-r-[44px] border-y-0 border-l-0 border-r border-white/10 bg-[var(--sidebar-bg)] text-[var(--sidebar-text)] shadow-[6px_0_24px_rgba(0,0,0,0.18)] transition-[transform,width] duration-300 ease-in-out md:sticky md:top-0 ${
+        className={`fixed left-0 top-0 z-[70] flex max-w-[85vw] shrink-0 md:z-40 md:max-w-none flex-col self-start overflow-visible rounded-r-[44px] border-y-0 border-l-0 border-r border-white/10 bg-[var(--sidebar-bg)] text-[var(--sidebar-text)] shadow-[6px_0_24px_rgba(0,0,0,0.18)] transition-[transform,width] duration-300 ease-in-out md:sticky md:top-0 ${
           open ? "translate-x-0" : "-translate-x-[120%] md:translate-x-0"
         }`}
-        style={{ width: collapsed ? "72px" : "252px", height: "100vh" }}
+        style={{
+          width: collapsed ? "72px" : "252px",
+          // 100dvh: on phones 100vh runs under the browser's address bar and hides the bottom rows.
+          height: "100dvh",
+        }}
       >
         {/* Brand */}
         <div

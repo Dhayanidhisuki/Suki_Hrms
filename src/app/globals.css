@@ -1276,6 +1276,20 @@ textarea.form-control {
   0%, 55%, 100% { transform: translateX(52%) rotate(-16deg); }
   65%, 80% { transform: translateX(30%) rotate(-7deg); }
 }
+/* Phones: a smaller Pluto, and a tip bubble that wraps inside the screen
+   instead of running off it, so they cover less of the page. */
+@media (max-width: 639px) {
+  .assistant-launcher--robot {
+    height: 4.4rem;
+    width: 4rem;
+  }
+  .assistant-teaser {
+    bottom: 4.6rem;
+    max-width: calc(100vw - 2.5rem);
+    white-space: normal;
+    font-size: 0.7rem;
+  }
+}
 .assistant-launcher__robot {
   height: 100%;
   width: 100%;

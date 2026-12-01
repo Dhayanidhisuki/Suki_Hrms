@@ -150,9 +150,12 @@ export default function Topbar({ onMenuClick, chatOpen, chatUnread, onChatToggle
     : "";
 
   return (
-    <header className="relative z-40 mx-3 mt-3 flex h-14 shrink-0 items-center justify-between gap-3 rounded-[28px] border border-[var(--topbar-border)] shadow-[0_6px_20px_rgba(0,0,0,0.08)] bg-[var(--topbar-bg)] px-4 text-[var(--text-primary)] md:px-5">
-      {/* Left: sidebar toggle + global search */}
-      <div className="flex min-w-0 max-w-xl flex-1 items-center gap-3">
+    // Phones: two rows — menu + icons on top, the search box full width below
+    // (one row squashed the search to nothing and pushed its hints off-screen).
+    <header className="relative z-40 mx-3 mt-3 flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-3xl border border-[var(--topbar-border)] shadow-[0_6px_20px_rgba(0,0,0,0.08)] bg-[var(--topbar-bg)] px-3 py-2 text-[var(--text-primary)] sm:h-14 sm:flex-nowrap sm:rounded-[28px] sm:px-4 sm:py-0 md:px-5">
+      {/* Left: sidebar toggle + global search (on phones these two become
+          direct children of the header so the search can drop to row 2) */}
+      <div className="contents sm:flex sm:min-w-0 sm:max-w-xl sm:flex-1 sm:items-center sm:gap-3">
         <button
           type="button"
           onClick={onMenuClick}
@@ -163,7 +166,7 @@ export default function Topbar({ onMenuClick, chatOpen, chatUnread, onChatToggle
           <Menu className="h-4 w-4" />
         </button>
 
-        <div className="relative min-w-0 flex-1" ref={searchRef}>
+        <div className="relative order-last min-w-0 basis-full sm:order-none sm:basis-auto sm:flex-1" ref={searchRef}>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
           <input
             type="text"
@@ -209,7 +212,7 @@ export default function Topbar({ onMenuClick, chatOpen, chatUnread, onChatToggle
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2.5">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
         {/* Pluto's tutorial for the open page (none on dashboards or pages with their own). */}
         <AutoPageTour />
         <ThemeSwitcher />
@@ -238,7 +241,7 @@ export default function Topbar({ onMenuClick, chatOpen, chatUnread, onChatToggle
           <button
             type="button"
             onClick={() => setProfileOpen((v) => !v)}
-            className="flex cursor-pointer items-center gap-2 rounded-full border border-[var(--border-main)] bg-[var(--bg-subtle)] py-1 pl-1 pr-2.5 shadow-xs transition-colors hover:bg-[var(--primary-light)]"
+            className="flex cursor-pointer items-center gap-2 rounded-full border border-[var(--border-main)] bg-[var(--bg-subtle)] p-1 shadow-xs sm:pr-2.5 transition-colors hover:bg-[var(--primary-light)]"
           >
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[10px] font-bold text-white shadow-xs">
               {initials(me)}

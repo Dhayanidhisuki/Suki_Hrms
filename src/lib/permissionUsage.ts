@@ -1,6 +1,7 @@
 /**
- * Permission actually used — the unused part goes back to the monthly
- * allowance automatically (option B, agreed 2026-11-12).
+ * Permission actually used, worked out from the day's punches. (Until
+ * 2026-12-01 the unused part went back to the monthly allowance — option B,
+ * agreed 2026-11-12. It no longer does; see effectivePermissionHours below.)
  *
  * An approved request holds its applied hours until the day's punches show
  * what was needed. Then PermissionRequest.usedHours is set:
@@ -21,8 +22,12 @@
  * Re-run whenever the day's attendance changes, so a corrected punch
  * re-settles. Pending / rejected requests are never touched.
  *
- * Every allowance total uses effectivePermissionHours(): usedHours when
- * settled, else the applied hours.
+ * Every allowance total uses effectivePermissionHours().
+ *
+ * 2026-12-01: the user asked for permission to be deducted IN FULL — "if I
+ * apply permission it should deduct full permission, no remaining". So the
+ * allowance now always counts the applied hours; usedHours is still settled
+ * and stored (it records what the punches showed) but no longer handed back.
  */
 
 import type { Prisma, PrismaClient } from '@prisma/client';
@@ -30,9 +35,9 @@ import { graceFor, parseShiftTime } from './attendanceCalc';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-/** Hours that count against the monthly allowance: used when settled, else applied. */
+/** Hours that count against the monthly allowance: always the full applied hours (nothing given back). */
 export function effectivePermissionHours(r: { hours: unknown; usedHours?: unknown | null }): number {
-  return r.usedHours != null ? Number(r.usedHours) : Number(r.hours);
+  return Number(r.hours);
 }
 
 export interface PermissionWindow {

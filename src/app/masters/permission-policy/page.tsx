@@ -25,7 +25,7 @@ function permissionWords(v: Record<string, string | number | boolean | null>): s
         : `${hrs.toLocaleString('en-IN')} hour${hrs === 1 ? '' : 's'} of permission a month are free.`,
     'Anything more is counted as LOM minutes.',
     'Late minutes are taken from the allowance before any LOM cut.',
-    'Permission an employee did not need goes back to the allowance.',
+    'Approved permission is deducted in full, even if the employee needed less.',
   ];
 }
 
@@ -36,7 +36,7 @@ export default function PermissionPolicyMasterPage() {
       <SingleConfigPage
         title="Permission"
         icon={<Clock />}
-        description="Short time off during the working day without using leave. Late minutes are taken from the permission allowance before any LOM cut; unused permission an employee did not need goes back to the allowance."
+        description="Short time off during the working day without using leave. Late minutes are taken from the permission allowance before any LOM cut; approved permission is deducted in full, even if the employee needed less."
         apiPath="/api/masters/permission-policy"
         stacked
         side={(v) => <PlainWords items={permissionWords(v)} />}

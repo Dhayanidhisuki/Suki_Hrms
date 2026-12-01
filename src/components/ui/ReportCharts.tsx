@@ -92,7 +92,8 @@ export function CategoryTick({
   visibleTicksCount = 1,
   fontSize = 11,
   rotateAngle = -35,
-  allLabels,
+  allLabels: rawLabels,
+  format,
 }: {
   x?: number;
   y?: number;
@@ -102,9 +103,12 @@ export function CategoryTick({
   rotateAngle?: number;
   /** Every category label on the axis. The flat-or-tilted choice is made for the whole axis, so labels never mix styles. */
   allLabels?: string[];
+  /** Optional: shorten what the axis prints (the tooltip keeps the full label). */
+  format?: (label: string) => string;
 }) {
   const chartWidth = useChartWidth() ?? 0;
-  const label = String(payload?.value ?? "");
+  const label = format ? format(String(payload?.value ?? "")) : String(payload?.value ?? "");
+  const allLabels = format && rawLabels ? rawLabels.map(format) : rawLabels;
   const slot = Math.max((chartWidth - 70) / Math.max(visibleTicksCount, 1), 28);
   const maxChars = Math.max(Math.floor((slot - 8) / (fontSize * 0.58)), 3);
   const fill = "var(--text-muted)";
@@ -262,6 +266,8 @@ export function ReportBarChart({
   xTickAngle,
   xTickHeight,
   xTickFontSize,
+  xTickFormatter,
+  xInterval = 0,
   onBarClick,
 }: {
   data: Row[];
@@ -294,6 +300,13 @@ export function ReportBarChart({
   xTickAngle?: number;
   xTickHeight?: number;
   xTickFontSize?: number;
+  /** Shortens the category-axis labels (e.g. "29 Nov" → "29"); the tooltip keeps the full label. */
+  xTickFormatter?: (label: string) => string;
+  /**
+   * Which category ticks to draw. Default 0 = every one. "preserveStartEnd"
+   * lets the axis skip labels that would overlap on a narrow screen.
+   */
+  xInterval?: number | "preserveStart" | "preserveEnd" | "preserveStartEnd";
   /** Called with the clicked bar's row — for drill-down affordances. */
   onBarClick?: (row: Row, index: number) => void;
 }) {
@@ -344,8 +357,9 @@ export function ReportBarChart({
               dataKey={xKey}
               axisLine={false}
               tickLine={false}
-              tick={<CategoryTick fontSize={xTickFontSize} rotateAngle={xTickAngle ?? -35} allLabels={data.map((r) => String((r as Record<string, unknown>)[xKey] ?? ""))} />}
-              interval={0}
+              tick={<CategoryTick fontSize={xTickFontSize} rotateAngle={xTickAngle ?? -35} format={xTickFormatter} allLabels={data.map((r) => String((r as Record<string, unknown>)[xKey] ?? ""))} />}
+              tickFormatter={xTickFormatter ? (v) => xTickFormatter(String(v ?? "")) : undefined}
+              interval={xInterval}
               height={categoryAxisHeight(data.map((r) => String((r as Record<string, unknown>)[xKey] ?? "")), xTickHeight)}
             />
             <YAxis

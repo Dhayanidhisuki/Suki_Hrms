@@ -78,12 +78,6 @@ function hrs(hours: number | string): string {
  * employee sees before submitting is exactly what gets saved, not an
  * approximation that could disagree with the real figure.
  */
-/** Hours of an approved request handed back to the allowance because less was used (0 if none). */
-function givenBack(r: PermissionRow): number {
-  if (r.status !== 'approved' || r.usedHours == null) return 0;
-  return Math.max(0, Math.round((Number(r.hours) - Number(r.usedHours)) * 100) / 100);
-}
-
 function computeHours(fromTime: string, toTime: string): number | null {
   if (!fromTime || !toTime) return null;
   const [fh, fm] = fromTime.split(':').map(Number);
@@ -165,21 +159,17 @@ function PermissionRequestsInner() {
       label: 'Allowance',
       render: (r) => {
         if (r.status === 'approved' && r.exceedsAllowance) return `Exceeds by ${hrs(r.excessHours)}`;
-        // Came back early: only the used part is taken from the allowance.
-        const returned = givenBack(r);
-        if (returned > 0) return `Used ${hrs(Number(r.usedHours))} · ${hrs(returned)} given back`;
+        // The full applied time is taken from the allowance (nothing given back, 2026-12-01).
+        if (r.status === 'approved') return `${hrs(r.hours)} deducted`;
         return r.rejectionReason ?? '—';
       },
     },
   ];
 
-  // This month's approved requests as asked for, so the Used card can say how
-  // much of it was handed back to the allowance (same month as the API's figures).
+  // This month's approved requests (same month as the API's figures), for the Used card's count.
   const approvedThisMonth = allowance
     ? records.filter((r) => r.status === 'approved' && r.date.slice(0, 7) === allowance.month)
     : [];
-  const approvedAsked = approvedThisMonth.reduce((s, r) => s + Number(r.hours), 0);
-  const givenBackThisMonth = approvedThisMonth.reduce((s, r) => s + givenBack(r), 0);
 
   return (
     <div className="space-y-4">
@@ -222,11 +212,9 @@ function PermissionRequestsInner() {
             value={hrs(allowance.approvedHours)}
             tone="success"
             subtitle={
-              givenBackThisMonth > 0
-                ? `${hrs(approvedAsked)} approved · ${hrs(givenBackThisMonth)} given back`
-                : approvedThisMonth.length > 0
-                  ? `${approvedThisMonth.length} request${approvedThisMonth.length === 1 ? '' : 's'}`
-                  : undefined
+              approvedThisMonth.length > 0
+                ? `${approvedThisMonth.length} request${approvedThisMonth.length === 1 ? '' : 's'}`
+                : undefined
             }
           />
           <KPICard label="Awaiting Approval" value={hrs(allowance.pendingHours)} tone="warning" />

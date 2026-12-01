@@ -12,8 +12,9 @@ export function ThemeSwitcher({ className = "" }: { className?: string }) {
 
   return (
     <div className={`flex items-center px-2.5 py-1.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-main)] shadow-xs ${className}`}>
-      {/* 4 Color Dots for Theme Switch */}
-      <div className="flex items-center gap-2 pr-2.5 border-r border-[var(--border-main)]">
+      {/* 4 Color Dots for Theme Switch — hidden on phones, where the top bar has
+          no room for them; the light/dark toggle stays. */}
+      <div className="hidden sm:flex items-center gap-2 pr-2.5 border-r border-[var(--border-main)]">
         {(Object.keys(THEMES) as ThemeName[]).map((tKey) => {
           const t = THEMES[tKey];
           const isActive = theme === tKey;
@@ -40,7 +41,7 @@ export function ThemeSwitcher({ className = "" }: { className?: string }) {
         type="button"
         onClick={(e) => toggleMode(e.clientX, e.clientY)}
         title={mode === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
-        className="pl-2.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer flex items-center justify-center"
+        className="sm:pl-2.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer flex items-center justify-center"
         aria-label="Toggle light/dark mode"
       >
         {mode === "dark" ? (

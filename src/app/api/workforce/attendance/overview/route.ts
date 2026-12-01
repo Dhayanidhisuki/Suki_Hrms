@@ -185,7 +185,7 @@ export async function GET(request: NextRequest) {
     const iso = p.date.toISOString().slice(0, 10);
     const entry = permissionByIso.get(iso) ?? { approvedHours: 0, pendingHours: 0, status: 'rejected', entries: [] };
     const hours = Number(p.hours);
-    // An approved request counts what the punches show was used; the rest went back to the allowance.
+    // An approved request counts its full applied hours (nothing given back, 2026-12-01).
     const used = effectivePermissionHours(p);
     if (p.status === 'approved') {
       entry.approvedHours += used;
@@ -194,9 +194,8 @@ export async function GET(request: NextRequest) {
       entry.pendingHours += hours;
       if (entry.status !== 'approved') entry.status = 'pending';
     }
-    const usedNote = p.status === 'approved' && p.usedHours != null && used < hours ? ` · used ${used.toFixed(2)} h, ${(hours - used).toFixed(2)} h given back` : '';
     entry.entries.push(
-      `${wallClock(p.fromTime)}–${wallClock(p.toTime)} · ${hours.toFixed(2)} h · ${p.status}${usedNote}${p.reason ? ` · ${p.reason}` : ''}`
+      `${wallClock(p.fromTime)}–${wallClock(p.toTime)} · ${hours.toFixed(2)} h · ${p.status}${p.reason ? ` · ${p.reason}` : ''}`
     );
     permissionByIso.set(iso, entry);
   }

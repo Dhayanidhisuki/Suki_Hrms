@@ -77,8 +77,8 @@ export async function GET(request: NextRequest) {
       status: 'approved',
     },
   });
-  // Hours actually used (settled from punches, permissionUsage.ts); excess is what is left over the
-  // monthly allowance — recomputed here, since hours given back after approval shrink it.
+  // Approved hours, counted in full (permissionUsage.ts); excess is what is left over the
+  // monthly allowance — recomputed here from the requests.
   const freeHoursPerMonth = await getFreeHoursPerMonth(scope.companyId);
   const permissionByEmp = new Map<number, { totalHours: number; excessHours: number }>();
   for (const p of permissionRequests) {
