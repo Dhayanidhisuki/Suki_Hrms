@@ -1,22 +1,28 @@
 /**
  * Services home (ESS) — one screen for everything under the Services menu:
- * balances at the top, one tile per service the employee's role can see, and
- * the requests still moving through approval.
+ * today's punch status and balances at the top, one tile per service the
+ * employee's role can see, and the requests still moving through approval.
  *
  * Read-only and self-service. It reuses three existing feeds — the employee
  * dashboard (`/api/workforce/my-dashboard`), the approval history
  * (`/api/workforce/my-approval-history`) and the holiday calendar
  * (`/api/workforce/my-holidays`) — and the same role rules as the sidebar
  * (`navigationFor`), so a service an admin hid for the role has no tile here.
+ *
+ * 2026-12-02: flat layout (white cards, tinted icons) replacing the 3D tiles:
+ * punch status in the header, two-column tiles with a description and a fact +
+ * action footer, and one "Requests Center" with Open / Recently decided tabs.
+ * Every figure shown comes from the three feeds above — nothing is invented.
  */
 
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ArrowLeftRight,
   ArrowRight,
+  Award,
   BookOpen,
   CalendarDays,
   CalendarOff,
@@ -24,6 +30,7 @@ import {
   CreditCard,
   Fingerprint,
   Gift,
+  GraduationCap,
   HeartHandshake,
   History,
   Hourglass,
@@ -31,16 +38,16 @@ import {
   LayoutGrid,
   ListChecks,
   MapPin,
+  Presentation,
   Timer,
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import { EmptyState, PageHeader, SectionCard, StatusBadge, type BadgeTone } from '@/components/ui';
+import { EmptyState, PageHeader, StatusBadge, type BadgeTone } from '@/components/ui';
 import { navigation, type NavLeaf } from '@/components/layout/navigation';
 import { canSeeLeaf, navigationFor, type NavViewer } from '@/components/layout/navAccess';
 import { fetchCurrentUser } from '@/lib/currentUser';
 import { leaveShortName } from '@/lib/leave/leaveNames';
-import fx from './services3d.module.css';
 import {
   REQUEST_STATUS_LABEL,
   REQUEST_STATUS_TONE,
@@ -140,17 +147,28 @@ const TONE: Record<Tone, { bg: string; fg: string }> = {
 interface Ctx {
   dash: Dashboard | null;
   nextHoliday: Holiday | null;
+  /** Holidays in the calendar this year (0 while loading or when none are set). */
+  holidayCount: number;
 }
 
 interface TileStatus {
-  text?: string;
+  /** Short figure beside the name ("1 day left"). */
+  badge?: string;
+  /** The fact on the left of the footer; `metaTone` colours it when it needs attention. */
+  meta?: string;
+  metaTone?: 'danger' | 'success';
+  /** Replaces `meta` — a pending count, or today's punch. */
   chip?: { label: string; tone: BadgeTone };
+  /** Red dot beside the name (not clocked in today). */
+  dot?: boolean;
 }
 
 interface TileDef {
   group: 'leave' | 'attendance' | 'more';
   icon: LucideIcon;
   tone: Tone;
+  /** What the page is for, in one or two lines. */
+  desc: string;
   action: string;
   status: (c: Ctx) => TileStatus;
 }
@@ -161,92 +179,131 @@ const pendingChip = (n: number | undefined): TileStatus['chip'] =>
 const TILES: Record<string, TileDef> = {
   '/ess/leave': {
     group: 'leave', icon: CalendarOff, tone: 'success', action: 'Apply for leave',
-    status: ({ dash }) => ({
-      text: dash ? `${days(dash.leaveBalances.reduce((s, b) => s + b.available, 0))} left` : undefined,
-      chip: pendingChip(dash?.requests.leave),
-    }),
+    desc: 'Check your balances, see your leave history, and apply for leave.',
+    status: ({ dash }) => {
+      const left = dash ? dash.leaveBalances.reduce((s, b) => s + b.available, 0) : null;
+      const types = dash
+        ? dash.leaveBalances.filter((b) => b.available > 0).slice(0, 3).map((b) => `${leaveShortName(b)}: ${num(b.available)}`)
+        : [];
+      return {
+        badge: left != null ? `${days(left)} left` : undefined,
+        meta: types.length ? types.join(' · ') : undefined,
+        chip: pendingChip(dash?.requests.leave),
+      };
+    },
   },
   '/ess/permission': {
     group: 'leave', icon: Hourglass, tone: 'accent', action: 'Request permission',
+    desc: 'Short time off during the working day, counted in hours.',
     status: ({ dash }) => ({
-      text: dash?.permission ? `${hrs(dash.permission.remainingHours)} left this month` : 'Short leave during the day, in hours',
+      badge: dash?.permission ? `${hrs(dash.permission.remainingHours)} left` : undefined,
+      meta: dash?.permission ? `Of ${hrs(dash.permission.freeHoursPerMonth)} this month` : undefined,
       chip: pendingChip(dash?.requests.permission),
     }),
   },
   '/ess/comp-off': {
-    group: 'leave', icon: Gift, tone: 'violet', action: 'View balance',
+    group: 'leave', icon: Gift, tone: 'warning', action: 'View balance',
+    desc: 'Days earned for working on a weekly off or a holiday, and how you used them.',
     status: ({ dash }) => ({
-      text: dash?.compOffBalance ? `${days(dash.compOffBalance.available)} available` : 'Days earned for extra work',
+      meta: dash?.compOffBalance ? `${days(dash.compOffBalance.available)} available` : undefined,
       chip: pendingChip(dash?.requests.compOff),
     }),
   },
   '/ess/leave-encashment': {
-    group: 'leave', icon: IndianRupee, tone: 'warning', action: 'Request encashment',
-    status: ({ dash }) => ({ text: 'Encash unused leave', chip: pendingChip(dash?.requests.encashment) }),
+    group: 'leave', icon: IndianRupee, tone: 'violet', action: 'Request encashment',
+    desc: 'Turn unused leave into pay, where your leave type allows it.',
+    status: ({ dash }) => ({ chip: pendingChip(dash?.requests.encashment) }),
   },
   '/ess/holiday-calendar': {
     group: 'leave', icon: CalendarDays, tone: 'info', action: 'View calendar',
-    status: ({ nextHoliday }) => ({
-      text: nextHoliday ? `Next: ${shortDate(nextHoliday.date)}, ${nextHoliday.name}` : 'Company holidays for the year',
+    desc: 'Company holidays for the year.',
+    status: ({ nextHoliday, holidayCount }) => ({
+      meta: nextHoliday
+        ? `Next: ${shortDate(nextHoliday.date)}`
+        : holidayCount > 0
+          ? `${holidayCount} this year`
+          : undefined,
     }),
   },
   '/ess/attendance': {
     group: 'attendance', icon: ListChecks, tone: 'info', action: 'View attendance',
+    desc: 'Your daily punches, working hours and monthly record.',
     status: ({ dash }) => {
       const s = dash?.month?.summary;
-      return { text: s?.presentDays != null ? `${num(s.presentDays)} present this month` : 'Your daily and monthly record' };
+      return { meta: s?.presentDays != null ? `${num(s.presentDays)} present this month` : undefined };
     },
   },
   '/ess/attendance-punch': {
     group: 'attendance', icon: Timer, tone: 'success', action: 'Open clock',
+    desc: 'Clock in and out from here when your role allows it.',
     status: ({ dash }) => {
       const t = dash?.today;
       if (t?.outTime) return { chip: { label: `Clocked out ${clock(t.outTime)}`, tone: 'neutral' } };
       if (t?.inTime) return { chip: { label: `Clocked in ${clock(t.inTime)}`, tone: 'success' } };
-      return { text: dash ? 'Not clocked in today' : undefined };
+      return dash ? { meta: 'Not clocked in today', metaTone: 'danger', dot: true } : {};
     },
   },
   '/ess/mis-punch': {
     group: 'attendance', icon: Fingerprint, tone: 'danger', action: 'Raise a request',
-    status: ({ dash }) => ({ text: 'Fix a missed or wrong punch', chip: pendingChip(dash?.requests.mispunch) }),
+    desc: 'Fix a missed or wrong punch on a past day.',
+    status: ({ dash }) => ({ chip: pendingChip(dash?.requests.mispunch) }),
   },
   '/ess/ot-request': {
     group: 'attendance', icon: Clock, tone: 'warning', action: 'Claim overtime',
-    status: ({ dash }) => ({ text: 'Overtime your punches do not show', chip: pendingChip(dash?.requests.otRequest) }),
+    desc: 'Claim overtime that your punches do not show.',
+    status: ({ dash }) => ({ chip: pendingChip(dash?.requests.otRequest) }),
   },
   '/ess/shift-change': {
     group: 'attendance', icon: ArrowLeftRight, tone: 'accent', action: 'View requests',
+    desc: 'Ask to work a different shift on a day.',
     status: ({ dash }) => ({
-      text: dash?.today?.shiftMaster ? `Today: ${dash.today.shiftMaster.name}` : 'Your shift change requests',
+      meta: dash?.today?.shiftMaster ? `Today: ${dash.today.shiftMaster.name}` : undefined,
       chip: pendingChip(dash?.requests.shiftChange),
     }),
   },
   '/ess/remote-field': {
-    group: 'attendance', icon: MapPin, tone: 'violet', action: 'Open',
-    status: ({ dash }) => ({
-      text: 'Work from home, on-duty and site visits',
-      chip: pendingChip((dash?.requests.wfh ?? 0) + (dash?.requests.onDuty ?? 0)),
-    }),
+    group: 'attendance', icon: MapPin, tone: 'success', action: 'Apply WFH / OD',
+    desc: 'Work from home, on-duty travel and site visits.',
+    status: ({ dash }) => ({ chip: pendingChip((dash?.requests.wfh ?? 0) + (dash?.requests.onDuty ?? 0)) }),
   },
-  '/ess/loans': {
-    group: 'more', icon: CreditCard, tone: 'success', action: 'View loans',
-    status: ({ dash }) => ({ text: 'Loans and salary advances', chip: pendingChip(dash?.requests.loan) }),
+  '/ess/learning': {
+    group: 'more', icon: GraduationCap, tone: 'success', action: 'Open learning',
+    desc: 'Your next step, learning paths, and what is due.',
+    status: () => ({}),
   },
-  '/ess/benefits': {
-    group: 'more', icon: HeartHandshake, tone: 'danger', action: 'View benefits',
-    status: () => ({ text: 'Your benefits and claims' }),
+  '/ess/my-skills': {
+    group: 'more', icon: Award, tone: 'accent', action: 'View skills',
+    desc: 'Your skill levels against what your job needs.',
+    status: () => ({}),
   },
   '/ess/my-trainings': {
-    group: 'more', icon: BookOpen, tone: 'info', action: 'Open trainings',
-    status: () => ({ text: 'Assigned trainings and assessments' }),
+    group: 'more', icon: Presentation, tone: 'info', action: 'Open trainings',
+    desc: 'Classroom trainings you are nominated for, and their assessments.',
+    status: () => ({}),
+  },
+  '/ess/my-courses': {
+    group: 'more', icon: BookOpen, tone: 'info', action: 'Open courses',
+    desc: 'Online courses assigned to you or chosen by you.',
+    status: () => ({}),
   },
   '/ess/my-interviews': {
     group: 'more', icon: Users, tone: 'accent', action: 'Open interviews',
-    status: () => ({ text: 'Interviews assigned to you' }),
+    desc: 'Interviews you are asked to take.',
+    status: () => ({}),
+  },
+  '/ess/loans': {
+    group: 'more', icon: CreditCard, tone: 'success', action: 'View loans',
+    desc: 'Loans and salary advances, and what is left to repay.',
+    status: ({ dash }) => ({ chip: pendingChip(dash?.requests.loan) }),
+  },
+  '/ess/benefits': {
+    group: 'more', icon: HeartHandshake, tone: 'danger', action: 'View benefits',
+    desc: 'Your benefits and claims.',
+    status: () => ({}),
   },
 };
 
-const FALLBACK_TILE: TileDef = { group: 'more', icon: LayoutGrid, tone: 'accent', action: 'Open', status: () => ({}) };
+const FALLBACK_TILE: TileDef = { group: 'more', icon: LayoutGrid, tone: 'accent', desc: '', action: 'Open', status: () => ({}) };
 
 const GROUPS: { key: TileDef['group']; title: string }[] = [
   { key: 'leave', title: 'Leave and time off' },
@@ -255,37 +312,18 @@ const GROUPS: { key: TileDef['group']; title: string }[] = [
 ];
 
 /**
- * The page's one set of columns, by the width of the left column (container
- * query): the balance cards go 2 → 4 and the tiles 1 → 2 → 4 with the same
- * gaps, so a tile always starts and ends under a balance card.
+ * Columns by the width of the left column (container query), not the screen:
+ * balance cards 2 → 4, tiles 1 → 2 with the same gaps, so two tiles always sit
+ * under four balance cards.
  */
 const COLS_BALANCE = 'grid grid-cols-2 gap-3 @2xl:grid-cols-4 @4xl:gap-4';
-const COLS_TILES = 'grid grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-4 @4xl:gap-4';
+const COLS_TILES = 'grid grid-cols-1 gap-3 @xl:grid-cols-2 @4xl:gap-4';
 
 /** Pages reached from the header instead of a tile. */
 const HEADER_LINKS = new Set(['/ess/services', '/ess/approval-history']);
+const PUNCH_HREF = '/ess/attendance-punch';
 
-// ── 3D effects (this page only; styles in services3d.module.css) ─────────────
-
-const MAX_TILT_DEG = 7;
-
-/** Tilt a tile toward the mouse and move its glare. Touch has no hover, so it is skipped. */
-function tiltTowardPointer(e: PointerEvent<HTMLElement>) {
-  if (e.pointerType !== 'mouse') return;
-  const el = e.currentTarget;
-  const r = el.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width;
-  const y = (e.clientY - r.top) / r.height;
-  el.style.setProperty('--ry', `${((x - 0.5) * 2 * MAX_TILT_DEG).toFixed(2)}deg`);
-  el.style.setProperty('--rx', `${((0.5 - y) * 2 * MAX_TILT_DEG).toFixed(2)}deg`);
-  el.style.setProperty('--mx', `${(x * 100).toFixed(1)}%`);
-  el.style.setProperty('--my', `${(y * 100).toFixed(1)}%`);
-}
-
-function resetTilt(e: PointerEvent<HTMLElement>) {
-  e.currentTarget.style.setProperty('--rx', '0deg');
-  e.currentTarget.style.setProperty('--ry', '0deg');
-}
+const CARD = 'rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] shadow-sm';
 
 /** Counts up to `target` once it is known; jumps straight there for reduced motion. */
 function useCountUp(target: number | null, ms = 700): number | null {
@@ -306,11 +344,44 @@ function useCountUp(target: number | null, ms = 700): number | null {
   return target == null ? null : shown;
 }
 
-/** Glass balance card with a glowing corner and a number that counts up. */
+/** Today's punch, with the way to the clock — sits in the page header. */
+function PunchStatus({ dash, loading, canPunch }: { dash: Dashboard | null; loading: boolean; canPunch: boolean }) {
+  if (loading || !dash) return null;
+  const t = dash.today;
+  const state = t?.outTime
+    ? { label: `Clocked out ${clock(t.outTime)}`, color: 'var(--text-secondary)', dot: 'var(--text-muted)', button: 'Open clock' }
+    : t?.inTime
+      ? { label: `Clocked in ${clock(t.inTime)}`, color: 'var(--color-success)', dot: 'var(--color-success)', button: 'Punch out' }
+      : { label: 'Not clocked in', color: 'var(--color-danger)', dot: 'var(--color-danger)', button: 'Punch in' };
+  const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+  return (
+    <div className={`flex items-center gap-3 py-1.5 pl-3.5 pr-1.5 ${CARD}`}>
+      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: state.dot }} aria-hidden />
+      <div className="min-w-0 leading-tight">
+        <p className="text-sm font-semibold" style={{ color: state.color }}>{state.label}</p>
+        <p className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>
+          {t?.shiftMaster ? `Shift: ${t.shiftMaster.name}` : today}
+        </p>
+      </div>
+      {canPunch && (
+        <Link
+          href={PUNCH_HREF}
+          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-xl px-3.5 text-sm font-semibold transition-colors hover:bg-[var(--primary-hover)]"
+          style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-foreground, #fff)' }}
+        >
+          <Fingerprint className="h-4 w-4" aria-hidden />
+          {state.button}
+        </Link>
+      )}
+    </div>
+  );
+}
+
+/** Flat balance card: the figure on the left, a tinted icon on the right. */
 function BalanceCard({
   label,
   icon: Icon,
-  color,
+  tone,
   count,
   format,
   suffix,
@@ -318,91 +389,100 @@ function BalanceCard({
 }: {
   label: string;
   icon: LucideIcon;
-  color: string;
+  tone: Tone;
   /** null while loading or when there is nothing to show (renders a dash). */
   count: number | null;
   format: (n: number) => string;
   suffix?: (n: number) => string;
-  /** One line, or several (one per leave type) shown under each other. */
+  /** One line, or several short chips (one per leave type). */
   subtitle?: string | string[];
 }) {
   const shown = useCountUp(count);
+  const c = TONE[tone];
   return (
-    <div className={fx.glass} style={{ '--c': color } as CSSProperties}>
-      <div className="relative flex items-start justify-between gap-2">
-        <p className="text-xs font-medium sm:text-sm" style={{ color: 'var(--text-secondary)' }}>{label}</p>
-        <span className={fx.badge}>
-          <Icon className="h-5 w-5" aria-hidden />
-        </span>
-      </div>
-      <p className="relative mt-1 text-2xl font-bold tracking-tight sm:text-[28px]" style={{ color: 'var(--text-primary)' }}>
-        {shown == null || count == null ? '—' : format(shown)}
-        {count != null && suffix && (
-          <span className="ml-1.5 text-sm font-medium" style={{ color: 'var(--text-muted)' }}>{suffix(count)}</span>
-        )}
-      </p>
-      {Array.isArray(subtitle) ? (
-        // Side by side ("CL: 11   CO: 1   EL: 15"), wrapping only when the card is narrow.
-        <ul className="relative mt-0.5 flex min-h-4 flex-wrap gap-x-3 gap-y-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-          {subtitle.map((line) => (
-            <li key={line} className="whitespace-nowrap">
-              {line}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="relative mt-0.5 min-h-4 truncate text-xs" style={{ color: 'var(--text-muted)' }} title={subtitle}>
-          {subtitle}
+    <div className={`flex items-center justify-between gap-3 p-4 ${CARD}`}>
+      <div className="min-w-0">
+        <p className="text-xs font-medium sm:text-[13px]" style={{ color: 'var(--text-secondary)' }}>{label}</p>
+        <p className="mt-1.5 text-[26px] font-semibold leading-none tracking-tight" style={{ color: 'var(--text-primary)' }}>
+          {shown == null || count == null ? '—' : format(shown)}
+          {count != null && suffix && (
+            <span className="ml-1.5 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>{suffix(count)}</span>
+          )}
         </p>
-      )}
+        {Array.isArray(subtitle) ? (
+          <ul className="mt-2 flex min-h-5 flex-wrap gap-1.5">
+            {subtitle.map((line) => (
+              <li
+                key={line}
+                className="whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium"
+                style={{ backgroundColor: c.bg, color: c.fg }}
+              >
+                {line}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 min-h-5 truncate text-xs" style={{ color: 'var(--text-muted)' }} title={subtitle}>
+            {subtitle}
+          </p>
+        )}
+      </div>
+      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl" style={{ backgroundColor: c.bg, color: c.fg }}>
+        <Icon className="h-5 w-5" aria-hidden />
+      </span>
     </div>
   );
 }
 
-function ServiceTile({ leaf, def, ctx, loading }: { leaf: NavLeaf; def: TileDef; ctx: Ctx; loading: boolean }) {
+function ServiceTile({ leaf, def, ctx, loading, wide }: { leaf: NavLeaf; def: TileDef; ctx: Ctx; loading: boolean; wide: boolean }) {
   const Icon = def.icon;
   const tone = TONE[def.tone];
   const status = def.status(ctx);
   return (
     <Link
       href={leaf.href}
-      className={`group ${fx.tile} focus-visible:outline-2 focus-visible:outline-offset-2`}
-      style={{ '--c': tone.fg } as CSSProperties}
-      onPointerMove={tiltTowardPointer}
-      onPointerLeave={resetTilt}
+      className={`group flex flex-col p-4 transition duration-150 hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transform-none ${CARD} ${wide ? '@xl:col-span-2' : ''}`}
+      style={{ outlineColor: 'var(--primary)' }}
     >
-      {/* Icon beside the name and its status line; the action sits on the
-          bottom edge so every tile in a row ends on the same line. */}
-      <div className="flex items-start gap-2.5">
-        <span className={fx.badge}>
-          <Icon className="h-[18px] w-[18px]" aria-hidden />
+      <div className="flex items-start gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl" style={{ backgroundColor: tone.bg, color: tone.fg }}>
+          <Icon className="h-5 w-5" aria-hidden />
         </span>
         <div className="min-w-0 flex-1">
-          <p className={`line-clamp-2 text-[13.5px] font-semibold leading-snug ${fx.raised}`} style={{ color: 'var(--text-primary)' }}>
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] font-semibold leading-snug" style={{ color: 'var(--text-primary)' }}>
             {leaf.label}
-          </p>
-          <div className={`mt-0.5 min-h-4 text-xs ${fx.raisedSoft}`} style={{ color: 'var(--text-muted)' }}>
-            {loading && !status.text && !status.chip ? (
-              <span className="block h-3 w-24 animate-pulse rounded" style={{ backgroundColor: 'var(--bg-subtle)' }} />
-            ) : (
-              status.text && <span className="line-clamp-2">{status.text}</span>
+            {status.badge && (
+              <span className="whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
+                {status.badge}
+              </span>
             )}
-          </div>
+            {status.dot && <span className="h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--color-danger)' }} aria-hidden />}
+          </p>
+          {def.desc && (
+            <p className="mt-1 line-clamp-2 text-[13px] leading-snug" style={{ color: 'var(--text-secondary)' }}>
+              {def.desc}
+            </p>
+          )}
         </div>
       </div>
-      {/* Chips get the tile's full width: beside the icon, a long one
-          ("Clocked out 11:30 pm") was cut off on narrow tiles. */}
-      {status.chip && (
-        <div className={`-mt-1 flex ${fx.raisedSoft}`}>
-          <StatusBadge tone={status.chip.tone} dot>{status.chip.label}</StatusBadge>
+      {/* Fact on the left, action on the right; pinned to the bottom so every
+          tile in a row ends on the same line. */}
+      <div className="mt-auto pt-3">
+        <div className="flex items-center justify-between gap-3 border-t pt-3 text-xs" style={{ borderColor: 'var(--border-light)' }}>
+          <span className="min-w-0 truncate" style={{ color: status.metaTone ? `var(--color-${status.metaTone})` : 'var(--text-muted)' }}>
+            {status.chip ? (
+              <StatusBadge tone={status.chip.tone} dot>{status.chip.label}</StatusBadge>
+            ) : status.meta ? (
+              status.meta
+            ) : loading ? (
+              <span className="block h-3 w-24 animate-pulse rounded" style={{ backgroundColor: 'var(--bg-subtle)' }} />
+            ) : null}
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold" style={{ color: 'var(--primary)' }}>
+            {def.action}
+            <ArrowRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden />
+          </span>
         </div>
-      )}
-      <div
-        className="mt-auto flex items-center justify-between gap-2 border-t pt-2 text-xs font-semibold"
-        style={{ borderColor: 'var(--border-light)', color: 'var(--primary)' }}
-      >
-        {def.action}
-        <ArrowRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden />
       </div>
     </Link>
   );
@@ -441,6 +521,8 @@ function PanelSkeleton() {
   );
 }
 
+type RequestTab = 'open' | 'decided';
+
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function EssServicesHomePage() {
@@ -452,6 +534,7 @@ export default function EssServicesHomePage() {
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [tab, setTab] = useState<RequestTab>('open');
 
   useEffect(() => {
     let cancelled = false;
@@ -511,7 +594,7 @@ export default function EssServicesHomePage() {
     return holidays.filter((h) => h.date.slice(0, 10) >= today).sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
   }, [holidays]);
 
-  const ctx: Ctx = { dash, nextHoliday };
+  const ctx: Ctx = { dash, nextHoliday, holidayCount: holidays.length };
 
   const open = useMemo(() => (history ?? []).filter((r) => isOpenRequest(r.status)), [history]);
   // Pending requests of types the history feed has no rows for.
@@ -542,6 +625,14 @@ export default function EssServicesHomePage() {
     ? Math.round((Date.parse(nextHoliday.date.slice(0, 10)) - Date.parse(new Date().toISOString().slice(0, 10))) / 86_400_000)
     : null;
 
+  const canPunch = leaves.some((l) => l.href === PUNCH_HREF);
+  const canSeeHolidays = leaves.some((l) => l.href === '/ess/holiday-calendar');
+  const openCount = open.length + untrackedTotal;
+  const tabs: { key: RequestTab; label: string; count: number | null }[] = [
+    { key: 'open', label: 'Open requests', count: loading || history === null ? null : openCount },
+    { key: 'decided', label: 'Recently decided', count: loading || history === null ? null : decided.length },
+  ];
+
   return (
     // Capped and centred: on a very wide monitor the page keeps its shape
     // instead of stretching every card across the screen.
@@ -551,91 +642,103 @@ export default function EssServicesHomePage() {
         title="My Services"
         description="Apply, check your balances, and follow every request in one place."
         actions={
-          <Link
-            href="/ess/approval-history"
-            className="inline-flex h-9 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors hover:bg-[var(--bg-hover)]"
-            style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-card)' }}
-          >
-            <History className="h-4 w-4" aria-hidden />
-            Approval history
-          </Link>
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
+            <PunchStatus dash={dash} loading={loading} canPunch={canPunch} />
+            <Link
+              href="/ess/approval-history"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border px-4 text-sm font-semibold transition-colors hover:bg-[var(--bg-hover)]"
+              style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-card)' }}
+            >
+              <History className="h-4 w-4" aria-hidden />
+              Approval history
+            </Link>
+          </div>
         }
       />
 
-      {/* One grid for the whole page: the balance cards and every row of tiles
-          share the same columns (2 → 4, by the width of this column, not the
-          screen), so their edges line up; requests sit in a rail on the right. */}
+      {/* Left: balances and the service tiles. Right: requests and the next
+          holiday, beside the tiles on wide screens and below them otherwise. */}
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="@container min-w-0 space-y-5">
-      {/* Two per row on phones (the shared KPIGrid stacks one per row, which
-          pushed every service tile below the first screen). */}
-      <div className={COLS_BALANCE}>
-        <BalanceCard
-          label="Waiting for approval"
-          icon={Clock}
-          color="var(--color-warning)"
-          count={loading || !dash ? null : waiting}
-          format={(n) => String(Math.round(n))}
-          suffix={(n) => (n === 1 ? 'request' : 'requests')}
-          subtitle={loading || !dash ? undefined : waiting === 0 ? 'Nothing pending' : 'Across all your requests'}
-        />
-        <BalanceCard
-          label="Leave balance"
-          icon={CalendarOff}
-          color="var(--color-success)"
-          count={loading || !dash ? null : leaveTotal}
-          format={(n) => num(Math.round(n * 2) / 2)}
-          suffix={(n) => (n === 1 ? 'day' : 'days')}
-          subtitle={leaveSplit.length ? leaveSplit : undefined}
-        />
-        <BalanceCard
-          label="Permission left"
-          icon={Hourglass}
-          color="var(--primary)"
-          count={loading || !dash?.permission ? null : dash.permission.remainingHours}
-          format={(n) => hrs(n)}
-          subtitle={
-            loading || !dash ? undefined : dash.permission ? `of ${hrs(dash.permission.freeHoursPerMonth)} this month` : 'Not enabled for you'
-          }
-        />
-        <BalanceCard
-          label="Comp-off available"
-          icon={Gift}
-          color="var(--color-info)"
-          count={loading || !dash?.compOffBalance ? null : dash.compOffBalance.available}
-          format={(n) => num(Math.round(n * 2) / 2)}
-          suffix={(n) => (n === 1 ? 'day' : 'days')}
-          subtitle={
-            loading || !dash?.compOffBalance
-              ? undefined
-              : `Earned ${num(dash.compOffBalance.earned)} · Used ${num(dash.compOffBalance.used)}`
-          }
-        />
-      </div>
+        <div className="@container min-w-0 space-y-6">
+          {/* Two per row on phones (the shared KPIGrid stacks one per row, which
+              pushed every service tile below the first screen). */}
+          <div className={COLS_BALANCE}>
+            <BalanceCard
+              label="Waiting for approval"
+              icon={Clock}
+              tone="warning"
+              count={loading || !dash ? null : waiting}
+              format={(n) => String(Math.round(n))}
+              suffix={(n) => (n === 1 ? 'request' : 'requests')}
+              subtitle={loading || !dash ? undefined : waiting === 0 ? 'Nothing pending' : 'Still in review'}
+            />
+            <BalanceCard
+              label="Leave balance"
+              icon={CalendarOff}
+              tone="success"
+              count={loading || !dash ? null : leaveTotal}
+              format={(n) => num(Math.round(n * 2) / 2)}
+              suffix={(n) => (n === 1 ? 'day available' : 'days available')}
+              subtitle={leaveSplit.length ? leaveSplit : undefined}
+            />
+            <BalanceCard
+              label="Permission left"
+              icon={Hourglass}
+              tone="accent"
+              count={loading || !dash?.permission ? null : dash.permission.remainingHours}
+              format={(n) => hrs(n)}
+              subtitle={
+                loading || !dash ? undefined : dash.permission ? `Of ${hrs(dash.permission.freeHoursPerMonth)} this month` : 'Not enabled for you'
+              }
+            />
+            <BalanceCard
+              label="Comp-off available"
+              icon={Gift}
+              tone="info"
+              count={loading || !dash ? null : (dash.compOffBalance?.available ?? 0)}
+              format={(n) => num(Math.round(n * 2) / 2)}
+              suffix={(n) => (n === 1 ? 'day' : 'days')}
+              subtitle={
+                loading || !dash
+                  ? undefined
+                  : dash.compOffBalance
+                    ? `Earned ${num(dash.compOffBalance.earned)} · Used ${num(dash.compOffBalance.used)}`
+                    : 'None earned yet'
+              }
+            />
+          </div>
 
-      {failed && (
-        <p className="rounded-xl border px-4 py-3 text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)', backgroundColor: 'var(--bg-subtle)' }}>
-          Your balances could not be loaded right now. The services below still open as usual.
-        </p>
-      )}
+          {failed && (
+            <p className="rounded-xl border px-4 py-3 text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)', backgroundColor: 'var(--bg-subtle)' }}>
+              Your balances could not be loaded right now. The services below still open as usual.
+            </p>
+          )}
 
           {GROUPS.map((group) => {
             const items = leaves.filter((l) => (TILES[l.href] ?? FALLBACK_TILE).group === group.key);
             if (items.length === 0) return null;
             return (
               <section key={group.key}>
-                <h2 className="mb-2.5 flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                <h2 className="mb-3 flex items-center gap-2.5 text-lg font-semibold tracking-tight" style={{ color: 'var(--text-primary)' }}>
                   {group.title}
                   <span
-                    className="rounded-full px-2 text-[11px] font-medium leading-5"
-                    style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                    className="rounded-full px-2.5 text-[11px] font-medium leading-5"
+                    style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
                   >
-                    {items.length}
+                    {items.length} {items.length === 1 ? 'service' : 'services'}
                   </span>
                 </h2>
                 <div className={COLS_TILES}>
-                  {items.map((leaf) => (
-                    <ServiceTile key={leaf.href} leaf={leaf} def={TILES[leaf.href] ?? FALLBACK_TILE} ctx={ctx} loading={loading} />
+                  {items.map((leaf, i) => (
+                    <ServiceTile
+                      key={leaf.href}
+                      leaf={leaf}
+                      def={TILES[leaf.href] ?? FALLBACK_TILE}
+                      ctx={ctx}
+                      loading={loading}
+                      // An odd one out takes the whole row instead of leaving a gap beside it.
+                      wide={items.length % 2 === 1 && i === items.length - 1}
+                    />
                   ))}
                 </div>
               </section>
@@ -643,92 +746,131 @@ export default function EssServicesHomePage() {
           })}
         </div>
 
-        {/* Rail: requests and the next holiday, beside the tiles on wide screens. */}
         <div className="space-y-5">
-          <SectionCard title="Your open requests" count={loading || history === null ? undefined : open.length + untrackedTotal}>
-            {loading ? (
-              <PanelSkeleton />
-            ) : history === null ? (
-              <EmptyState mascot compact title="Requests not available" description="Your requests could not be loaded right now." />
-            ) : open.length + untracked.length === 0 ? (
-              <EmptyState mascot compact title="No requests waiting" description="Anything you apply for shows here until it is decided." />
-            ) : (
-              <ul>
-                {open.slice(0, 5).map((row) => (
-                  <RequestRow key={`${row.module}-${row.id}`} row={row}>
-                    <div className="mt-2.5">
-                      <RequestProgressInline row={row} />
-                    </div>
-                  </RequestRow>
-                ))}
-                {untracked.map((u) => (
-                  <li key={u.key} className="border-t py-3 first:border-t-0 first:pt-0 last:pb-0" style={{ borderColor: 'var(--border-light)' }}>
-                    <Link href={u.href} className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{u.label}</span>
-                      <span className="flex items-center gap-2">
-                        <StatusBadge tone="warning" dot>{u.count} pending</StatusBadge>
-                        <ArrowRight className="h-4 w-4" style={{ color: 'var(--primary)' }} aria-hidden />
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {!loading && open.length > 5 && (
-              <Link href="/ess/approval-history" className="mt-3 block text-center text-xs font-semibold" style={{ color: 'var(--primary)' }}>
-                View all {open.length}
-              </Link>
-            )}
-          </SectionCard>
+          <section className={`p-4 ${CARD}`} aria-label="Requests Center">
+            <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Requests Center</h2>
+            <div role="tablist" aria-label="Requests" className="mt-3 grid grid-cols-2 gap-1 rounded-xl p-1" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+              {tabs.map((t) => {
+                const on = tab === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => setTab(t.key)}
+                    className={`rounded-lg px-2 py-1.5 text-xs font-semibold leading-tight transition-colors ${on ? 'shadow-sm' : 'hover:bg-[var(--bg-hover)]'}`}
+                    style={{
+                      backgroundColor: on ? 'var(--bg-card)' : 'transparent',
+                      color: on ? 'var(--text-primary)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {t.label}
+                    {t.count != null && <span className="ml-1 font-medium" style={{ color: 'var(--text-muted)' }}>({t.count})</span>}
+                  </button>
+                );
+              })}
+            </div>
 
-          <SectionCard title="Recently decided">
-            {loading ? (
-              <PanelSkeleton />
-            ) : history === null ? (
-              <EmptyState mascot compact title="Decisions not available" description="Your requests could not be loaded right now." />
-            ) : decided.length === 0 ? (
-              <EmptyState mascot compact title="No decisions yet" description="Approved and rejected requests show here." />
-            ) : (
-              <ul>
-                {decided.map((row) => {
-                  const why = row.hrRejectionReason ?? row.managerRejectionReason;
-                  return (
-                    <RequestRow key={`${row.module}-${row.id}`} row={row}>
-                      {row.status === 'rejected' && why && (
-                        <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                          Reason: {why}
-                        </p>
-                      )}
-                    </RequestRow>
-                  );
-                })}
-              </ul>
-            )}
-          </SectionCard>
+            <div role="tabpanel" className="mt-4">
+              {loading ? (
+                <PanelSkeleton />
+              ) : history === null ? (
+                <EmptyState mascot compact title="Requests not available" description="Your requests could not be loaded right now." />
+              ) : tab === 'open' ? (
+                open.length + untracked.length === 0 ? (
+                  <EmptyState mascot compact title="No requests waiting" description="Anything you apply for shows here until it is decided." />
+                ) : (
+                  <ul>
+                    {open.slice(0, 5).map((row) => (
+                      <RequestRow key={`${row.module}-${row.id}`} row={row}>
+                        <div className="mt-2.5">
+                          <RequestProgressInline row={row} />
+                        </div>
+                      </RequestRow>
+                    ))}
+                    {untracked.map((u) => (
+                      <li key={u.key} className="border-t py-3 first:border-t-0 first:pt-0 last:pb-0" style={{ borderColor: 'var(--border-light)' }}>
+                        <Link href={u.href} className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{u.label}</span>
+                          <span className="flex items-center gap-2">
+                            <StatusBadge tone="warning" dot>{u.count} pending</StatusBadge>
+                            <ArrowRight className="h-4 w-4" style={{ color: 'var(--primary)' }} aria-hidden />
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )
+              ) : decided.length === 0 ? (
+                <EmptyState compact title="No decisions yet" description="Approved and rejected requests show here." />
+              ) : (
+                <ul>
+                  {decided.map((row) => {
+                    const why = row.hrRejectionReason ?? row.managerRejectionReason;
+                    return (
+                      <RequestRow key={`${row.module}-${row.id}`} row={row}>
+                        {row.status === 'rejected' && why && (
+                          <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                            Reason: {why}
+                          </p>
+                        )}
+                      </RequestRow>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            <div className="mt-4 flex items-center justify-between gap-2 border-t pt-3 text-xs" style={{ borderColor: 'var(--border-light)' }}>
+              <span style={{ color: 'var(--text-muted)' }}>
+                {!loading && tab === 'open' && open.length > 5 ? `Showing 5 of ${open.length}` : 'Every request and its steps'}
+              </span>
+              <Link href="/ess/approval-history" className="inline-flex shrink-0 items-center gap-1.5 font-semibold" style={{ color: 'var(--primary)' }}>
+                Approval history
+                <ArrowRight className="h-4 w-4" aria-hidden />
+              </Link>
+            </div>
+          </section>
 
           {nextHoliday && (
-            <SectionCard title="Next holiday">
-              <div className="flex items-center gap-3">
+            <section className={`p-4 ${CARD}`} aria-label="Upcoming holiday">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Upcoming holiday</h2>
+                {daysToHoliday != null && (
+                  <span className="rounded-full px-2.5 text-[11px] font-semibold leading-5" style={{ backgroundColor: 'var(--color-info-bg)', color: 'var(--color-info)' }}>
+                    {daysToHoliday === 0 ? 'Today' : daysToHoliday === 1 ? 'Tomorrow' : `In ${daysToHoliday} days`}
+                  </span>
+                )}
+              </div>
+              <div className="mt-3 flex items-center gap-3">
                 <div
                   className="grid h-14 w-14 shrink-0 place-items-center rounded-xl text-center leading-none"
                   style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
                 >
                   <div>
-                    <div className="text-lg font-bold">{new Date(nextHoliday.date).toLocaleDateString('en-IN', { day: 'numeric', timeZone: 'UTC' })}</div>
-                    <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider">
                       {new Date(nextHoliday.date).toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' })}
                     </div>
+                    <div className="mt-0.5 text-lg font-bold">{new Date(nextHoliday.date).toLocaleDateString('en-IN', { day: 'numeric', timeZone: 'UTC' })}</div>
                   </div>
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{nextHoliday.name}</p>
+                  <p className="truncate text-[15px] font-semibold" style={{ color: 'var(--text-primary)' }}>{nextHoliday.name}</p>
                   <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                    {new Date(nextHoliday.date).toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' })}
-                    {daysToHoliday != null && (daysToHoliday === 0 ? ' · today' : daysToHoliday === 1 ? ' · tomorrow' : ` · in ${daysToHoliday} days`)}
+                    {new Date(nextHoliday.date).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}
                   </p>
                 </div>
               </div>
-            </SectionCard>
+              {canSeeHolidays && (
+                <div className="mt-3 flex justify-end border-t pt-3 text-xs" style={{ borderColor: 'var(--border-light)' }}>
+                  <Link href="/ess/holiday-calendar" className="inline-flex items-center gap-1.5 font-semibold" style={{ color: 'var(--primary)' }}>
+                    View calendar
+                    <ArrowRight className="h-4 w-4" aria-hidden />
+                  </Link>
+                </div>
+              )}
+            </section>
           )}
         </div>
       </div>
