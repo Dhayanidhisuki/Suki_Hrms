@@ -809,7 +809,6 @@ function EssLeavePageInner() {
               {(() => {
                 const firstDow = new Date(Date.UTC(compOffCalYear, compOffCalMonth, 1)).getUTCDay();
                 const daysInMonth = new Date(Date.UTC(compOffCalYear, compOffCalMonth + 1, 0)).getUTCDate();
-                const todayIso = new Date().toISOString().slice(0, 10);
                 const cells: (number | null)[] = [...Array(firstDow).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
                 // The eligible-worked-dates list is attendance-based
                 // (every OT-approved weekly-off/holiday day not yet
@@ -846,9 +845,14 @@ function EssLeavePageInner() {
                     d.setUTCMonth(d.getUTCMonth() + compOffExpiryMonths);
                     return d.toISOString().slice(0, 10);
                   })();
+                  // Past days are allowed: a comp-off can settle an earlier
+                  // LOP / absent day. Whether a past date is accepted is the
+                  // Leave Policy's call (back-dated allowed / day limit) and
+                  // frozen months are refused — both on the server. Only the
+                  // worked day itself and days past the expiry are blocked here.
                   const disallowOff =
                     compOffPickMode === 'off' &&
-                    (dateStr < todayIso || (offMaxIso !== null && dateStr > offMaxIso));
+                    (dateStr === compOffWorkedDate || (offMaxIso !== null && dateStr > offMaxIso));
                   return (
                     <button
                       key={dateStr}
@@ -857,7 +861,7 @@ function EssLeavePageInner() {
                       onClick={() => {
                         if (compOffPickMode === 'worked') {
                           setCompOffWorkedDate(dateStr);
-                          if (compOffLeaveDate && compOffLeaveDate <= dateStr) setCompOffLeaveDate('');
+                          if (compOffLeaveDate && compOffLeaveDate === dateStr) setCompOffLeaveDate('');
                           setCompOffPickMode('off');
                         } else {
                           setCompOffLeaveDate(dateStr);
