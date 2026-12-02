@@ -18,6 +18,7 @@ const DEFAULTS = {
   encashmentRatePerDay: null,
   autoCreditOnApproval: true,
   useWithinDays: null,
+  offBeforeDays: null,
   requestCloseDays: 0,
   unusedAction: 'LEAVE_ONLY',
   encashRateBasis: 'GROSS',

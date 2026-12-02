@@ -3661,6 +3661,9 @@ model CompOffPolicy {
   // requestCloseDays before that. LEAVE_ONLY | ENCASH_ONLY | EITHER says what
   // the employee may do with it; not used or requested by then = lapsed.
   useWithinDays        Int?
+  // How many days BEFORE the day worked the date off may be taken (src/lib/compOffOffDay.ts).
+  // NULL = no limit; 0 = never before the day worked.
+  offBeforeDays        Int?
   requestCloseDays     Int      @default(0)
   unusedAction         String   @default("LEAVE_ONLY") @db.NVarChar(12)
   // GROSS | BASIC = one day's gross / basic (monthly ÷ days in the month); FLAT = encashmentRatePerDay.

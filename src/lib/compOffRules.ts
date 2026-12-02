@@ -24,6 +24,49 @@ export function useByOf(earned: Date, rule: Pick<CompOffRule, 'useWithinDays'>):
   return rule.useWithinDays && rule.useWithinDays > 0 ? new Date(utc(earned).getTime() + rule.useWithinDays * DAY) : null;
 }
 
+/** Comp-Off master settings that bound the date off around the day worked. */
+export interface OffDayWindowPolicy {
+  /** Date off up to this many days BEFORE the day worked; null = no limit, 0 = not before. */
+  offBeforeDays: number | null;
+  /** Date off up to this many days AFTER the day worked; null/0 = fall back to expiryMonths. */
+  useWithinDays: number | null;
+  /** Months after the day worked; 0 = no upper bound. */
+  expiryMonths: number;
+}
+
+const ymdShift = (ymd: string, days: number, months = 0) => {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  if (months) d.setUTCMonth(d.getUTCMonth() + months);
+  if (days) d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+
+/** Earliest / latest date off ('YYYY-MM-DD', inclusive) for a day worked; null = open on that side. */
+export function offDayWindow(workedYmd: string, p: OffDayWindowPolicy): { min: string | null; max: string | null } {
+  const min = p.offBeforeDays == null ? null : ymdShift(workedYmd, -Math.max(0, p.offBeforeDays));
+  const max =
+    p.useWithinDays && p.useWithinDays > 0
+      ? ymdShift(workedYmd, p.useWithinDays)
+      : p.expiryMonths > 0
+        ? ymdShift(workedYmd, 0, p.expiryMonths)
+        : null;
+  return { min, max };
+}
+
+/** Why `leaveYmd` is outside the date-off window for `workedYmd`, or null when it is inside. */
+export function offDayWindowError(workedYmd: string, leaveYmd: string, p: OffDayWindowPolicy): string | null {
+  const { min, max } = offDayWindow(workedYmd, p);
+  const show = (ymd: string) =>
+    new Date(`${ymd}T00:00:00Z`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  if (min && leaveYmd < min) {
+    return p.offBeforeDays === 0
+      ? `The Comp-Off date off cannot be before the day worked (${show(workedYmd)}).`
+      : `The Comp-Off date off can be at most ${p.offBeforeDays} day${p.offBeforeDays === 1 ? '' : 's'} before the day worked — ${show(min)} or later.`;
+  }
+  if (max && leaveYmd > max) return `The Comp-Off date off must be on or before ${show(max)} for a day worked on ${show(workedYmd)}.`;
+  return null;
+}
+
 /** Last day a leave or cash request may still be raised for the day. */
 export function requestDeadline(useBy: Date | null, rule: Pick<CompOffRule, 'requestCloseDays'>): Date | null {
   return useBy ? new Date(useBy.getTime() - Math.max(0, rule.requestCloseDays) * DAY) : null;

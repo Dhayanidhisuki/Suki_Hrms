@@ -34,6 +34,7 @@ import {
 } from '@/components/ui';
 import { handleExport, exportBlob, type ExportOptions } from '@/lib/export-utils';
 import { buildMyLeavePayload, workedDateFromReason } from '@/lib/essLeavePayload';
+import { offDayWindow } from '@/lib/compOffRules';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
@@ -166,6 +167,10 @@ function EssLeavePageInner() {
   const [compOffExpiryMonths, setCompOffExpiryMonths] = useState(0);
   // Past LOP / Absent days — the only past days the "Date Off" pick may use.
   const [compOffPastOffDates, setCompOffPastOffDates] = useState<string[]>([]);
+  // Comp-Off master: date off up to N days before / after the day worked (null = open).
+  const [compOffOffBeforeDays, setCompOffOffBeforeDays] = useState<number | null>(null);
+  const [compOffUseWithinDays, setCompOffUseWithinDays] = useState<number | null>(null);
+  const compOffWindowPolicy = { offBeforeDays: compOffOffBeforeDays, useWithinDays: compOffUseWithinDays, expiryMonths: compOffExpiryMonths };
 
   const openCompOffModal = useCallback(() => {
     const now = new Date();
@@ -174,15 +179,19 @@ function EssLeavePageInner() {
     setCompOffModalOpen(true);
     fetch('/api/workforce/comp-off-eligible-dates')
       .then((res) => (res.ok ? res.json() : { dates: [], expiryMonths: 0, offDates: [] }))
-      .then((json: { dates: string[]; expiryMonths: number; offDates?: string[] }) => {
+      .then((json: { dates: string[]; expiryMonths: number; offBeforeDays?: number | null; useWithinDays?: number | null; offDates?: string[] }) => {
         setCompOffEligibleDates(json.dates ?? []);
         setCompOffExpiryMonths(json.expiryMonths ?? 0);
         setCompOffPastOffDates(json.offDates ?? []);
+        setCompOffOffBeforeDays(json.offBeforeDays ?? null);
+        setCompOffUseWithinDays(json.useWithinDays ?? null);
       })
       .catch(() => {
         setCompOffEligibleDates([]);
         setCompOffExpiryMonths(0);
         setCompOffPastOffDates([]);
+        setCompOffOffBeforeDays(null);
+        setCompOffUseWithinDays(null);
       });
   }, []);
 
@@ -738,17 +747,32 @@ function EssLeavePageInner() {
             <strong>{compOffBalance ? compOffBalance.available : 0} day{compOffBalance?.available === 1 ? '' : 's'}</strong>
           </Alert>
 
-          {compOffWorkedDate && compOffExpiryMonths > 0 && (
-            <Alert tone="warning">
-              Must be taken by{' '}
-              <strong>
-                {new Date(
-                  new Date(compOffWorkedDate).setUTCMonth(new Date(compOffWorkedDate).getUTCMonth() + compOffExpiryMonths)
-                ).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' })}
-              </strong>{' '}
-              ({compOffExpiryMonths} month{compOffExpiryMonths === 1 ? '' : 's'} policy) or it will expire.
-            </Alert>
-          )}
+          {compOffWorkedDate &&
+            (() => {
+              const w = offDayWindow(compOffWorkedDate, compOffWindowPolicy);
+              if (!w.min && !w.max) return null;
+              const show = (ymd: string) =>
+                new Date(`${ymd}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
+              return (
+                <Alert tone="warning">
+                  Date off can be{' '}
+                  {w.min && w.max ? (
+                    <>
+                      from <strong>{show(w.min)}</strong> to <strong>{show(w.max)}</strong>
+                    </>
+                  ) : w.min ? (
+                    <>
+                      on or after <strong>{show(w.min)}</strong>
+                    </>
+                  ) : (
+                    <>
+                      on or before <strong>{show(w.max!)}</strong>
+                    </>
+                  )}{' '}
+                  (Comp-Off policy).
+                </Alert>
+              );
+            })()}
 
           {/* Pick-mode toggle — click a dot to choose which date the
               calendar's next click sets. Picking a worked date
@@ -845,12 +869,8 @@ function EssLeavePageInner() {
                   const hasNoBalance = !compOffBalance || compOffBalance.available <= 0;
                   const isEligibleWorked = spendableWorkedDates.includes(dateStr);
                   const disallowWorked = hasNoBalance || (compOffPickMode === 'worked' && !isEligibleWorked);
-                  const offMaxIso = (() => {
-                    if (!compOffWorkedDate || compOffExpiryMonths <= 0) return null;
-                    const d = new Date(compOffWorkedDate);
-                    d.setUTCMonth(d.getUTCMonth() + compOffExpiryMonths);
-                    return d.toISOString().slice(0, 10);
-                  })();
+                  // Comp-Off master window around the day worked (the server checks the same).
+                  const offWindow = compOffWorkedDate ? offDayWindow(compOffWorkedDate, compOffWindowPolicy) : { min: null, max: null };
                   // A past day is offered only when it was LOP / Absent — a
                   // comp-off taken late settles an unpaid day (the server
                   // checks the same). Today and later are always offered.
@@ -861,7 +881,8 @@ function EssLeavePageInner() {
                   const disallowOff =
                     compOffPickMode === 'off' &&
                     (dateStr === compOffWorkedDate ||
-                      (offMaxIso !== null && dateStr > offMaxIso) ||
+                      (offWindow.max !== null && dateStr > offWindow.max) ||
+                      (offWindow.min !== null && dateStr < offWindow.min) ||
                       (isPast && !isPastUnpaid));
                   return (
                     <button

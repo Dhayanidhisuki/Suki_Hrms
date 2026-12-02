@@ -241,7 +241,12 @@ function summary(row: Row, f: Form, co: CompOffPolicy | null): string[] {
     if (f.cashOnRequest) L.push('Employee can ask for cash.');
     if (f.payAtExit) L.push(`Balance paid at exit${f.exitMax ? ` (up to ${f.exitMax})` : ''}.`);
   }
-  if (isCompOff(row)) L.push(co?.useWithinDays ? `Use within ${co.useWithinDays} days, then it lapses.` : 'Never expires.');
+  if (isCompOff(row)) {
+    L.push(co?.useWithinDays ? `Use within ${co.useWithinDays} days, then it lapses.` : 'Never expires.');
+    if (co?.offBeforeDays != null) {
+      L.push(co.offBeforeDays === 0 ? 'Date off only on or after the day worked.' : `Date off up to ${co.offBeforeDays} days before the day worked.`);
+    }
+  }
   return L;
 }
 
@@ -263,6 +268,7 @@ interface CompOffPolicy {
   allowEncashment: boolean;
   encashmentRatePerDay: number | null;
   useWithinDays: number | null;
+  offBeforeDays: number | null;
   requestCloseDays: number;
   unusedAction: string;
   encashRateBasis: string;
@@ -958,6 +964,16 @@ function UnusedStep({ row, f, set, co, setCo }: { row: Row; f: Form; set: SetF; 
           <div>
             <Label hint="Gives approvers time before the day lapses.">Requests close</Label>
             <NumberUnit value={String(co.requestCloseDays)} onChange={(v) => setCo({ ...co, requestCloseDays: Number(v) || 0 })} unit="days before use-by" step="1" />
+          </div>
+          <div>
+            <Label hint="Blank = no limit. 0 = only on or after the day worked.">Date off can be taken early by</Label>
+            <NumberUnit
+              value={co.offBeforeDays == null ? '' : String(co.offBeforeDays)}
+              onChange={(v) => setCo({ ...co, offBeforeDays: v === '' ? null : Math.max(0, Math.floor(Number(v) || 0)) })}
+              unit="days before the day worked"
+              step="1"
+              placeholder="No limit"
+            />
           </div>
         </div>
       </Section>

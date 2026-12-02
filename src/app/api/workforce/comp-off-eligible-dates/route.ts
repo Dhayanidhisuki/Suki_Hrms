@@ -7,6 +7,8 @@
  *   POST /api/workforce/comp-off-request.
  *   `offDates`: past days the caller was LOP / Absent — the only past days
  *   the "date off" picker offers (src/lib/compOffOffDay.ts).
+ *   offBeforeDays / useWithinDays: how far before / after the day worked
+ *   the date off may fall (Comp-Off master; null = no limit / expiryMonths).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -32,6 +34,10 @@ export async function GET(request: NextRequest) {
     : await prisma.compOffPolicy.findUnique({ where: { companyId: scope.companyId } });
   // 0 or no policy row = never expires — the "off" date picker has no upper bound.
   const expiryMonths = policy && policy.isActive ? policy.expiryMonths : 0;
+  // Date-off window around the day worked (Comp-Off master): up to offBeforeDays
+  // before it (null = no limit) and up to useWithinDays after it (null = expiryMonths).
+  const offBeforeDays = policy && policy.isActive ? policy.offBeforeDays : null;
+  const useWithinDays = policy && policy.isActive ? policy.useWithinDays : null;
 
   // OT-eligible employees are paid overtime, not Comp-Off — same split
   // enforced when OT is settled (attendance/ot/[id]/approve).
@@ -43,7 +49,7 @@ export async function GET(request: NextRequest) {
   const offDates = await pastUnpaidDays(ownEmployeeId, since.toISOString().slice(0, 10));
 
   if (jobInfo?.overtimeAllowed) {
-    return NextResponse.json({ dates: [], expiryMonths, offDates });
+    return NextResponse.json({ dates: [], expiryMonths, offBeforeDays, useWithinDays, offDates });
   }
 
   const [attendanceRows, claimedRows] = await Promise.all([
@@ -95,5 +101,5 @@ export async function GET(request: NextRequest) {
     ]),
   ].sort();
 
-  return NextResponse.json({ dates, expiryMonths, offDates });
+  return NextResponse.json({ dates, expiryMonths, offBeforeDays, useWithinDays, offDates });
 }
