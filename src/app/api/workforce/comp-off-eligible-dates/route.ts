@@ -5,12 +5,15 @@
  *   CompOffRequest. Used to restrict the Comp-Off "date worked" picker to
  *   only dates that are actually eligible, per the same rules enforced by
  *   POST /api/workforce/comp-off-request.
+ *   `offDates`: past days the caller was LOP / Absent — the only past days
+ *   the "date off" picker offers (src/lib/compOffOffDay.ts).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { getCompanyId } from '@/lib/companyScope';
+import { pastUnpaidDays } from '@/lib/compOffOffDay';
 
 export async function GET(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -33,8 +36,14 @@ export async function GET(request: NextRequest) {
   // OT-eligible employees are paid overtime, not Comp-Off — same split
   // enforced when OT is settled (attendance/ot/[id]/approve).
   const jobInfo = await prisma.jobInfo.findFirst({ where: { employeeId: ownEmployeeId, effectiveTo: null }, select: { overtimeAllowed: true } });
+  // Past days a comp-off may be taken on: LOP / Absent days of the last year
+  // (today and future days are always offered by the calendar).
+  const since = new Date();
+  since.setUTCFullYear(since.getUTCFullYear() - 1);
+  const offDates = await pastUnpaidDays(ownEmployeeId, since.toISOString().slice(0, 10));
+
   if (jobInfo?.overtimeAllowed) {
-    return NextResponse.json({ dates: [], expiryMonths });
+    return NextResponse.json({ dates: [], expiryMonths, offDates });
   }
 
   const [attendanceRows, claimedRows] = await Promise.all([
@@ -86,5 +95,5 @@ export async function GET(request: NextRequest) {
     ]),
   ].sort();
 
-  return NextResponse.json({ dates, expiryMonths });
+  return NextResponse.json({ dates, expiryMonths, offDates });
 }

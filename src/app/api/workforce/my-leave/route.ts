@@ -31,6 +31,7 @@ import { validateLeaveSubmission, planSummary } from '@/lib/leave/submission';
 import { getCompOffBalance } from '@/lib/compOffTransactions';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { checkRangeNotFrozen } from '@/lib/attendanceFreeze';
+import { compOffOffDayError } from '@/lib/compOffOffDay';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 
 export async function GET(request: NextRequest) {
@@ -122,6 +123,13 @@ export async function POST(request: NextRequest) {
 
   const checked = await validateLeaveSubmission({ companyId, employeeId: ownEmployeeId, leaveMasterId, fromDate, toDate, isHalfDay, actor: 'EMPLOYEE' });
   if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: checked.status });
+
+  // Comp-Off on a day already gone by may only settle a LOP / Absent day.
+  const leaveCode = (await prisma.leaveMaster.findUnique({ where: { id: leaveMasterId }, select: { code: true } }))?.code;
+  if (leaveCode === 'COMPOFF') {
+    const offErr = await compOffOffDayError(ownEmployeeId, checked.fromDate.toISOString().slice(0, 10));
+    if (offErr) return NextResponse.json({ error: offErr }, { status: 400 });
+  }
 
   // A reporting manager applying for their own leave has no one at Stage 1
   // to act on it — isManagerOfAnyLevel would reject every caller, per

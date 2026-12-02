@@ -164,6 +164,8 @@ function EssLeavePageInner() {
   const [compOffCalYear, setCompOffCalYear] = useState(() => new Date().getFullYear());
   const [compOffEligibleDates, setCompOffEligibleDates] = useState<string[]>([]);
   const [compOffExpiryMonths, setCompOffExpiryMonths] = useState(0);
+  // Past LOP / Absent days — the only past days the "Date Off" pick may use.
+  const [compOffPastOffDates, setCompOffPastOffDates] = useState<string[]>([]);
 
   const openCompOffModal = useCallback(() => {
     const now = new Date();
@@ -171,14 +173,16 @@ function EssLeavePageInner() {
     setCompOffCalYear(now.getFullYear());
     setCompOffModalOpen(true);
     fetch('/api/workforce/comp-off-eligible-dates')
-      .then((res) => (res.ok ? res.json() : { dates: [], expiryMonths: 0 }))
-      .then((json: { dates: string[]; expiryMonths: number }) => {
+      .then((res) => (res.ok ? res.json() : { dates: [], expiryMonths: 0, offDates: [] }))
+      .then((json: { dates: string[]; expiryMonths: number; offDates?: string[] }) => {
         setCompOffEligibleDates(json.dates ?? []);
         setCompOffExpiryMonths(json.expiryMonths ?? 0);
+        setCompOffPastOffDates(json.offDates ?? []);
       })
       .catch(() => {
         setCompOffEligibleDates([]);
         setCompOffExpiryMonths(0);
+        setCompOffPastOffDates([]);
       });
   }, []);
 
@@ -822,6 +826,8 @@ function EssLeavePageInner() {
                   .slice()
                   .sort()
                   .slice(0, Math.floor(compOffBalance?.available ?? 0));
+                const nowLocal = new Date();
+                const todayIso = isoOf(nowLocal.getFullYear(), nowLocal.getMonth(), nowLocal.getDate());
                 return cells.map((day, idx) => {
                   if (day === null) return <div key={`e${idx}`} />;
                   const dateStr = isoOf(compOffCalYear, compOffCalMonth, day);
@@ -845,14 +851,18 @@ function EssLeavePageInner() {
                     d.setUTCMonth(d.getUTCMonth() + compOffExpiryMonths);
                     return d.toISOString().slice(0, 10);
                   })();
-                  // Past days are allowed: a comp-off can settle an earlier
-                  // LOP / absent day. Whether a past date is accepted is the
-                  // Leave Policy's call (back-dated allowed / day limit) and
-                  // frozen months are refused — both on the server. Only the
-                  // worked day itself and days past the expiry are blocked here.
+                  // A past day is offered only when it was LOP / Absent — a
+                  // comp-off taken late settles an unpaid day (the server
+                  // checks the same). Today and later are always offered.
+                  // The Leave Policy's back-dated rule and frozen months are
+                  // still decided on the server.
+                  const isPast = dateStr < todayIso;
+                  const isPastUnpaid = isPast && compOffPastOffDates.includes(dateStr);
                   const disallowOff =
                     compOffPickMode === 'off' &&
-                    (dateStr === compOffWorkedDate || (offMaxIso !== null && dateStr > offMaxIso));
+                    (dateStr === compOffWorkedDate ||
+                      (offMaxIso !== null && dateStr > offMaxIso) ||
+                      (isPast && !isPastUnpaid));
                   return (
                     <button
                       key={dateStr}
@@ -871,8 +881,14 @@ function EssLeavePageInner() {
                       style={{
                         backgroundColor: isWorked ? 'var(--color-success)' : isOff ? 'var(--color-danger)' : 'transparent',
                         color: isWorked || isOff ? '#fff' : 'var(--text-primary)',
-                        boxShadow: !isWorked && !isOff && isEligibleWorked ? 'inset 0 0 0 1.5px var(--color-success)' : undefined,
+                        boxShadow:
+                          !isWorked && !isOff && isEligibleWorked
+                            ? 'inset 0 0 0 1.5px var(--color-success)'
+                            : !isWorked && !isOff && compOffPickMode === 'off' && isPastUnpaid
+                              ? 'inset 0 0 0 1.5px var(--color-danger)'
+                              : undefined,
                       }}
+                      title={isPastUnpaid ? 'LOP / Absent day' : undefined}
                     >
                       {day}
                     </button>
@@ -881,6 +897,12 @@ function EssLeavePageInner() {
               })()}
             </div>
           </div>
+
+          {compOffPickMode === 'off' && (
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Past days can be picked only if they were LOP or Absent (ringed in red). Today and later days are always open.
+            </p>
+          )}
 
           {(compOffWorkedDate || compOffLeaveDate) && (
             <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
