@@ -317,8 +317,8 @@ export async function reconcileAttendanceDay(
       DECISION_STATUSES.has(existing.status)
     : false;
   const decidedApprovals = existing
-    ? ['approved', 'rejected'].includes(existing.otApprovalStatus ?? '') ||
-      ['approved', 'rejected'].includes(existing.lomApprovalStatus ?? '')
+    ? ['approved', 'rejected', 'revoked'].includes(existing.otApprovalStatus ?? '') ||
+      ['approved', 'rejected', 'revoked'].includes(existing.lomApprovalStatus ?? '')
     : false;
 
   if (existing && (workflowOwned || decidedApprovals)) {

@@ -36,6 +36,8 @@ vi.mock('@/lib/prisma', () => ({
               ...v,
             }))),
       update: (...a: unknown[]) => updateDay(...(a as [])),
+      // The LOM write is an updateMany that skips a day whose LOM the Admin revoked.
+      updateMany: (...a: unknown[]) => updateDay(...(a as [])),
     },
     jobInfo: { findFirst: vi.fn(async () => ({ overtimeAllowed: otAllowed })) },
     lomConfig: { findUnique: vi.fn(async () => null) },

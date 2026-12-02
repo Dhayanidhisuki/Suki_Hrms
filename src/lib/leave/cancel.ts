@@ -13,6 +13,11 @@
  * Leaves approved before 2026-09-25 whose rows the migration could not link
  * (a date covered by two approved applications) fall back to the old
  * "still status Leave inside the range" heuristic.
+ *
+ * Admin Revoke (2026-12-02) reuses the same undo with
+ * `{ finalStatus: 'revoked', onlyApproved: true, note }`: only an approved
+ * leave, status 'revoked' (final), the note in rejectionReason. Without
+ * options the behaviour is exactly the cancel it always was.
  */
 
 import { prisma } from '@/lib/prisma';
@@ -29,13 +34,38 @@ export type CancelResult =
   | { ok: true; restoredDays: number; refundedDays: number }
   | { ok: false; status: 409; error: string };
 
+export interface CancelOptions {
+  /** Status written on the application. Default 'cancelled'; Admin Revoke passes 'revoked'. */
+  finalStatus?: 'cancelled' | 'revoked';
+  /** Refuse anything not approved (Admin Revoke). Default false: pending ones can be cancelled too. */
+  onlyApproved?: boolean;
+  /** Written to rejectionReason when given (the revoke reason). Default: left as it is. */
+  note?: string;
+}
+
+/** Which statuses may be withdrawn, what is written, and the verb for messages — pure, for tests. */
+export function withdrawalMode(opts: CancelOptions = {}): {
+  fromStatuses: string[];
+  finalStatus: 'cancelled' | 'revoked';
+  verb: 'cancel' | 'revoke';
+} {
+  const finalStatus = opts.finalStatus ?? 'cancelled';
+  return {
+    fromStatuses: opts.onlyApproved ? ['approved'] : [...CANCELLABLE_STATUSES],
+    finalStatus,
+    verb: finalStatus === 'revoked' ? 'revoke' : 'cancel',
+  };
+}
+
 export async function cancelLeaveApplication(
   application: LeaveApplication & { leaveMaster: { code: string; isPaid: boolean } },
   companyId: number,
-  userId: number | null
+  userId: number | null,
+  opts: CancelOptions = {}
 ): Promise<CancelResult> {
-  if (!(CANCELLABLE_STATUSES as readonly string[]).includes(application.status)) {
-    return { ok: false, status: 409, error: `Cannot cancel a ${application.status} application` };
+  const mode = withdrawalMode(opts);
+  if (!mode.fromStatuses.includes(application.status)) {
+    return { ok: false, status: 409, error: `Cannot ${mode.verb} a ${application.status} application` };
   }
   const wasApproved = application.status === 'approved';
 
@@ -57,8 +87,13 @@ export async function cancelLeaveApplication(
 
   const flipped = await prisma.$transaction(async (tx) => {
     const res = await tx.leaveApplication.updateMany({
-      where: { id: application.id, status: { in: [...CANCELLABLE_STATUSES] } },
-      data: { status: 'cancelled', cancelledAt: new Date(), cancelledByUserId: userId },
+      where: { id: application.id, status: { in: mode.fromStatuses } },
+      data: {
+        status: mode.finalStatus,
+        cancelledAt: new Date(),
+        cancelledByUserId: userId,
+        ...(opts.note !== undefined ? { rejectionReason: opts.note } : {}),
+      },
     });
     if (res.count === 0) return false;
     if (!wasApproved || !ctx) return true;
@@ -112,7 +147,7 @@ export async function cancelLeaveApplication(
       application.fromDate,
       'LEAVE_CANCELLED',
       application.id,
-      `Comp-off leave #${application.id} cancelled (${refund} day(s) returned)`
+      `Comp-off leave #${application.id} ${mode.finalStatus} (${refund} day(s) returned)`
     );
   }
 

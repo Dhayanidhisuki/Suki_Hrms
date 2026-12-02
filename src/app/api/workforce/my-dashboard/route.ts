@@ -188,7 +188,7 @@ export async function GET(request: NextRequest) {
     prisma.leaveApplication.findMany({
       where: {
         employeeId: ownEmployeeId,
-        status: { notIn: ['rejected', 'cancelled'] },
+        status: { notIn: ['rejected', 'cancelled', 'revoked'] },
         fromDate: { lt: monthEnd },
         toDate: { gte: monthStart },
       },
@@ -197,7 +197,7 @@ export async function GET(request: NextRequest) {
     prisma.compOffRequest.findMany({
       where: {
         employeeId: ownEmployeeId,
-        status: { not: 'rejected' },
+        status: { notIn: ['rejected', 'revoked'] },
         requestedDate: { gte: monthStart, lt: monthEnd },
       },
       select: { requestedDate: true, status: true },

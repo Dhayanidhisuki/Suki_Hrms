@@ -243,13 +243,13 @@ export async function buildAttendanceRange(
       if (r) {
         const sh = shift ? { startTime: shift.startTime, endTime: shift.endTime, graceMinutes: shift.graceMinutes } : null;
         if (r.lomApprovalStatus === 'approved') lom = r.lomApprovedMinutes ?? 0;
-        else if (r.lomApprovalStatus !== 'rejected') {
+        else if (r.lomApprovalStatus !== 'rejected' && r.lomApprovalStatus !== 'revoked') {
           const excused = r.permissionOverrideMinutes ?? excusedMinutesFor(permission, e.id, iso);
           lom = computeLomMinutes(r.lateMinutes, r.earlyOutMinutes, sh, lomLite, excused, r.workingMinutes, permissionWindowsFor(permission, e.id, iso));
         }
         if (job?.overtimeAllowed) {
           if (r.otApprovalStatus === 'approved' && r.otMinutesApproved != null) ot = r.otMinutesApproved;
-          else if (r.otApprovalStatus !== 'rejected') {
+          else if (r.otApprovalStatus !== 'rejected' && r.otApprovalStatus !== 'revoked') {
             ot = computeOtPayableMinutes(r.otMinutesCalculated, plan, sh ? parseShiftTime(sh.endTime) : undefined);
           }
         }

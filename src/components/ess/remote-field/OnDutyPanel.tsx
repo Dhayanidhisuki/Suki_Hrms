@@ -63,6 +63,7 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   pending_hr: 'info',
   approved: 'success',
   rejected: 'danger',
+  revoked: 'danger',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -70,9 +71,10 @@ const STATUS_LABEL: Record<string, string> = {
   pending_hr: 'Pending HR',
   approved: 'Approved',
   rejected: 'Rejected',
+  revoked: 'Revoked by Admin',
 };
 
-const ONDUTY_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected'];
+const ONDUTY_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'revoked'];
 const ONDUTY_FILTER_DEFS: FilterDef<OnDutyRow>[] = [
   { key: 'month', label: 'Months', get: (r) => monthKey(r.fromDate), format: formatMonthKey, sort: 'desc' },
   { key: 'duration', label: 'Durations', get: (r) => r.durationType ?? 'full_day', format: (v) => DURATION_LABEL[v] ?? v },

@@ -86,9 +86,10 @@ const STATUS_LABEL: Record<string, string> = {
   approved: 'Approved',
   rejected: 'Rejected',
   cancelled: 'Withdrawn',
+  revoked: 'Revoked by Admin',
 };
 
-const MISPUNCH_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled'];
+const MISPUNCH_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled', 'revoked'];
 const MISPUNCH_PILL_TONES = { cancelled: 'neutral' } as const;
 const MISPUNCH_FILTER_DEFS: FilterDef<MispunchRow>[] = [
   { key: 'month', label: 'Months', get: (r) => monthKey(r.date), format: formatMonthKey, sort: 'desc' },
@@ -264,7 +265,7 @@ function MisPunchRequestsPageInner() {
   const canRequest = (type: CorrectionType) =>
     !limitReached || (type === 'MISSING_PUNCH' ? policy?.countMissingPunch === false : policy?.countWrongTime === false);
   const missingDays = days.filter((d) => d.status === 'MissingPunch');
-  const openMissing = missingDays.filter((d) => !d.request || d.request.status === 'rejected' || d.request.status === 'cancelled');
+  const openMissing = missingDays.filter((d) => !d.request || d.request.status === 'rejected' || d.request.status === 'cancelled' || d.request.status === 'revoked');
   const deductEach = policy?.deductDaysEach ?? null;
 
   const dayColumns: Column<CorrectionDay>[] = [
@@ -282,13 +283,13 @@ function MisPunchRequestsPageInner() {
       key: 'request',
       label: 'Request',
       render: (d) => {
-        const open = !d.request || d.request.status === 'rejected' || d.request.status === 'cancelled';
+        const open = !d.request || d.request.status === 'rejected' || d.request.status === 'cancelled' || d.request.status === 'revoked';
         if (!open) return <StatusBadge tone={leaveStatusTone(d.request!.status)}>{STATUS_LABEL[d.request!.status] ?? d.request!.status}</StatusBadge>;
         const type: CorrectionType = d.status === 'MissingPunch' ? 'MISSING_PUNCH' : d.suggestedType;
         if (canRequest(type)) {
           return (
             <Button size="sm" variant="secondary" onClick={() => openForm({ date: d.date.slice(0, 10), type })}>
-              {d.request?.status === 'rejected' ? 'Apply again' : 'Apply'}
+              {d.request?.status === 'rejected' || d.request?.status === 'revoked' ? 'Apply again' : 'Apply'}
             </Button>
           );
         }

@@ -90,6 +90,7 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   approved: 'success',
   rejected: 'danger',
   cancelled: 'neutral',
+  revoked: 'danger',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -98,9 +99,10 @@ const STATUS_LABEL: Record<string, string> = {
   approved: 'Approved',
   rejected: 'Rejected',
   cancelled: 'Cancelled',
+  revoked: 'Revoked by Admin',
 };
 
-const LEAVE_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled'];
+const LEAVE_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled', 'revoked'];
 const LEAVE_PILL_TONES = { cancelled: 'neutral' } as const;
 const getLeaveStatus = (a: { status: string }) => a.status;
 

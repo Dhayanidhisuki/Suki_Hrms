@@ -230,7 +230,7 @@ function LeaveCalendarGrid({ rows }: { rows: CalendarRow[] }) {
 }
 
 // Two-stage chain, then the outcome; cancelled is a withdrawal, not a denial.
-const LEAVE_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled'];
+const LEAVE_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled', 'revoked'];
 const LEAVE_TONES = { cancelled: 'neutral' } as const;
 const getApplicationStatus = (a: LeaveApplicationRow) => a.status;
 
@@ -981,7 +981,14 @@ export default function LeaveEntryPage() {
               {applicationFilters.controls}
               </>
             }
-            onEdit={(r) => setEditing(r)}
+            onEdit={(r) => {
+              // A revoke is final — the Admin withdrew the approval; record a new leave instead.
+              if (r.status === 'revoked') {
+                toast.error('This leave was revoked by the Admin and cannot be edited. Record a new leave instead.');
+                return;
+              }
+              setEditing(r);
+            }}
             renderRowActions={(r) => (
               <>
                 {r.status === 'approved' && !['LOP', 'COMPOFF'].includes(r.leaveMaster.code) && (

@@ -662,6 +662,7 @@ const LOM_STATUS_LABEL: Record<string, string> = {
   pending: 'Pending',
   approved: 'Approved',
   rejected: 'Rejected',
+  revoked: 'Revoked',
 };
 
 /** The day's LOM minutes: the API's figure (grace, stay-back, permission, cap; HR's decision once made). */
@@ -677,7 +678,7 @@ function lomOf(d: DayRow): number {
  */
 function lomDisplay(d: DayRow): string | null {
   const minutes = lomOf(d);
-  const decided = d.lomApprovalStatus === 'approved' || d.lomApprovalStatus === 'rejected';
+  const decided = d.lomApprovalStatus === 'approved' || d.lomApprovalStatus === 'rejected' || d.lomApprovalStatus === 'revoked';
   if (minutes === 0 && !(decided && d.lateMinutes + d.earlyOutMinutes > 0)) return null;
   const statusLabel = d.lomApprovalStatus ? LOM_STATUS_LABEL[d.lomApprovalStatus] ?? d.lomApprovalStatus : null;
   return statusLabel ? `${minutes}m (${statusLabel})` : `${minutes}m`;

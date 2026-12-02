@@ -19,9 +19,10 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   const status = request.nextUrl.searchParams.get('status') ?? 'pending';
-  const validStatuses = ['pending', 'approved', 'rejected'];
+  // 'revoked' = approved, then withdrawn by the Admin (.../lom/[id]/revoke).
+  const validStatuses = ['pending', 'approved', 'rejected', 'revoked'];
   if (!validStatuses.includes(status)) {
-    return NextResponse.json({ error: 'status must be one of: pending, approved, rejected' }, { status: 400 });
+    return NextResponse.json({ error: 'status must be one of: pending, approved, rejected, revoked' }, { status: 400 });
   }
 
   const data = await prisma.dailyAttendance.findMany({

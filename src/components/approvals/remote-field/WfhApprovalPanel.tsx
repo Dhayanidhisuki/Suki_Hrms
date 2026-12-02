@@ -20,6 +20,7 @@ import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import { empId } from '@/lib/employeeId';
+import { RevokeButton, HistoryScopeSwitch, type HistoryScope } from '@/components/approvals/RevokeButton';
 
 interface WfhRow {
   id: number;
@@ -43,7 +44,7 @@ const WFH_FILTERS: FilterDef<WfhRow>[] = [
 const histTone = (status: string | null | undefined): BadgeTone =>
   status === 'pending_hr' ? 'info' : status === 'cancelled' ? 'neutral' : statusTone(status);
 
-function useWfhQueue(scope: 'manager' | 'hr' | 'actioned') {
+function useWfhQueue(scope: 'manager' | 'hr' | HistoryScope) {
   const [records, setRecords] = useState<WfhRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [visible, setVisible] = useState(true);
@@ -185,9 +186,10 @@ const HIST_LABEL: Record<string, string> = {
   approved: 'Approved',
   rejected: 'Rejected',
   cancelled: 'Cancelled',
+  revoked: 'Revoked',
 };
 
-const HIST_STATUSES = ['pending_hr', 'approved', 'rejected'];
+const HIST_STATUSES = ['pending_hr', 'approved', 'rejected', 'revoked'];
 const HIST_TONES = { pending_hr: 'default' } as const;
 const getWfhStatus = (r: WfhRow) => r.status;
 
@@ -197,7 +199,10 @@ const getWfhStatus = (r: WfhRow) => r.status;
  * record of it — only the employee sees the outcome, on their own page.
  */
 function WfhHistorySection({ highlightKey }: { highlightKey?: number }) {
-  const { records, loading, visible } = useWfhQueue('actioned');
+  // Admins can switch to every approved request in the company (to revoke one someone else approved).
+  const [histScope, setHistScope] = useState<HistoryScope>('actioned');
+  const { records, loading, visible, refetch } = useWfhQueue(histScope);
+  const allApproved = histScope === 'approved';
   const tabs = useStatusTabs(records, getWfhStatus, { statuses: HIST_STATUSES, labels: HIST_LABEL, tones: HIST_TONES });
   const f = useApprovalFilters(tabs.filtered, wfhOrg, WFH_FILTERS);
   if (!visible) return null;
@@ -216,16 +221,35 @@ function WfhHistorySection({ highlightKey }: { highlightKey?: number }) {
 
   return (
     <SectionCard
-      title="My Approval History"
-      description="Requests you have already actioned. Read-only."
+      title={allApproved ? 'Approved Requests (company)' : 'My Approval History'}
+      description={allApproved ? 'Every approved or revoked WFH request in the company, newest first. Admin only.' : 'Requests you have already actioned. Read-only.'}
       count={loading ? undefined : records.length}
       flush
     >
+      <div className="px-4 pt-3">
+        <HistoryScopeSwitch value={histScope} onChange={setHistScope} />
+      </div>
       <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3">
         <StatusFilterTabs tabs={tabs} className="" />
         {f.controls}
       </div>
-      <DataTable variant="card" columns={columns} data={f.filtered} loading={loading} emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} requests.` : 'You have not actioned any requests yet.'} highlightKey={highlightKey} />
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={f.filtered}
+        loading={loading}
+        emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} requests.` : allApproved ? 'No approved requests in the company.' : 'You have not actioned any requests yet.'}
+        highlightKey={highlightKey}
+        renderRowActions={(row) => (
+          <RevokeButton
+            status={row.status ?? ''}
+            endpoint={`/api/workforce/wfh/${row.id}/revoke`}
+            what="WFH request"
+            effect="Each day marked Present by this approval goes back to what the punches show (Absent if none; days still to come go back to blank)."
+            onDone={refetch}
+          />
+        )}
+      />
     </SectionCard>
   );
 }

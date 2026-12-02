@@ -4,13 +4,15 @@
  * what was requested) and ✓ approves at once with them (2026-11-29); before the
  * last step the change is a proposal the next approver starts from.
  * The section hides when nothing is waiting for the caller.
+ * An Admin also gets "Approved OT Requests (company)" below it, to revoke any approval.
  */
 
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ApprovalActions, DataTable, FormModal, SectionCard, StatusBadge, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { ApprovalActions, DataTable, FormModal, SectionCard, StatusBadge, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import { ChangedNote, HoursMinutesBox, hm } from '@/components/approvals/EditCells';
+import { RevokeButton, useIsAdmin } from '@/components/approvals/RevokeButton';
 import type { RequestEdits } from '@/lib/approvalEdits';
 import { empId } from '@/lib/employeeId';
 
@@ -44,6 +46,85 @@ async function loadQueue(scope: 'manager' | 'hr'): Promise<Queue> {
 }
 
 export default function OtClaimApprovals() {
+  return (
+    <>
+      <OtClaimQueue />
+      <OtClaimAdminApproved />
+    </>
+  );
+}
+
+const ADMIN_STATUS_LABEL: Record<string, string> = { approved: 'Approved', revoked: 'Revoked' };
+
+/**
+ * Admin only: every approved / revoked OT request in the company
+ * (`scope=approved`, src/lib/adminApprovedScope.ts), so the Admin can revoke an
+ * approval another approver gave. Renders nothing for anyone else.
+ */
+function OtClaimAdminApproved() {
+  const isAdmin = useIsAdmin();
+  const [rows, setRows] = useState<Claim[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [visible, setVisible] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/workforce/ot-request?scope=approved');
+      if (!res.ok) {
+        setVisible(false);
+        return;
+      }
+      const json: { data: Claim[] } = await res.json();
+      setRows(json.data);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (isAdmin) void load();
+  }, [isAdmin, load]);
+
+  if (!isAdmin || !visible) return null;
+
+  const columns: Column<Claim>[] = [
+    { key: 'employee', label: 'Employee', render: (r) => `${r.employee.firstName} ${r.employee.lastName ?? ''}`.trim() + ` (${empId(r.employee)})` },
+    { key: 'date', label: 'Date', render: (r) => fmtDate(r.date) },
+    { key: 'requestedMinutes', label: 'Requested', render: (r) => <span className="tabular-nums">{hm(r.requestedMinutes)}</span> },
+    { key: 'reason', label: 'Reason', render: (r) => r.reason },
+    { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={statusTone(r.status)}>{ADMIN_STATUS_LABEL[r.status] ?? r.status}</StatusBadge> },
+  ];
+
+  return (
+    <SectionCard
+      title="Approved OT Requests (company)"
+      description="Every approved or revoked OT request employees raised, newest first. Admin only."
+      count={loading ? undefined : rows.length}
+      flush
+    >
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={rows}
+        loading={loading}
+        rowKey={(r) => r.id}
+        emptyMessage="No approved OT requests in the company."
+        renderRowActions={(row) => (
+          <RevokeButton
+            status={row.status}
+            endpoint={`/api/workforce/ot-request/${row.id}/revoke`}
+            what="OT request"
+            onDone={load}
+          />
+        )}
+      />
+    </SectionCard>
+  );
+}
+
+function OtClaimQueue() {
   const toast = useToast();
   const [rows, setRows] = useState<Claim[]>([]);
   // Company-wide count of requests held because no approval flow is set.

@@ -33,7 +33,7 @@ const MODULES = [
   { value: 'document', label: 'Document Verification' },
 ];
 
-const STATUSES = ['pending_manager', 'pending_hr', 'draft', 'returned', 'approved', 'rejected', 'cancelled'];
+const STATUSES = ['pending_manager', 'pending_hr', 'draft', 'returned', 'approved', 'rejected', 'cancelled', 'revoked'];
 
 const STATUS_TONE: Record<string, BadgeTone> = {
   pending_manager: 'warning',
@@ -43,6 +43,7 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   approved: 'success',
   rejected: 'danger',
   cancelled: 'neutral',
+  revoked: 'danger',
 };
 const STATUS_LABEL: Record<string, string> = {
   pending_manager: 'Pending Manager',
@@ -52,6 +53,7 @@ const STATUS_LABEL: Record<string, string> = {
   approved: 'Approved',
   rejected: 'Rejected',
   cancelled: 'Cancelled',
+  revoked: 'Revoked by Admin',
 };
 
 interface Row {

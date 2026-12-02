@@ -5,6 +5,7 @@
  */
 
 import { computeLomMinutes } from '@/lib/attendanceCalc';
+import { isLomWaived } from '@/lib/lomStatus';
 
 type Shift = Parameters<typeof computeLomMinutes>[2];
 type Config = Parameters<typeof computeLomMinutes>[3];
@@ -25,7 +26,7 @@ export function dayLomMinutes(
   /** The day's approved permission times; one inside the late window means no grace. */
   permissionWindows: Array<{ from: number; to: number }> | null = null,
 ): number {
-  if (d.lomApprovalStatus === 'rejected') return 0;
+  if (isLomWaived(d.lomApprovalStatus)) return 0; // rejected, or approval revoked by an Admin
   const calculated = computeLomMinutes(d.lateMinutes, d.earlyOutMinutes, shift, config, permissionMinutes, d.workingMinutes, permissionWindows);
   return d.lomApprovalStatus === 'approved' ? d.lomApprovedMinutes ?? calculated : calculated;
 }

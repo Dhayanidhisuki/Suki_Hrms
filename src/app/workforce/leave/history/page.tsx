@@ -43,7 +43,7 @@ interface ApplicationRow {
 const now = new Date();
 
 // Two-stage chain, then the outcome; cancelled is a withdrawal, not a denial.
-const LEAVE_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled'];
+const LEAVE_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled', 'revoked'];
 const LEAVE_TONES = { cancelled: 'neutral' } as const;
 const getApplicationStatus = (a: ApplicationRow) => a.status;
 

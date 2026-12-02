@@ -277,7 +277,7 @@ async function lomMinutesFor(d: PayslipData): Promise<number> {
 
     const lite = cfg ? { graceMinutesExempt: cfg.graceMinutesExempt, dailyLomCap: cfg.dailyLomCap } : null;
     const days = await prisma.dailyAttendance.findMany({
-      where: { employeeId: d.employeeId, date: { gte: start, lt: end }, NOT: { lomApprovalStatus: 'rejected' } },
+      where: { employeeId: d.employeeId, date: { gte: start, lt: end }, NOT: { lomApprovalStatus: { in: ['rejected', 'revoked'] } } },
       include: { shiftMaster: { select: { startTime: true, endTime: true, graceMinutes: true } } },
     });
     const excused = await getApprovedPermissionMinutes([d.employeeId], start, end);

@@ -16,6 +16,7 @@ import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hoo
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId } from '@/lib/employeeId';
 import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
+import { RevokeButton, useIsAdmin } from '@/components/approvals/RevokeButton';
 
 interface ShiftChangeRequestRow {
   id: number;
@@ -55,12 +56,17 @@ const REQUEST_FILTERS: FilterDef<ShiftChangeRequestRow>[] = [
   { key: 'month', label: 'Months', get: (r) => monthKey(r.requestedDate), format: formatMonthKey, sort: 'desc' },
 ];
 
-function useQueue(scope: 'my' | 'pending') {
+function useQueue(scope: 'my' | 'pending' | 'all', enabled = true) {
   const toast = useToast();
   const [records, setRecords] = useState<ShiftChangeRequestRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   const fetchData = useCallback(async () => {
+    if (!enabled) {
+      setRecords([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch(`/api/workforce/shift-change-request?scope=${scope}`);
@@ -72,7 +78,7 @@ function useQueue(scope: 'my' | 'pending') {
     } finally {
       setLoading(false);
     }
-  }, [scope, toast]);
+  }, [scope, enabled, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
   return { records, loading, refetch: fetchData };
@@ -88,6 +94,10 @@ export default function ShiftChangeRequestPage() {
   const toast = useToast();
   const myQueue = useQueue('my');
   const pendingQueue = useQueue('pending');
+  // Admin only: approved requests of the whole company, where an approval can be revoked.
+  const isAdmin = useIsAdmin();
+  const allQueue = useQueue('all', isAdmin);
+  const approvedRows = useMemo(() => allQueue.records.filter((r) => r.status === 'approved'), [allQueue.records]);
   const myTabs = useStatusTabs(myQueue.records, getRequestStatus, { statuses: REQUEST_STATUSES });
   const myFilters = useTableFilters(myTabs.filtered, REQUEST_FILTERS);
   const directory = useEmployeeDirectory();
@@ -236,7 +246,7 @@ export default function ShiftChangeRequestPage() {
             {r.status}
             {r.status === 'pending' && <span className="opacity-70">· stage {r.currentStageOrder}</span>}
           </StatusBadge>
-          {r.status === 'rejected' && r.rejectionReason && (
+          {(r.status === 'rejected' || r.status === 'revoked') && r.rejectionReason && (
             <span className="max-w-[220px] truncate text-[11px]" title={r.rejectionReason} style={{ color: 'var(--color-danger)' }}>{r.rejectionReason}</span>
           )}
         </div>
@@ -281,6 +291,35 @@ export default function ShiftChangeRequestPage() {
       </SectionCard>
 
       <WaitingManagerSection flow="SHIFT_CHANGE" detailLabel="Shift Change" />
+
+      {isAdmin && (
+        <SectionCard
+          title="Approved Requests"
+          description="Admin only: revoking an approval removes the shift override it created and puts the day back on the roster shift."
+          count={allQueue.loading ? undefined : approvedRows.length}
+          flush
+        >
+          <DataTable
+            variant="card"
+            columns={columns}
+            data={approvedRows}
+            loading={allQueue.loading}
+            emptyMessage="No approved shift change requests."
+            renderRowActions={(row) => (
+              <RevokeButton
+                status={row.status}
+                endpoint={`/api/workforce/shift-change-request/${row.id}/revoke`}
+                what="shift change request"
+                effect="The shift override this approval created is removed and the day goes back to the roster shift. A planned shift the approval replaced cannot be restored and is left for Shift Plan."
+                onDone={() => {
+                  allQueue.refetch();
+                  myQueue.refetch();
+                }}
+              />
+            )}
+          />
+        </SectionCard>
+      )}
 
       <SectionCard title="My Requests" description="Requests you have raised, with their current approval stage." count={myQueue.loading ? undefined : myQueue.records.length} flush>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-3">

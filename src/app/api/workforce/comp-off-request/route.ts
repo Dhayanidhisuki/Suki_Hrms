@@ -163,7 +163,7 @@ export async function GET(request: NextRequest) {
     const otEligible = job?.overtimeAllowed ?? false;
     const wanted = statusFilter ? LEAVE_STATUS_BY_FILTER[statusFilter] ?? [statusFilter] : null;
     approvalRows = days
-      .filter((d) => d.otSettlementType === 'COMP_OFF' || (!otEligible && ['pending_manager', 'pending_hr', 'rejected'].includes(d.otApprovalStatus ?? '')))
+      .filter((d) => d.otSettlementType === 'COMP_OFF' || (!otEligible && ['pending_manager', 'pending_hr', 'rejected', 'revoked'].includes(d.otApprovalStatus ?? '')))
       .map((d) => ({
         id: 2_000_000 + d.id,
         employeeId: ownEmployeeId,
@@ -172,7 +172,7 @@ export async function GET(request: NextRequest) {
         requestedDate: null,
         reason: 'Worked on a weekly off / holiday — credited as comp-off once approved',
         status: d.otSettlementType === 'COMP_OFF' ? 'approved' : d.otApprovalStatus ?? 'pending_manager',
-        rejectionReason: d.otApprovalStatus === 'rejected' ? d.otRejectionReason : null,
+        rejectionReason: d.otApprovalStatus === 'rejected' || d.otApprovalStatus === 'revoked' ? d.otRejectionReason : null,
         createdAt: d.otHrActionAt ?? d.updatedAt,
         employee: { id: ownEmployeeId, employeeCode: '', oldEmployeeCode: null, firstName: '', lastName: '' },
       }))

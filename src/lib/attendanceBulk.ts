@@ -666,8 +666,14 @@ export async function processAttendanceBulk(
             });
           }
           if (p.lom !== null) {
-            await prisma.dailyAttendance.update({
-              where: { employeeId_date: { employeeId: p.employeeId, date: p.date } },
+            // An LOM the Admin revoked is final — the upload leaves it alone.
+            // (OR with null: `not` alone would also skip days with no LOM status.)
+            await prisma.dailyAttendance.updateMany({
+              where: {
+                employeeId: p.employeeId,
+                date: p.date,
+                OR: [{ lomApprovalStatus: null }, { lomApprovalStatus: { not: 'revoked' } }],
+              },
               data: {
                 lomApprovalStatus: p.lom > 0 ? 'approved' : 'rejected',
                 lomApprovedMinutes: p.lom > 0 ? p.lom : null,

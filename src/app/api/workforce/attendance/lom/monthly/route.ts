@@ -32,7 +32,9 @@ import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 import { shareMinutes } from '@/lib/lomMonth';
 import { audit } from '@/lib/platform/audit/service';
 
-const DECIDED = ['approved', 'rejected'];
+// 'revoked' (an Admin withdrew the approval) is final and costs nothing, like 'rejected'.
+const DECIDED = ['approved', 'rejected', 'revoked'];
+const WAIVED = ['rejected', 'revoked'];
 
 /** The month's days that carry LOM, each with the figure a single approval would give it. */
 async function loadLomDays(companyId: number, start: Date, endExclusive: Date, employeeIds?: number[]) {
@@ -94,7 +96,7 @@ export async function GET(request: NextRequest) {
 
   const data = ids.map((employeeId) => {
     const own = days.filter((d) => d.row.employeeId === employeeId);
-    const open = own.filter((d) => d.row.lomApprovalStatus !== 'rejected');
+    const open = own.filter((d) => !WAIVED.includes(d.row.lomApprovalStatus ?? ''));
     const waiting = open.filter((d) => d.row.lomApprovalStatus !== 'approved');
     return {
       employeeId,
@@ -156,7 +158,7 @@ export async function POST(request: NextRequest) {
   for (const [employeeId, total] of totals) {
     const skip = (message: string) => results.push({ employeeId, status: 'skipped', message });
     try {
-      const open = days.filter((d) => d.row.employeeId === employeeId && d.row.lomApprovalStatus !== 'rejected');
+      const open = days.filter((d) => d.row.employeeId === employeeId && !WAIVED.includes(d.row.lomApprovalStatus ?? ''));
       if (open.length === 0) { skip('No LOM to approve in this month'); continue; }
       const limit = open.reduce((s, d) => s + d.limit, 0);
       if (total > limit) { skip(`Approved hours cannot be more than the calculated ${Math.floor(limit / 60)}h ${limit % 60}m`); continue; }

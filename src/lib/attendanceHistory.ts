@@ -307,8 +307,14 @@ async function upsertDailyAttendanceOnce(
   // before it gets here; this is the backstop for any automatic writer that
   // reaches this helper directly. Pending queues are unaffected — a changed
   // punch re-pends them exactly as before.
-  const otDecided = Boolean(opts.preserveDecidedApprovals && existing && ['approved', 'rejected'].includes(existing.otApprovalStatus ?? ''));
-  const lomDecided = Boolean(opts.preserveDecidedApprovals && existing && ['approved', 'rejected'].includes(existing.lomApprovalStatus ?? ''));
+  // An OT approval an Admin revoked is final (2026-12-02): no writer re-queues it.
+  const otDecided =
+    existing?.otApprovalStatus === 'revoked' ||
+    Boolean(opts.preserveDecidedApprovals && existing && ['approved', 'rejected'].includes(existing.otApprovalStatus ?? ''));
+  // An LOM approval an Admin revoked is final (2026-12-02): no writer re-queues it.
+  const lomDecided =
+    existing?.lomApprovalStatus === 'revoked' ||
+    Boolean(opts.preserveDecidedApprovals && existing && ['approved', 'rejected'].includes(existing.lomApprovalStatus ?? ''));
 
   // Auto-queue OT for approval the moment a write gives a day real OT
   // minutes — the OT Approval workflow (src/app/api/workforce/attendance/ot)
@@ -351,7 +357,7 @@ async function upsertDailyAttendanceOnce(
   // Policy. Skipped when the writer is itself an OT decision, and for a day a
   // human already decided. Cheap pre-check first: this runs on every sync write.
   const existingPending = (existing?.otApprovalStatus ?? '').startsWith('pending');
-  const existingDecided = ['approved', 'rejected'].includes(existing?.otApprovalStatus ?? '');
+  const existingDecided = ['approved', 'rejected', 'revoked'].includes(existing?.otApprovalStatus ?? '');
   if (
     values.otApprovalStatus === undefined &&
     !existingDecided &&
@@ -404,7 +410,7 @@ async function upsertDailyAttendanceOnce(
   // undecided day too; it never touches an approved/rejected one.
   const carriesLomMinutes = 'lateMinutes' in values || 'earlyOutMinutes' in values;
   const carriesWorkedTime = 'workingMinutes' in values || 'shiftMasterId' in values;
-  const existingLomDecided = ['approved', 'rejected'].includes(existing?.lomApprovalStatus ?? '');
+  const existingLomDecided = ['approved', 'rejected', 'revoked'].includes(existing?.lomApprovalStatus ?? '');
   if (
     resolvedValues.lomApprovalStatus === undefined &&
     !lomDecided &&

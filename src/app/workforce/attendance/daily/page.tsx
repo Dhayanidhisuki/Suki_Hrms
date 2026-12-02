@@ -111,9 +111,13 @@ interface AttendanceRow {
 /** Late-in shown everywhere on this page: after the shift grace (the edit form keeps the raw minutes). */
 const lateShown = (r: AttendanceRow) => r.lateAfterGraceMinutes ?? r.lateMinutes;
 
-/** LOM as payroll will take it: the approved minutes once decided (rejected = none), else the calculated figure. */
+/** LOM as payroll will take it: the approved minutes once decided (rejected / revoked = none), else the calculated figure. */
 const lomShown = (r: AttendanceRow) =>
-  r.lomApprovalStatus === 'approved' ? r.lomApprovedMinutes ?? r.lomMinutes : r.lomApprovalStatus === 'rejected' ? 0 : r.lomMinutes;
+  r.lomApprovalStatus === 'approved'
+    ? r.lomApprovedMinutes ?? r.lomMinutes
+    : r.lomApprovalStatus === 'rejected' || r.lomApprovalStatus === 'revoked'
+    ? 0
+    : r.lomMinutes;
 
 /**
  * Statuses ambiguous enough to be worth a "why" lookup — Present/OnDuty/
@@ -1223,7 +1227,7 @@ export default function DailyAttendancePage() {
     {
       key: 'lomMinutes', label: 'LOM (min)', numeric: true, numericValue: (r) => lomShown(r),
       render: (r) => {
-        const decided = r.lomApprovalStatus === 'approved' || r.lomApprovalStatus === 'rejected';
+        const decided = r.lomApprovalStatus === 'approved' || r.lomApprovalStatus === 'rejected' || r.lomApprovalStatus === 'revoked';
         const credit = r.earlyInCreditMinutes ?? 0;
         return (
           <div className="leading-tight">

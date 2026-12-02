@@ -42,6 +42,7 @@ export const REQUEST_STATUS_LABEL: Record<string, string> = {
   approved: 'Approved',
   rejected: 'Rejected',
   cancelled: 'Cancelled',
+  revoked: 'Revoked by Admin',
 };
 
 export const REQUEST_STATUS_TONE: Record<string, BadgeTone> = {
@@ -54,6 +55,7 @@ export const REQUEST_STATUS_TONE: Record<string, BadgeTone> = {
   approved: 'success',
   rejected: 'danger',
   cancelled: 'neutral',
+  revoked: 'danger',
 };
 
 const stamp = (iso: string | null) =>
@@ -99,6 +101,9 @@ export function requestSteps(row: RequestProgressRow): RequestStep[] {
     steps.push({ key: 'final', label: 'Final approval', state: 'current', detail: 'Waiting for a decision' });
   } else if (row.status === 'cancelled') {
     steps.push({ key: 'final', label: 'Withdrawn', state: 'stopped', detail: 'Ended without a decision' });
+  } else if (row.status === 'revoked') {
+    // Was approved, then the Admin withdrew the approval.
+    steps.push({ key: 'final', label: 'Approved, then revoked by Admin', state: 'rejected', detail: who(row.hrActionBy, row.hrActionAt) });
   }
   return steps;
 }

@@ -173,6 +173,10 @@ export async function editLeaveApplication(
   if (!app) return { ok: false, status: 404, error: 'Leave application not found' };
 
   const wantStatus = input.status ?? 'approved';
+  // Admin Revoke (2026-12-02) is final: a revoked leave is never re-approved by an edit.
+  if (app.status === 'revoked' && wantStatus === 'approved') {
+    return { ok: false, status: 409, error: 'This leave was revoked by an Admin and cannot be approved again — enter a new leave instead.' };
+  }
   const before = snapshot(app);
   const wasLive = LIVE.includes(app.status);
 

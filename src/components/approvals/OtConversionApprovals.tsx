@@ -15,6 +15,7 @@ import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from './useApprovalFilters';
 import { useWaitingManagers, WaitingManagerNote } from './WaitingManager';
 import { empId } from '@/lib/employeeId';
+import { RevokeButton } from './RevokeButton';
 
 interface Row {
   id: number;
@@ -27,7 +28,7 @@ interface Row {
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { timeZone: 'UTC' });
 
-const CONVERSION_STATUSES = ['pending', 'approved', 'rejected'];
+const CONVERSION_STATUSES = ['pending', 'approved', 'rejected', 'revoked'];
 const getConversionStatus = (r: Row) => r.status;
 
 // Department / Designation / Employee Type come from the employee directory;
@@ -124,7 +125,19 @@ export default function OtConversionApprovals() {
           <RowIconButton kind="approve" disabled={busyId === r.id} onClick={() => approve(r.id)} />
           <RowIconButton kind="reject" disabled={busyId === r.id} onClick={() => setRejectId(r.id)} />
         </div>
-      ) : null,
+      ) : (
+        <RevokeButton
+          status={r.status}
+          endpoint={`/api/workforce/ot-conversion-request/${r.id}/revoke`}
+          what="conversion"
+          effect={
+            r.direction === 'OT_TO_COMPOFF'
+              ? 'The day goes back to paid OT and the comp-off it credited is taken back (refused if already used).'
+              : 'The day goes back to comp-off, the comp-off days are given back, and its OT is no longer paid.'
+          }
+          onDone={load}
+        />
+      ),
     },
   ];
 

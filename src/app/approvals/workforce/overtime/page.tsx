@@ -29,6 +29,7 @@ import { DashboardScopeBanner, useDashboardScope } from '@/components/approvals/
 import OtConversionApprovals from '@/components/approvals/OtConversionApprovals';
 import OtClaimApprovals from '@/components/approvals/OtClaimApprovals';
 import { ChangedNote, CreditDaysSelect, HoursMinutesBox, daysText, hm } from '@/components/approvals/EditCells';
+import { RevokeButton, HistoryScopeSwitch, type HistoryScope } from '@/components/approvals/RevokeButton';
 import { ApprovalActions, DataTable, FormModal, PageHeader, Alert, StatusBadge, StatusFilterTabs, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, OverlayModal, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import type { RequestEdits } from '@/lib/approvalEdits';
 import { empId } from '@/lib/employeeId';
@@ -121,7 +122,7 @@ async function apiError(res: Response, fallback: string): Promise<string> {
   return body?.error ?? `${fallback} (${res.status})`;
 }
 
-function useOtQueue(scope: 'manager' | 'hr' | 'actioned') {
+function useOtQueue(scope: 'manager' | 'hr' | HistoryScope) {
   const [records, setRecords] = useState<OtRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [visible, setVisible] = useState(true);
@@ -600,9 +601,10 @@ const HIST_LABEL: Record<string, string> = {
   pending_hr: 'Pending HR',
   approved: 'Approved',
   rejected: 'Rejected',
+  revoked: 'Revoked',
 };
 
-const HIST_STATUSES = ['pending_hr', 'approved', 'rejected'];
+const HIST_STATUSES = ['pending_hr', 'approved', 'rejected', 'revoked'];
 const HIST_TONES = { pending_hr: 'default' } as const;
 const getOtStatus = (r: OtRow) => r.otApprovalStatus;
 
@@ -612,7 +614,10 @@ const getOtStatus = (r: OtRow) => r.otApprovalStatus;
  * what they settled.
  */
 function OtHistorySection({ highlightKey }: { highlightKey?: number }) {
-  const { records, loading, visible } = useOtQueue('actioned');
+  // Admins can switch to every approved OT day in the company (to revoke one someone else approved).
+  const [histScope, setHistScope] = useState<HistoryScope>('actioned');
+  const { records, loading, visible, refetch } = useOtQueue(histScope);
+  const allApproved = histScope === 'approved';
   const tabs = useStatusTabs(records, getOtStatus, { statuses: HIST_STATUSES, labels: HIST_LABEL, tones: HIST_TONES });
   const f = useApprovalFilters(tabs.filtered, otOrg, OT_HISTORY_FILTERS);
   if (!visible) return null;
@@ -643,16 +648,39 @@ function OtHistorySection({ highlightKey }: { highlightKey?: number }) {
 
   return (
     <SectionCard
-      title="My Approval History"
-      description="Overtime you have already actioned. Read-only."
+      title={allApproved ? 'Approved Overtime (company)' : 'My Approval History'}
+      description={allApproved ? 'Every approved or revoked overtime day in the company, newest first. Admin only.' : 'Overtime you have already actioned. An Admin can revoke an approved day.'}
       count={loading ? undefined : records.length}
       flush
     >
+      <div className="px-4 pt-3">
+        <HistoryScopeSwitch value={histScope} onChange={setHistScope} />
+      </div>
       <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3">
         <StatusFilterTabs tabs={tabs} className="" />
         {f.controls}
       </div>
-      <DataTable variant="card" columns={columns} data={f.filtered} loading={loading} emptyMessage={f.activeCount > 0 ? 'No overtime matches the filters.' : tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} overtime.` : 'You have not actioned any overtime yet.'} highlightKey={highlightKey} />
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={f.filtered}
+        loading={loading}
+        emptyMessage={f.activeCount > 0 ? 'No overtime matches the filters.' : tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} overtime.` : allApproved ? 'No approved overtime in the company.' : 'You have not actioned any overtime yet.'}
+        highlightKey={highlightKey}
+        renderRowActions={(r) => (
+          <RevokeButton
+            status={r.otApprovalStatus ?? ''}
+            endpoint={`/api/workforce/attendance/ot/${r.id}/revoke`}
+            what="overtime"
+            effect={
+              r.otSettlementType === 'COMP_OFF'
+                ? 'The comp-off credited for this day is taken back (refused if it is already used).'
+                : 'The approved OT minutes are cleared, so payroll will not pay them.'
+            }
+            onDone={refetch}
+          />
+        )}
+      />
     </SectionCard>
   );
 }

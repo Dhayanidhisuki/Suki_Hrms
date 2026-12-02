@@ -756,12 +756,13 @@ export async function GET(request: NextRequest) {
     leaveRange: range
       ? (() => {
           const byType = new Map<string, { applications: number; approved: number; days: number }>();
-          let approved = 0, pending = 0, rejected = 0, cancelled = 0;
+          let approved = 0, pending = 0, rejected = 0, cancelled = 0, revoked = 0;
           for (const l of rangeLeave) {
             if (l.status === 'approved') approved++;
             else if (PENDING_LEAVE_STATUSES.includes(l.status)) pending++;
             else if (l.status === 'rejected') rejected++;
             else if (l.status === 'cancelled') cancelled++;
+            else if (l.status === 'revoked') revoked++; // Admin-withdrawn approval: out of the total like a cancel
             const t = l.leaveMaster?.name ?? 'Leave';
             const e = byType.get(t) ?? { applications: 0, approved: 0, days: 0 };
             e.applications++;
@@ -769,7 +770,7 @@ export async function GET(request: NextRequest) {
             byType.set(t, e);
           }
           return {
-            total: rangeLeave.length - cancelled, approved, pending, rejected, cancelled,
+            total: rangeLeave.length - cancelled - revoked, approved, pending, rejected, cancelled,
             byType: [...byType.entries()].map(([leaveType, e]) => ({ leaveType, ...e })).sort((a, b) => b.applications - a.applications),
           };
         })()

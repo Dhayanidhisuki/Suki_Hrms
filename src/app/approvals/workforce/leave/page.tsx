@@ -31,6 +31,9 @@ import { ChangedNote } from '@/components/approvals/EditCells';
 import { partsOf, useLeaveDayLines } from '@/components/approvals/LeaveDayLine';
 import { leaveLabel, leaveShortName } from '@/lib/leave/leaveNames';
 import type { RequestEdits } from '@/lib/approvalEdits';
+import { RevokeButton, useIsAdmin, HistoryScopeSwitch, type HistoryScope } from '@/components/approvals/RevokeButton';
+
+const LEAVE_REVOKE_EFFECT = 'The leave days go back to what attendance shows and the balance (or comp-off) is refunded.';
 
 interface LeaveRow {
   id: number;
@@ -70,7 +73,7 @@ const LEAVE_FILTERS: FilterDef<LeaveRow>[] = [
 const histTone = (status: string | null | undefined): BadgeTone =>
   status === 'pending_hr' ? 'info' : status === 'cancelled' ? 'neutral' : statusTone(status);
 
-function useLeaveQueue(scope: 'manager' | 'hr' | 'actioned') {
+function useLeaveQueue(scope: 'manager' | 'hr' | HistoryScope) {
   const [records, setRecords] = useState<LeaveRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [visible, setVisible] = useState(true);
@@ -301,7 +304,16 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
         {...bulk.tableProps}
         renderExpandedRow={(row) => dl.render(row.id)}
         renderRowActions={(row) => actioned[row.id] ? (
-          <StatusBadge tone={histTone(actioned[row.id])}>{HIST_LABEL[actioned[row.id]] ?? actioned[row.id]}</StatusBadge>
+          <div className="flex items-center gap-2">
+            <StatusBadge tone={histTone(actioned[row.id])}>{HIST_LABEL[actioned[row.id]] ?? actioned[row.id]}</StatusBadge>
+            <RevokeButton
+              status={actioned[row.id]}
+              endpoint={`/api/workforce/leave/applications/${row.id}/revoke`}
+              what="leave application"
+              effect={LEAVE_REVOKE_EFFECT}
+              onDone={() => setActioned((prev) => ({ ...prev, [row.id]: 'revoked' }))}
+            />
+          </div>
         ) : (
           <ApprovalActions
             onApprove={() => handleApprove(row)}
@@ -343,9 +355,10 @@ const HIST_LABEL: Record<string, string> = {
   approved: 'Approved',
   rejected: 'Rejected',
   cancelled: 'Cancelled',
+  revoked: 'Revoked',
 };
 
-const HIST_STATUSES = ['pending_hr', 'approved', 'rejected', 'cancelled'];
+const HIST_STATUSES = ['pending_hr', 'approved', 'rejected', 'cancelled', 'revoked'];
 const HIST_TONES = { pending_hr: 'default', cancelled: 'neutral' } as const;
 const getLeaveStatus = (r: LeaveRow) => r.status;
 
@@ -355,9 +368,14 @@ const getLeaveStatus = (r: LeaveRow) => r.status;
  * record of it — only the employee sees the outcome, on their own page.
  */
 function LeaveHistorySection({ highlightKey }: { highlightKey?: number }) {
-  const { records, loading, visible } = useLeaveQueue('actioned');
+  // Admins can switch to every approved leave in the company (to revoke one someone else approved).
+  const [histScope, setHistScope] = useState<HistoryScope>('actioned');
+  const { records, loading, visible, refetch } = useLeaveQueue(histScope);
+  const allApproved = histScope === 'approved';
   const tabs = useStatusTabs(records, getLeaveStatus, { statuses: HIST_STATUSES, labels: HIST_LABEL, tones: HIST_TONES });
   const f = useApprovalFilters(tabs.filtered, leaveOrg, LEAVE_FILTERS);
+  // Admin Revoke on approved rows; no actions column at all for anyone else.
+  const isAdmin = useIsAdmin();
   if (!visible) return null;
 
   const columns: Column<LeaveRow>[] = [
@@ -376,16 +394,39 @@ function LeaveHistorySection({ highlightKey }: { highlightKey?: number }) {
 
   return (
     <SectionCard
-      title="My Approval History"
-      description="Leave requests you have already actioned. Read-only."
+      title={allApproved ? 'Approved Requests (company)' : 'My Approval History'}
+      description={allApproved ? 'Every approved or revoked leave request in the company, newest first. Admin only.' : 'Leave requests you have already actioned. Read-only.'}
       count={loading ? undefined : records.length}
       flush
     >
+      <div className="px-4 pt-3">
+        <HistoryScopeSwitch value={histScope} onChange={setHistScope} />
+      </div>
       <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3">
         <StatusFilterTabs tabs={tabs} className="" />
         {f.controls}
       </div>
-      <DataTable variant="card" columns={columns} data={f.filtered} loading={loading} emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} leave requests.` : 'You have not actioned any leave requests yet.'} highlightKey={highlightKey} />
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={f.filtered}
+        loading={loading}
+        emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} leave requests.` : allApproved ? 'No approved leave requests in the company.' : 'You have not actioned any leave requests yet.'}
+        highlightKey={highlightKey}
+        renderRowActions={
+          isAdmin
+            ? (row) => (
+                <RevokeButton
+                  status={row.status}
+                  endpoint={`/api/workforce/leave/applications/${row.id}/revoke`}
+                  what="leave application"
+                  effect={LEAVE_REVOKE_EFFECT}
+                  onDone={refetch}
+                />
+              )
+            : undefined
+        }
+      />
     </SectionCard>
   );
 }

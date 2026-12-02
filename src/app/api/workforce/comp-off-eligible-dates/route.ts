@@ -85,7 +85,7 @@ export async function GET(request: NextRequest) {
       where: {
         employeeId: ownEmployeeId,
         leaveMaster: { code: 'COMPOFF' },
-        status: { notIn: ['rejected', 'cancelled'] },
+        status: { notIn: ['rejected', 'cancelled', 'revoked'] },
       },
       select: { reason: true },
     }),

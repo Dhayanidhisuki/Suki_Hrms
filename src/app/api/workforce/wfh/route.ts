@@ -22,6 +22,7 @@ import { wfhRequestSchema } from '@/lib/validations/workforce';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { checkRangeNotFrozen } from '@/lib/attendanceFreeze';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
+import { ADMIN_APPROVED_SCOPE, ADMIN_APPROVED_STATUSES, ADMIN_APPROVED_TAKE, adminApprovedGuard } from '@/lib/adminApprovedScope';
 
 export async function GET(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -92,7 +93,21 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ data });
   }
 
-  return NextResponse.json({ error: 'scope must be one of: mine, manager, hr, actioned' }, { status: 400 });
+  // Admin only: every approved / revoked request in the company, so the Admin
+  // can revoke an approval someone else gave (src/lib/adminApprovedScope.ts).
+  if (scopeParam === ADMIN_APPROVED_SCOPE) {
+    const adminErr = adminApprovedGuard(request);
+    if (adminErr) return adminErr;
+    const data = await prisma.wfhRequest.findMany({
+      where: { employee: { companyId: scope.companyId }, status: { in: ADMIN_APPROVED_STATUSES } },
+      include,
+      orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
+      take: ADMIN_APPROVED_TAKE,
+    });
+    return NextResponse.json({ data });
+  }
+
+  return NextResponse.json({ error: 'scope must be one of: mine, manager, hr, actioned, approved' }, { status: 400 });
 }
 
 export async function POST(request: NextRequest) {

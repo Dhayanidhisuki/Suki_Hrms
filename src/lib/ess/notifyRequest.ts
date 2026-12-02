@@ -25,9 +25,11 @@ export type EssRequestKind =
   | 'WFH'
   | 'ON_DUTY'
   | 'VISITOR_PASS'
-  | 'BENEFIT';
+  | 'BENEFIT'
+  /** Only LOM_REVOKED is registered — LOM has no employee-raised request. */
+  | 'LOM';
 
-export type EssRequestAction = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'CONFLICT' | 'CONFLICT_RESOLVED' | 'UNMATCHED';
+export type EssRequestAction = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'REVOKED' | 'CONFLICT' | 'CONFLICT_RESOLVED' | 'UNMATCHED';
 
 export interface EssNotifyOptions {
   /**

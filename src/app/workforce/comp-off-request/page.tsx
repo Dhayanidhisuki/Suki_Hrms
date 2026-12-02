@@ -27,6 +27,7 @@ import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/W
 import { ChangedNote, CreditDaysSelect, clock12Of, daysText, hm } from '@/components/approvals/EditCells';
 import type { RequestEdits } from '@/lib/approvalEdits';
 import DateInput from '@/components/ui/DateInput';
+import { RevokeButton } from '@/components/approvals/RevokeButton';
 
 interface CompOffRequest {
   id: number;
@@ -34,7 +35,7 @@ interface CompOffRequest {
   workedDate: string;
   requestedDate: string;
   reason: string | null;
-  status: 'pending' | 'approved' | 'rejected';
+  status: 'pending' | 'approved' | 'rejected' | 'revoked';
   rejectionReason: string | null;
   createdAt: string;
   employee: { id: number; employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
@@ -71,7 +72,10 @@ const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
   </div>
 );
 
-type Filter = 'all' | 'pending' | 'approved' | 'rejected';
+type Filter = 'all' | 'pending' | 'approved' | 'rejected' | 'revoked';
+
+// Rows merged in from leave applications / OT approval carry ids offset by 1,000,000+ (comp-off-request GET).
+const isCompOffRequestRow = (r: { id: number }) => r.id < 1_000_000;
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason (optional)', type: 'textarea' }];
 
@@ -230,6 +234,7 @@ function CompOffRequestInner() {
       pending: requests.filter((r) => statusOf(r) === 'pending').length,
       approved: requests.filter((r) => statusOf(r) === 'approved').length,
       rejected: requests.filter((r) => statusOf(r) === 'rejected').length,
+      revoked: requests.filter((r) => statusOf(r) === 'revoked').length,
     };
   }, [requests, done]);
 
@@ -284,6 +289,7 @@ function CompOffRequestInner() {
               { key: 'pending', label: 'Pending', count: counts.pending },
               { key: 'approved', label: 'Approved', count: counts.approved },
               { key: 'rejected', label: 'Rejected', count: counts.rejected },
+              ...(counts.revoked > 0 || filter === 'revoked' ? [{ key: 'revoked' as const, label: 'Revoked', count: counts.revoked }] : []),
             ]}
             active={filter}
             onChange={setFilter}
@@ -353,7 +359,7 @@ function CompOffRequestInner() {
                     {(req.reason || req.rejectionReason) && (
                       <div className="min-w-0 max-w-xs text-xs">
                         {req.reason && <div className="truncate" title={req.reason} style={{ color: 'var(--text-secondary)' }}>“{req.reason}”</div>}
-                        {req.rejectionReason && <div className="truncate" title={req.rejectionReason} style={{ color: 'var(--color-danger)' }}>Rejected: {req.rejectionReason}</div>}
+                        {req.rejectionReason && <div className="truncate" title={req.rejectionReason} style={{ color: 'var(--color-danger)' }}>{req.status === 'revoked' ? req.rejectionReason : `Rejected: ${req.rejectionReason}`}</div>}
                       </div>
                     )}
                   </div>
@@ -368,6 +374,15 @@ function CompOffRequestInner() {
                             <RowIconButton kind="approve" label={`Approve with ${daysText(days)}`} disabled={busyId === req.id} onClick={() => handleApprove(req)} />
                             <RowIconButton kind="reject" disabled={busyId === req.id} onClick={() => setRejectId(req.id)} />
                           </>
+                        )}
+                        {isHr && isCompOffRequestRow(req) && (
+                          <RevokeButton
+                            status={req.status}
+                            endpoint={`/api/workforce/comp-off-request/${req.id}/revoke`}
+                            what="comp-off request"
+                            effect="The comp-off days it credited are taken back from the balance (refused if they are already used)."
+                            onDone={fetchData}
+                          />
                         )}
                       </>
                     )}

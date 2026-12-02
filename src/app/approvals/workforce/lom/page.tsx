@@ -22,6 +22,7 @@ import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { useWaitingManagers, WaitingManagerNote } from '@/components/approvals/WaitingManager';
 import { empId } from '@/lib/employeeId';
+import { RevokeButton } from '@/components/approvals/RevokeButton';
 import MonthlyLomSection from './MonthlyLomSection';
 
 interface LomRow {
@@ -43,7 +44,7 @@ interface LomRow {
   shiftMaster: { code: string; name: string; graceMinutes: number } | null;
 }
 
-type LomStatus = 'pending' | 'approved' | 'rejected';
+type LomStatus = 'pending' | 'approved' | 'rejected' | 'revoked';
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
 
@@ -306,6 +307,14 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
             }}
             onReject={() => setRejectId(row.id)}
           />
+        ) : status === 'approved' ? (row) => (
+          <RevokeButton
+            status={row.lomApprovalStatus ?? ''}
+            endpoint={`/api/workforce/attendance/lom/${row.id}/revoke`}
+            what="LOM"
+            effect="The day's approved LOM is withdrawn and will not be deducted in payroll."
+            onDone={refetch}
+          />
         ) : undefined}
       />
 
@@ -351,6 +360,7 @@ const TAB_META: Record<LomStatus, { label: string; description: string }> = {
   pending: { label: 'Pending', description: 'LOM entries awaiting your review. Only approved minutes are deducted in payroll.' },
   approved: { label: 'Approved', description: 'LOM entries that have been approved and will be deducted in payroll.' },
   rejected: { label: 'Rejected', description: 'LOM entries that were rejected — no deduction will apply.' },
+  revoked: { label: 'Revoked', description: 'LOM entries that were approved and then revoked by the Admin — no deduction will apply.' },
 };
 
 type LomTab = 'monthly' | LomStatus;
@@ -359,7 +369,7 @@ export default function LomApprovalPage() {
   const [tab, setTab] = usePersistedState<LomTab>('tab', 'monthly');
   // Approving a month changes the day lists: remount them so they reload.
   const [dayListsKey, setDayListsKey] = useState(0);
-  const [rowsByStatus, setRowsByStatus] = useState<Record<LomStatus, LomRow[]>>({ pending: [], approved: [], rejected: [] });
+  const [rowsByStatus, setRowsByStatus] = useState<Record<LomStatus, LomRow[]>>({ pending: [], approved: [], rejected: [], revoked: [] });
   const onLoaded = useCallback((s: LomStatus, rows: LomRow[]) => {
     setRowsByStatus((prev) => (prev[s] === rows ? prev : { ...prev, [s]: rows }));
   }, []);
@@ -391,7 +401,7 @@ export default function LomApprovalPage() {
       <Tabs
         tabs={[
           { key: 'monthly' as LomTab, label: 'Monthly Total' },
-          ...(['pending', 'approved', 'rejected'] as LomStatus[]).map((s) => ({ key: s as LomTab, label: `${TAB_META[s].label} days`, count: rowsByStatus[s].length })),
+          ...(['pending', 'approved', 'rejected', 'revoked'] as LomStatus[]).map((s) => ({ key: s as LomTab, label: `${TAB_META[s].label} days`, count: rowsByStatus[s].length })),
         ]}
         active={tab}
         onChange={setTab}
@@ -400,7 +410,7 @@ export default function LomApprovalPage() {
       {tab === 'monthly' && <MonthlyLomSection onChanged={() => setDayListsKey((k) => k + 1)} />}
 
       {/* All three sections stay mounted so counts remain accurate; only the active one is visible. */}
-      {(['pending', 'approved', 'rejected'] as LomStatus[]).map((s) => (
+      {(['pending', 'approved', 'rejected', 'revoked'] as LomStatus[]).map((s) => (
         <div key={`${s}-${dayListsKey}`} hidden={tab !== s}>
           <LomQueueSection status={s} description={TAB_META[s].description} onLoaded={onLoaded} />
         </div>

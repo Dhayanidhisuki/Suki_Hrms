@@ -12,6 +12,8 @@
  *     upsertDailyAttendanceWithHistory's auto-queue logic in
  *     src/lib/attendanceHistory.ts. There is no employee-submission step:
  *     OT approval is always after-the-fact on already-calculated minutes.
+ *   — actioned: days this caller decided. approved (Admin only): every
+ *     approved / revoked OT day in the company.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -23,6 +25,7 @@ import { chainQueueStages, type ChainStage } from '@/lib/approvalChainEngine';
 import { alignWaitingOt, isFinalStage } from '@/lib/otFlow';
 import { loadOtPlanLite, otPayLimits, type OtPlanLite } from '@/lib/otPayable';
 import { withOtEdits } from '@/lib/approvalRows';
+import { ADMIN_APPROVED_SCOPE, ADMIN_APPROVED_STATUSES, ADMIN_APPROVED_TAKE, adminApprovedGuard } from '@/lib/adminApprovedScope';
 
 /** Adds otPayableMinutes (OT Pay) to each day; the approval queue works on that, not on raw OT. */
 function withOtPay<T extends { otMinutesCalculated: number; outSourceRef: string | null; shiftMaster?: { endTime: string } | null }>(rows: T[], plan: OtPlanLite | null) {
@@ -133,5 +136,19 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ data: await withOtEdits(withOtPay(data, plan), scope.companyId) });
   }
 
-  return NextResponse.json({ error: 'scope must be one of: manager, hr, actioned' }, { status: 400 });
+  // Admin only: every approved / revoked OT day in the company, so the Admin
+  // can revoke an approval someone else gave (src/lib/adminApprovedScope.ts).
+  if (scopeParam === ADMIN_APPROVED_SCOPE) {
+    const adminErr = adminApprovedGuard(request);
+    if (adminErr) return adminErr;
+    const data = await prisma.dailyAttendance.findMany({
+      where: { employee: { companyId: scope.companyId }, otApprovalStatus: { in: ADMIN_APPROVED_STATUSES } },
+      include,
+      orderBy: [{ otHrActionAt: 'desc' }, { otManagerActionAt: 'desc' }, { id: 'desc' }],
+      take: ADMIN_APPROVED_TAKE,
+    });
+    return NextResponse.json({ data: await withOtEdits(withOtPay(data, plan), scope.companyId) });
+  }
+
+  return NextResponse.json({ error: 'scope must be one of: manager, hr, actioned, approved' }, { status: 400 });
 }

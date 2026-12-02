@@ -28,6 +28,7 @@ import { chainStart, chainQueueStages } from '@/lib/approvalChainEngine';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 import { attachLeaveUsage } from '@/lib/approvalUsage';
 import { withLeaveEdits } from '@/lib/approvalRows';
+import { ADMIN_APPROVED_SCOPE, ADMIN_APPROVED_STATUSES, ADMIN_APPROVED_TAKE, adminApprovedGuard } from '@/lib/adminApprovedScope';
 
 export async function GET(request: NextRequest) {
   const scope = getCompanyId(request);
@@ -37,6 +38,24 @@ export async function GET(request: NextRequest) {
   const status = searchParams.get('status');
   const employeeIdParam = searchParams.get('employeeId');
   const queue = searchParams.get('queue'); // 'manager' | 'hr'
+
+  // Admin only: every approved / revoked leave in the company, so the Admin
+  // can revoke an approval someone else gave (src/lib/adminApprovedScope.ts).
+  // Same row shape as queue=actioned; the other params are not applied.
+  if (queue === ADMIN_APPROVED_SCOPE) {
+    const adminErr = adminApprovedGuard(request);
+    if (adminErr) return adminErr;
+    const data = await prisma.leaveApplication.findMany({
+      where: { employee: { companyId: scope.companyId, deletedAt: null }, status: { in: ADMIN_APPROVED_STATUSES } },
+      include: {
+        employee: { select: { id: true, oldEmployeeCode: true, firstName: true, lastName: true } },
+        leaveMaster: { select: { id: true, code: true, name: true } },
+      },
+      orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
+      take: ADMIN_APPROVED_TAKE,
+    });
+    return NextResponse.json({ data });
+  }
 
   // Stage 1 is gated on the org chart, not RBAC — a reporting manager holds no
   // workforce.leave.* grant, so checking the permission up front (as this route

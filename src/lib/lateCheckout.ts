@@ -119,9 +119,9 @@ export async function findOpenDay(employeeId: number, today: Date): Promise<Open
   if (between.some((r) => !NON_WORKING_STATUSES.has(r.status))) return null;
 
   const date = new Date(candidateKey);
-  // A pending or approved mis-punch request already owns this day.
+  // A pending or approved mis-punch request already owns this day (a revoked one no longer does).
   const mispunch = await prisma.mispunchCorrection.findFirst({
-    where: { employeeId, date, status: { not: 'rejected' } },
+    where: { employeeId, date, status: { notIn: ['rejected', 'revoked'] } },
     select: { id: true },
   });
   if (mispunch) return null;

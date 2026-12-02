@@ -28,6 +28,7 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   pending_hr: 'info',
   approved: 'success',
   rejected: 'danger',
+  revoked: 'danger',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -35,9 +36,10 @@ const STATUS_LABEL: Record<string, string> = {
   pending_hr: 'Pending HR',
   approved: 'Approved',
   rejected: 'Rejected',
+  revoked: 'Revoked by Admin',
 };
 
-const WFH_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected'];
+const WFH_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'revoked'];
 const WFH_FILTER_DEFS: FilterDef<WfhRow>[] = [
   { key: 'month', label: 'Months', get: (r) => monthKey(r.fromDate), format: formatMonthKey, sort: 'desc' },
 ];

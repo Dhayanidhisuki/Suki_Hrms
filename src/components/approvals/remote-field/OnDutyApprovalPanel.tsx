@@ -20,6 +20,7 @@ import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import { empId } from '@/lib/employeeId';
+import { RevokeButton, HistoryScopeSwitch, type HistoryScope } from '@/components/approvals/RevokeButton';
 
 interface OnDutyRow {
   id: number;
@@ -57,7 +58,7 @@ const ONDUTY_FILTERS: FilterDef<OnDutyRow>[] = [
 const histTone = (status: string | null | undefined): BadgeTone =>
   status === 'pending_hr' ? 'info' : status === 'cancelled' ? 'neutral' : statusTone(status);
 
-function useOnDutyQueue(scope: 'manager' | 'hr' | 'actioned') {
+function useOnDutyQueue(scope: 'manager' | 'hr' | HistoryScope) {
   const [records, setRecords] = useState<OnDutyRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [visible, setVisible] = useState(true);
@@ -201,9 +202,10 @@ const HIST_LABEL: Record<string, string> = {
   approved: 'Approved',
   rejected: 'Rejected',
   cancelled: 'Cancelled',
+  revoked: 'Revoked',
 };
 
-const HIST_STATUSES = ['pending_hr', 'approved', 'rejected'];
+const HIST_STATUSES = ['pending_hr', 'approved', 'rejected', 'revoked'];
 const HIST_TONES = { pending_hr: 'default' } as const;
 const getOnDutyStatus = (r: OnDutyRow) => r.status;
 
@@ -213,7 +215,10 @@ const getOnDutyStatus = (r: OnDutyRow) => r.status;
  * record of it — only the employee sees the outcome, on their own page.
  */
 function OnDutyHistorySection({ highlightKey }: { highlightKey?: number }) {
-  const { records, loading, visible } = useOnDutyQueue('actioned');
+  // Admins can switch to every approved request in the company (to revoke one someone else approved).
+  const [histScope, setHistScope] = useState<HistoryScope>('actioned');
+  const { records, loading, visible, refetch } = useOnDutyQueue(histScope);
+  const allApproved = histScope === 'approved';
   const tabs = useStatusTabs(records, getOnDutyStatus, { statuses: HIST_STATUSES, labels: HIST_LABEL, tones: HIST_TONES });
   const f = useApprovalFilters(tabs.filtered, onDutyOrg, ONDUTY_FILTERS);
   if (!visible) return null;
@@ -232,16 +237,35 @@ function OnDutyHistorySection({ highlightKey }: { highlightKey?: number }) {
 
   return (
     <SectionCard
-      title="My Approval History"
-      description="Requests you have already actioned. Read-only."
+      title={allApproved ? 'Approved Requests (company)' : 'My Approval History'}
+      description={allApproved ? 'Every approved or revoked On-Duty request in the company, newest first. Admin only.' : 'Requests you have already actioned. Read-only.'}
       count={loading ? undefined : records.length}
       flush
     >
+      <div className="px-4 pt-3">
+        <HistoryScopeSwitch value={histScope} onChange={setHistScope} />
+      </div>
       <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3">
         <StatusFilterTabs tabs={tabs} className="" />
         {f.controls}
       </div>
-      <DataTable variant="card" columns={columns} data={f.filtered} loading={loading} emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} requests.` : 'You have not actioned any requests yet.'} highlightKey={highlightKey} />
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={f.filtered}
+        loading={loading}
+        emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} requests.` : allApproved ? 'No approved requests in the company.' : 'You have not actioned any requests yet.'}
+        highlightKey={highlightKey}
+        renderRowActions={(row) => (
+          <RevokeButton
+            status={row.status ?? ''}
+            endpoint={`/api/workforce/on-duty/${row.id}/revoke`}
+            what="On-Duty request"
+            effect="Each day marked On-Duty by this approval goes back to what the punches show (Absent if none), and the site punch allowance for those dates ends."
+            onDone={refetch}
+          />
+        )}
+      />
     </SectionCard>
   );
 }

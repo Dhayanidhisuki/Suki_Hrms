@@ -109,7 +109,37 @@ for (const r of REQUESTS) {
     subject: `${r.noun} cancelled — {{Employee.FullName|default:—}}`,
     body: `Dear {{Recipient.FirstName|default:Colleague}},\n\nA ${r.noun.toLowerCase()} for {{Employee.FullName|default:the employee}} has been cancelled.\n\nPeriod : {{Request.Period|default:—}}\n\nDetails: {{Link.RequestDetail}}` + SIGN,
   });
+
+  // Admin revoked an approval it had given (2026-12-02): the employee and
+  // their manager both need to know the approval no longer stands.
+  EVENTS.push({
+    code: `${r.key}_REVOKED`,
+    name: `${r.noun} approval revoked`,
+    moduleCode: r.module,
+    category: 'TRANSACTIONAL',
+    defaultPriority: 'URGENT',
+    defaultRecipients: 'SUBJECT_EMPLOYEE,REQUESTER_MANAGER_L1',
+    contextSchemaJson: ctx,
+    link: r.link,
+    subject: `Approval revoked: ${r.noun.toLowerCase()} — {{Employee.FullName|default:—}}`,
+    body: `Dear {{Recipient.FirstName|default:Colleague}},\n\nThe approval of the ${r.noun.toLowerCase()} for {{Employee.FullName|default:the employee}} has been revoked by the Admin, and what it changed has been put back.\n\nPeriod : {{Request.Period|default:—}}\nReason : {{Request.Reason|default:—}}\n\nDetails: {{Link.RequestDetail}}` + SIGN,
+  });
 }
+
+// LOM approval revoked by the Admin (2026-12-02). LOM has no employee-raised
+// request, so it is not in REQUESTS — only this one event.
+EVENTS.push({
+  code: 'LOM_REVOKED',
+  name: 'LOM approval revoked',
+  moduleCode: 'ATTN',
+  category: 'TRANSACTIONAL',
+  defaultPriority: 'URGENT',
+  defaultRecipients: 'SUBJECT_EMPLOYEE,REQUESTER_MANAGER_L1',
+  contextSchemaJson: ctx,
+  link: '/ess/attendance',
+  subject: 'Approval revoked: LOM — {{Employee.FullName|default:—}}',
+  body: `Dear {{Recipient.FirstName|default:Colleague}},\n\nThe approved LOM (loss of minutes) for {{Employee.FullName|default:the employee}} has been revoked by the Admin, so it will not be deducted.\n\nDate   : {{Request.Period|default:—}}\nReason : {{Request.Reason|default:—}}\n\nDetails: {{Link.RequestDetail}}` + SIGN,
+});
 
 // Leave core (2026-09-25): a punch on an approved leave day goes to HR to
 // decide, and the employee is told the outcome. Neither fits the

@@ -58,6 +58,7 @@ const DAY_STATUS: Record<string, { label: string; tone: 'warning' | 'success' | 
   pending: { label: 'Waiting', tone: 'warning' },
   approved: { label: 'Approved', tone: 'success' },
   rejected: { label: 'Rejected', tone: 'danger' },
+  revoked: { label: 'Revoked', tone: 'danger' },
 };
 
 /** What the box starts at: an approved month shows its figure, any other the full total. */

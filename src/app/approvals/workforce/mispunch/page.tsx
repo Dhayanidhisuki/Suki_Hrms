@@ -26,6 +26,7 @@ import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 import { ApprovalActions, Button, DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import { BulkReviewDialog, UsageCell, type BulkReviewItem, type QuotaUsage } from '@/components/approvals/QuotaUsage';
 import { ChangedNote, TimeBox, clock12, clockOf, hm, minutesBetween } from '@/components/approvals/EditCells';
+import { RevokeButton, HistoryScopeSwitch, type HistoryScope } from '@/components/approvals/RevokeButton';
 import type { RequestEdits } from '@/lib/approvalEdits';
 import { empId } from '@/lib/employeeId';
 
@@ -65,6 +66,7 @@ const STATUS_LABEL: Record<string, string> = {
   approved: 'Approved',
   rejected: 'Rejected',
   cancelled: 'Cancelled',
+  revoked: 'Revoked',
 };
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
@@ -83,7 +85,7 @@ const histTone = (status: string | null | undefined): BadgeTone =>
 const trailClock = (v: string | null | undefined) => (v ? v.slice(11, 16) : '');
 const shownClock = (hhmm: string) => (hhmm ? clock12(hhmm) : 'blank');
 
-function useMispunchQueue(scope: 'manager' | 'hr' | 'actioned') {
+function useMispunchQueue(scope: 'manager' | 'hr' | HistoryScope) {
   const [records, setRecords] = useState<MispunchRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [visible, setVisible] = useState(true);
@@ -345,7 +347,7 @@ function MispunchQueueSection({ title, scope, description, highlightKey }: { tit
   );
 }
 
-const HIST_STATUSES = ['pending_hr', 'approved', 'rejected', 'cancelled'];
+const HIST_STATUSES = ['pending_hr', 'approved', 'rejected', 'cancelled', 'revoked'];
 const HIST_TONES = { pending_hr: 'default', cancelled: 'neutral' } as const;
 const getMispunchStatus = (r: MispunchRow) => r.status;
 
@@ -365,7 +367,10 @@ function TimeWithTrail({ iso, edit }: { iso: string | null; edit?: RequestEdits[
  * what they did — only the employee can see the outcome, on their own page.
  */
 function MispunchHistorySection({ highlightKey }: { highlightKey?: number }) {
-  const { records, loading, visible } = useMispunchQueue('actioned');
+  // Admins can switch to every approved request in the company (to revoke one someone else approved).
+  const [histScope, setHistScope] = useState<HistoryScope>('actioned');
+  const { records, loading, visible, refetch } = useMispunchQueue(histScope);
+  const allApproved = histScope === 'approved';
   const tabs = useStatusTabs(records, getMispunchStatus, { statuses: HIST_STATUSES, labels: STATUS_LABEL, tones: HIST_TONES });
   const f = useApprovalFilters(tabs.filtered, mispunchOrg, MISPUNCH_FILTERS);
   if (!visible) return null;
@@ -382,7 +387,7 @@ function MispunchHistorySection({ highlightKey }: { highlightKey?: number }) {
     },
     {
       key: 'actionedAt',
-      label: 'My Action',
+      label: allApproved ? 'Actioned' : 'My Action',
       render: (r) => {
         const at = r.hrActionAt ?? r.managerActionAt;
         return at ? new Date(at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
@@ -392,16 +397,35 @@ function MispunchHistorySection({ highlightKey }: { highlightKey?: number }) {
 
   return (
     <SectionCard
-      title="My Approval History"
-      description="Requests you have already actioned, newest first. Read-only."
+      title={allApproved ? 'Approved Requests (company)' : 'My Approval History'}
+      description={allApproved ? 'Every approved or revoked mis-punch correction in the company, newest first. Admin only.' : 'Requests you have already actioned, newest first. Read-only.'}
       count={loading ? undefined : records.length}
       flush
     >
+      <div className="px-4 pt-3">
+        <HistoryScopeSwitch value={histScope} onChange={setHistScope} />
+      </div>
       <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3">
         <StatusFilterTabs tabs={tabs} className="" />
         {f.controls}
       </div>
-      <DataTable variant="card" columns={columns} data={f.filtered} loading={loading} emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} requests.` : 'You have not actioned any requests yet.'} highlightKey={highlightKey} />
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={f.filtered}
+        loading={loading}
+        emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} requests.` : allApproved ? 'No approved requests in the company.' : 'You have not actioned any requests yet.'}
+        highlightKey={highlightKey}
+        renderRowActions={(row) => (
+          <RevokeButton
+            status={row.status ?? ''}
+            endpoint={`/api/workforce/mispunch/${row.id}/revoke`}
+            what="mis-punch correction"
+            effect="The day goes back to what the punches actually show (Missing Punch / Absent if none)."
+            onDone={refetch}
+          />
+        )}
+      />
     </SectionCard>
   );
 }

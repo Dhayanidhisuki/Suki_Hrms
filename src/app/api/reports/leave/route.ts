@@ -102,8 +102,8 @@ export async function GET(request: NextRequest) {
     pending: applications.filter((a) => a.status === 'pending_manager' || a.status === 'pending_hr').length,
     rejected: applications.filter((a) => a.status === 'rejected').length,
     cancelled: applications.filter((a) => a.status === 'cancelled').length,
-    // Applications excluding cancelled — equals approved + pending + rejected.
-    activeApplications: applications.filter((a) => a.status !== 'cancelled').length,
+    // Applications excluding cancelled and Admin-revoked — equals approved + pending + rejected.
+    activeApplications: applications.filter((a) => a.status !== 'cancelled' && a.status !== 'revoked').length,
     byLeaveType: Array.from(byType.entries()).map(([type, data]) => ({ leaveType: type, ...data })),
     balances: balances.map((b) => ({
       employeeCode: b.employee.employeeCode,

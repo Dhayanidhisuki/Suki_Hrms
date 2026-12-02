@@ -7,6 +7,7 @@
  *        gated by workforce.ot.view. With no flow set both answer
  *        { data: [], noFlow: true }. finalStage: approving ends the flow.
  *      — actioned: what this caller has personally decided, at either stage.
+ *      — approved (Admin only): every approved / revoked request in the company.
  * POST /api/workforce/ot-request
  *      — the logged-in employee asks to be credited overtime for one of
  *        their own days. Self-service: employeeId is resolved from the
@@ -29,6 +30,7 @@ import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 import { chainQueueStages, type ChainStage } from '@/lib/approvalChainEngine';
 import { alignWaitingOtClaims, isFinalStage } from '@/lib/otFlow';
 import { withOtClaimEdits } from '@/lib/approvalRows';
+import { ADMIN_APPROVED_SCOPE, ADMIN_APPROVED_STATUSES, ADMIN_APPROVED_TAKE, adminApprovedGuard } from '@/lib/adminApprovedScope';
 
 /** Marks the requests whose approval ends the flow. */
 function withFinalStage<T extends { approvalStage: number | null; employee: { reportingManagerId: number | null } }>(rows: T[], chain: ChainStage[]) {
@@ -114,7 +116,21 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ data: await withOtClaimEdits(data) });
   }
 
-  return NextResponse.json({ error: 'scope must be one of: mine, manager, hr, actioned' }, { status: 400 });
+  // Admin only: every approved / revoked OT request in the company, so the
+  // Admin can revoke an approval someone else gave (src/lib/adminApprovedScope.ts).
+  if (scopeParam === ADMIN_APPROVED_SCOPE) {
+    const adminErr = adminApprovedGuard(request);
+    if (adminErr) return adminErr;
+    const data = await prisma.oTRequest.findMany({
+      where: { employee: { companyId: scope.companyId }, status: { in: ADMIN_APPROVED_STATUSES } },
+      include,
+      orderBy: [{ hrActionAt: 'desc' }, { managerActionAt: 'desc' }, { id: 'desc' }],
+      take: ADMIN_APPROVED_TAKE,
+    });
+    return NextResponse.json({ data: await withOtClaimEdits(data) });
+  }
+
+  return NextResponse.json({ error: 'scope must be one of: mine, manager, hr, actioned, approved' }, { status: 400 });
 }
 
 export async function POST(request: NextRequest) {

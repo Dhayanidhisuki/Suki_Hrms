@@ -36,6 +36,7 @@ import { describeDeductRule, mispunchDeduction, suggestedCorrectionType, typeIsL
 import { cycleOf, salaryCycle } from '@/lib/salaryCycle';
 import { cycleRuleForCompany } from '@/lib/salaryCycleDb';
 import { withMispunchEdits } from '@/lib/approvalRows';
+import { ADMIN_APPROVED_SCOPE, ADMIN_APPROVED_STATUSES, ADMIN_APPROVED_TAKE, adminApprovedGuard } from '@/lib/adminApprovedScope';
 
 
 /** Each request with its employee's limit usage for that salary month — what approvers see. */
@@ -204,7 +205,22 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ data: await withMispunchEdits(data) });
   }
 
-  return NextResponse.json({ error: 'scope must be one of: mine, manager, hr, actioned' }, { status: 400 });
+  // Admin only: every approved / revoked request in the company, so the Admin
+  // can revoke an approval someone else gave (src/lib/adminApprovedScope.ts).
+  // Mis-punch records its final decision in hrActionAt (no approvedAt column).
+  if (scopeParam === ADMIN_APPROVED_SCOPE) {
+    const adminErr = adminApprovedGuard(request);
+    if (adminErr) return adminErr;
+    const data = await prisma.mispunchCorrection.findMany({
+      where: { employee: { companyId: scope.companyId }, status: { in: ADMIN_APPROVED_STATUSES } },
+      include,
+      orderBy: [{ hrActionAt: 'desc' }, { id: 'desc' }],
+      take: ADMIN_APPROVED_TAKE,
+    });
+    return NextResponse.json({ data: await withMispunchEdits(data) });
+  }
+
+  return NextResponse.json({ error: 'scope must be one of: mine, manager, hr, actioned, approved' }, { status: 400 });
 }
 
 export async function POST(request: NextRequest) {

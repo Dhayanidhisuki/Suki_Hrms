@@ -55,7 +55,7 @@ export function statusTone(status: string | null | undefined): BadgeTone {
   const s = (status ?? '').toLowerCase();
   if (['approved', 'ok', 'active', 'locked', 'posted', 'present', 'paid', 'completed'].includes(s)) return 'success';
   if (['pending', 'pending_manager', 'pending_hr', 'calculated', 'validated', 'submitted', 'hold', 'halfday'].includes(s)) return 'warning';
-  if (['rejected', 'inactive', 'absent', 'failed', 'cancelled'].includes(s)) return 'danger';
+  if (['rejected', 'inactive', 'absent', 'failed', 'cancelled', 'revoked'].includes(s)) return 'danger';
   if (['draft', 'weeklyoff', 'holiday'].includes(s)) return 'info';
   return 'neutral';
 }

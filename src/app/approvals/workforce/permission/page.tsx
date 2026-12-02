@@ -30,6 +30,9 @@ import { Alert, ApprovalActions, DataTable, FormModal, PageHeader, SectionCard, 
 import { approveEach, BulkApproveButton, BulkReviewDialog, UsageCell, useBulkSelection, type BulkReviewItem, type QuotaUsage } from '@/components/approvals/QuotaUsage';
 import { ChangedNote, TimeBox, clock12, clockOf, hm, minutesBetween } from '@/components/approvals/EditCells';
 import type { RequestEdits } from '@/lib/approvalEdits';
+import { RevokeButton, useIsAdmin, HistoryScopeSwitch, type HistoryScope } from '@/components/approvals/RevokeButton';
+
+const PERMISSION_REVOKE_EFFECT = "The hours go back to the month's free allowance and no longer excuse late-coming or early-going that day.";
 
 interface PermissionRow {
   id: number;
@@ -71,6 +74,7 @@ const HIST_LABEL: Record<string, string> = {
   approved: 'Approved',
   rejected: 'Rejected',
   cancelled: 'Cancelled',
+  revoked: 'Revoked',
 };
 
 const histTone = (status: string | null | undefined): BadgeTone =>
@@ -109,7 +113,7 @@ const WasNote = ({ children }: { children: ReactNode }) => (
   <div className="mt-0.5 text-[11px] leading-tight" style={{ color: 'var(--color-warning-text)' }}>{children}</div>
 );
 
-function usePermissionQueue(scope: 'manager' | 'hr' | 'actioned', employeeId: number | null) {
+function usePermissionQueue(scope: 'manager' | 'hr' | HistoryScope, employeeId: number | null) {
   const [records, setRecords] = useState<PermissionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [visible, setVisible] = useState(true);
@@ -366,7 +370,16 @@ function PermissionQueueSection({
         emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : 'Nothing pending here.'}
         {...bulk.tableProps}
         renderRowActions={(row) => actioned[row.id] ? (
-          <StatusBadge tone={histTone(actioned[row.id])}>{HIST_LABEL[actioned[row.id]] ?? actioned[row.id]}</StatusBadge>
+          <div className="flex items-center gap-2">
+            <StatusBadge tone={histTone(actioned[row.id])}>{HIST_LABEL[actioned[row.id]] ?? actioned[row.id]}</StatusBadge>
+            <RevokeButton
+              status={actioned[row.id]}
+              endpoint={`/api/workforce/permission/${row.id}/revoke`}
+              what="permission"
+              effect={PERMISSION_REVOKE_EFFECT}
+              onDone={() => setActioned((prev) => ({ ...prev, [row.id]: 'revoked' }))}
+            />
+          </div>
         ) : (
           <ApprovalActions onApprove={() => handleApprove(row)} onReject={() => setRejectId(row.id)} approving={busyId === row.id} />
         )}
@@ -405,7 +418,7 @@ function PermissionQueueSection({
   );
 }
 
-const HIST_STATUSES = ['pending_hr', 'approved', 'rejected'];
+const HIST_STATUSES = ['pending_hr', 'approved', 'rejected', 'revoked'];
 const HIST_TONES = { pending_hr: 'default' } as const;
 const getPermissionStatus = (r: PermissionRow) => r.status;
 
@@ -425,9 +438,14 @@ function TimeWithTrail({ iso, edit }: { iso: string | null; edit?: RequestEdits[
  * record of it — only the employee sees the outcome, on their own page.
  */
 function PermissionHistorySection({ highlightKey }: { highlightKey?: number }) {
-  const { records, loading, visible } = usePermissionQueue('actioned', null);
+  // Admins can switch to every approved request in the company (to revoke one someone else approved).
+  const [histScope, setHistScope] = useState<HistoryScope>('actioned');
+  const { records, loading, visible, refetch } = usePermissionQueue(histScope, null);
+  const allApproved = histScope === 'approved';
   const tabs = useStatusTabs(records, getPermissionStatus, { statuses: HIST_STATUSES, labels: HIST_LABEL, tones: HIST_TONES });
   const f = useApprovalFilters(tabs.filtered, permissionOrg, PERMISSION_FILTERS);
+  // Admin Revoke on approved rows; no actions column at all for anyone else.
+  const isAdmin = useIsAdmin();
   if (!visible) return null;
 
   const columns: Column<PermissionRow>[] = [
@@ -458,16 +476,39 @@ function PermissionHistorySection({ highlightKey }: { highlightKey?: number }) {
 
   return (
     <SectionCard
-      title="My Approval History"
-      description="Permission requests you have already actioned. Read-only."
+      title={allApproved ? 'Approved Requests (company)' : 'My Approval History'}
+      description={allApproved ? 'Every approved or revoked permission request in the company, newest first. Admin only.' : 'Permission requests you have already actioned. Read-only.'}
       count={loading ? undefined : records.length}
       flush
     >
+      <div className="px-4 pt-3">
+        <HistoryScopeSwitch value={histScope} onChange={setHistScope} />
+      </div>
       <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3">
         <StatusFilterTabs tabs={tabs} className="" />
         {f.controls}
       </div>
-      <DataTable variant="card" columns={columns} data={f.filtered} loading={loading} highlightKey={highlightKey} emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} permission requests.` : 'You have not actioned any permission requests yet.'} />
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={f.filtered}
+        loading={loading}
+        highlightKey={highlightKey}
+        emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} permission requests.` : allApproved ? 'No approved permission requests in the company.' : 'You have not actioned any permission requests yet.'}
+        renderRowActions={
+          isAdmin
+            ? (row) => (
+                <RevokeButton
+                  status={row.status ?? ''}
+                  endpoint={`/api/workforce/permission/${row.id}/revoke`}
+                  what="permission"
+                  effect={PERMISSION_REVOKE_EFFECT}
+                  onDone={refetch}
+                />
+              )
+            : undefined
+        }
+      />
     </SectionCard>
   );
 }
