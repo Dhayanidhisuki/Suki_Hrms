@@ -136,7 +136,20 @@ const PERIOD_LABEL: Record<PeriodStatus, string> = {
  * Work From Home day is stored as Present (P) and flagged `wfh` by the
  * monthly API. It is a paid day, counted as present.
  */
-type GridCode = DayCode | 'WFH';
+type GridCode = DayCode | 'WFH' | HalfLeaveCode;
+
+/**
+ * A half-day LEAVE (the day is HalfDay and linked to a leave application) is
+ * not an ordinary half day: one half is paid leave. The bulk "Change to" writes
+ * which half in the remarks ("CL 1st half · Present 2nd half"); a half-day
+ * leave from ESS has no half recorded.
+ */
+type HalfLeaveCode = 'L/P' | 'P/L' | '½L';
+function halfLeaveCode(rec: { status: string; leaveApplicationId?: number | null; remarks: string | null } | undefined): HalfLeaveCode | null {
+  if (!rec || rec.status !== 'HalfDay' || !rec.leaveApplicationId) return null;
+  const half = rec.remarks?.match(/\b(1st|2nd) half · Present\b/)?.[1];
+  return half === '1st' ? 'L/P' : half === '2nd' ? 'P/L' : '½L';
+}
 
 const CELL: Record<Exclude<GridCode, ''>, { label: string; color: string; solid?: boolean }> = {
   P: { label: 'Present', color: 'var(--color-success)' },
@@ -145,13 +158,16 @@ const CELL: Record<Exclude<GridCode, ''>, { label: string; color: string; solid?
   LOP: { label: 'Loss of pay', color: '#db2777', solid: true },
   MP: { label: 'Missing punch', color: '#ea580c', solid: true },
   HD: { label: 'Half day', color: '#d97706' },
+  'L/P': { label: 'Leave 1st half + Present 2nd half', color: '#8b5cf6' },
+  'P/L': { label: 'Present 1st half + Leave 2nd half', color: '#8b5cf6' },
+  '½L': { label: 'Half-day leave', color: '#8b5cf6' },
   L: { label: 'Paid leave', color: '#8b5cf6' },
   OD: { label: 'On duty', color: ON_DUTY_COLOR },
   WO: { label: 'Week off', color: 'var(--text-muted)' },
   H: { label: 'Holiday', color: 'var(--color-info)' },
 };
 
-const LEGEND: Exclude<GridCode, ''>[] = ['P', 'WFH', 'A', 'LOP', 'MP', 'HD', 'L', 'OD', 'WO', 'H'];
+const LEGEND: Exclude<GridCode, ''>[] = ['P', 'WFH', 'A', 'LOP', 'MP', 'HD', 'L', 'L/P', 'P/L', '½L', 'OD', 'WO', 'H'];
 
 /** Corner flags on a Present day: top left is about coming in, bottom right about going out. */
 const FLAG = {
@@ -452,8 +468,8 @@ export default function MonthlyAttendancePage() {
       });
       const inFlag: InMark = base === 'P' ? rec?.inMark ?? null : null;
       const outFlag: OutMark | 'ot' = (base === 'P' ? rec?.outMark : null) ?? (rec && otMinutes(rec) > 0 ? 'ot' : null);
-      // A Present day covered by approved WFH shows as WFH.
-      const code: GridCode = base === 'P' && rec?.wfh ? 'WFH' : base;
+      // A Present day covered by approved WFH shows as WFH; a half-day leave shows which half was leave.
+      const code: GridCode = base === 'P' && rec?.wfh ? 'WFH' : base === 'HD' ? halfLeaveCode(rec) ?? base : base;
       return { code, inFlag, outFlag };
     },
     [isoAt, holidays, elapsedDays, isCurrentMonth, todayPos],
@@ -475,6 +491,11 @@ export default function MonthlyAttendancePage() {
         const { code } = cellOf(emp, rec, d);
         if (code === 'P' || code === 'OD' || code === 'WFH') t.present += 1;
         else if (code === 'HD') t.present += 0.5;
+        else if (code === 'L/P' || code === 'P/L' || code === '½L') {
+          // Half worked, half paid leave.
+          t.present += 0.5;
+          t.leave += 0.5;
+        }
         else if (code === 'A') {
           t.absent++;
           if (d > elapsedDays) t.absentFuture++;
