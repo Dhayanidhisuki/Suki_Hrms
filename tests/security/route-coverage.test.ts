@@ -40,6 +40,8 @@ const CHECK = new RegExp([
   'decideManualArrear\\(',
   // src/lib/approvalChainEngine.ts: Masters > Approval Chain — 'forbidden' (403) unless the caller holds the current stage (canActOnStage).
   'decideChainApproval\\(', 'decideChainReject\\(',
+  // src/lib/approvalRevoke.ts: 401 without a user, 403 unless Admin (isAdminRequest), then company scope — first call in every */[id]/revoke route.
+  'revokeGate\\(',
 ].join('|'));
 
 const PUBLIC_PREFIXES = ['/api/auth/login', '/api/auth/logout', '/api/auth/forgot-password', '/api/auth/reset-password',
