@@ -25,7 +25,9 @@ interface TeamMember {
 }
 
 const PRESENT = ['Present', 'HalfDay', 'OnDuty'];
-const time = (t: string | null | undefined) => (t ? new Date(t).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—');
+// inTime/outTime hold the IST wall clock in a UTC column — read them as UTC
+// so the browser doesn't add +5:30 a second time.
+const time = (t: string | null | undefined) => (t ? new Date(t).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) : '—');
 
 /**
  * `showEmpty`: render an explanatory empty state instead of nothing when the

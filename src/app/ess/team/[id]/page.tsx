@@ -48,7 +48,7 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 function fmtTime(t: string | null) {
   if (!t) return '—';
   const d = new Date(t);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC' }); // IST wall clock stored in a UTC column
 }
 
 const STATUS_COLOR: Record<string, string> = {
