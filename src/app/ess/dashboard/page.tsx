@@ -11,7 +11,7 @@ import { MyTeamTodayPanel } from '@/components/ess/MyTeamTodayPanel';
 import Icon from '@/components/layout/NavIcons';
 import { handleExport, exportBlob, type ExportOptions } from '@/lib/export-utils';
 import { fetchCurrentUser } from '@/lib/currentUser';
-import { Pin, Megaphone } from 'lucide-react';
+import { ArrowRight, LayoutGrid, Pin, Megaphone } from 'lucide-react';
 import { AnnouncementBadge, CategoryIcon } from '@/components/ess/AnnouncementBadge';
 import { CelebrationsCard } from '@/components/ess/CelebrationsCard';
 import { MyAssetsCard } from '@/components/ess/MyAssetsCard';
@@ -288,6 +288,8 @@ function DashboardOverview() {
   const [isManager, setIsManager] = useState(false);
   // The Reporting Manager role sees its team panel even with nobody reporting yet.
   const [isRmRole, setIsRmRole] = useState(false);
+  // Services button in the header — hidden when the Services menu is off for this login.
+  const [servicesOn, setServicesOn] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -295,6 +297,7 @@ function DashboardOverview() {
       if (cancelled) return;
       setIsManager(!!me?.isManager);
       setIsRmRole(!!me?.isReportingManagerRole);
+      setServicesOn(!!me && me.essServicesEnabled !== false);
     });
     return () => { cancelled = true; };
   }, []);
@@ -546,14 +549,27 @@ function DashboardOverview() {
         title={`Hello ${profile?.firstName || 'there'}!`}
         description="We hope you're having a great day"
         actions={
-          profile?.photoPath ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={profile.photoPath} alt={profile.name} className="h-11 w-11 rounded-full object-cover ring-2" style={{ ['--tw-ring-color' as never]: 'var(--primary)' }} />
-          ) : (
-            <span className="grid h-11 w-11 place-items-center rounded-full text-sm font-bold text-white" style={{ background: 'var(--primary)' }}>
-              {(profile?.firstName ?? 'E')[0]}
-            </span>
-          )
+          <>
+            {servicesOn && (
+              <Link
+                href="/ess/services"
+                className="group inline-flex h-11 items-center gap-2 rounded-full px-5 text-sm font-bold transition-colors hover:bg-[var(--primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-foreground, #fff)' }}
+              >
+                <LayoutGrid className="h-[18px] w-[18px]" aria-hidden />
+                My Services
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
+              </Link>
+            )}
+            {profile?.photoPath ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={profile.photoPath} alt={profile.name} className="h-11 w-11 rounded-full object-cover ring-2" style={{ ['--tw-ring-color' as never]: 'var(--primary)' }} />
+            ) : (
+              <span className="grid h-11 w-11 place-items-center rounded-full text-sm font-bold text-white" style={{ background: 'var(--primary)' }}>
+                {(profile?.firstName ?? 'E')[0]}
+              </span>
+            )}
+          </>
         }
       />
 
