@@ -202,6 +202,7 @@ export default function AssetDeskPage() {
           onDelete={(r) => setDeleting(r)}
           onPhotos={(r) => setPhotoFor(r)}
           onAllocateFor={(id) => openAllocate(id)}
+          exportTitle="Asset Desk"
           emptyMessage="No assets allocated yet. Use + Allocate Asset."
         />
       ) : (

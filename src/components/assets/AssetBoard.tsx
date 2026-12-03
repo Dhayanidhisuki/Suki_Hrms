@@ -19,6 +19,7 @@ import Link from 'next/link';
 import { CalendarClock, Camera, ChevronDown, Layers, Package, PackagePlus, RotateCcw, Users } from 'lucide-react';
 import {
   DataTable,
+  ExportExcelButton,
   ModuleKpiRow,
   PersonCell,
   RowAction,
@@ -30,6 +31,7 @@ import {
   type ModuleKpiItem,
 } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
+import type { ActiveFilter, Cell } from '@/lib/reportXlsx';
 import {
   assetStats,
   groupByEmployee,
@@ -97,9 +99,11 @@ interface AssetBoardProps {
   /** Dashboard: where an employee's name links to (their profile's Assets tab). */
   employeeHref?: (employeeId: number) => string;
   emptyMessage: string;
+  /** Workbook title for Export Excel, e.g. "Asset Desk" — the view name is added. */
+  exportTitle: string;
 }
 
-export default function AssetBoard({ allocations, assetTypes, loading, onEdit, onDelete, onPhotos, onAllocateFor, employeeHref, emptyMessage }: AssetBoardProps) {
+export default function AssetBoard({ allocations, assetTypes, loading, onEdit, onDelete, onPhotos, onAllocateFor, employeeHref, emptyMessage, exportTitle }: AssetBoardProps) {
   const [view, setView] = useState<View>('people');
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<number | ''>('');
@@ -238,6 +242,53 @@ export default function AssetBoard({ allocations, assetTypes, loading, onEdit, o
     },
   ];
 
+  // Export Excel: the view on screen, with the same filters and search.
+  const day = (d: string | null) => (d ? d.slice(0, 10) : '');
+  const empCode = (e: AssetPerson) => (e.empId && e.empId !== '-' ? e.empId : '');
+  const exportTable = (): readonly [string[], Cell[][]] =>
+    view === 'people'
+      ? [
+          ['Emp ID', 'Employee', 'Department', 'Designation', 'Employee Status', status === 'returned' ? 'Returned Devices' : 'Devices', 'Assets', 'Last Issued'],
+          holders.map((h) => [
+            empCode(h.employee),
+            h.employee.name,
+            h.employee.department ?? '',
+            h.employee.designation ?? '',
+            h.employee.isActive ? 'Active' : 'Inactive',
+            h.items.length,
+            h.types.map((t) => (t.count > 1 ? `${t.name} ×${t.count}` : t.name)).join(', '),
+            day(h.latest),
+          ]),
+        ]
+      : [
+          ['Emp ID', 'Employee', 'Department', 'Asset Type', 'Serial Number', 'Make', 'Model', 'RAM', 'ROM', 'OS', 'IP Address', 'Asset Value', 'Issue Date', 'Return By', 'Returned On', 'Status', 'Photos', 'Notes'],
+          rows.map((r) => [
+            empCode(r.employee),
+            r.employee.name,
+            r.employee.department ?? '',
+            r.assetTypeName,
+            r.serialNumber ?? '',
+            r.make ?? '',
+            r.model ?? '',
+            r.ram ?? '',
+            r.rom ?? '',
+            r.os ?? '',
+            r.ipAddress ?? '',
+            r.assetValue ?? '',
+            day(r.allocatedDate),
+            day(r.expectedReturnDate),
+            day(r.returnedDate),
+            r.returnedDate ? 'Returned' : isOverdue(r, today) ? 'Allocated · return overdue' : 'Allocated',
+            r.photoCount,
+            r.notes ?? '',
+          ]),
+        ];
+  const exportFilters: ActiveFilter[] = [
+    { label: 'Status', value: status === 'active' ? 'Allocated' : status === 'returned' ? 'Returned' : 'All' },
+    ...(typeFilter ? [{ label: 'Asset type', value: assetTypes.find((t) => t.id === typeFilter)?.name ?? '' }] : []),
+    ...(search.trim() ? [{ label: 'Search', value: search.trim() }] : []),
+  ];
+
   const filters = (
     <>
       <StatusPillTabs<View>
@@ -268,6 +319,13 @@ export default function AssetBoard({ allocations, assetTypes, loading, onEdit, o
           placeholder="All asset types"
         />
       </div>
+      <ExportExcelButton
+        source={exportTable}
+        title={`${exportTitle} — ${view === 'people' ? 'By Employee' : 'All Assets'}`}
+        filters={exportFilters}
+        variant="secondary"
+        disabled={loading || rows.length === 0}
+      />
     </>
   );
 

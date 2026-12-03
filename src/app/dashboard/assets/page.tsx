@@ -108,6 +108,7 @@ export default function AssetOverviewPage() {
         loading={book === null}
         onPhotos={(r) => setPhotoFor(r)}
         employeeHref={(id) => `/employees/${id}?tab=assets`}
+        exportTitle="Asset Overview"
         emptyMessage="No assets allocated yet. Allocate from Masters → Asset Masters or an employee's Assets tab."
       />
 
