@@ -28,7 +28,7 @@ export interface MoreProfile {
     ctcComponents: { id: number; name: string; amount: number }[];
   } | null;
   benefits: { id: number; code: string; name: string; employeeType: string; amount: number }[];
-  assets: { id: number; assetTypeName: string; serialNumber: string | null; model: string | null; assetValue: number | null; allocatedDate: string; expectedReturnDate: string | null; returnedDate: string | null; notes: string | null }[];
+  assets: { id: number; assetTypeName: string; serialNumber: string | null; make: string | null; model: string | null; ram: string | null; rom: string | null; os: string | null; ipAddress: string | null; assetValue: number | null; allocatedDate: string; expectedReturnDate: string | null; returnedDate: string | null; notes: string | null }[];
   projects: { id: number; projectCode: string; projectName: string; clientName: string | null; batchName: string | null; contributionPercent: number; effectiveFrom: string; effectiveTo: string | null; status: 'upcoming' | 'active' | 'ended'; remarks: string | null }[];
   training: { id: number; programName: string; scheduledDate: string | null; method: string | null; attendanceStatus: string | null; attendancePercent: number | null; result: string | null; status: string }[];
   kra: { id: number; status: string; submittedAt: string | null; acceptedAt: string | null; cycle: { code: string; name: string }; template: { code: string; name: string } | null; kras: { id: number; code: string; name: string; weightage: number; kpis: { id: number; code: string; name: string; target: number; unit: string; weightage: number }[] }[] }[];
@@ -309,11 +309,14 @@ export function AssetsTab({ assets }: { assets: MoreProfile['assets'] }) {
   return (
     <SectionCard title="Assets" count={assets.length}>
       <SimpleTable
-        head={['Asset Type', 'Serial Number', 'Model', 'Asset Value', 'Issue Date', 'Expected Return Date', 'Status', 'Comments']}
+        head={['Asset Type', 'Serial Number', 'Make / Model', 'RAM / ROM', 'OS', 'IP Address', 'Asset Value', 'Issue Date', 'Expected Return Date', 'Status', 'Comments']}
         rows={assets.map((a) => [
           a.assetTypeName,
           fmtText(a.serialNumber),
-          fmtText(a.model),
+          fmtText([a.make, a.model].filter(Boolean).join(' ')),
+          fmtText([a.ram, a.rom].filter(Boolean).join(' / ')),
+          fmtText(a.os),
+          fmtText(a.ipAddress),
           fmtMoney(a.assetValue),
           fmtDate(a.allocatedDate),
           fmtDate(a.expectedReturnDate),

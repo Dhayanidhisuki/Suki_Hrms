@@ -1008,6 +1008,16 @@ model AssetMaster {
   code        String    @unique @db.NVarChar(20)
   name        String    @db.NVarChar(100)
   description String?   @db.NVarChar(500)
+  // What kind of item it is (src/lib/assetMaster.ts: Laptop, Mobile, Uniform…).
+  deviceType  String?   @db.NVarChar(50)
+  // Standard details of this asset type. Allocating it on an employee's
+  // Assets tab fills the same fields there; each unit can still differ.
+  make        String?   @db.NVarChar(50)
+  model       String?   @db.NVarChar(100)
+  ram         String?   @db.NVarChar(30)
+  rom         String?   @db.NVarChar(30)
+  os          String?   @db.NVarChar(50)
+  defaultValue Decimal? @db.Decimal(12, 2)
   isActive    Boolean   @default(true)
   deletedAt   DateTime?
   createdAt   DateTime  @default(now())
@@ -1310,6 +1320,7 @@ model Employee {
   educations                 EmployeeEducation[]
   documents                  EmployeeDocument[]
   assetAllocations           EmployeeAssetAllocation[]
+  assetManager               AssetManager?
   emergencyContacts          EmployeeEmergencyContact[]
   skills                     EmployeeSkill[]
   activities                 EmployeeActivity[]
@@ -2026,7 +2037,13 @@ model EmployeeAssetAllocation {
   employeeId         Int
   assetMasterId      Int
   serialNumber       String?   @db.NVarChar(50)
+  make               String?   @db.NVarChar(50)
   model              String?   @db.NVarChar(100)
+  // Device details for laptops / mobiles (free text, e.g. "8 GB", "256 GB SSD").
+  ram                String?   @db.NVarChar(30)
+  rom                String?   @db.NVarChar(30)
+  os                 String?   @db.NVarChar(50)
+  ipAddress          String?   @db.NVarChar(45)
   assetValue         Decimal?  @db.Decimal(12, 2)
   allocatedDate      DateTime  @default(now())
   expectedReturnDate DateTime?
@@ -2038,10 +2055,45 @@ model EmployeeAssetAllocation {
 
   employee    Employee    @relation(fields: [employeeId], references: [id])
   assetMaster AssetMaster @relation(fields: [assetMasterId], references: [id])
+  photos      EmployeeAssetPhoto[]
 
   @@index([employeeId])
   @@index([assetMasterId])
   @@map("EmployeeAssetAllocation")
+}
+
+// Optional photos of an allocated asset — its condition when new, or a
+// crack / damage found later. Files live under
+// uploads/employees/<employeeId>/assets/<allocationId>/ and are served by
+// /api/uploads (employee.view, same company). Company scoping follows
+// allocation → employee. Deleting the allocation removes its photos.
+model EmployeeAssetPhoto {
+  id               Int      @id @default(autoincrement())
+  allocationId     Int
+  storageKey       String   @db.NVarChar(400) // path under uploads/, never the bytes
+  originalFileName String   @db.NVarChar(260)
+  fileSizeBytes    Int
+  note             String?  @db.NVarChar(200) // e.g. "New", "Crack on screen"
+  uploadedByUserId Int?
+  createdAt        DateTime @default(now())
+
+  allocation EmployeeAssetAllocation @relation(fields: [allocationId], references: [id], onDelete: Cascade)
+
+  @@index([allocationId])
+  @@map("EmployeeAssetPhoto")
+}
+
+/// Masters > Asset Masters → Asset managers: one list for every asset type. An
+/// employee here gets the ESS Asset Desk (allocate, edit, return, photos, and
+/// keep the asset types) — see src/lib/assetDesk.ts.
+model AssetManager {
+  id         Int      @id @default(autoincrement())
+  employeeId Int      @unique
+  createdAt  DateTime @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@map("AssetManager")
 }
 
 // E7: Exit interview — 1:1 with Employee, created on exit.

@@ -50,6 +50,8 @@ export type NavLeaf = {
   managerQueue?: boolean;
   /** Hidden entirely unless the logged-in login manages at least one employee. */
   managerOnly?: boolean;
+  /** ESS link for asset managers only (Masters > Asset Masters → Asset managers). */
+  assetDeskOnly?: boolean;
   /** With managerOnly: an HR-side login still sees it even with no reports (HR acts for every manager). */
   hrAlso?: boolean;
   /**
@@ -131,6 +133,8 @@ export const navigation: NavModule[] = [
           { label: "Admin Overview", href: "/", ready: true, adminOnly: true },
           { label: "HR Overview", href: "/dashboard/hr", ready: true },
           { label: "Payroll Overview", href: "/dashboard/payroll", ready: true, adminOnly: true },
+          // Every company asset with an employee: KPIs, by type / department, who holds how many.
+          { label: "Asset Overview", href: "/dashboard/assets", ready: true, adminOnly: true },
         ],
       },
     ],
@@ -150,6 +154,7 @@ export const navigation: NavModule[] = [
           { label: "Employee Dashboard", href: "/ess/dashboard", ready: true },
           { label: "My Team", href: "/ess/team", ready: true, managerOnly: true },
           { label: "Team Learning", href: "/ess/team-learning", ready: true, managerOnly: true },
+          { label: "Asset Desk", href: "/ess/asset-desk", ready: true, assetDeskOnly: true },
           { label: "Announcements", href: "/ess/announcements", ready: true },
           // Chat opens from the Topbar icon as a side panel, not from the rail.
         ],

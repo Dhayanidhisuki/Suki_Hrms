@@ -9,7 +9,7 @@
 'use client';
 
 import { useEmployeeTabReadOnly } from './tabAccess';
-import { useState, useEffect, useCallback, type ReactNode } from 'react';
+import { useState, useEffect, useCallback, type ComponentProps, type ReactNode } from 'react';
 import { Button, DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef } from '@/components/ui';
 import { SectionCard } from './SectionCard';
 
@@ -35,6 +35,16 @@ export interface RepeatableListTabProps<T extends RecordBase> {
    * the untitled `deleteConfirmMessage` behavior.
    */
   rowLabel?: (row: T) => string;
+  /** Bump to refetch the list — for a caller-owned dialog that changes what
+   * the rows show (e.g. the Assets tab's photo count). */
+  refreshKey?: number;
+  /** Passed to the form: fill other fields when one changes (e.g. the asset
+   * type's make and model when the type is picked). See FormModal. */
+  onFieldChange?: ComponentProps<typeof FormModal>['onFieldChange'];
+  /** Open the Add form with these values, once per `key` — for a link that
+   * lands here to add a record (e.g. Asset Masters → Allocate). Ignored on a
+   * read-only tab. */
+  openAddWith?: { key: string; values: Record<string, string | number | boolean | undefined> } | null;
 }
 
 export default function RepeatableListTab<T extends RecordBase>({
@@ -48,6 +58,9 @@ export default function RepeatableListTab<T extends RecordBase>({
   emptyMessage = 'No records yet.',
   deleteConfirmMessage = 'Are you sure you want to delete this record? This cannot be undone.',
   rowLabel,
+  refreshKey,
+  onFieldChange,
+  openAddWith,
 }: RepeatableListTabProps<T>) {
   const toast = useToast();
   const [records, setRecords] = useState<T[]>([]);
@@ -73,9 +86,18 @@ export default function RepeatableListTab<T extends RecordBase>({
 
   useEffect(() => {
     fetchData();
-  }, [fetchData]);
+  }, [fetchData, refreshKey]);
 
   const readOnly = useEmployeeTabReadOnly();
+
+  // Adjusted while rendering (not in an effect) so the form opens on the same pass.
+  const [openedKey, setOpenedKey] = useState<string | null>(null);
+  if (openAddWith && !readOnly && openAddWith.key !== openedKey) {
+    setOpenedKey(openAddWith.key);
+    setEditingId(null);
+    setInitialValues(openAddWith.values);
+    setModalOpen(true);
+  }
 
   const handleAdd = () => {
     setEditingId(null);
@@ -150,6 +172,7 @@ export default function RepeatableListTab<T extends RecordBase>({
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
+        onFieldChange={onFieldChange}
         submitLabel={editingId ? 'Update' : 'Add'}
       />
 

@@ -32,6 +32,16 @@ export interface NavViewer {
   hrmsAttendancePunchEnabled?: boolean;
   /** The role's per-page list (Admin > Roles); null / absent = follow module permissions. */
   pageAccess?: PageAccess | null;
+  /** On Masters > Asset Masters → Asset managers: sees the ESS Asset Desk link. */
+  assetDesk?: boolean;
+}
+
+/** ESS links for asset managers only (assetDeskOnly) leave everyone else's menu. */
+function dropAssetDeskItems(mods: NavModule[], assetDesk: boolean): NavModule[] {
+  if (assetDesk) return mods;
+  return mods
+    .map((mod) => ({ ...mod, groups: mod.groups.map((g) => ({ ...g, items: g.items.filter((i) => !i.assetDeskOnly) })).filter((g) => g.items.length > 0) }))
+    .filter((mod) => mod.groups.length > 0);
 }
 
 /**
@@ -111,6 +121,7 @@ export const MODULE_PERMISSIONS: Record<string, string[]> = {
 /** The rail's leaf-level role gate (requiredRole / hiddenForRole). */
 export function canSeeLeaf(item: NavLeaf, me: NavViewer | null): boolean {
   return (
+    (!item.assetDeskOnly || !!me?.assetDesk) &&
     (!item.requiredRole || me?.roleCode === item.requiredRole || !!me?.isSuperAdmin) &&
     !(item.hiddenForRole && me?.roleCode === item.hiddenForRole)
   );
@@ -127,7 +138,7 @@ export function canSeeLeaf(item: NavLeaf, me: NavViewer | null): boolean {
 // flag used to strip every HR module the moment that person was given an
 // employee record.
 export function navigationFor(me: NavViewer | null): NavModule[] {
-  return me?.isSuperAdmin ? moduleNavigationFor(me) : applyPageAccess(moduleNavigationFor(me), me?.pageAccess);
+  return me?.isSuperAdmin ? moduleNavigationFor(me) : dropAssetDeskItems(applyPageAccess(moduleNavigationFor(me), me?.pageAccess), !!me?.assetDesk);
 }
 
 /** The menu by module permissions alone, before the role's per-page list. */

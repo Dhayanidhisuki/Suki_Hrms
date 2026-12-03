@@ -155,6 +155,12 @@ interface SimpleMasterPageProps {
    * extraInitialValues and transformPayload included).
    */
   quickToggleActive?: boolean;
+  /**
+   * Opt-in: show Add / Edit / Delete whatever the login's masters permission
+   * — for a page whose own server check grants the edit (the ESS Asset Desk's
+   * asset managers). The API still decides every change.
+   */
+  editable?: boolean;
 }
 
 export default function SimpleMasterPage({
@@ -186,6 +192,7 @@ export default function SimpleMasterPage({
   exportColumns,
   filterColumns,
   quickToggleActive = false,
+  editable = false,
 }: SimpleMasterPageProps) {
   const [records, setRecords] = useState<SimpleMaster[]>([]);
   const [loading, setLoading] = useState(true);
@@ -224,7 +231,7 @@ export default function SimpleMasterPage({
   const nameField: FieldDef = { name: 'name', label: nameLabel, type: 'text', required: true, placeholder: namePlaceholder };
 
   const { masters, loading: permsLoading, error: permsError } = useMastersPermissions();
-  const canEdit = permsLoading || permsError ? false : (masters?.[mastersGroup] ?? false);
+  const canEdit = editable || (permsLoading || permsError ? false : (masters?.[mastersGroup] ?? false));
   // useModuleStats skips the request for an empty module, so pages without
   // statsModule no longer fire a 404 to /api/stats/.
   const { stats, refetch: refetchStats } = useModuleStats(statsModule || '');

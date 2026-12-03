@@ -280,10 +280,20 @@ export const kycSchema = z.object({
 
 // ─── Asset Allocation ────────────────────────────────────────────────────────
 
+// Device details (make, RAM, ROM, OS, IP): a blank form field arrives as ''
+// and is stored as NULL; an absent key leaves the stored value alone.
+const assetDetail = (max: number) =>
+  z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().max(max).nullish());
+
 export const assetAllocationSchema = z.object({
   assetMasterId: z.number().int().positive(),
   serialNumber: z.string().max(50).optional().nullable(),
+  make: assetDetail(50),
   model: z.string().max(100).optional().nullable(),
+  ram: assetDetail(30),
+  rom: assetDetail(30),
+  os: assetDetail(50),
+  ipAddress: assetDetail(45),
   assetValue: z.coerce.number().nonnegative().optional().nullable(),
   allocatedDate: z.coerce.date().default(() => new Date()),
   expectedReturnDate: z.coerce.date().optional().nullable(),

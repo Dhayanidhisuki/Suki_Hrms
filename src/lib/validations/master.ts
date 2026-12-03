@@ -106,7 +106,20 @@ export const loanTypeSchema = simpleMasterSchema.extend({
   message: 'Minimum Slab cannot exceed Maximum Slab',
   path: ['minAmount'],
 });
-export const assetMasterSchema = simpleMasterSchema;
+// Asset type details (src/lib/assetMaster.ts). A blank field arrives as ''
+// and is stored as NULL; an absent key leaves the stored value alone.
+const assetText = (max: number) =>
+  z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().max(max).nullish());
+
+export const assetMasterSchema = simpleMasterSchema.extend({
+  deviceType: assetText(50),
+  make: assetText(50),
+  model: assetText(100),
+  ram: assetText(30),
+  rom: assetText(30),
+  os: assetText(50),
+  defaultValue: optionalNumber(z.coerce.number().min(0).max(9999999999.99)),
+});
 
 // LeaveMaster adds defaultAnnualDays (how many days of this leave type an
 // employee gets per year) plus the accrual/carry-forward rules the annual

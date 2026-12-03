@@ -33,6 +33,8 @@ import { levelFor } from '@/lib/pageAccess/catalog';
 import { mayWrite } from '@/lib/pageAccess/writes';
 import { pageAccessForRole } from '@/lib/pageAccess/server';
 import { employeeTabRefusal } from '@/lib/pageAccess/employeeTabs';
+import { assetDeskAllowsApi } from '@/lib/assetDesk';
+import { isAssetDeskUser } from '@/lib/assetDesk.server';
 import { flowsForPath, hiddenPathsFor } from '@/lib/approvalFlowAccess';
 import { SESSION_COOKIE, checkSession, sessionCookieOptions } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
@@ -419,6 +421,14 @@ export async function proxy(request: NextRequest) {
         const modules = await permissionModulesForRole(roleId);
         allowed = rule[1].length === 0 ? modules.length > 0 : rule[1].some((m) => modules.includes(m));
       }
+      // ESS Asset Desk (Masters > Asset Masters → Asset managers): the asset APIs its page
+      // writes through. Their handlers check the caller again (assetDeskMayCall).
+      if (
+        !allowed && isApiRoute && payload.roleCode !== 'security' && payload.roleCode !== 'security-lead' &&
+        assetDeskAllowsApi(pathname, request.method) && (await isAssetDeskUser(payload.userId))
+      ) {
+        allowed = true;
+      }
       if (
         !allowed && isApiRoute &&
         ((request.method === 'GET' && INTERVIEWER_LIST.test(pathname)) ||
@@ -457,7 +467,11 @@ export async function proxy(request: NextRequest) {
   // affected, and the list only narrows: every check above still applies.
   if (payload.isSuperAdmin !== true && payload.roleId !== undefined && payload.roleCode !== 'company-admin') {
     const access = await pageAccessForRole(Number(payload.roleId));
-    if (access) {
+    // The ESS Asset Desk's APIs belong to the asset managers' own page, never to a role's list.
+    const assetDeskCall =
+      !!access && isApiRoute && payload.roleCode !== 'security' && payload.roleCode !== 'security-lead' &&
+      assetDeskAllowsApi(pathname, request.method) && (await isAssetDeskUser(payload.userId));
+    if (access && !assetDeskCall) {
       if (!isApiRoute && levelFor(pathname, access) === 'NONE') {
         // The landing pages are where sign-in sends people: fall back to the person's own dashboard.
         if (pathname === '/' || startsWithSegment(pathname, '/dashboard')) {

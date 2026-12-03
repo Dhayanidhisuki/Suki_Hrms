@@ -10,6 +10,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { hasPermission } from './rbac';
+import { assetDeskMayCall } from './assetDesk.server';
 
 /**
  * Path → permission-code resolver, checked in order (most specific first).
@@ -88,6 +89,12 @@ export async function checkEmployeePermission(request: NextRequest): Promise<Nex
   const submodule = rest.slice(0, -1).join('.') || undefined;
 
   const allowed = await hasPermission(Number(roleId), { module, submodule, action });
+
+  // ESS Asset Desk (Asset managers list): an employee's assets and asset photos, own
+  // company only — see src/lib/assetDesk.ts.
+  if (!allowed && (await assetDeskMayCall(request))) {
+    return null;
+  }
 
   if (!allowed) {
     return NextResponse.json(

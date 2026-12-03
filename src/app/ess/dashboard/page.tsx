@@ -14,6 +14,7 @@ import { fetchCurrentUser } from '@/lib/currentUser';
 import { Pin, Megaphone } from 'lucide-react';
 import { AnnouncementBadge, CategoryIcon } from '@/components/ess/AnnouncementBadge';
 import { CelebrationsCard } from '@/components/ess/CelebrationsCard';
+import { MyAssetsCard } from '@/components/ess/MyAssetsCard';
 import { empId } from '@/lib/employeeId';
 import { MyAttendancePanel } from '@/components/ess/attendance/MyAttendancePanel';
 
@@ -1210,6 +1211,9 @@ function DashboardOverview() {
           </div>
         </SectionCard>
       </div>
+
+      {/* Company assets the employee holds now (Asset Desk / Employee → Assets) */}
+      <MyAssetsCard />
 
       {/* Announcements */}
       <SectionCard

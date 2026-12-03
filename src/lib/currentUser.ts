@@ -48,6 +48,8 @@ export interface CurrentUser {
   hrmsAttendancePunchEnabled?: boolean;
   /** The role's per-page list (Admin > Roles); null = follow module permissions. */
   pageAccess?: Record<string, 'NONE' | 'VIEW' | 'EDIT'> | null;
+  /** On Masters > Asset Masters → Asset managers: the ESS Asset Desk is theirs. */
+  assetDesk?: boolean;
 }
 
 let inFlight: Promise<CurrentUser | null> | null = null;

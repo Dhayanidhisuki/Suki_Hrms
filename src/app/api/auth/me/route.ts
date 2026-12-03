@@ -22,6 +22,7 @@ import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { MASTER_GROUPS, type MasterGroup } from '@/lib/rbac-masters';
 import { isSelfEditEnabled } from '@/lib/essSelfEdit';
 import { pageAccessForRole } from '@/lib/pageAccess/server';
+import { isAssetDeskUser } from '@/lib/assetDesk.server';
 
 export async function GET(request: NextRequest) {
   const userId = request.headers.get('x-user-id');
@@ -98,6 +99,8 @@ export async function GET(request: NextRequest) {
   // Company switch for ESS profile self-editing — its own guarded query so a
   // missing column (migration not applied yet) can't break this endpoint.
   const essSelfEditEnabled = companyId ? await isSelfEditEnabled(Number(companyId)) : false;
+  // On Masters > Asset Masters → Asset managers: shows the ESS Asset Desk.
+  const assetDesk = !isSuperAdmin && roleCode !== 'security' && roleCode !== 'security-lead' ? await isAssetDeskUser(userId) : false;
 
   return NextResponse.json({
     userId: Number(userId),
@@ -143,5 +146,6 @@ export async function GET(request: NextRequest) {
     hrmsAttendancePunchEnabled: user?.company?.hrmsAttendancePunchEnabled ?? false,
     // Per-page View / Edit (Admin > Roles); null = follows module permissions.
     pageAccess: !isSuperAdmin && roleId && roleCode !== 'company-admin' ? await pageAccessForRole(Number(roleId)) : null,
+    assetDesk,
   });
 }

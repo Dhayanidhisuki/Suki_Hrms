@@ -704,7 +704,12 @@ export function buildAssetFields(assetMasters: OptionList): FieldDef[] {
   return [
     { name: 'assetMasterId', label: 'Asset Type', type: 'select', required: true, options: toOptions(assetMasters) },
     { name: 'serialNumber', label: 'Serial Number', type: 'text', maxLength: 50 },
-    { name: 'model', label: 'Model', type: 'text', maxLength: 100 },
+    { name: 'make', label: 'Make', type: 'text', maxLength: 50, placeholder: 'e.g. Dell' },
+    { name: 'model', label: 'Model', type: 'text', maxLength: 100, placeholder: 'e.g. Latitude 5440' },
+    { name: 'ram', label: 'RAM', type: 'text', maxLength: 30, placeholder: 'e.g. 8 GB' },
+    { name: 'rom', label: 'ROM', type: 'text', maxLength: 30, placeholder: 'e.g. 256 GB SSD' },
+    { name: 'os', label: 'OS', type: 'text', maxLength: 50, placeholder: 'e.g. Windows 11' },
+    { name: 'ipAddress', label: 'IP Address', type: 'text', maxLength: 45, placeholder: 'e.g. 192.168.1.25' },
     { name: 'assetValue', label: 'Asset Value', type: 'number', min: 0 },
     { name: 'allocatedDate', label: 'Issue Date', type: 'date', required: true },
     { name: 'expectedReturnDate', label: 'Expected Return Date', type: 'date' },

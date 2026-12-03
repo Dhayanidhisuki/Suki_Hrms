@@ -8,6 +8,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { hasPermission } from './rbac';
+import { assetDeskMayCall } from './assetDesk.server';
 import { resolveMasterGroup } from './masterGroups';
 
 export { MASTER_GROUPS, type MasterGroup } from './masterGroups';
@@ -51,6 +52,11 @@ export async function checkMasterPermission(
     submodule: group,
     action,
   });
+
+  // ESS Asset Desk (Asset managers list): asset types only — see src/lib/assetDesk.ts.
+  if (!allowed && (await assetDeskMayCall(request))) {
+    return null;
+  }
 
   if (!allowed) {
     return NextResponse.json(

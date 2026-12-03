@@ -2,6 +2,7 @@
  * PUT    /api/employees/[id]/assets/[recordId]   — update (incl. setting
  *                                                    Actual Return Date)
  * DELETE /api/employees/[id]/assets/[recordId]   — remove a mistaken entry
+ *                                                    (its photos too)
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -9,6 +10,7 @@ import { prisma } from '@/lib/prisma';
 import { checkEmployeePermission } from '@/lib/rbac-employee';
 import { assetAllocationSchema } from '@/lib/validations/employee';
 import { logActivity } from '@/lib/activity-log';
+import { deleteStoredFile } from '@/lib/file-storage';
 
 export async function PUT(
   request: NextRequest,
@@ -70,6 +72,9 @@ export async function DELETE(
   const existing = await prisma.employeeAssetAllocation.findFirst({ where: { id: parseInt(recordId), employeeId } });
   if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
+  // Its photo rows go with it (ON DELETE CASCADE); their files are removed below.
+  const photos = await prisma.employeeAssetPhoto.findMany({ where: { allocationId: existing.id }, select: { storageKey: true } });
+
   await prisma.$transaction(async (tx) => {
     await tx.employeeAssetAllocation.delete({ where: { id: existing.id } });
     await logActivity(tx, {
@@ -81,6 +86,7 @@ export async function DELETE(
       relatedRecordId: existing.id,
     });
   });
+  await Promise.all(photos.map((p) => deleteStoredFile(p.storageKey)));
 
   return NextResponse.json({ message: 'Deleted' });
 }

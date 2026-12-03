@@ -22,11 +22,11 @@ export async function GET(
   const { id } = await params;
   const data = await prisma.employeeAssetAllocation.findMany({
     where: { employeeId: parseInt(id) },
-    include: { assetMaster: { select: { name: true } } },
+    include: { assetMaster: { select: { name: true } }, _count: { select: { photos: true } } },
     orderBy: { allocatedDate: 'desc' },
   });
   return NextResponse.json({
-    data: data.map((row) => ({ ...row, assetTypeName: row.assetMaster.name })),
+    data: data.map(({ _count, ...row }) => ({ ...row, assetTypeName: row.assetMaster.name, photoCount: _count.photos })),
   });
 }
 

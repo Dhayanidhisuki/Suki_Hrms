@@ -8,8 +8,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { Alert, Button, Checkbox, ConfirmDialog, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, Tabs, statusTone, useToast, type TabDef, RowIconButton } from '@/components/ui';
 import EmployeeAvatarUpload from '@/components/employees/EmployeeAvatarUpload';
 import { FormSection, RecordsSection, essSend, type FieldSpec } from '@/components/ess/SelfEditForm';
@@ -228,7 +229,17 @@ function Field({ label, value }: { label: string; value: string | null | undefin
   );
 }
 
+// useSearchParams (the ?tab= deep link, e.g. the dashboard's My Assets → Assets) needs a Suspense boundary.
 export default function EssProfilePage() {
+  return (
+    <Suspense fallback={null}>
+      <EssProfileContent />
+    </Suspense>
+  );
+}
+
+function EssProfileContent() {
+  const searchParams = useSearchParams();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -239,7 +250,8 @@ export default function EssProfilePage() {
   const [deleteContact, setDeleteContact] = useState<EmergencyContact | null>(null);
   const toast = useToast();
 
-  const [tab, setTab] = useState<TabKey>('overview');
+  const linkedTab = searchParams.get('tab');
+  const [tab, setTab] = useState<TabKey>(() => TABS.find((t) => t.key === linkedTab)?.key ?? 'overview');
   const [extra, setExtra] = useState<ExtraProfile | null>(null);
   // Bumped after each save so FormSections re-seed from the reloaded data.
   const [version, setVersion] = useState(0);

@@ -14,6 +14,8 @@ import Link from 'next/link';
 import { Button, Checkbox, Field, DataTable, FormModal, ConfirmDialog, StatusBadge, Tabs, useToast, PreviewButton, type BadgeTone, type FieldDef, type Column } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import RepeatableListTab from '@/components/employees/RepeatableListTab';
+import AssetPhotosDialog from '@/components/employees/AssetPhotosDialog';
+import { assetMasterPrefill } from '@/lib/assetMaster';
 import {
   ASSIGNMENT_DETAIL_FIELDS,
   ASSIGNMENT_STATUS_LABEL,
@@ -60,14 +62,14 @@ import EmployeeSkillLevelsCard from '@/components/learning/EmployeeSkillLevelsCa
 import { fetchCurrentUser } from '@/lib/currentUser';
 import { employeeMasterLevel, employeeTabLevels } from '@/lib/pageAccess/employeeTabs';
 import type { PageLevel } from '@/lib/pageAccess/catalog';
-import { Lock } from 'lucide-react';
+import { Camera, Lock } from 'lucide-react';
 
 interface EducationRow { id: number; qualification: string; institution: string | null; university: string | null; yearOfPassing: number | null; percentage: string | null; }
 interface ExperienceRow { id: number; companyName: string; designation: string; fromDate: string; toDate: string | null; lastDrawnSalary: string | null; }
 interface DependentRow { id: number; name: string; relationship: string; dateOfBirth: string | null; isDependent: boolean; }
 interface EmergencyContactRow { id: number; contactName: string; relationship: string; mobile: string | null; isPrimary: boolean; }
 interface SkillRow { id: number; skillCategory: string | null; skillName: string; proficiencyLevel: string | null; certified: boolean; expiryDate: string | null; }
-interface AssetRow { id: number; assetMasterId: number; assetTypeName: string; serialNumber: string | null; model: string | null; assetValue: string | null; allocatedDate: string; expectedReturnDate: string | null; returnedDate: string | null; }
+interface AssetRow { id: number; assetMasterId: number; assetTypeName: string; serialNumber: string | null; make: string | null; model: string | null; ram: string | null; rom: string | null; os: string | null; ipAddress: string | null; assetValue: string | null; allocatedDate: string; expectedReturnDate: string | null; returnedDate: string | null; notes: string | null; photoCount: number; }
 interface ActivityRow { id: number; activityAt: string; module: string; activityType: string; remarks: string | null; oldValue: string | null; newValue: string | null; }
 interface TrainingHistoryRow {
   id: number;
@@ -1024,6 +1026,28 @@ export default function EmployeeProfilePage() {
   const [shiftRotationPlans, setShiftRotationPlans] = useState<OptionList>([]);
   const [reportingManagers, setReportingManagers] = useState<EmployeeRef[]>([]);
   const [assetMasters, setAssetMasters] = useState<OptionList>([]);
+  // Assets tab: the allocation whose Photos dialog is open, and a key that
+  // refetches the list after photos change (its photo count).
+  const [photoAsset, setPhotoAsset] = useState<{ id: number; label: string } | null>(null);
+  const [assetsRefresh, setAssetsRefresh] = useState(0);
+  // Asset Masters → Allocate lands here with ?tab=assets&allocate=<asset type id>: the
+  // Allocate Asset form opens filled from that type once the types and tab access are
+  // known, and the parameter is dropped so a reload doesn't open it again.
+  const allocateParam = Number(searchParams.get('allocate')) || 0;
+  const openAllocate = useMemo(() => {
+    if (!allocateParam || !tabLevels || shownTab !== 'assets' || tabReadOnly) return null;
+    if (!assetMasters.some((m) => m.id === allocateParam)) return null;
+    return {
+      key: `${employeeId}:${allocateParam}`,
+      values: { assetMasterId: allocateParam, ...assetMasterPrefill(assetMasters, allocateParam) },
+    };
+  }, [allocateParam, tabLevels, shownTab, tabReadOnly, assetMasters, employeeId]);
+  useEffect(() => {
+    if (!openAllocate) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('allocate');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [openAllocate]);
   const [projectMasters, setProjectMasters] = useState<OptionList>([]);
 
   useEffect(() => {
@@ -1519,28 +1543,63 @@ export default function EmployeeProfilePage() {
         />
       )}
       {shownTab === 'assets' && (
+        <>
         <RepeatableListTab<AssetRow>
           apiBasePath={`/api/employees/${employeeId}/assets`}
+          refreshKey={assetsRefresh}
           title="Assets"
           icon={<SectionIcon.Laptop />}
           addLabel="+ Allocate Asset"
           fields={buildAssetFields(assetMasters)}
+          onFieldChange={(name, value) => (name === 'assetMasterId' ? assetMasterPrefill(assetMasters, value) : undefined)}
+          openAddWith={openAllocate}
           emptyMessage="No assets allocated yet."
           rowLabel={(r) => `${r.assetTypeName}${r.serialNumber ? ` (${r.serialNumber})` : ''}`}
           toFormValues={(r) => ({
             assetMasterId: r.assetMasterId,
             serialNumber: r.serialNumber ?? undefined,
+            make: r.make ?? undefined,
             model: r.model ?? undefined,
+            ram: r.ram ?? undefined,
+            rom: r.rom ?? undefined,
+            os: r.os ?? undefined,
+            ipAddress: r.ipAddress ?? undefined,
             assetValue: r.assetValue ?? undefined,
             allocatedDate: r.allocatedDate.slice(0, 10),
             expectedReturnDate: r.expectedReturnDate ? r.expectedReturnDate.slice(0, 10) : undefined,
             returnedDate: r.returnedDate ? r.returnedDate.slice(0, 10) : undefined,
+            notes: r.notes ?? undefined,
           })}
           columns={[
             { key: 'assetTypeName', label: 'Asset Type' },
-            { key: 'serialNumber', label: 'Serial Number', render: (r) => r.serialNumber ?? '—' },
-            { key: 'model', label: 'Model', render: (r) => r.model ?? '—' },
+            { key: 'serialNumber', label: 'Serial Number', render: (r) => r.serialNumber || '—' },
+            { key: 'model', label: 'Make / Model', render: (r) => [r.make, r.model].filter(Boolean).join(' ') || '—' },
+            { key: 'ram', label: 'RAM / ROM', render: (r) => [r.ram, r.rom].filter(Boolean).join(' / ') || '—' },
+            { key: 'os', label: 'OS', render: (r) => r.os || '—' },
+            { key: 'ipAddress', label: 'IP Address', render: (r) => r.ipAddress || '—' },
             { key: 'allocatedDate', label: 'Issue Date', render: (r) => r.allocatedDate.slice(0, 10) },
+            {
+              key: 'photoCount',
+              label: 'Photos',
+              render: (r) =>
+                r.photoCount === 0 && tabReadOnly ? (
+                  '—'
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPhotoAsset({ id: r.id, label: `${r.assetTypeName}${r.serialNumber ? ` (${r.serialNumber})` : ''}` });
+                    }}
+                    className="inline-flex items-center gap-1 text-sm font-medium hover:underline"
+                    style={{ color: 'var(--primary)' }}
+                    title={r.photoCount > 0 ? 'View photos' : 'Add photos (optional)'}
+                  >
+                    <Camera size={14} />
+                    {r.photoCount > 0 ? r.photoCount : 'Add'}
+                  </button>
+                ),
+            },
             {
               key: 'returnedDate',
               label: 'Status',
@@ -1553,6 +1612,15 @@ export default function EmployeeProfilePage() {
             },
           ]}
         />
+        <AssetPhotosDialog
+          key={photoAsset?.id ?? 'closed'}
+          employeeId={employeeId}
+          asset={photoAsset}
+          readOnly={tabReadOnly}
+          onClose={() => setPhotoAsset(null)}
+          onChanged={() => setAssetsRefresh((k) => k + 1)}
+        />
+        </>
       )}
       {shownTab === 'projects' && (
         <RepeatableListTab<ProjectAssignmentRow>

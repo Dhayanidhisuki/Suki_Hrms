@@ -44,6 +44,7 @@ interface CurrentUser {
   hrmsAttendancePunchEnabled?: boolean;
   /** The role's per-page list (Admin > Roles). */
   pageAccess?: Record<string, 'NONE' | 'VIEW' | 'EDIT'> | null;
+  assetDesk?: boolean;
 }
 
 /** Label tooltip for the collapsed rail. */
@@ -107,6 +108,7 @@ export default function Sidebar({ open, onClose, collapsed: railCollapsed, onTog
             permissionModules: data.permissionModules ?? [],
             hrmsAttendancePunchEnabled: !!data.hrmsAttendancePunchEnabled,
             pageAccess: data.pageAccess ?? null,
+            assetDesk: !!data.assetDesk,
           });
       })
       .catch(() => {});
