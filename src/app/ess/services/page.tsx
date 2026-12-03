@@ -104,7 +104,8 @@ function hrs(hours: number): string {
 /** 8.5 → "8.5", 3 → "3" — no trailing zeros on a balance. */
 const num = (n: number) => Number(Number(n).toFixed(2)).toString();
 const days = (n: number) => `${num(n)} ${Number(n) === 1 ? 'day' : 'days'}`;
-const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+/** Punch times from my-dashboard are stored as an IST wall clock in a UTC column — read them as-is, no browser-zone shift. */
+const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 /**
