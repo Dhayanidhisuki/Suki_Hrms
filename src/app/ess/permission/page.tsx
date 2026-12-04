@@ -365,13 +365,13 @@ function PermissionModal({
           />
         </div>
 
-        {/* Grace already excuses the first few minutes after shift start, and
-            the whole requested span counts against the monthly allowance — so
-            a late-arrival request only needs to cover the time beyond grace. */}
+        {/* On a day with permission, grace does not apply (permissionCoversLate):
+            the request must start at shift start, and the whole span counts
+            against the monthly allowance. */}
         <Alert tone="info">
-          Coming in late? Your shift&apos;s grace minutes already cover the start of the shift, so apply only for the
-          time after grace. For example, with a 9:30 shift and 20 min grace, arriving at 10:00 needs permission from
-          9:50 to 10:00 (10 min), not 9:30 to 10:00. The full time you request is taken from your monthly allowance.
+          Coming in late? Apply from your shift start time. On a day you take permission, grace minutes do not apply.
+          For example, with a 9:30 shift, arriving at 10:30 needs permission from 9:30 to 10:30 (1 hour). The full time
+          you request is taken from your monthly allowance.
         </Alert>
 
         <div className="grid grid-cols-2 gap-4">
