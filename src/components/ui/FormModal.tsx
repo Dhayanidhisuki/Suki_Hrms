@@ -123,6 +123,18 @@ export default function FormModal({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const fieldRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  // The submit-error box sits at the end of the scrolling field list, while
+  // Save stays pinned in the footer — on a long form a refused save showed
+  // its reason far below the fold and looked like nothing happened.
+  // revealSubmitErrorRef is set right before an error that no field focus
+  // will reveal, so the box is scrolled into view once it renders.
+  const submitErrorRef = useRef<HTMLDivElement>(null);
+  const revealSubmitErrorRef = useRef(false);
+  useEffect(() => {
+    if (!submitError || !revealSubmitErrorRef.current) return;
+    revealSubmitErrorRef.current = false;
+    submitErrorRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [submitError]);
   // What the form opened with (after defaults + computed fields) — the
   // baseline for "has anything changed" when the user tries to close.
   const [seeded, setSeeded] = useState<Record<string, FieldValue | undefined>>({});
@@ -282,10 +294,15 @@ export default function FormModal({
           ...onForm.map((f) => `${f.label} ${err.fieldErrors[f.name]}`),
           ...notOnForm.map((k) => `${k} ${err.fieldErrors[k]}`),
         ];
-        setSubmitError(`Please correct: ${parts.join('; ')}`);
+        // Focusing the first named field scrolls it into view; with no such
+        // field on screen, bring the summary into view instead.
         const first = onForm[0]?.name;
-        if (first) fieldRefs.current[first]?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+        const target = first ? fieldRefs.current[first]?.querySelector<HTMLElement>('input, select, textarea, button') : null;
+        if (target) target.focus();
+        else revealSubmitErrorRef.current = true;
+        setSubmitError(`Please correct: ${parts.join('; ')}`);
       } else {
+        revealSubmitErrorRef.current = true;
         setSubmitError(err instanceof Error ? err.message : 'Submission failed');
       }
     } finally {
@@ -366,6 +383,8 @@ export default function FormModal({
 
           {submitError && (
             <div
+              ref={submitErrorRef}
+              role="alert"
               className="rounded-xl px-3 py-2 text-sm"
               style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger-text)', border: '1px solid color-mix(in srgb, var(--color-danger) 30%, transparent)' }}
             >
