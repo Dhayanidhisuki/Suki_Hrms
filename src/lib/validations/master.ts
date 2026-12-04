@@ -705,8 +705,9 @@ export const compOffPolicySchema = z.object({
     }, 'Hour slabs must be rows of hours and days, both above 0'),
   // Unused comp-off (src/lib/compOffCredits.ts). Blank use-by days = nothing lapses.
   useWithinDays: optionalNumber(z.coerce.number().int().min(1).max(730)),
-  // Date off up to N days before the day worked (src/lib/compOffOffDay.ts). Blank = no limit, 0 = none before.
-  offBeforeDays: optionalNumber(z.coerce.number().int().min(0).max(365)),
+  // Date off up to N days before the day worked (src/lib/compOffRules.ts). Blank = no limit, 0 = none before,
+  // -1 = from the 1st of the month worked (OFF_BEFORE_SAME_MONTH).
+  offBeforeDays: optionalNumber(z.coerce.number().int().min(-1).max(365)),
   requestCloseDays: z.coerce.number().int().min(0).max(60).default(0),
   unusedAction: z.enum(['LEAVE_ONLY', 'ENCASH_ONLY', 'EITHER']).default('LEAVE_ONLY'),
   encashRateBasis: z.enum(['GROSS', 'BASIC', 'FLAT']).default('GROSS'),

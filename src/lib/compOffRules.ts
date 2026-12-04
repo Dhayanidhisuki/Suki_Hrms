@@ -26,13 +26,19 @@ export function useByOf(earned: Date, rule: Pick<CompOffRule, 'useWithinDays'>):
 
 /** Comp-Off master settings that bound the date off around the day worked. */
 export interface OffDayWindowPolicy {
-  /** Date off up to this many days BEFORE the day worked; null = no limit, 0 = not before. */
+  /**
+   * Date off up to this many days BEFORE the day worked; null = no limit, 0 = not before,
+   * OFF_BEFORE_SAME_MONTH (-1) = from the 1st of the month the day was worked.
+   */
   offBeforeDays: number | null;
   /** Date off up to this many days AFTER the day worked; null/0 = fall back to expiryMonths. */
   useWithinDays: number | null;
   /** Months after the day worked; 0 = no upper bound. */
   expiryMonths: number;
 }
+
+/** offBeforeDays value meaning "from the 1st of the month worked": Sunday 22 Nov can cover an LOP day from 1 Nov. */
+export const OFF_BEFORE_SAME_MONTH = -1;
 
 const ymdShift = (ymd: string, days: number, months = 0) => {
   const d = new Date(`${ymd}T00:00:00Z`);
@@ -43,7 +49,12 @@ const ymdShift = (ymd: string, days: number, months = 0) => {
 
 /** Earliest / latest date off ('YYYY-MM-DD', inclusive) for a day worked; null = open on that side. */
 export function offDayWindow(workedYmd: string, p: OffDayWindowPolicy): { min: string | null; max: string | null } {
-  const min = p.offBeforeDays == null ? null : ymdShift(workedYmd, -Math.max(0, p.offBeforeDays));
+  const min =
+    p.offBeforeDays == null
+      ? null
+      : p.offBeforeDays === OFF_BEFORE_SAME_MONTH
+        ? `${workedYmd.slice(0, 8)}01`
+        : ymdShift(workedYmd, -Math.max(0, p.offBeforeDays));
   const max =
     p.useWithinDays && p.useWithinDays > 0
       ? ymdShift(workedYmd, p.useWithinDays)
@@ -59,6 +70,9 @@ export function offDayWindowError(workedYmd: string, leaveYmd: string, p: OffDay
   const show = (ymd: string) =>
     new Date(`${ymd}T00:00:00Z`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
   if (min && leaveYmd < min) {
+    if (p.offBeforeDays === OFF_BEFORE_SAME_MONTH) {
+      return `The Comp-Off date off cannot be before the 1st of the month worked — ${show(min)} or later.`;
+    }
     return p.offBeforeDays === 0
       ? `The Comp-Off date off cannot be before the day worked (${show(workedYmd)}).`
       : `The Comp-Off date off can be at most ${p.offBeforeDays} day${p.offBeforeDays === 1 ? '' : 's'} before the day worked — ${show(min)} or later.`;

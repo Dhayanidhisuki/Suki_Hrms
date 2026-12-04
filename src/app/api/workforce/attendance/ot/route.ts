@@ -14,6 +14,11 @@
  *     OT approval is always after-the-fact on already-calculated minutes.
  *   — actioned: days this caller decided. approved (Admin only): every
  *     approved / revoked OT day in the company.
+ *
+ * &kind=ot | compoff (2026-12-04, Suki): split for the two approval pages.
+ *   compoff = weekly-off / holiday work of an employee who is not OT-eligible
+ *   (Approvals › Comp-Off (Worked Days)); ot = everything else (Approvals ›
+ *   Overtime). Absent = both, as before.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -54,6 +59,22 @@ async function withCompOffFlag<T extends { employeeId: number; isWeeklyOffWorked
   return rows.map((r) => ({ ...r, compOffOnly: !eligible.has(r.employeeId) && (r.isWeeklyOffWorked || r.isHolidayWorked) }));
 }
 
+type OtKind = 'ot' | 'compoff' | null;
+
+/** Keeps only the rows of one approval page; null keeps all. */
+function ofKind<T extends { compOffOnly: boolean }>(rows: T[], kind: OtKind): T[] {
+  if (kind === 'compoff') return rows.filter((r) => r.compOffOnly);
+  if (kind === 'ot') return rows.filter((r) => !r.compOffOnly);
+  return rows;
+}
+
+/** History rows: also a day already settled as comp-off belongs to the comp-off page. */
+async function historyOfKind<T extends { employeeId: number; isWeeklyOffWorked: boolean; isHolidayWorked: boolean; otSettlementType: string | null }>(rows: T[], kind: OtKind) {
+  if (!kind) return rows;
+  const flagged = await withCompOffFlag(rows);
+  return flagged.filter((r) => (r.compOffOnly || r.otSettlementType === 'COMP_OFF') === (kind === 'compoff'));
+}
+
 export async function GET(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id'));
   if (!userId) {
@@ -63,6 +84,8 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   const scopeParam = request.nextUrl.searchParams.get('scope') ?? 'manager';
+  const kindParam = request.nextUrl.searchParams.get('kind');
+  const kind: OtKind = kindParam === 'ot' || kindParam === 'compoff' ? kindParam : null;
   const include = {
     employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true, reportingManagerId: true } },
     shiftMaster: { select: { endTime: true } },
@@ -91,7 +114,7 @@ export async function GET(request: NextRequest) {
     });
     // Only days with OT Pay > 0 are approvable — raw OT under the plan's threshold pays nothing.
     // Comp-off candidates are the exception: they pay nothing by design.
-    const flagged = await withCompOffFlag(withOtPay(withFinalStage(data, chain), plan));
+    const flagged = ofKind(await withCompOffFlag(withOtPay(withFinalStage(data, chain), plan)), kind);
     return NextResponse.json({ data: await withOtEdits(flagged.filter((r) => r.otPayableMinutes > 0 || r.compOffOnly), scope.companyId) });
   }
 
@@ -116,7 +139,7 @@ export async function GET(request: NextRequest) {
       include,
       orderBy: { date: 'asc' },
     });
-    const flagged = await withCompOffFlag(withOtPay(withFinalStage(data, chain), plan));
+    const flagged = ofKind(await withCompOffFlag(withOtPay(withFinalStage(data, chain), plan)), kind);
     return NextResponse.json({ data: await withOtEdits(flagged.filter((r) => r.otPayableMinutes > 0 || r.compOffOnly), scope.companyId) });
   }
 
@@ -133,7 +156,7 @@ export async function GET(request: NextRequest) {
       orderBy: [{ otHrActionAt: 'desc' }, { otManagerActionAt: 'desc' }],
       take: 50,
     });
-    return NextResponse.json({ data: await withOtEdits(withOtPay(data, plan), scope.companyId) });
+    return NextResponse.json({ data: await withOtEdits(withOtPay(await historyOfKind(data, kind), plan), scope.companyId) });
   }
 
   // Admin only: every approved / revoked OT day in the company, so the Admin
@@ -147,7 +170,7 @@ export async function GET(request: NextRequest) {
       orderBy: [{ otHrActionAt: 'desc' }, { otManagerActionAt: 'desc' }, { id: 'desc' }],
       take: ADMIN_APPROVED_TAKE,
     });
-    return NextResponse.json({ data: await withOtEdits(withOtPay(data, plan), scope.companyId) });
+    return NextResponse.json({ data: await withOtEdits(withOtPay(await historyOfKind(data, kind), plan), scope.companyId) });
   }
 
   return NextResponse.json({ error: 'scope must be one of: manager, hr, actioned, approved' }, { status: 400 });

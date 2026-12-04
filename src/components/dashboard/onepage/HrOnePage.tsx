@@ -186,7 +186,7 @@ export function HrOnePage({ filters }: { filters: DashboardFilters }) {
     ? [
         { queue: 'Leave', count: pa.leave, href: '/approvals/workforce/leave' },
         { queue: 'Overtime', count: pa.overtime, href: '/approvals/workforce/overtime' },
-        { queue: 'Comp-off', count: pa.compOff, href: '/approvals/workforce/overtime' },
+        { queue: 'Comp-off', count: pa.compOff, href: '/workforce/comp-off-approval' },
       ]
     : [];
   const approvalsDrill: DrillState<(typeof approvalRows)[number]> | null = pa

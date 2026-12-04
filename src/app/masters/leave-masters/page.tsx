@@ -18,6 +18,7 @@ import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 import { Label, Hint, NumberUnit, Select, ChoiceCards, TickRow, Pills, Box } from '@/components/leave-policy/controls';
 import { joinYearCredit, compOffDaysForMinutes } from '@/lib/leave/policy';
+import { OFF_BEFORE_SAME_MONTH } from '@/lib/compOffRules';
 import { useMastersPermissions } from '@/hooks/useMastersPermissions';
 import {
   DEFAULT_SANDWICH_RULE,
@@ -244,7 +245,13 @@ function summary(row: Row, f: Form, co: CompOffPolicy | null): string[] {
   if (isCompOff(row)) {
     L.push(co?.useWithinDays ? `Use within ${co.useWithinDays} days, then it lapses.` : 'Never expires.');
     if (co?.offBeforeDays != null) {
-      L.push(co.offBeforeDays === 0 ? 'Date off only on or after the day worked.' : `Date off up to ${co.offBeforeDays} days before the day worked.`);
+      L.push(
+        co.offBeforeDays === OFF_BEFORE_SAME_MONTH
+          ? 'Date off from the 1st of the month worked.'
+          : co.offBeforeDays === 0
+            ? 'Date off only on or after the day worked.'
+            : `Date off up to ${co.offBeforeDays} days before the day worked.`,
+      );
     }
   }
   return L;
@@ -966,15 +973,30 @@ function UnusedStep({ row, f, set, co, setCo }: { row: Row; f: Form; set: SetF; 
             <NumberUnit value={String(co.requestCloseDays)} onChange={(v) => setCo({ ...co, requestCloseDays: Number(v) || 0 })} unit="days before use-by" step="1" />
           </div>
           <div>
-            <Label hint="Blank = no limit. 0 = only on or after the day worked.">Date off can be taken early by</Label>
-            <NumberUnit
-              value={co.offBeforeDays == null ? '' : String(co.offBeforeDays)}
-              onChange={(v) => setCo({ ...co, offBeforeDays: v === '' ? null : Math.max(0, Math.floor(Number(v) || 0)) })}
-              unit="days before the day worked"
-              step="1"
-              placeholder="No limit"
+            <Label hint="How far back an LOP / absent day can be covered by this comp-off.">Date off can be taken early</Label>
+            <Select
+              value={co.offBeforeDays == null ? 'NONE' : co.offBeforeDays === OFF_BEFORE_SAME_MONTH ? 'MONTH' : co.offBeforeDays === 0 ? 'NEVER' : 'DAYS'}
+              onChange={(v) => setCo({ ...co, offBeforeDays: v === 'NONE' ? null : v === 'MONTH' ? OFF_BEFORE_SAME_MONTH : v === 'NEVER' ? 0 : 30 })}
+              options={[
+                { value: 'NONE', label: 'No limit' },
+                { value: 'MONTH', label: 'From the 1st of the month worked' },
+                { value: 'DAYS', label: 'Up to a number of days before' },
+                { value: 'NEVER', label: 'Not before the day worked' },
+              ]}
             />
           </div>
+          {co.offBeforeDays != null && co.offBeforeDays > 0 && (
+            <div>
+              <Label hint="Counted back from the day worked.">Days before</Label>
+              <NumberUnit
+                value={String(co.offBeforeDays)}
+                onChange={(v) => setCo({ ...co, offBeforeDays: Math.max(1, Math.floor(Number(v) || 1)) })}
+                unit="days before the day worked"
+                step="1"
+                min={1}
+              />
+            </div>
+          )}
         </div>
       </Section>
     );

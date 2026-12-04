@@ -655,7 +655,7 @@ function OverviewDashboardInner() {
     const rows: Row[] = [
       { queue: 'Leave', count: pendingApprovals.leave, href: withQ('/approvals/workforce/leave') },
       { queue: 'Overtime', count: pendingApprovals.overtime, href: withQ('/approvals/workforce/overtime') },
-      { queue: 'Comp-off', count: pendingApprovals.compOff, href: withQ('/approvals/workforce/overtime') },
+      { queue: 'Comp-off', count: pendingApprovals.compOff, href: withQ('/workforce/comp-off-approval') },
     ];
     setDrill({
       title: 'Pending Approvals',
