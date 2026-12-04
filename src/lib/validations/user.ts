@@ -37,7 +37,10 @@ export const userCreateSchema = z.object({
 });
 
 export const userUpdateSchema = z.object({
-  email: z.string().email().max(100),
+  // Not format-checked here: logins created with an Emp ID as their email
+  // (e.g. "NHB954") must stay editable. The route requires a valid email
+  // only when the value is changed (isEmailFormat below).
+  email: z.string().trim().min(1, 'Email is required').max(100),
   roleId: z.number().int().positive(),
   isActive: z.boolean().default(true),
   // Non-empty only when the caller wants to change the password.
@@ -45,3 +48,16 @@ export const userUpdateSchema = z.object({
   gateId: gateIdField,
   loginChannel: loginChannelField,
 });
+
+/** Same check as z.string().email(), for the route's "changed email" rule. */
+export function isEmailFormat(v: string): boolean {
+  return z.string().email().safeParse(v).success;
+}
+
+/** First readable message of a failed parse, e.g. "password: At least 8 characters". */
+export function firstIssueMessage(error: z.ZodError): string {
+  const issue = error.issues[0];
+  if (!issue) return 'Validation failed';
+  const field = issue.path.join('.');
+  return field ? `${field}: ${issue.message}` : issue.message;
+}

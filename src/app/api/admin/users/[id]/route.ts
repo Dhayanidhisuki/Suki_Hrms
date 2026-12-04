@@ -11,7 +11,7 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import { checkAdminPermission } from '@/lib/rbac-admin';
 import { getCompanyId } from '@/lib/companyScope';
-import { userUpdateSchema } from '@/lib/validations/user';
+import { firstIssueMessage, isEmailFormat, userUpdateSchema } from '@/lib/validations/user';
 import { resolveLoginGate } from '@/lib/visitor-gate-login';
 import { seatLimitMessage, seatOverflow, seatsNeeded, seatSummary } from '@/lib/loginSeats';
 
@@ -85,7 +85,7 @@ export async function PUT(
 
   if (!parsed.success) {
     return NextResponse.json(
-      { error: 'Validation failed', details: parsed.error.flatten() },
+      { error: firstIssueMessage(parsed.error), details: parsed.error.flatten() },
       { status: 400 }
     );
   }
@@ -105,6 +105,12 @@ export async function PUT(
   });
   if (!targetUser) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  }
+
+  // An Emp-ID login (email "NHB954") may be saved unchanged; a new value
+  // must be a real email address.
+  if (parsed.data.email !== targetUser.email && !isEmailFormat(parsed.data.email)) {
+    return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 });
   }
 
   // Last-admin guard: block deactivating, or moving off company-admin, the
