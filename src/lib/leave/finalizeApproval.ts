@@ -23,6 +23,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
+import { refreshLeaveLapse } from '@/lib/leaveAccrual';
 import type { Prisma } from '@prisma/client';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshSummariesForCalendarMonth } from '@/lib/biometricConversion';
@@ -314,6 +315,12 @@ export async function commitLeaveApproval(
   for (const key of touchedMonths) {
     const [y, m] = key.split('-').map(Number);
     await refreshSummariesForCalendarMonth(target.employeeId, y, m);
+  }
+
+  // A leave for an already-finished month uses that month's credit, not the
+  // current one: redo the lapse before the short-balance check reads it.
+  if (target.isPaid && target.leaveCode !== 'COMPOFF') {
+    await refreshLeaveLapse(target.employeeId, target.leaveMasterId, target.fromDate);
   }
 
   // Leave Policy "extra days become LOP": move the short days to LOP now.

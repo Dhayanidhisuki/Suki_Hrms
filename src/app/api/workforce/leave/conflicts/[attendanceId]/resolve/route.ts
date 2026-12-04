@@ -28,6 +28,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refreshSummariesForCalendarMonth } from '@/lib/biometricConversion';
 import { creditCompOff } from '@/lib/compOffTransactions';
+import { refreshLeaveLapse } from '@/lib/leaveAccrual';
 import { buildRestoreContext, restoreLeaveDay, unsandwich, LEAVE_TX_OPTS } from '@/lib/leave/leaveDays';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 
@@ -138,6 +139,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const [y, m] = key.split('-').map(Number);
     await refreshSummariesForCalendarMonth(row.employeeId, y, m);
   }
+  if (refundable) await refreshLeaveLapse(row.employeeId, app.leaveMasterId, app.fromDate);
 
   if (app.leaveMaster.code === 'COMPOFF') {
     await creditCompOff(row.employeeId, daysBack, row.date, 'LEAVE_CANCELLED', app.id, `Comp-off leave day ${formatPeriod(row.date)} reversed — employee worked`);

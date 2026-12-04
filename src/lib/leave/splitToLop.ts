@@ -15,6 +15,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
+import { refreshLeaveLapse } from '@/lib/leaveAccrual';
 import type { LeaveApplication } from '@prisma/client';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshSummariesForCalendarMonth } from '@/lib/biometricConversion';
@@ -141,6 +142,7 @@ export async function splitLeaveDaysToLop(
     const [y, m] = key.split('-').map(Number);
     await refreshSummariesForCalendarMonth(app.employeeId, y, m);
   }
+  await refreshLeaveLapse(app.employeeId, app.leaveMasterId, app.fromDate);
 
   await audit({
     companyId,
@@ -253,6 +255,7 @@ async function convertWholeLeaveToLop(applicationId: number, companyId: number, 
     const [y, m] = key.split('-').map(Number);
     await refreshSummariesForCalendarMonth(app.employeeId, y, m);
   }
+  await refreshLeaveLapse(app.employeeId, app.leaveMasterId, app.fromDate);
   await audit({
     companyId,
     entityType: 'LeaveApplication',

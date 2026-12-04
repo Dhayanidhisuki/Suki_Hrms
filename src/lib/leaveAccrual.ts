@@ -163,11 +163,12 @@ export async function runAnnualLeaveCredit(
   companyId: number,
   year: number,
   throughMonth: number = defaultThroughMonth(year),
-  onlyLeaveMasterId?: number
+  onlyLeaveMasterId?: number,
+  onlyEmployeeId?: number
 ): Promise<AccrualRunResult> {
   const [employees, leaveMasters] = await Promise.all([
     prisma.employee.findMany({
-      where: { companyId, isActive: true, deletedAt: null },
+      where: { companyId, isActive: true, deletedAt: null, ...(onlyEmployeeId !== undefined ? { id: onlyEmployeeId } : {}) },
       select: { id: true, jobInfos: { where: { effectiveTo: null }, take: 1, select: { joinDate: true, probationEndDate: true } } },
     }),
     // MANUAL types (e.g. Compensatory Off) are credited by their own earning
@@ -330,4 +331,32 @@ export async function runAnnualLeaveCredit(
   }
 
   return { year, throughMonth, employeesProcessed: employees.length, leaveTypesProcessed: leaveMasters.length, balancesWritten };
+}
+
+/**
+ * Redoes one employee's credit and lapse for one leave type, for the year of
+ * `leaveDate`. A Monthly / Quarterly type without carry forward records each
+ * finished period's unused days as lapsed when the credit runs. A leave for a
+ * finished period that is approved, cancelled or cut to LOP afterwards must
+ * redo that: otherwise the period's credit stays lapsed and the leave eats the
+ * current period's credit instead (Suki, 4 Dec 2026: a November CL approved in
+ * December took December's CL). Other leave types are left alone. Failures
+ * are logged, never thrown — the leave action itself has already committed.
+ */
+export async function refreshLeaveLapse(employeeId: number, leaveMasterId: number, leaveDate: Date): Promise<void> {
+  try {
+    const lm = await prisma.leaveMaster.findUnique({
+      where: { id: leaveMasterId },
+      select: { isActive: true, deletedAt: true, accrualType: true, accrualBasis: true, carryForwardAllowed: true },
+    });
+    if (!lm || !lm.isActive || lm.deletedAt) return;
+    if (lm.accrualType !== 'FIXED_ANNUAL' || (lm.accrualBasis !== 'MONTHLY' && lm.accrualBasis !== 'QUARTERLY')) return;
+    if (lm.carryForwardAllowed) return;
+    const employee = await prisma.employee.findUnique({ where: { id: employeeId }, select: { companyId: true } });
+    if (!employee) return;
+    const year = leaveDate.getUTCFullYear();
+    await runAnnualLeaveCredit(employee.companyId, year, defaultThroughMonth(year), leaveMasterId, employeeId);
+  } catch (err) {
+    console.error(`[leave-lapse] refresh for employee ${employeeId}, leave type ${leaveMasterId} failed`, err);
+  }
 }

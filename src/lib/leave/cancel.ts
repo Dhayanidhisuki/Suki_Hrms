@@ -21,6 +21,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
+import { refreshLeaveLapse } from '@/lib/leaveAccrual';
 import type { LeaveApplication } from '@prisma/client';
 import { refreshSummariesForCalendarMonth } from '@/lib/biometricConversion';
 import { creditCompOff } from '@/lib/compOffTransactions';
@@ -137,6 +138,7 @@ export async function cancelLeaveApplication(
   // Off days of a neighbouring leave that counted only because this one sat on
   // the other side of them go back to being off days (across-requests rule).
   if (wasApproved) {
+    await refreshLeaveLapse(application.employeeId, application.leaveMasterId, application.fromDate);
     await releaseNeighbourSandwiches(application.employeeId, companyId, application.fromDate, application.toDate, userId);
   }
 
