@@ -153,6 +153,9 @@ const TEXT_HEADER = /(code|\bid\b|emp\s*id|uan|\bpan\b|ifsc|account|a\/c|acct|mo
 /** Headers that hold money — two decimals with separators. */
 const MONEY_HEADER = /(amount|amt|gross|\bnet\b|salary|\bpay\b|payable|basic|\bctc\b|\bda\b|hra|\bpf\b|\besi|\btds\b|\bpt\b|\blwf\b|earn|deduct|bonus|arrear|cost|budget|actual|variance|incentive|wage|allowance|reimburse|share|contribution|tax|loan|advance|recover|value|rate|₹|\brs\b|inr|total|balance|debit|credit|\bdr\b|\bcr\b|lop\s*amt|ot\s*amt)/i;
 
+/** Headers that are always member identifiers, whatever else they mention. */
+const ID_HEADER = /(\buan\b|member\s*id|\bip\s*(no|number)\b|esic?\s*(no|number)\b|pf\s*(no|number)\b)/i;
+
 const NUM = /^-?\d+(\.\d+)?$/;
 const PCT = /^-?\d+(\.\d+)?\s*%$/;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?$/;
@@ -167,6 +170,9 @@ function kindOf(header: string, values: string[]): ColKind {
   if (vals.every((v) => ISO_DATE.test(v))) return 'date';
   if (vals.every((v) => PCT.test(v))) return 'percent';
   if (vals.every((v) => NUM.test(v))) {
+    // Member identifiers stay text even when the heading also names a scheme
+    // ("UAN No(PF)" would otherwise read as a PF amount: 102,375,185,771.00).
+    if (ID_HEADER.test(header)) return 'text';
     if (TEXT_HEADER.test(header) && !MONEY_HEADER.test(header)) return 'text';
     // Leading zeros or very long digit strings are identifiers, not numbers.
     if (vals.some((v) => /^-?0\d/.test(v) || v.replace(/[-.]/g, '').length > 13)) return 'text';

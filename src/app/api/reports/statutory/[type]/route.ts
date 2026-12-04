@@ -267,6 +267,19 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return csvResponse(`LWF_${run.year}_${String(run.month).padStart(2, '0')}.csv`, ['aadhar_no', 'employee_name', 'contact_no', 'gender', 'differently abled'], rows);
   }
 
+  // ── Suki PF register layout ─────────────────────────────────────────────
+  // Suki files its PF register with a wider column set (ESI/UAN numbers,
+  // master salary split, EPS / 3.67% employer split, CTC, net pay). Only the
+  // Suki company gets it — every other company keeps the standard register.
+  // Its Excel is built on the page from these rows (serial numbers follow
+  // the on-screen tab and filters), so there is no CSV form of it.
+  if (type.toLowerCase() === 'pf') {
+    const company = await prisma.company.findUnique({ where: { id: scope.companyId }, select: { code: true, name: true } });
+    if (company && /suki/i.test(`${company.code} ${company.name}`)) {
+      return sukiPfRegister(run, lines.map((l) => l.id));
+    }
+  }
+
   const empField = cfg.employee as 'pfEmployee';
   const erField = cfg.employer as 'pfEmployer' | null;
 
@@ -361,5 +374,133 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     rows,
     totals,
     filingGaps,
+  });
+}
+
+// Salary-component buckets for the Suki register's master split.
+function componentBucket(code: string, name: string): 'basicDa' | 'hra' | 'others' {
+  const c = `${code} ${name}`.toUpperCase();
+  if (/BASIC|\bDA\b|DEARNESS/.test(c)) return 'basicDa';
+  if (/HRA|HOUSE RENT/.test(c)) return 'hra';
+  return 'others';
+}
+
+async function sukiPfRegister(run: { id: number; year: number; month: number; status: string }, lineIds: number[]) {
+  const monthStart = new Date(Date.UTC(run.year, run.month - 1, 1));
+  const monthEnd = new Date(Date.UTC(run.year, run.month, 0, 23, 59, 59));
+
+  const lines = await prisma.payrollLine.findMany({
+    where: { id: { in: lineIds } },
+    include: {
+      employee: {
+        select: {
+          employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
+          jobInfos: {
+            where: { effectiveTo: null }, take: 1,
+            select: {
+              department: { select: { name: true } }, unit: { select: { name: true } },
+              designation: { select: { name: true } }, employeeType: { select: { name: true } },
+            },
+          },
+        },
+      },
+    },
+    orderBy: { employee: { employeeCode: 'asc' } },
+  });
+  const empIds = lines.map((l) => l.employeeId);
+
+  const [kycs, revisions] = await Promise.all([
+    prisma.employeeKyc.findMany({ where: { employeeId: { in: empIds } }, select: { employeeId: true, uanNumber: true, esiNumber: true } }),
+    // The salary revision in force during the run month (latest one that overlaps it).
+    prisma.employeeSalaryRevision.findMany({
+      where: {
+        employeeId: { in: empIds },
+        effectiveFrom: { lte: monthEnd },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: monthStart } }],
+      },
+      orderBy: { effectiveFrom: 'desc' },
+      include: { components: { include: { salaryComponent: { select: { code: true, name: true, type: true, includeInGross: true, grossTier: true } } } } },
+    }),
+  ]);
+  const kycByEmp = new Map(kycs.map((k) => [k.employeeId, k]));
+  const revByEmp = new Map<number, (typeof revisions)[number]>();
+  for (const r of revisions) if (!revByEmp.has(r.employeeId)) revByEmp.set(r.employeeId, r);
+
+  const rows = lines.map((l) => {
+    const payable = PAYABLE.includes(l.status);
+    const n = (v: unknown) => (payable ? Number(v) : 0);
+    const kyc = kycByEmp.get(l.employeeId);
+    const rev = revByEmp.get(l.employeeId);
+    const job = l.employee.jobInfos[0];
+
+    const split = { basicDa: 0, hra: 0, others: 0 };
+    for (const c of rev?.components ?? []) {
+      // Only the FIXED-tier earnings make up the master gross (Basic 50 / HRA 30 / rest 20);
+      // ADDITIONAL top-ups such as "Other Allowance" sit outside the goal-seek split.
+      if (c.salaryComponent.type !== 'earning' || !c.salaryComponent.includeInGross || c.salaryComponent.grossTier !== 'FIXED') continue;
+      split[componentBucket(c.salaryComponent.code, c.salaryComponent.name)] += Number(c.amount);
+    }
+
+    const pfEmployee = n(l.pfEmployee);
+    // Employer 12% = EPS 8.33% (wage capped at ₹15,000) + 3.67% EPF (the rest) —
+    // same split as the ECR file. PayrollLine.pfEmployer holds only the 3.67% part.
+    const epfWages = Math.round(pfEmployee / 0.12);
+    const eps = Number(l.epsEmployer) > 0 ? n(l.epsEmployer) : pfEmployee > 0 ? Math.min(Math.round(Math.min(epfWages, 15000) * 0.0833), 1250) : 0;
+    const edli = Number(l.pfEmployer) > 0 ? n(l.pfEmployer) : Math.max(pfEmployee - eps, 0);
+    const pfEmployer = eps + edli;
+    // Fixed gross only (Basic/HRA/Conveyance/Special earned this month) — ADDITIONAL
+    // top-ups such as "Other Allowance" are left out, matching the master split.
+    const gross = n(l.fixedGross);
+    const esiEmployee = n(l.esiEmployee);
+    const esiEmployer = n(l.esiEmployer);
+
+    return {
+      id: l.employeeId,
+      employeeId: l.employeeId,
+      employeeCode: l.employee.employeeCode,
+      oldEmployeeCode: l.employee.oldEmployeeCode,
+      employeeName: `${l.employee.firstName} ${l.employee.lastName ?? ''}`.trim(),
+      esiNumber: kyc?.esiNumber ?? null,
+      uanNumber: kyc?.uanNumber ?? null,
+      designation: job?.designation?.name ?? null,
+      employmentType: job?.employeeType?.name ?? null,
+      department: job?.department?.name ?? null,
+      unit: job?.unit?.name ?? null,
+      status: l.status,
+      holdReason: l.holdReason,
+      goalSeekGross: rev ? Number(rev.grossSalary) : 0,
+      basicDa: split.basicDa,
+      hra: split.hra,
+      others: split.others,
+      gross,
+      pfEmployee,
+      eps,
+      edli,
+      esiEmployee,
+      esiEmployer,
+      ctc: gross + pfEmployer + esiEmployer,
+      netPayable: n(l.netSalary),
+      // Kept so the standard totals bar fields still add up.
+      employeeShare: pfEmployee,
+      employerShare: pfEmployer,
+      total: pfEmployee + pfEmployer,
+    };
+  });
+
+  const sumKeys = ['goalSeekGross', 'basicDa', 'hra', 'others', 'gross', 'pfEmployee', 'eps', 'edli', 'esiEmployee', 'esiEmployer', 'ctc', 'netPayable', 'employeeShare', 'employerShare', 'total'] as const;
+  const totals = Object.fromEntries(sumKeys.map((k) => [k, 0])) as Record<(typeof sumKeys)[number], number> & { count: number };
+  totals.count = 0;
+  for (const r of rows) {
+    if (!PAYABLE.includes(r.status)) continue;
+    totals.count += 1;
+    for (const k of sumKeys) totals[k] += r[k];
+  }
+
+  return NextResponse.json({
+    type: 'pf',
+    layout: 'suki',
+    run: { id: run.id, year: run.year, month: run.month, status: run.status },
+    rows,
+    totals,
   });
 }

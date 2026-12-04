@@ -9,7 +9,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { MonthlyRunPeriod, Alert, Button, DataTable, PageHeader, PreviewButton, SearchableSelect, SectionCard, Spinner, StatusFilterTabs, useToast, type Column, ExportExcelButton, xlsxPreviewSource } from '@/components/ui';
-import { exportMatch } from '@/lib/reportXlsx';
+import { exportMatch, type Cell } from '@/lib/reportXlsx';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -41,13 +41,97 @@ interface RegisterRow {
   employeeShare: number;
   employerShare: number | null;
   total: number;
+  // Suki PF layout only (layout === 'suki').
+  esiNumber?: string | null;
+  uanNumber?: string | null;
+  designation?: string | null;
+  employmentType?: string | null;
+  goalSeekGross?: number;
+  basicDa?: number;
+  hra?: number;
+  others?: number;
+  pfEmployee?: number;
+  eps?: number;
+  edli?: number;
+  esiEmployee?: number;
+  esiEmployer?: number;
+  ctc?: number;
+  netPayable?: number;
 }
+
+type SukiTotals = Partial<Record<'goalSeekGross' | 'basicDa' | 'hra' | 'others' | 'pfEmployee' | 'eps' | 'edli' | 'esiEmployee' | 'esiEmployer' | 'ctc' | 'netPayable', number>>;
 
 interface RegisterResponse {
   run: Run;
+  layout?: 'suki';
   rows: RegisterRow[];
-  totals: { gross: number; employeeShare: number; employerShare: number; total: number; count: number };
+  totals: { gross: number; employeeShare: number; employerShare: number; total: number; count: number } & SukiTotals;
   filingGaps?: { reason: string; employees: string[] } | null;
+}
+
+/** One Suki register column: heading, value for the Excel file, and the table cell. */
+interface SukiCol {
+  key: keyof RegisterRow | 'serial';
+  label: string;
+  money?: boolean;
+  value: (r: RegisterRow, serial: number) => string | number;
+}
+
+const sukiMoney = (key: keyof RegisterRow, label: string): SukiCol => ({ key, label, money: true, value: (r) => Number(r[key] ?? 0) });
+
+// Suki's PF register column set — the order and headings Suki files with.
+// Serial Number counts the rows currently shown (tab + filters), from 1.
+const SUKI_PF_COLS: SukiCol[] = [
+  { key: 'serial', label: 'Serial Number', value: (_r, s) => s },
+  { key: 'employeeCode', label: EMP_ID_LABEL, value: (r) => empId(r) },
+  { key: 'employeeName', label: 'Employee Name', value: (r) => r.employeeName },
+  { key: 'esiNumber', label: 'Member ID(ESI)', value: (r) => r.esiNumber || '' },
+  { key: 'uanNumber', label: 'UAN No(PF)', value: (r) => r.uanNumber || '' },
+  { key: 'designation', label: 'Designation', value: (r) => r.designation ?? '' },
+  { key: 'employmentType', label: 'Employment Type', value: (r) => r.employmentType ?? '' },
+  sukiMoney('goalSeekGross', 'Goal Seek - Gross Salary'),
+  sukiMoney('basicDa', 'Master Gross - Basic+DA'),
+  sukiMoney('hra', 'HRA 30%'),
+  sukiMoney('others', 'Others Allowances 20 %'),
+  sukiMoney('gross', 'Gross Salary'),
+  sukiMoney('pfEmployee', 'EPF -12% Employee Contbu.n.'),
+  sukiMoney('eps', 'PF-EPS 8.33% Employer Contribution - (15,000)'),
+  sukiMoney('edli', 'PF - EDLI - 3.67% Employer Contribution'),
+  sukiMoney('esiEmployee', 'ESI - 0.75%Employee Contribution'),
+  sukiMoney('esiEmployer', 'ESI - 3.25%Employer Contribution'),
+  sukiMoney('ctc', 'CTC'),
+  sukiMoney('netPayable', 'Net payable after TDS'),
+];
+
+function sukiPfColumns(serialOf: Map<number, number>): Column<RegisterRow>[] {
+  return SUKI_PF_COLS.map((c): Column<RegisterRow> => {
+    if (c.key === 'serial') {
+      return { key: 'serial', label: c.label, numeric: true, numericValue: (r) => serialOf.get(r.id) ?? 0, render: (r) => serialOf.get(r.id) ?? '' };
+    }
+    if (c.key === 'employeeCode') {
+      return { key: 'employeeCode', label: c.label, sortable: true, sortValue: (r) => empId(r) || null, render: (r) => <span className="font-mono text-xs">{empId(r)}</span> };
+    }
+    if (c.money) {
+      return { key: c.key, label: c.label, numeric: true, numericValue: (r) => Number(c.value(r, 0)), render: (r) => inr(Number(c.value(r, 0))) };
+    }
+    return { key: c.key, label: c.label, render: (r) => c.value(r, 0) || '—' };
+  });
+}
+
+/**
+ * The Suki register as [headers, rows] for Export Excel — the rows on screen, numbered, plus a TOTAL row.
+ * Amounts go in as "1620.00" text: the Excel builder types a column as money from a
+ * decimal point, and some of Suki's headings ("EPF -12% … Contbu.n.") don't read as money.
+ */
+function sukiPfTable(rows: readonly RegisterRow[]): readonly [string[], Cell[][]] {
+  const cell = (c: SukiCol, r: RegisterRow, serial: number): Cell => (c.money ? Number(c.value(r, serial)).toFixed(2) : c.value(r, serial));
+  const body: Cell[][] = rows.map((r, i) => SUKI_PF_COLS.map((c) => cell(c, r, i + 1)));
+  const total: Cell[] = SUKI_PF_COLS.map((c, i) => {
+    if (i === 0) return 'TOTAL';
+    if (i === 1) return `${rows.length} employees`;
+    return c.money ? rows.reduce((t, r) => t + Number(c.value(r, 0)), 0).toFixed(2) : '';
+  });
+  return [SUKI_PF_COLS.map((c) => c.label), [...body, total]] as const;
 }
 
 // Payroll-line statuses collapse to what matters for a statutory filing: lines that
@@ -124,7 +208,10 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
     if (runId) queueMicrotask(() => void load(runId));
   }, [runId, load]);
 
+  const isSuki = data?.layout === 'suki';
+  const serialOf = useMemo(() => new Map(f.filtered.map((r, i) => [r.id, i + 1])), [f.filtered]);
   const columns = useMemo<Column<RegisterRow>[]>(() => {
+    if (isSuki) return sukiPfColumns(serialOf);
     const cols: Column<RegisterRow>[] = [
       { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, sortValue: (r) => empId(r) || null, render: (r) => <span className="font-mono text-xs">{empId(r)}</span> },
       { key: 'employeeName', label: 'Employee' },
@@ -139,7 +226,7 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
     // Plain text so the rich-table mode badges the state and greys the reason.
     cols.push({ key: 'status', label: 'Status', render: (r) => (r.holdReason ? `${r.status} · ${r.holdReason}` : r.status) });
     return cols;
-  }, [hasEmployerShare]);
+  }, [hasEmployerShare, isSuki, serialOf]);
 
   const run = data?.run;
 
@@ -159,7 +246,18 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
             />
           </div>
           <MonthlyRunPeriod run={runs.find((r) => r.id === Number(runId))} />
-          {run && (
+          {run && isSuki && (
+            // Suki: one formatted Excel of the register as shown — no CSV / ECR buttons.
+            <>
+              <PreviewButton
+                source={xlsxPreviewSource(() => sukiPfTable(f.filtered), { title: `${title} Register — ${MONTHS[run.month - 1]} ${run.year}`, fileName: `${type}-register-${run.year}-${run.month}.xlsx`, filters: exportFilters, arrange: arrangeExport.table })}
+                title={`${title} Register — ${MONTHS[run.month - 1]} ${run.year}`}
+                fileName={`${type}-register-${run.year}-${run.month}.xlsx`}
+              />
+              <ExportExcelButton source={() => sukiPfTable(f.filtered)} title={`${title} Register — ${MONTHS[run.month - 1]} ${run.year}`} fileName={`${type}-register-${run.year}-${run.month}.xlsx`} size="sm" filters={exportFilters} arrange={arrangeExport.table} />
+            </>
+          )}
+          {run && !isSuki && (
             <>
               <PreviewButton
                 source={xlsxPreviewSource(arrangeExport.url(`/api/reports/statutory/${type}?runId=${run.id}&format=csv`), { title: `${title} Register — ${MONTHS[run.month - 1]} ${run.year}`, fileName: `${type}-register-${run.year}-${run.month}.xlsx` , filters: exportFilters, match: exportMatch(registerRows, f.filtered) })}
@@ -250,9 +348,23 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
               <div className="mt-3 flex flex-wrap justify-end gap-6 border-t pt-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                 <span>{data.totals.count} payable employees</span>
                 <span>Gross: {inr(data.totals.gross)}</span>
-                <span>Employee: {inr(data.totals.employeeShare)}</span>
-                {hasEmployerShare && <span>Employer: {inr(data.totals.employerShare)}</span>}
-                <span>Total: {inr(data.totals.total)}</span>
+                {isSuki ? (
+                  <>
+                    <span>EPF 12%: {inr(data.totals.pfEmployee ?? 0)}</span>
+                    <span>EPS: {inr(data.totals.eps ?? 0)}</span>
+                    <span>EDLI: {inr(data.totals.edli ?? 0)}</span>
+                    <span>ESI (Emp): {inr(data.totals.esiEmployee ?? 0)}</span>
+                    <span>ESI (Er): {inr(data.totals.esiEmployer ?? 0)}</span>
+                    <span>CTC: {inr(data.totals.ctc ?? 0)}</span>
+                    <span>Net: {inr(data.totals.netPayable ?? 0)}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Employee: {inr(data.totals.employeeShare)}</span>
+                    {hasEmployerShare && <span>Employer: {inr(data.totals.employerShare)}</span>}
+                    <span>Total: {inr(data.totals.total)}</span>
+                  </>
+                )}
               </div>
             )}
           </>
