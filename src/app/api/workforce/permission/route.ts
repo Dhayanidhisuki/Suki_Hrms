@@ -27,7 +27,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { chainStart, chainQueueStages } from '@/lib/approvalChainEngine';
 import { permissionRequestSchema } from '@/lib/validations/workforce';
-import { getFreeHoursPerMonth, getFreeHoursPerMonthForEmployee, isPermissionRequestAllowed } from '@/lib/permissionPolicy';
+import { getFreeHoursPerMonth, getPermissionHeadroom, isPermissionRequestAllowed, overAllowanceMessage } from '@/lib/permissionPolicy';
 import { effectivePermissionHours } from '@/lib/permissionUsage';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
@@ -207,34 +207,10 @@ export async function POST(request: NextRequest) {
   // two requests that each fit on their own must not be allowed to exceed
   // it together, and a request still awaiting approval has already claimed
   // those hours.
-  const monthStart = new Date(Date.UTC(parsed.data.date.getUTCFullYear(), parsed.data.date.getUTCMonth(), 1));
-  const monthEnd = new Date(Date.UTC(parsed.data.date.getUTCFullYear(), parsed.data.date.getUTCMonth() + 1, 1));
-  const [freeHoursPerMonth, claimed] = await Promise.all([
-    getFreeHoursPerMonthForEmployee(ownEmployeeId),
-    prisma.permissionRequest.findMany({
-      where: {
-        employeeId: ownEmployeeId,
-        date: { gte: monthStart, lt: monthEnd },
-        status: { in: ['pending_manager', 'pending_hr', 'approved'] },
-      },
-      select: { hours: true, usedHours: true },
-    }),
-  ]);
-  // Settled approved requests hold only what was used; the rest is back in the balance.
-  const usedHours = claimed.reduce((sum, r) => sum + effectivePermissionHours(r), 0);
-  const remainingHours = Math.round(Math.max(0, freeHoursPerMonth - usedHours) * 100) / 100;
-  if (hours > remainingHours) {
+  const headroom = await getPermissionHeadroom(ownEmployeeId, parsed.data.date);
+  if (hours > headroom.remainingHours) {
     return NextResponse.json(
-      {
-        error:
-          remainingHours === 0
-            ? `Monthly permission allowance of ${freeHoursPerMonth} h is already used up for ${monthStart.toISOString().slice(0, 7)} — this request cannot be applied.`
-            : `Only ${remainingHours} h of the ${freeHoursPerMonth} h monthly permission allowance is left — this request of ${hours} h cannot be applied.`,
-        freeHoursPerMonth,
-        usedHours: Math.round(usedHours * 100) / 100,
-        remainingHours,
-        requestedHours: hours,
-      },
+      { error: overAllowanceMessage(headroom, hours, parsed.data.date), ...headroom, requestedHours: hours },
       { status: 400 }
     );
   }

@@ -26,16 +26,17 @@ const sideOf = (types: DayLineType[]) => (id: number) => {
 /** Working days as given, off days re-filled by the company's rule. */
 const refill = (line: DayLine, days: PlannedDay[]) => fillOffDays(days, sideOf(line.types), line.rule, lopTypeId(line.types));
 
-export const sameDays = (a: PlannedDay[], b: PlannedDay[]) => a.length === b.length && a.every((d, i) => d.leaveMasterId === b[i].leaveMasterId);
+export const sameDays = (a: PlannedDay[], b: PlannedDay[]) =>
+  a.length === b.length && a.every((d, i) => d.leaveMasterId === b[i].leaveMasterId && (d.half ?? null) === (b[i].half ?? null));
 
 export interface SplitPart { type: DayLineType | undefined; days: number }
 
 export function partsOf(line: DayLine, days: PlannedDay[]): SplitPart[] {
-  const half = line.days[0]?.half ?? false;
+  const half = line.days[0]?.appliedHalf ?? false;
   const counts = new Map<number, number>();
   for (const d of days) {
     if (d.leaveMasterId == null) continue;
-    counts.set(d.leaveMasterId, (counts.get(d.leaveMasterId) ?? 0) + (d.kind === 'WORK' && half ? 0.5 : 1));
+    counts.set(d.leaveMasterId, (counts.get(d.leaveMasterId) ?? 0) + (d.kind === 'WORK' && (half || d.half) ? 0.5 : 1));
   }
   return [...counts].map(([id, n]) => ({ type: line.types.find((t) => t.id === id), days: n }));
 }
@@ -100,6 +101,39 @@ export function useLeaveDayLines() {
   return { openId, loadingId, lines, toggle, close: () => setOpenId(null), choiceOf, choiceText, render };
 }
 
+const HALF_CHOICES: { value: 'FIRST' | 'SECOND' | null; text: string }[] = [
+  { value: null, text: 'Full day' },
+  { value: 'FIRST', text: '½ · 1st half' },
+  { value: 'SECOND', text: '½ · 2nd half' },
+];
+
+/** Full day / 1st half / 2nd half — a small segmented control under a working day's type. */
+function HalfPicker({ value, changed, onChange, label }: { value: 'FIRST' | 'SECOND' | null; changed: boolean; onChange: (v: 'FIRST' | 'SECOND' | null) => void; label: string }) {
+  return (
+    <div role="radiogroup" aria-label={`${label} — full or half day`} className="mt-1 flex overflow-hidden rounded-md border text-[11px]" style={{ borderColor: changed ? 'var(--color-warning)' : 'var(--border-main)' }}>
+      {HALF_CHOICES.map((c) => {
+        const on = value === c.value;
+        return (
+          <button
+            key={c.text}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={(e) => {
+              e.stopPropagation();
+              onChange(c.value);
+            }}
+            className="flex-1 px-1 py-0.5 font-medium"
+            style={{ backgroundColor: on ? 'var(--primary-light)' : 'var(--bg-card)', color: on ? 'var(--primary)' : 'var(--text-secondary)' }}
+          >
+            {c.text}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** The line under a leave row: a type for every day, with quick choices and what it saves. */
 export function DayLineEditor({ line, value, onChange }: { line: DayLine; value: PlannedDay[]; onChange: (days: PlannedDay[]) => void }) {
   const paidFirst = [...line.types].sort((a, b) => Number(b.isPaid) - Number(a.isPaid));
@@ -111,12 +145,16 @@ export function DayLineEditor({ line, value, onChange }: { line: DayLine; value:
   const start = line.proposal ?? line.defaults;
 
   const setWork = (date: string, id: number) => onChange(refill(line, value.map((d) => (d.date === date ? { ...d, leaveMasterId: id } : d))));
+  const changedAt = (i: number) => value[i].leaveMasterId !== (line.defaults[i]?.leaveMasterId ?? null) || (value[i].half ?? null) !== (line.defaults[i]?.half ?? null);
+  /** The approver halves a full day (1st / 2nd half is leave); the employee may claim the other half later. */
+  const setHalf = (date: string, half: 'FIRST' | 'SECOND' | null) =>
+    onChange(refill(line, value.map((d) => (d.date === date ? { ...d, half } : d))));
   const setOff = (date: string, id: number | null) => onChange(value.map((d) => (d.date === date ? { ...d, leaveMasterId: id } : d)));
   const wholeAs = (id: number) => onChange(refill(line, value.map((d) => (d.kind === 'WORK' ? { ...d, leaveMasterId: id } : d))));
   const balanceFirst = () => {
     if (!applied || !lop) return;
     let left = applied.left ?? 0;
-    const step = line.days[0]?.half ? 0.5 : 1;
+    const step = line.days[0]?.appliedHalf ? 0.5 : 1;
     onChange(refill(line, value.map((d) => {
       if (d.kind !== 'WORK') return d;
       if (left >= step) {
@@ -160,17 +198,18 @@ export function DayLineEditor({ line, value, onChange }: { line: DayLine; value:
       <div className="flex flex-wrap gap-2">
         {line.days.map((d, i) => {
           const v = value[i];
-          const changed = v.leaveMasterId !== (line.defaults[i]?.leaveMasterId ?? null);
+          const changed = changedAt(i);
           const off = d.kind !== 'WORK';
           return (
             <div key={d.date} className="w-56 rounded-lg border px-2 py-1.5" style={{ borderColor: 'var(--border-main)', backgroundColor: off ? 'var(--bg-subtle)' : 'var(--bg-card)' }}>
               <div className="mb-1 flex items-center justify-between text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                <span>{dayLabel(d.date)}{d.half ? ' · ½' : ''}</span>
+                <span>{dayLabel(d.date)}{d.appliedHalf ? ' · ½' : ''}</span>
                 {off && <span>{d.kind === 'HOLIDAY' ? 'Holiday' : 'Weekly off'}</span>}
               </div>
               {off
                 ? select(v.leaveMasterId, (s) => setOff(d.date, s === '' ? null : Number(s)), changed, `${d.kind === 'HOLIDAY' ? 'Holiday' : 'Weekly off'} — not counted`, `${dayLabel(d.date)} counts as`)
                 : select(v.leaveMasterId, (s) => s && setWork(d.date, Number(s)), changed, null, `${dayLabel(d.date)} leave type`)}
+              {!off && !d.appliedHalf && <HalfPicker value={v.half ?? null} changed={(v.half ?? null) !== (line.defaults[i]?.half ?? null)} onChange={(h) => setHalf(d.date, h)} label={dayLabel(d.date)} />}
               {off && d.punched && <div className="mt-0.5 text-[10px]" style={{ color: 'var(--color-danger-text)' }}>Worked — keep it not counted</div>}
             </div>
           );

@@ -12,6 +12,7 @@
 
 import { prisma } from './prisma';
 import { LAPSE_PAY_PREFIX } from './leaveAccrual';
+import { loadSlabLedger, priceDays, takeHomeAt, takeOldest, TAKE_HOME_BASIS } from './leave/elSlabs';
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
@@ -53,7 +54,8 @@ export async function priceLapsedLeavePay(opts: {
       leaveYear: { startsWith: LAPSE_PAY_PREFIX },
       OR: [{ payrollRunId: null }, { payrollRunId }],
     },
-    select: { id: true, daysApproved: true, remark: true },
+    select: { id: true, daysApproved: true, remark: true, leaveMasterId: true, leaveYear: true },
+    orderBy: { id: 'asc' },
   });
   const due = queued.filter((r) => {
     const d = dueMonthOf(r.remark);
@@ -66,17 +68,45 @@ export async function priceLapsedLeavePay(opts: {
   const base = config?.calculationBasis === 'BASIC' ? bases.basic : config?.calculationBasis === 'BASIC_DA' ? bases.basicDa : bases.gross;
   // Monthly pay is spread over the divisor; a daily-wage rate is already per day, an hourly one is per 8 hours.
   const perDay = wageType === 'daily' ? base : wageType === 'hourly' ? base * 8 : base / denominator;
+  // Take-home basis (Suki, 2026-12-04): an Earned type's year-end days are
+  // priced from its salary slabs, oldest first (elSlabs.ts); any other type at
+  // the take-home in force at the end of the month the pay-out is for.
+  const takeHome = config?.calculationBasis === TAKE_HOME_BASIS;
+  const slabPrice = takeHome ? await slabPricer(companyId, employeeId, config?.denominator || 30) : null;
 
   let amount = 0;
   let days = 0;
   for (const r of due) {
     const d = Number(r.daysApproved ?? 0);
-    const rowAmount = round(perDay * d);
+    const dueAt = dueMonthOf(r.remark)!;
+    const rowAmount = slabPrice ? await slabPrice(r, d, dueAt) : round(perDay * d);
     amount += rowAmount;
     days += d;
     await prisma.leaveEncashmentRequest.update({ where: { id: r.id }, data: { payrollRunId, finalAmount: rowAmount } });
   }
   return { amount: round(amount), days: round(days) };
+}
+
+/**
+ * Prices lapse-pay rows on the take-home basis. Several rows for one year
+ * (a re-run queues only the extra days) are priced in id order, each carrying
+ * on from where the one before stopped in the year's paid slabs.
+ */
+async function slabPricer(companyId: number, employeeId: number, divisor: number) {
+  const ledgers = new Map<number, Awaited<ReturnType<typeof loadSlabLedger>>>();
+  const usedSoFar = new Map<string, number>();
+  return async (r: { leaveMasterId: number; leaveYear: string }, d: number, dueAt: { year: number; month: number }): Promise<number> => {
+    const fallbackRate = (await takeHomeAt(employeeId, new Date(Date.UTC(dueAt.year, dueAt.month, 0)))) / divisor;
+    if (!ledgers.has(r.leaveMasterId)) ledgers.set(r.leaveMasterId, await loadSlabLedger(employeeId, r.leaveMasterId, { divisor }));
+    const ledger = ledgers.get(r.leaveMasterId);
+    const forYear = Number(r.leaveYear.slice(LAPSE_PAY_PREFIX.length));
+    const yearEnd = ledger?.yearEnds.find((y) => y.year === forYear);
+    if (!yearEnd) return round(fallbackRate * d);
+    const key = `${r.leaveMasterId}:${forYear}`;
+    const offset = usedSoFar.get(key) ?? 0;
+    usedSoFar.set(key, offset + d);
+    return priceDays(takeOldest(yearEnd.paid, offset).rest, d, fallbackRate).amount;
+  };
 }
 
 /**

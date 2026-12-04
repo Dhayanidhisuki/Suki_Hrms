@@ -13,6 +13,7 @@
 import { prisma } from './prisma';
 import { LAPSE_PAY_PREFIX } from './leaveAccrual';
 import type { PayBases } from './lapsedLeavePay';
+import { takeHomeAt, TAKE_HOME_BASIS } from './leave/elSlabs';
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
@@ -62,7 +63,11 @@ export async function priceRequestedLeaveEncash(opts: {
   const config = await prisma.leaveEncashmentConfig.findUnique({ where: { companyId } });
   const denominator = config?.denominator ?? 26;
   const base = config?.calculationBasis === 'BASIC' ? bases.basic : config?.calculationBasis === 'BASIC_DA' ? bases.basicDa : bases.gross;
-  const perDay = wageType === 'daily' ? base : wageType === 'hourly' ? base * 8 : base / denominator;
+  // Take-home basis: today's take-home ÷ divisor (asked-for encashment is not slab-priced).
+  const perDay =
+    config?.calculationBasis === TAKE_HOME_BASIS
+      ? (await takeHomeAt(employeeId, new Date())) / (config.denominator || 30)
+      : wageType === 'daily' ? base : wageType === 'hourly' ? base * 8 : base / denominator;
 
   let amount = 0;
   let days = 0;

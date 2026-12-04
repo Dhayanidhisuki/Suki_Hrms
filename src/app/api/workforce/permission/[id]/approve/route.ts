@@ -21,7 +21,7 @@ import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
 import { isAdminRequest } from '@/lib/adminApproval';
-import { getFreeHoursPerMonth } from '@/lib/permissionPolicy';
+import { getFreeHoursPerMonth, getPermissionHeadroom, overAllowanceMessage } from '@/lib/permissionPolicy';
 import { effectivePermissionHours, settlePermissionUsage } from '@/lib/permissionUsage';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { recheckCompOffQueue } from '@/lib/attendanceHistory';
@@ -68,6 +68,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (toTime.getTime() <= fromTime.getTime()) return NextResponse.json({ error: 'To must be after From.' }, { status: 400 });
     const hours = Math.round(((toTime.getTime() - fromTime.getTime()) / 3_600_000) * 100) / 100;
     if (hours > 12) return NextResponse.json({ error: 'A permission cannot be longer than 12 hours.' }, { status: 400 });
+    // The monthly allowance is a hard cap (2026-12-04): an approver who
+    // lengthens the request cannot take the month past it either.
+    if (hours > Number(record.hours)) {
+      const headroom = await getPermissionHeadroom(record.employeeId, record.date, record.id);
+      if (hours > headroom.remainingHours) {
+        return NextResponse.json(
+          { error: overAllowanceMessage(headroom, hours, record.date), ...headroom, requestedHours: hours },
+          { status: 400 }
+        );
+      }
+    }
     const saved = await recordApprovalEdits(prisma, {
       companyId: scope.companyId,
       flow: 'PERMISSION',

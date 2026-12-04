@@ -20,6 +20,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 import { encashBalanceYear } from '@/lib/leaveEncashRequests';
+import { takeHomeAt, TAKE_HOME_BASIS } from '@/lib/leave/elSlabs';
 
 /** Codes treated as encashable when the config says earned-leave only. */
 const EARNED_LEAVE_CODES = ['EL', 'PL'];
@@ -84,6 +85,8 @@ async function buildEligibility(employeeId: number, companyId: number) {
       perDaySalary = total / denominator;
     }
   }
+  // Take-home basis: today's take-home ÷ divisor (an estimate — Earned leave is paid by salary slab).
+  if (config.calculationBasis === TAKE_HOME_BASIS) perDaySalary = (await takeHomeAt(employeeId, new Date())) / (config.denominator || 30);
 
   return { config, encashable, totalAvailableDays, perDaySalary };
 }

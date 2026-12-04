@@ -42,9 +42,15 @@ export const LEAVE_TX_OPTS = { maxWait: 10_000, timeout: 60_000 };
 
 export type LeaveDayKind = 'LEAVE' | 'HALF' | 'SANDWICH';
 
+/** Which half of the day a half-day leave covers (set when the approver halves a day). */
+export type HalfSession = 'FIRST' | 'SECOND';
+
+export const HALF_SESSION_LABEL: Record<HalfSession, string> = { FIRST: '1st half', SECOND: '2nd half' };
+
 export interface LeaveDayPlanEntry {
   date: Date;
   kind: LeaveDayKind;
+  half?: HalfSession | null;
 }
 
 export interface LeavePlan {
@@ -67,6 +73,12 @@ export interface LeavePlan {
   workedFullDayDates: Date[];
   /** Plan dates already written by ANOTHER leave application. */
   linkedDates: { date: Date; leaveApplicationId: number }[];
+  /**
+   * A half-day leave on a day that is already half of another approved leave
+   * (the approver halved it): this request claims the other half, and at
+   * approval it is added to that leave, making the day a full leave day.
+   */
+  halfPartner?: { date: Date; leaveApplicationId: number } | null;
 }
 
 export interface LeaveMasterRules {
@@ -139,7 +151,7 @@ export async function computeLeaveDays(input: {
     buildHolidayLookup(input.companyId, from, to),
     prisma.dailyAttendance.findMany({
       where: { employeeId: input.employeeId, date: { gte: from, lte: to } },
-      select: { date: true, status: true, inTime: true, outTime: true, leaveApplicationId: true },
+      select: { date: true, status: true, inTime: true, outTime: true, leaveApplicationId: true, leaveDayKind: true },
     }),
   ]);
   const rowByDate = new Map(rows.map((r) => [ymd(r.date), r]));
@@ -194,13 +206,16 @@ export async function computeLeaveDays(input: {
   const punchedDates: Date[] = [];
   const workedFullDayDates: Date[] = [];
   const linkedDates: LeavePlan['linkedDates'] = [];
+  let halfPartner: LeavePlan['halfPartner'] = null;
   for (const entry of dates) {
     const row = rowByDate.get(ymd(entry.date));
     if (!row) continue;
     if (row.inTime || row.outTime) punchedDates.push(entry.date);
     if (row.status === 'Present') workedFullDayDates.push(entry.date);
     if (row.leaveApplicationId != null && row.leaveApplicationId !== input.excludeApplicationId) {
-      linkedDates.push({ date: entry.date, leaveApplicationId: row.leaveApplicationId });
+      // A half day of another leave: this half-day request is its other half.
+      if (entry.kind === 'HALF' && row.leaveDayKind === 'HALF') halfPartner = { date: entry.date, leaveApplicationId: row.leaveApplicationId };
+      else linkedDates.push({ date: entry.date, leaveApplicationId: row.leaveApplicationId });
     }
   }
 
@@ -218,6 +233,7 @@ export async function computeLeaveDays(input: {
     punchedDates,
     workedFullDayDates,
     linkedDates,
+    halfPartner,
   };
 }
 

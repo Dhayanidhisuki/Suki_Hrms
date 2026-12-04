@@ -1050,7 +1050,12 @@ function CashStep({ row, f, set, co, setCo, cash, setCash }: { row: Row; f: Form
         <div className={grid}>
           <div>
             <Label>Salary</Label>
-            <Select value={cash.calculationBasis} onChange={(v) => setCash({ ...cash, calculationBasis: v })} options={[{ value: 'GROSS', label: 'Gross' }, { value: 'BASIC', label: 'Basic' }, { value: 'BASIC_DA', label: 'Basic + DA' }]} />
+            <Select value={cash.calculationBasis} onChange={(v) => setCash({ ...cash, calculationBasis: v })} options={[{ value: 'GROSS', label: 'Gross' }, { value: 'BASIC', label: 'Basic' }, { value: 'BASIC_DA', label: 'Basic + DA' }, { value: 'TAKE_HOME', label: 'Take-home (net)' }]} />
+            {cash.calculationBasis === 'TAKE_HOME' && (
+              <p className="mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                Earned leave is paid at the take-home in force when each day was earned — one slab per salary revision and per year, oldest slab used and paid first.
+              </p>
+            )}
           </div>
           <div>
             <Label>Divided by</Label>

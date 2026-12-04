@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { takeHomeAt, TAKE_HOME_BASIS } from '@/lib/leave/elSlabs';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'payroll.processing.view');
@@ -82,6 +83,11 @@ export async function GET(request: NextRequest) {
       perDaySalary = total / denominator;
       basisDetail = `Basic+DA (${total.toFixed(2)} / ${denominator})`;
     }
+  }
+  if (config.calculationBasis === TAKE_HOME_BASIS) {
+    const takeHome = await takeHomeAt(empId, new Date());
+    perDaySalary = takeHome / (config.denominator || 30);
+    basisDetail = `Take-home (${takeHome.toFixed(2)} / ${config.denominator || 30}) — Earned leave is paid by salary slab`;
   }
 
   const encashmentAmount = Number((perDaySalary * encashDays).toFixed(2));

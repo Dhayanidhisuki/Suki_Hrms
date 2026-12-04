@@ -97,6 +97,8 @@ export interface PlannedDay {
   kind: 'WORK' | 'WEEKLY_OFF' | 'HOLIDAY';
   /** The type chosen for a working day; for an off day, the type it counts as (null = stays an off day). */
   leaveMasterId: number | null;
+  /** Working day only: the approver made it a half day — which half is leave (null/absent = full day). */
+  half?: 'FIRST' | 'SECOND' | null;
 }
 
 /**
@@ -124,8 +126,9 @@ export function fillOffDays(
     while (i < out.length && out[i].kind !== 'WORK') i++;
     const beforeDay = out[start - 1];
     const afterDay = out[i];
-    const before = beforeDay?.leaveMasterId != null ? typeOf(beforeDay.leaveMasterId) : undefined;
-    const after = afterDay?.leaveMasterId != null ? typeOf(afterDay.leaveMasterId) : undefined;
+    // A half day on either side is no sandwich (Suki rule, 2026-12-04).
+    const before = beforeDay?.leaveMasterId != null && !beforeDay.half ? typeOf(beforeDay.leaveMasterId) : undefined;
+    const after = afterDay?.leaveMasterId != null && !afterDay.half ? typeOf(afterDay.leaveMasterId) : undefined;
     const counted = before && after ? sandwichTypeFor(before, after, rule) : null;
     const countedId = counted ? (counted.asLop ? lopLeaveMasterId ?? null : counted.leaveMasterId) : null;
     for (let k = start; k < i; k++) {

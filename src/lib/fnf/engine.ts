@@ -72,7 +72,22 @@ export async function calculateFnFFromFreeze(freeze: FnFFreezeContent, employeeI
 
   let leaveEncashmentDays = 0;
   let leaveEncashment = 0;
-  if (cfg.includeLeaveEncashment) {
+  if (cfg.includeLeaveEncashment && freeze.leaveEncashment.priced) {
+    // Take-home basis: priced at freeze, by salary slab (freeze.ts).
+    const p = freeze.leaveEncashment.priced;
+    leaveEncashmentDays = p.days;
+    leaveEncashment = p.amount;
+    pushLine(lines, {
+      kind: 'EARNING',
+      code: 'LEAVE_ENCASHMENT',
+      name: `Leave encashment (${p.days} days)`,
+      source: 'SYSTEM',
+      amount: p.amount,
+      editable: false,
+      remark: p.remark,
+    });
+    taxableEarnings += p.amount;
+  } else if (cfg.includeLeaveEncashment) {
     const days = freeze.leave.filter((l) => l.encashable).reduce((s, l) => s + Math.max(0, l.closingBalance), 0);
     const basic =
       freeze.salaryAsOfLwd.components.filter((c) => c.code === 'BASIC').reduce((s, c) => s + c.amount, 0) ||

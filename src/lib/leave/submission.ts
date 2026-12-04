@@ -60,7 +60,17 @@ export async function validateLeaveSubmission(input: SubmissionInput): Promise<S
   const fromDate = utcMidnight(input.fromDate);
   const toDate = input.isHalfDay ? fromDate : utcMidnight(input.toDate);
   if (toDate < fromDate) return { ok: false, status: 400, error: 'toDate cannot be before fromDate' };
-  if (input.isHalfDay && !leaveMaster.halfDayAllowed) {
+  // The other half of a day the approver halved may always be claimed (as the
+  // same type), even where the type is full-day only for employees.
+  const partner = input.isHalfDay ? await findHalfDayPartner(input.employeeId, fromDate) : null;
+  if (partner && partner.leaveMasterId !== leaveMaster.id) {
+    return {
+      ok: false,
+      status: 400,
+      error: `The other half of ${describeDates([fromDate])} is ${partner.typeName} (leave #${partner.id}) — the remaining half can be claimed only as ${partner.typeName}.`,
+    };
+  }
+  if (input.isHalfDay && !leaveMaster.halfDayAllowed && !partner) {
     return { ok: false, status: 400, error: `${leaveMaster.name} cannot be taken as a half day` };
   }
 
@@ -79,6 +89,13 @@ export async function validateLeaveSubmission(input: SubmissionInput): Promise<S
 
   if (plan.count === 0) {
     return { ok: false, status: 400, error: 'No working days in this range — every date is a weekly off or holiday.' };
+  }
+  if (partner && plan.punchedDates.length > 0 && !input.ignoreWorkedDay) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Attendance is already punched on ${describeDates(plan.punchedDates)} — the other half was worked, so it cannot be claimed as leave.`,
+    };
   }
   const worked = input.ignoreWorkedDay ? [] : input.isHalfDay ? plan.workedFullDayDates : plan.punchedDates;
   if (worked.length > 0) {
@@ -99,6 +116,7 @@ export async function validateLeaveSubmission(input: SubmissionInput): Promise<S
       status: { in: ['pending_manager', 'pending_hr', 'approved'] },
       fromDate: { lte: toDate },
       toDate: { gte: fromDate },
+      ...(partner ? { id: { not: partner.id } } : {}),
     },
     select: { id: true, fromDate: true, toDate: true, status: true },
   });
@@ -155,6 +173,27 @@ export async function validateLeaveSubmission(input: SubmissionInput): Promise<S
   }
 
   return { ok: true, plan, fromDate, toDate, leaveMaster: pick(leaveMaster), flags: [], lopDays: 0 };
+}
+
+/**
+ * The approved leave whose half day falls on `date` (the approver halved it,
+ * or a half-day leave was taken), or null. Its other half is what a half-day
+ * request on that date claims.
+ */
+export async function findHalfDayPartner(
+  employeeId: number,
+  date: Date
+): Promise<{ id: number; leaveMasterId: number; typeName: string } | null> {
+  const row = await prisma.dailyAttendance.findUnique({
+    where: { employeeId_date: { employeeId, date: utcMidnight(date) } },
+    select: { leaveApplicationId: true, leaveDayKind: true },
+  });
+  if (!row?.leaveApplicationId || row.leaveDayKind !== 'HALF') return null;
+  const app = await prisma.leaveApplication.findFirst({
+    where: { id: row.leaveApplicationId, status: 'approved' },
+    select: { id: true, leaveMasterId: true, leaveMaster: { select: { name: true } } },
+  });
+  return app ? { id: app.id, leaveMasterId: app.leaveMasterId, typeName: app.leaveMaster.name } : null;
 }
 
 function pick(lm: { id: number; code: string; name: string; isPaid: boolean; halfDayAllowed: boolean }) {

@@ -82,7 +82,18 @@ export type FnFFreezeContent = {
   attendanceDays: { date: string; status: string; units: number }[];
   payableDays: number;
   leave: { typeCode: string; closingBalance: number; encashable: boolean }[];
-  leaveEncashment: { denominator: number; basis: string; maxDays: number | null; includeEarnedOnly: boolean };
+  leaveEncashment: {
+    denominator: number;
+    basis: string;
+    maxDays: number | null;
+    includeEarnedOnly: boolean;
+    /**
+     * Take-home basis (Leave Encashment config TAKE_HOME, 2026-12-04): the
+     * amount already worked out at freeze — Earned leave at each salary slab's
+     * own value, oldest first; other payable types at the last take-home.
+     */
+    priced?: { days: number; amount: number; remark: string };
+  };
   gratuity: number;
   gratuityPaidOutside: boolean;
   bonus: number;

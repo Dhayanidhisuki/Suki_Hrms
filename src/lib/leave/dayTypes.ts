@@ -21,7 +21,7 @@
 import { prisma } from '@/lib/prisma';
 import type { LeaveApplication } from '@prisma/client';
 import { buildWeeklyOffResolver, buildHolidayLookup } from '@/lib/weeklyOff';
-import { datesBetween, utcMidnight, ymd, type LeaveDayKind, type LeavePlan } from '@/lib/leave/leaveDays';
+import { datesBetween, utcMidnight, ymd, type LeaveDayPlanEntry, type LeavePlan } from '@/lib/leave/leaveDays';
 import {
   checkFrozenMonths,
   checkPlan,
@@ -37,8 +37,8 @@ import { leaveLabel, leaveShortName } from '@/lib/leave/leaveNames';
 import { latestProposal } from '@/lib/approvalEdits';
 
 export interface DayLineDay extends PlannedDay {
-  /** A half-day leave (its one day). */
-  half: boolean;
+  /** The employee applied a half-day leave (its one day). */
+  appliedHalf: boolean;
   /** Punches on the day — an off day that was worked cannot count as leave. */
   punched: boolean;
   /** Already a day of another leave. */
@@ -81,7 +81,9 @@ export function parseDayTypes(raw: unknown): PlannedDay[] | null {
     if (typeof d.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d.date)) return null;
     if (d.kind !== 'WORK' && d.kind !== 'WEEKLY_OFF' && d.kind !== 'HOLIDAY') return null;
     if (d.leaveMasterId !== null && !(typeof d.leaveMasterId === 'number' && Number.isInteger(d.leaveMasterId))) return null;
-    out.push({ date: d.date, kind: d.kind, leaveMasterId: d.leaveMasterId as number | null });
+    const half = d.half ?? null;
+    if (half !== null && (d.kind !== 'WORK' || (half !== 'FIRST' && half !== 'SECOND'))) return null;
+    out.push({ date: d.date, kind: d.kind, leaveMasterId: d.leaveMasterId as number | null, ...(half ? { half } : {}) });
   }
   return out;
 }
@@ -95,7 +97,7 @@ function safeJson(s: string): unknown {
 }
 
 const sameLine = (a: PlannedDay[], b: PlannedDay[]) =>
-  a.length === b.length && a.every((d, i) => d.date === b[i].date && d.leaveMasterId === b[i].leaveMasterId);
+  a.length === b.length && a.every((d, i) => d.date === b[i].date && d.leaveMasterId === b[i].leaveMasterId && (d.half ?? null) === (b[i].half ?? null));
 
 export async function loadDayLine(app: AppLite, companyId: number): Promise<DayLine> {
   const from = utcMidnight(app.fromDate);
@@ -147,7 +149,7 @@ export async function loadDayLine(app: AppLite, companyId: number): Promise<DayL
       date: key,
       kind,
       leaveMasterId: kind === 'WORK' ? app.leaveMasterId : null,
-      half: app.isHalfDay,
+      appliedHalf: app.isHalfDay,
       punched: Boolean(row?.inTime || row?.outTime),
       otherLeaveId: row?.leaveApplicationId != null && row.leaveApplicationId !== app.id ? row.leaveApplicationId : null,
     };
@@ -159,8 +161,12 @@ export async function loadDayLine(app: AppLite, companyId: number): Promise<DayL
 
 export interface SplitPart {
   leaveMasterId: number;
-  dates: { date: Date; kind: LeaveDayKind }[];
+  dates: LeaveDayPlanEntry[];
 }
+
+/** A part that is exactly one half day is saved as a half-day leave. */
+const partIsHalfDay = (dates: LeaveDayPlanEntry[], appIsHalfDay: boolean) =>
+  appIsHalfDay || (dates.length === 1 && dates[0].kind === 'HALF');
 
 export type SplitPlanResult =
   | { ok: true; line: DayLine; parts: SplitPart[]; changed: boolean; wanted: PlannedDay[] }
@@ -180,19 +186,25 @@ export async function planSplit(app: AppLite, companyId: number, wanted: Planned
     if (!w) return { ok: false, error: 'The days do not match this leave any more — reload the page and try again.' };
     if (d.kind === 'WORK') {
       if (w.leaveMasterId == null || !known.has(w.leaveMasterId)) return { ok: false, error: `Pick a leave type for ${fmt(d.date)}.` };
+      // The approver may halve a full day (any type — it is the approver's call).
+      if (w.half && app.isHalfDay) return { ok: false, error: `${fmt(d.date)} is already a half-day leave.` };
     } else if (w.leaveMasterId != null) {
       if (!known.has(w.leaveMasterId)) return { ok: false, error: `Unknown leave type for ${fmt(d.date)}.` };
       if (d.punched) return { ok: false, error: `${fmt(d.date)} was worked — it cannot count as leave.` };
       if (d.otherLeaveId) return { ok: false, error: `${fmt(d.date)} already belongs to leave #${d.otherLeaveId}.` };
     }
-    normalised.push({ date: d.date, kind: d.kind, leaveMasterId: w.leaveMasterId ?? null });
+    const half = d.kind === 'WORK' && w.half ? w.half : null;
+    normalised.push({ date: d.date, kind: d.kind, leaveMasterId: w.leaveMasterId ?? null, ...(half ? { half } : {}) });
   }
 
   const groups = new Map<number, SplitPart>();
   for (const d of normalised) {
     if (d.leaveMasterId == null) continue;
     const part = groups.get(d.leaveMasterId) ?? { leaveMasterId: d.leaveMasterId, dates: [] };
-    part.dates.push({ date: new Date(`${d.date}T00:00:00Z`), kind: d.kind === 'WORK' ? (app.isHalfDay ? 'HALF' : 'LEAVE') : 'SANDWICH' });
+    const date = new Date(`${d.date}T00:00:00Z`);
+    if (d.kind !== 'WORK') part.dates.push({ date, kind: 'SANDWICH' });
+    else if (d.half) part.dates.push({ date, kind: 'HALF', half: d.half });
+    else part.dates.push({ date, kind: app.isHalfDay ? 'HALF' : 'LEAVE' });
     groups.set(d.leaveMasterId, part);
   }
   const parts = [...groups.values()];
@@ -245,7 +257,8 @@ function partPlan(part: SplitPart, rows: Map<string, { inTime: Date | null; outT
   for (const d of dates) {
     const r = rows.get(ymd(d.date));
     if (!r) continue;
-    if (r.inTime || r.outTime) punchedDates.push(d.date);
+    // A halved day may have the worked half's punches; only a full Present day blocks it.
+    if (d.kind === 'HALF' ? r.status === 'Present' : !!(r.inTime || r.outTime)) punchedDates.push(d.date);
     if (r.status === 'Present') workedFullDayDates.push(d.date);
     if (r.leaveApplicationId != null && r.leaveApplicationId !== ownId) linkedDates.push({ date: d.date, leaveApplicationId: r.leaveApplicationId });
   }
@@ -304,7 +317,7 @@ export async function commitSplit(
       fromDate: p.dates[0].date,
       toDate: p.dates[p.dates.length - 1].date,
       numberOfDays: p.count,
-      isHalfDay: app.isHalfDay,
+      isHalfDay: partIsHalfDay(p.dates, app.isHalfDay),
       leaveCode: m.code,
       isPaid: m.isPaid,
       countSandwichedNonWorking: m.countSandwichedNonWorking,
@@ -328,6 +341,7 @@ export async function commitSplit(
         fromDate: keep.target.fromDate,
         toDate: keep.target.toDate,
         numberOfDays: keep.plan.count,
+        isHalfDay: keep.target.isHalfDay,
         status: 'pending_hr',
       },
     });
@@ -344,7 +358,7 @@ export async function commitSplit(
           fromDate: target.fromDate,
           toDate: target.toDate,
           numberOfDays: p.count,
-          isHalfDay: app.isHalfDay,
+          isHalfDay: target.isHalfDay,
           reason: `Split from leave #${app.id}${app.reason ? ` — ${app.reason}` : ''}`.slice(0, 500),
           status: 'pending_hr',
           approvalStage: app.approvalStage,

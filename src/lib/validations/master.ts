@@ -803,7 +803,8 @@ export const healthInsuranceConfigSchema = z.object({
 // ─── Phase 2D — Leave Encashment, FnF, Bank File ──────────────────────────────
 
 export const leaveEncashmentConfigSchema = z.object({
-  calculationBasis: z.enum(['GROSS', 'BASIC', 'BASIC_DA']).default('GROSS'),
+  // TAKE_HOME (2026-12-04): take-home ÷ divisor; Earned leave by salary slab (src/lib/leave/elSlabs.ts).
+  calculationBasis: z.enum(['GROSS', 'BASIC', 'BASIC_DA', 'TAKE_HOME']).default('GROSS'),
   denominator: z.coerce.number().int().min(1).max(31).default(26),
   minServiceMonths: z.coerce.number().int().min(0).default(0),
   maxEncashableDays: z.coerce.number().min(0).default(45),

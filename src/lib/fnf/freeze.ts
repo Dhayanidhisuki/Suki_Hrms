@@ -11,6 +11,44 @@ import {
   sumAttendanceUnits,
   unpaidPayableDays,
 } from '@/lib/fnf/rules';
+import { describeParts as describeSlabParts, loadSlabLedger, priceDays, takeHomeAt, TAKE_HOME_BASIS } from '@/lib/leave/elSlabs';
+
+/**
+ * Leave paid at exit on the take-home basis (Leave Encashment config
+ * TAKE_HOME): an Earned type's whole remaining balance at each salary slab's
+ * own value, oldest first (elSlabs.ts) — no year-end carry limit applies at
+ * exit; any other payable type at the take-home on the last working day.
+ * Null when the company is on another basis (the old Basic rule stands).
+ */
+async function priceExitLeaveByTakeHome(
+  companyId: number,
+  employeeId: number,
+  lastWorkingDay: Date,
+  rows: { leaveMasterId: number; typeCode: string; closingBalance: number; encashable: boolean }[]
+): Promise<{ days: number; amount: number; remark: string } | null> {
+  const cfg = await prisma.leaveEncashmentConfig.findUnique({ where: { companyId }, select: { calculationBasis: true, denominator: true } });
+  if (cfg?.calculationBasis !== TAKE_HOME_BASIS) return null;
+  const divisor = cfg.denominator || 30;
+  const lastRate = (await takeHomeAt(employeeId, lastWorkingDay)) / divisor;
+  let days = 0;
+  let amount = 0;
+  const notes: string[] = [];
+  for (const row of rows) {
+    const d = Math.max(0, row.closingBalance);
+    if (!row.encashable || d <= 0) continue;
+    const ledger = await loadSlabLedger(employeeId, row.leaveMasterId, {
+      divisor,
+      closedThroughYear: lastWorkingDay.getUTCFullYear() - 1,
+      asOf: lastWorkingDay,
+    });
+    const p = priceDays(ledger?.open ?? [], d, lastRate);
+    days += d;
+    amount += p.amount;
+    notes.push(`${row.typeCode}: ${describeSlabParts(p.parts)}`);
+  }
+  if (days === 0) return null;
+  return { days: Math.round(days * 100) / 100, amount: Math.round(amount * 100) / 100, remark: `Take-home ÷ ${divisor} by salary slab, oldest first — ${notes.join('; ')}` };
+}
 
 function fyStartYear(lwd: Date, fyStartMonth: number): number {
   const m = lwd.getUTCMonth() + 1;
@@ -106,21 +144,24 @@ export async function gatherFnfFreeze(employeeId: number, exitInterviewId: numbe
   // old rule (EL / PL codes, every balance row).
   const latestYear = new Map<number, number>();
   for (const b of leaveBalances) latestYear.set(b.leaveMasterId, Math.max(latestYear.get(b.leaveMasterId) ?? 0, b.year));
-  const leave = leaveBalances.flatMap((b) => {
+  const leaveRows = leaveBalances.flatMap((b) => {
     const code = (b.leaveMaster?.code ?? '').toUpperCase();
     const lm = b.leaveMaster;
     if (lm?.policyEffectiveFrom) {
       if (b.year !== latestYear.get(b.leaveMasterId)) return [];
       const cap = lm.maxEncashableDaysAtExit != null ? Number(lm.maxEncashableDaysAtExit) : null;
       const closing = Number(b.closingBalance);
-      return [{ typeCode: code, closingBalance: cap != null ? Math.min(closing, cap) : closing, encashable: lm.payAtExit }];
+      return [{ leaveMasterId: b.leaveMasterId, typeCode: code, closingBalance: cap != null ? Math.min(closing, cap) : closing, encashable: lm.payAtExit }];
     }
     return [{
+      leaveMasterId: b.leaveMasterId,
       typeCode: code,
       closingBalance: Number(b.closingBalance),
       encashable: code === 'EL' || code === 'PL' || code === 'EL/PL',
     }];
   });
+  const leave = leaveRows.map(({ leaveMasterId: _id, ...rest }) => rest);
+  const priced = await priceExitLeaveByTakeHome(companyId, employeeId, lastWorkingDay, leaveRows);
 
   const gratuityRecord = await prisma.gratuityRecord.findFirst({
     where: { employeeId, status: { in: ['CALCULATED', 'APPROVED', 'PAID'] } },
@@ -227,6 +268,7 @@ export async function gatherFnfFreeze(employeeId: number, exitInterviewId: numbe
       basis: 'BASIC',
       maxDays: null,
       includeEarnedOnly: true,
+      ...(priced ? { priced } : {}),
     },
     gratuity: Number(gratuityRecord?.payableGratuity ?? gratuityRecord?.grossGratuity ?? 0),
     gratuityPaidOutside: gratuityRecord?.status === 'PAID',

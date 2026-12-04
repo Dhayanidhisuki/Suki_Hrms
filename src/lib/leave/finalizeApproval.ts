@@ -29,7 +29,7 @@ import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshSummariesForCalendarMonth } from '@/lib/biometricConversion';
 import { debitCompOff } from '@/lib/compOffTransactions';
 import { getAttendanceLockInRange } from '@/lib/attendanceFreeze';
-import { computeLeaveDays, describeDates, datesBetween, LEAVE_TX_OPTS, type LeavePlan } from '@/lib/leave/leaveDays';
+import { computeLeaveDays, describeDates, datesBetween, HALF_SESSION_LABEL, LEAVE_TX_OPTS, type LeavePlan } from '@/lib/leave/leaveDays';
 import { balanceHandledByPolicy, toPolicyFields } from '@/lib/leave/policy';
 import { settleShortBalanceAsLop } from '@/lib/leave/splitToLop';
 import { applyNeighbourSandwich } from '@/lib/leave/sandwich';
@@ -116,6 +116,14 @@ export function checkPlan(target: LeaveApprovalTarget, plan: LeavePlan): LeaveAp
     return {
       reason: 'OVERLAP',
       message: `${describeDates(plan.linkedDates.map((d) => d.date))} already belongs to leave application #${plan.linkedDates[0].leaveApplicationId}.`,
+    };
+  }
+  // Claiming the other half of a halved day makes it a full leave day — not
+  // over a half that was actually worked.
+  if (plan.halfPartner && plan.punchedDates.length > 0) {
+    return {
+      reason: 'WORKED_DAY',
+      message: `Attendance is already punched on ${describeDates(plan.punchedDates)} — the other half was worked, so it cannot become leave.`,
     };
   }
   return null;
@@ -211,6 +219,7 @@ export async function commitLeaveApproval(
   const touchedMonths = new Set<string>();
   const days = plan.count;
   const label = `Leave #${target.id} (${target.leaveCode})`;
+  const neighbourIds = [target.id];
 
   await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     // Either pending step: callers only commit at the last step of the flow, and
@@ -265,13 +274,19 @@ export async function commitLeaveApproval(
     const punched = new Set(plan.punchedDates.map((d) => d.getTime()));
     for (const entry of plan.dates) {
       const link = { leaveApplicationId: target.id, leaveDayKind: entry.kind, source: 'manual' as const };
+      if (entry.kind === 'HALF' && plan.halfPartner && plan.halfPartner.date.getTime() === entry.date.getTime()) {
+        await foldIntoHalfPartner(tx, target, plan.halfPartner.leaveApplicationId, entry.date, userId);
+        neighbourIds.push(plan.halfPartner.leaveApplicationId);
+        touchedMonths.add(`${entry.date.getUTCFullYear()}-${entry.date.getUTCMonth() + 1}`);
+        continue;
+      }
       if (entry.kind === 'HALF') {
         // Half day: the worked half's punches stay; the day is half leave.
         await upsertDailyAttendanceWithHistory(
           tx,
           target.employeeId,
           entry.date,
-          { ...link, status: 'HalfDay', remarks: `Half-day ${label}` },
+          { ...link, status: 'HalfDay', remarks: `Half-day ${label}${entry.half ? ` (${HALF_SESSION_LABEL[entry.half]})` : ''}` },
           { userId, changedBySource: 'manual' }
         );
       } else {
@@ -344,6 +359,64 @@ export async function commitLeaveApproval(
   // Masters > Leave Masters "count across separate requests": off days between
   // this leave and another approved one. A no-op unless the company turned it on.
   if (opts.neighbourSandwich !== false) {
-    await applyNeighbourSandwich([target.id], target.companyId, userId);
+    await applyNeighbourSandwich(neighbourIds, target.companyId, userId);
   }
+}
+
+/**
+ * The approved request claims the other half of a day the approver halved on
+ * leave #partnerId (2026-12-04). The day becomes one full leave day of the
+ * partner: the partner grows by 0.5, this request keeps the ledger debit it
+ * just made but counts 0 days of its own (so nothing is counted twice), and the
+ * attendance row is a full leave day linked to the partner. Cancelling the
+ * partner gives back the whole day.
+ */
+async function foldIntoHalfPartner(
+  tx: Prisma.TransactionClient,
+  target: LeaveApprovalTarget,
+  partnerId: number,
+  date: Date,
+  userId: number | null
+): Promise<void> {
+  const partner = await tx.leaveApplication.findUnique({
+    where: { id: partnerId },
+    select: { id: true, status: true, leaveMasterId: true, isHalfDay: true, fromDate: true, toDate: true, leaveMaster: { select: { code: true, isPaid: true } } },
+  });
+  if (!partner || partner.status !== 'approved') {
+    throw new LeaveApprovalError({ reason: 'OVERLAP', message: `${describeDates([date])} already belongs to leave application #${partnerId}.` });
+  }
+  if (partner.leaveMasterId !== target.leaveMasterId) {
+    throw new LeaveApprovalError({
+      reason: 'OVERLAP',
+      message: `The other half of ${describeDates([date])} is ${partner.leaveMaster.code} (leave #${partner.id}) — the remaining half must be the same type.`,
+    });
+  }
+  const singleDay = partner.fromDate.getTime() === partner.toDate.getTime();
+  await tx.leaveApplication.update({
+    where: { id: partner.id },
+    data: { numberOfDays: { increment: 0.5 }, ...(singleDay && partner.isHalfDay ? { isHalfDay: false } : {}) },
+  });
+  const own = await tx.leaveApplication.findUnique({ where: { id: target.id }, select: { reason: true } });
+  await tx.leaveApplication.update({
+    where: { id: target.id },
+    data: { numberOfDays: 0, reason: `Other half of leave #${partner.id} — added to it${own?.reason ? ` · ${own.reason}` : ''}`.slice(0, 500) },
+  });
+  await upsertDailyAttendanceWithHistory(
+    tx,
+    target.employeeId,
+    date,
+    {
+      leaveApplicationId: partner.id,
+      leaveDayKind: 'LEAVE',
+      source: 'manual',
+      status: partner.leaveMaster.isPaid ? 'Leave' : 'LOP',
+      inTime: null,
+      outTime: null,
+      workingMinutes: 0,
+      lateMinutes: 0,
+      earlyOutMinutes: 0,
+      remarks: `Leave #${partner.id} (${partner.leaveMaster.code}) — both halves (other half #${target.id})`,
+    },
+    { userId, changedBySource: 'manual' }
+  );
 }

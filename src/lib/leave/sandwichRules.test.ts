@@ -135,6 +135,14 @@ describe('ALWAYS_LOP — the table agreed with Suki (rows 1–9)', () => {
     expect(out[1].leaveMasterId).toBeNull();
   });
 
+  it('a day the approver halved on either side → no sandwich, the off day stays off', () => {
+    for (const halfAt of [0, 2]) {
+      const days = line(['2026-12-05', 'WORK', 1], ['2026-12-06', 'WEEKLY_OFF', null], ['2026-12-07', 'WORK', 3]);
+      days[halfAt] = { ...days[halfAt], half: halfAt === 0 ? 'SECOND' : 'FIRST' };
+      expect(fillOffDays(days, sukiTypeOf, SUKI, LOP.leaveMasterId)[1].leaveMasterId).toBeNull();
+    }
+  });
+
   it('lopTypeId picks the unpaid type', () => {
     expect(lopTypeId([{ id: 1, isPaid: true }, { id: 3, isPaid: false }])).toBe(3);
     expect(lopTypeId([{ id: 1, isPaid: true }])).toBeNull();
