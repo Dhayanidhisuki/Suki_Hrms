@@ -242,13 +242,16 @@ function OtReviewDialog({
   busy,
   onClose,
   onConfirm,
+  kind,
 }: {
   rows: OtRow[];
   v: RowValues;
   busy: boolean;
   onClose: () => void;
   onConfirm: (ids: number[]) => void;
+  kind: OtKind;
 }) {
+  const compOff = kind === 'compoff';
   const [ticked, setTicked] = useState<Set<number>>(() => new Set(rows.map((r) => r.id)));
   const [allH, setAllH] = useState('');
   const [allM, setAllM] = useState('');
@@ -266,8 +269,8 @@ function OtReviewDialog({
       open
       onClose={() => !busy && onClose()}
       size="xl"
-      title={`Review ${rows.length} OT entr${rows.length === 1 ? 'y' : 'ies'} before approving`}
-      subtitle="The hours you typed in the rows are filled in. Change any here, or untick anyone you don't want to approve now."
+      title={compOff ? `Review ${rows.length} comp-off day${rows.length === 1 ? '' : 's'} before approving` : `Review ${rows.length} OT entr${rows.length === 1 ? 'y' : 'ies'} before approving`}
+      subtitle={compOff ? "The comp-off days you chose in the rows are filled in. Change any here, or untick anyone you don't want to approve now." : "The hours you typed in the rows are filled in. Change any here, or untick anyone you don't want to approve now."}
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
           <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
@@ -286,7 +289,7 @@ function OtReviewDialog({
         </div>
       }
     >
-      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
+      {!compOff && <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
         Set every ticked row to
         <input type="number" min={0} value={allH} onChange={(e) => setAllH(e.target.value)} placeholder="0" aria-label="Hours for every ticked row" className="w-12 rounded-md border px-1.5 py-1 text-center text-sm tabular-nums" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }} />
         <span className="text-xs">h</span>
@@ -296,7 +299,7 @@ function OtReviewDialog({
         <span style={{ color: 'var(--border-main)' }}>|</span>
         <Button size="sm" variant="secondary" onClick={() => v.resetAll(rows)}>Reset all</Button>
         <span className="text-xs" style={{ color: 'var(--text-muted)' }}>A row can't go above its Total worked.</span>
-      </div>
+      </div>}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -304,11 +307,11 @@ function OtReviewDialog({
               <th className="w-8 py-2" />
               <th className="py-2 pr-3 font-medium">Employee</th>
               <th className="py-2 pr-3 font-medium">Date</th>
-              <th className="py-2 pr-3 font-medium">From</th>
-              <th className="py-2 pr-3 font-medium">To</th>
+              <th className="py-2 pr-3 font-medium">{compOff ? 'In' : 'From'}</th>
+              <th className="py-2 pr-3 font-medium">{compOff ? 'Out' : 'To'}</th>
               <th className="py-2 pr-3 font-medium">Total worked</th>
-              <th className="py-2 pr-3 font-medium">Pay hours</th>
-              <th className="py-2 pr-3 font-medium">Settle as</th>
+              <th className="py-2 pr-3 font-medium">{compOff ? 'Comp-off days' : 'Pay hours'}</th>
+              {!compOff && <th className="py-2 pr-3 font-medium">Settle as</th>}
               <th className="py-2 font-medium">After you approve</th>
             </tr>
           </thead>
@@ -328,7 +331,7 @@ function OtReviewDialog({
                 <td className="py-2 pr-3 tabular-nums">{otTo(r)}</td>
                 <td className="py-2 pr-3 font-semibold tabular-nums">{hm(totalWorked(r))}</td>
                 <td className="py-2 pr-3"><PayCell r={r} v={v} disabled={busy || !ticked.has(r.id)} /></td>
-                <td className="py-2 pr-3 text-xs" style={{ color: 'var(--text-muted)' }}>{SETTLE_TEXT(r)}</td>
+                {!compOff && <td className="py-2 pr-3 text-xs" style={{ color: 'var(--text-muted)' }}>{SETTLE_TEXT(r)}</td>}
                 <td className="py-2">
                   {r.finalStage ? <StatusBadge tone="success">Final — approved now</StatusBadge> : <StatusBadge tone="info">Goes to next approver</StatusBadge>}
                 </td>
@@ -338,7 +341,9 @@ function OtReviewDialog({
         </table>
       </div>
       <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>
-        Goes to next approver: they see your hours in the Pay box, with the old value under it, and can change them again. Final: saved to attendance and payroll now; the employee is told the approved hours.
+        {compOff
+          ? 'Goes to next approver: they see your comp-off days, with the old value under it, and can change them again. Final: the days are credited to the comp-off balance now.'
+          : 'Goes to next approver: they see your hours in the Pay box, with the old value under it, and can change them again. Final: saved to attendance and payroll now; the employee is told the approved hours.'}
       </p>
     </OverlayModal>
   );
@@ -503,7 +508,7 @@ function OtQueueSection({
     },
     {
       key: 'from',
-      label: 'From',
+      label: kind === 'compoff' ? 'In' : 'From',
       render: (r) => {
         const x = otFrom(r);
         return <div className="leading-tight tabular-nums">{x.time}<div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{x.note}</div></div>;
@@ -511,18 +516,18 @@ function OtQueueSection({
     },
     {
       key: 'to',
-      label: 'To',
+      label: kind === 'compoff' ? 'Out' : 'To',
       render: (r) => (
         <div className="leading-tight tabular-nums">
           {otTo(r)}
-          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{isLateCheckout(r) ? <StatusBadge tone="warning">Late checkout</StatusBadge> : 'punch out'}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{kind !== 'compoff' && isLateCheckout(r) ? <StatusBadge tone="warning">Late checkout</StatusBadge> : 'punch out'}</div>
         </div>
       ),
     },
     { key: 'worked', label: 'Total worked', render: (r) => <span className="font-semibold tabular-nums">{hm(totalWorked(r))}</span> },
     {
       key: 'pay',
-      label: 'Pay hours — change here',
+      label: kind === 'compoff' ? 'Comp-off days — change here' : 'Pay hours — change here',
       render: (r) =>
         done[r.id] ? (
           <span className="font-semibold tabular-nums">{r.compOffOnly ? daysText(v.daysOf(r)) : hm(v.payOf(r))}</span>
@@ -530,7 +535,7 @@ function OtQueueSection({
           <PayCell r={r} v={v} disabled={busyId === r.id} />
         ),
     },
-    { key: 'settle', label: 'Settle as', render: (r) => <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{SETTLE_TEXT(r)}</span> },
+    ...(kind === 'compoff' ? [] : [{ key: 'settle', label: 'Settle as', render: (r: OtRow) => <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{SETTLE_TEXT(r)}</span> }]),
   ];
 
   return (
@@ -574,7 +579,7 @@ function OtQueueSection({
         }
       />
 
-      {reviewOpen && <OtReviewDialog rows={selected} v={v} busy={bulkBusy} onClose={() => setReviewOpen(false)} onConfirm={approveSelected} />}
+      {reviewOpen && <OtReviewDialog rows={selected} v={v} busy={bulkBusy} onClose={() => setReviewOpen(false)} onConfirm={approveSelected} kind={kind} />}
 
       <FormModal
         title={kind === 'compoff' ? 'Reject Comp-Off Day' : 'Reject Overtime'}
@@ -639,7 +644,7 @@ function OtHistorySection({ highlightKey, kind }: { highlightKey?: number; kind:
     { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' }) },
     {
       key: 'otMinutesCalculated',
-      label: 'Pay',
+      label: kind === 'compoff' ? 'Settled' : 'Pay',
       render: (r) => {
         const pay = r.otSettlementType === 'COMP_OFF' ? 'Comp-Off' : hm(r.otMinutesApproved ?? r.payMinutesNow ?? r.otPayableMinutes ?? r.otMinutesCalculated);
         const e = r.edits?.payMinutes;
