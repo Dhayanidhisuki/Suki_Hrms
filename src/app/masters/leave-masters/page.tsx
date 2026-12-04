@@ -1178,6 +1178,7 @@ const MIXED_EXAMPLE: Record<MixedTypesRule, string> = {
   LOP_WINS: 'Fri CL + Mon LOP → Sat/Sun count as LOP',
   PAID_SIDE: 'Fri CL + Mon LOP → Sat/Sun count as CL',
   NONE: 'Fri CL + Mon LOP → Sat/Sun stay paid weekly offs',
+  ALWAYS_LOP: 'Fri CL + Mon comp-off (or CL, LOP) → Sat/Sun count as LOP; worked → paid',
 };
 
 const HOLIDAY_HINT: Record<HolidayRule, string> = {
@@ -1290,7 +1291,7 @@ function SandwichRuleCard() {
                 hint="Fri and Mon applied as two requests still count Sat/Sun. Off = only inside one request, as before."
               />
               <div>
-                <Label>Different leave types on the two sides</Label>
+                <Label>Leave types on the two sides</Label>
                 <ChoiceCards<MixedTypesRule>
                   name="sandwich-mixed"
                   value={draft.mixedTypes}

@@ -148,14 +148,27 @@ export async function applyNeighbourSandwich(applicationIds: number[], companyId
     if (!counted) continue;
     const dates = run.filter((d) => offDayMayCount(d.kind, rule)).map((d) => d.date).sort((a, b) => a.getTime() - b.getTime());
     if (dates.length === 0) continue;
-    const target = counted.leaveMasterId === mine.leaveMasterId ? mine : other;
-    await attachSandwichDays(target, dates, userId, `Off day between leave #${beforeApp.id} and #${afterApp.id} (sandwich rule)`);
+    // ALWAYS_LOP with paid leave on both sides: the day goes on the leave before
+    // it but as LOP — no paid balance, no day added to that leave's count.
+    const target = counted.asLop ? beforeApp : counted.leaveMasterId === mine.leaveMasterId ? mine : other;
+    await attachSandwichDays(
+      target,
+      dates,
+      userId,
+      `Off day between leave #${beforeApp.id} and #${afterApp.id} (sandwich rule${counted.asLop ? ', LOP' : ''})`,
+      !!counted.asLop
+    );
   }
 }
 
 type AppWithMaster = LeaveApplication & { leaveMaster: SandwichTypeFields & { code: string } };
 
-async function attachSandwichDays(app: AppWithMaster, dates: Date[], userId: number | null, remark: string): Promise<void> {
+/**
+ * `asLop`: the days are LOP although `app` is a paid leave (ALWAYS_LOP, paid on
+ * both sides). They are linked to it only so a cancel finds and frees them; its
+ * numberOfDays, balance and comp-off ledger are not touched.
+ */
+async function attachSandwichDays(app: AppWithMaster, dates: Date[], userId: number | null, remark: string, asLop = false): Promise<void> {
   const from = dates[0];
   const to = dates[dates.length - 1];
   // Keep the leave inside one leave year — the balance year is its start date's.
@@ -163,8 +176,8 @@ async function attachSandwichDays(app: AppWithMaster, dates: Date[], userId: num
   if (from.getUTCFullYear() !== year || to.getUTCFullYear() !== year) return;
   const lock = await getAttendanceLockInRange(app.employeeId, from, to);
   if (lock) return;
-  const n = dates.length;
-  const paidLedger = app.leaveMaster.isPaid && app.leaveMaster.code !== 'COMPOFF';
+  const n = asLop ? 0 : dates.length;
+  const paidLedger = !asLop && app.leaveMaster.isPaid && app.leaveMaster.code !== 'COMPOFF';
   const touched = new Set<string>();
   await prisma.$transaction(async (tx) => {
     for (const date of dates) {
@@ -175,7 +188,7 @@ async function attachSandwichDays(app: AppWithMaster, dates: Date[], userId: num
         {
           leaveApplicationId: app.id,
           leaveDayKind: 'SANDWICH',
-          status: app.leaveMaster.isPaid ? 'Leave' : 'LOP',
+          status: app.leaveMaster.isPaid && !asLop ? 'Leave' : 'LOP',
           inTime: null,
           outTime: null,
           workingMinutes: 0,
@@ -204,7 +217,7 @@ async function attachSandwichDays(app: AppWithMaster, dates: Date[], userId: num
       });
     }
   }, LEAVE_TX_OPTS);
-  if (app.leaveMaster.code === 'COMPOFF') {
+  if (n > 0 && app.leaveMaster.code === 'COMPOFF') {
     await debitCompOff(app.employeeId, n, from, 'LEAVE', app.id, `Comp-off leave #${app.id}: ${n} off day(s) counted (sandwich rule)`);
   }
   for (const key of touched) {
@@ -260,12 +273,21 @@ export async function releaseNeighbourSandwiches(employeeId: number, companyId: 
   if (lock) return 0;
 
   const ctx = await buildRestoreContext(companyId, employeeId, windowFrom, windowTo, userId);
+  const staleApps = await prisma.leaveApplication.findMany({
+    where: { id: { in: [...new Set(stale.map((r) => r.leaveApplicationId!))] } },
+    select: { id: true, leaveMaster: { select: { isPaid: true } } },
+  });
+  const paidApp = new Set(staleApps.filter((a) => a.leaveMaster.isPaid).map((a) => a.id));
+  // Days that were counted on their leave (its numberOfDays / balance / comp-off).
+  // A LOP day on a PAID leave (ALWAYS_LOP, paid on both sides) never was.
   const perApp = new Map<number, number>();
   const touched = new Set<string>();
   await prisma.$transaction(async (tx) => {
     for (const row of stale) {
+      const appId = row.leaveApplicationId!;
+      const counted = !(row.status === 'LOP' && paidApp.has(appId));
       await restoreLeaveDay(tx, row, ctx);
-      perApp.set(row.leaveApplicationId!, (perApp.get(row.leaveApplicationId!) ?? 0) + 1);
+      perApp.set(appId, (perApp.get(appId) ?? 0) + (counted ? 1 : 0));
       touched.add(`${row.date.getUTCFullYear()}-${row.date.getUTCMonth() + 1}`);
     }
     for (const [appId, n] of perApp) {
@@ -279,9 +301,12 @@ export async function releaseNeighbourSandwiches(employeeId: number, companyId: 
           numberOfDays: { decrement: n },
           nonWorkingDaysCounted: { decrement: n },
           ...(left.length ? { fromDate: left[0].date, toDate: left[left.length - 1].date } : {}),
+          // A leave made only of off days (an approver's split put the LOP off
+          // day on its own leave) has nothing left once they are freed.
+          ...(left.length === 0 ? { status: 'cancelled', cancelledAt: new Date(), cancelledByUserId: userId } : {}),
         },
       });
-      if (app.leaveMaster.isPaid && app.leaveMaster.code !== 'COMPOFF') {
+      if (n > 0 && app.leaveMaster.isPaid && app.leaveMaster.code !== 'COMPOFF') {
         await tx.leaveBalance.updateMany({
           where: { employeeId, leaveMasterId: app.leaveMasterId, year: app.fromDate.getUTCFullYear() },
           data: { availed: { decrement: n }, closingBalance: { increment: n } },
@@ -291,7 +316,7 @@ export async function releaseNeighbourSandwiches(employeeId: number, companyId: 
   }, LEAVE_TX_OPTS);
   for (const [appId, n] of perApp) {
     const app = await prisma.leaveApplication.findUnique({ where: { id: appId }, include: { leaveMaster: { select: { code: true } } } });
-    if (app?.leaveMaster.code === 'COMPOFF') {
+    if (n > 0 && app?.leaveMaster.code === 'COMPOFF') {
       await creditCompOff(employeeId, n, app.fromDate, 'LEAVE_CANCELLED', app.id, `Comp-off leave #${app.id}: ${n} off day(s) no longer counted`);
     }
   }

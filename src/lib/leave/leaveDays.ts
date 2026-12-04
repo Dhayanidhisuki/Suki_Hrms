@@ -50,8 +50,13 @@ export interface LeaveDayPlanEntry {
 export interface LeavePlan {
   /** Dates that will be written, in order. */
   dates: LeaveDayPlanEntry[];
-  /** Days to debit: 0.5 for a half day, else LEAVE + SANDWICH dates. */
+  /** Days to debit: 0.5 for a half day, else LEAVE + SANDWICH dates (LEAVE only when sandwichAsLop). */
   count: number;
+  /**
+   * The SANDWICH dates are written as LOP although the leave is paid (company
+   * rule ALWAYS_LOP), and are not in `count` — no paid balance is used for them.
+   */
+  sandwichAsLop?: boolean;
   calendarDays: number;
   /** Non-working dates counted because they were sandwiched (unpaid only). */
   nonWorkingCounted: number;
@@ -152,10 +157,13 @@ export async function computeLeaveDays(input: {
   // inside the range. Unpaid types (countSandwichedNonWorking), and paid types
   // whose Leave Policy turns it on (sandwichPaid). A declared holiday counts
   // only while the company's sandwich rule (Masters > Leave Masters) lets it.
+  // ALWAYS_LOP: every leave type sandwiches; on a paid type the off days are
+  // LOP (sandwichAsLop) and stay out of the paid count.
   const sandwich = new Set<string>();
-  const sandwiches = input.leaveMaster.isPaid ? !!input.leaveMaster.sandwichPaid : input.leaveMaster.countSandwichedNonWorking;
-  if (sandwiches && !input.isHalfDay) {
-    const rule = input.sandwichRule ?? (await readSandwichRule(input.companyId));
+  const rule = input.isHalfDay ? null : input.sandwichRule ?? (await readSandwichRule(input.companyId));
+  const alwaysLop = rule?.mixedTypes === 'ALWAYS_LOP';
+  const sandwiches = alwaysLop || (input.leaveMaster.isPaid ? !!input.leaveMaster.sandwichPaid : input.leaveMaster.countSandwichedNonWorking);
+  if (sandwiches && rule) {
     let seenWorking = false;
     let buffer: string[] = [];
     for (const date of all) {
@@ -163,7 +171,11 @@ export async function computeLeaveDays(input: {
       if (nonWorkingReason.has(key)) {
         if (seenWorking) buffer.push(key);
       } else {
-        for (const k of buffer) if (offDayMayCount(nonWorkingReason.get(k) === 'Holiday' ? 'HOLIDAY' : 'WEEKLY_OFF', rule)) sandwich.add(k);
+        for (const k of buffer) {
+          // A worked off day stays a paid worked day (comp-off), never leave.
+          const worked = !!(rowByDate.get(k)?.inTime || rowByDate.get(k)?.outTime);
+          if (!worked && offDayMayCount(nonWorkingReason.get(k) === 'Holiday' ? 'HOLIDAY' : 'WEEKLY_OFF', rule)) sandwich.add(k);
+        }
         buffer = [];
         seenWorking = true;
       }
@@ -193,11 +205,13 @@ export async function computeLeaveDays(input: {
   }
 
   const leaveDates = dates.filter((d) => d.kind !== 'SANDWICH').length;
-  const count = input.isHalfDay ? (leaveDates > 0 ? 0.5 : 0) : dates.length;
+  const sandwichAsLop = alwaysLop && input.leaveMaster.isPaid && sandwich.size > 0;
+  const count = input.isHalfDay ? (leaveDates > 0 ? 0.5 : 0) : sandwichAsLop ? leaveDates : dates.length;
 
   return {
     dates,
     count,
+    sandwichAsLop,
     calendarDays: all.length,
     nonWorkingCounted: dates.filter((d) => d.kind === 'SANDWICH').length,
     skippedDates,
@@ -338,15 +352,16 @@ export async function restoreLeaveDay(db: Db, row: DailyAttendance, ctx: Restore
  * After a date leaves an unpaid leave (resolve "present"), a weekly off that
  * was LOP only because it sat between two leave days may no longer be
  * sandwiched. Restore any such SANDWICH row to its weekly-off / holiday
- * status. Returns the dates restored.
+ * status. Returns the days restored, with the status each had (a LOP day on a
+ * paid leave — company rule ALWAYS_LOP — was never in its numberOfDays).
  */
-export async function unsandwich(db: Db, leaveApplicationId: number, ctx: RestoreContext): Promise<Date[]> {
+export async function unsandwich(db: Db, leaveApplicationId: number, ctx: RestoreContext): Promise<{ date: Date; status: string }[]> {
   const rows = await db.dailyAttendance.findMany({
     where: { leaveApplicationId },
     orderBy: { date: 'asc' },
   });
   const leaveKeys = rows.filter((r) => r.leaveDayKind === 'LEAVE').map((r) => r.date.getTime());
-  const restored: Date[] = [];
+  const restored: { date: Date; status: string }[] = [];
   for (const row of rows) {
     if (row.leaveDayKind !== 'SANDWICH') continue;
     const t = row.date.getTime();
@@ -354,7 +369,7 @@ export async function unsandwich(db: Db, leaveApplicationId: number, ctx: Restor
     const after = leaveKeys.some((k) => k > t);
     if (before && after) continue;
     await restoreLeaveDay(db, row, ctx);
-    restored.push(row.date);
+    restored.push({ date: row.date, status: row.status });
   }
   return restored;
 }

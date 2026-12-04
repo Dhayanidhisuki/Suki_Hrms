@@ -40,6 +40,16 @@ export interface DayCodeRecord {
   workingMinutes: number;
   source: string | null;
   leaveApplicationId?: number | null;
+  /** LEAVE | HALF | SANDWICH — set when a leave approval wrote the day. */
+  leaveDayKind?: string | null;
+}
+
+/**
+ * A weekly off or holiday that the sandwich rule turned into leave (LOP, or the
+ * paid type under "paid side"): the leave approval wrote it with kind SANDWICH.
+ */
+export function isSandwichDay(rec: DayCodeRecord | null | undefined): boolean {
+  return !!rec && rec.leaveDayKind === 'SANDWICH' && rec.leaveApplicationId != null && (rec.status === 'LOP' || rec.status === 'Leave');
 }
 
 export interface DayCodeContext {
@@ -59,8 +69,9 @@ export function dayCode(rec: DayCodeRecord | null | undefined, c: DayCodeContext
     return c.past && c.employed ? 'A' : '';
   }
   const punches = (rec.inTime ? 1 : 0) + (rec.outTime ? 1 : 0);
-  // A declared holiday stays H unless it was worked or has leave / on duty / permission on it.
-  if (c.holiday && punches === 0 && !['Leave', 'OnDuty', 'Permission'].includes(rec.status)) return 'H';
+  // A declared holiday stays H unless it was worked or has leave / on duty /
+  // permission on it — or the sandwich rule counted it as LOP (it then costs pay).
+  if (c.holiday && punches === 0 && !['Leave', 'OnDuty', 'Permission'].includes(rec.status) && !isSandwichDay(rec)) return 'H';
 
   switch (rec.status) {
     case 'OnDuty':

@@ -287,23 +287,25 @@ export async function commitLeaveApproval(
           touchedMonths.add(`${entry.date.getUTCFullYear()}-${entry.date.getUTCMonth() + 1}`);
           continue;
         }
-        // Full leave day (paid → Leave, unpaid / sandwiched → LOP): a clean
-        // row, no punch data left underneath the status.
+        // Full leave day (paid → Leave, unpaid → LOP; a sandwiched off day takes
+        // the leave's status, or LOP under the company's ALWAYS_LOP rule): a
+        // clean row, no punch data left underneath the status.
         const hadPunches = punched.has(entry.date.getTime());
+        const asLop = !target.isPaid || (entry.kind === 'SANDWICH' && !!plan.sandwichAsLop);
         await upsertDailyAttendanceWithHistory(
           tx,
           target.employeeId,
           entry.date,
           {
             ...link,
-            status: target.isPaid ? 'Leave' : 'LOP',
+            status: asLop ? 'LOP' : 'Leave',
             inTime: null,
             outTime: null,
             workingMinutes: 0,
             lateMinutes: 0,
             earlyOutMinutes: 0,
             ...(hadPunches ? { otMinutesCalculated: 0 } : {}),
-            remarks: entry.kind === 'SANDWICH' ? `Weekly off sandwiched by ${label}` : label,
+            remarks: entry.kind === 'SANDWICH' ? `Off day sandwiched by ${label}${asLop && target.isPaid ? ' — LOP' : ''}` : label,
           },
           { userId, changedBySource: 'manual' }
         );

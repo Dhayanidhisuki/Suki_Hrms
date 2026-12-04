@@ -11,7 +11,7 @@
 
 import { useState } from 'react';
 import { Button, useToast } from '@/components/ui';
-import { fillOffDays, type PlannedDay } from '@/lib/leave/sandwichRules';
+import { fillOffDays, lopTypeId, type PlannedDay } from '@/lib/leave/sandwichRules';
 import type { DayLine, DayLineType } from '@/lib/leave/dayTypes';
 
 export type { DayLine, DayLineType, PlannedDay };
@@ -24,7 +24,7 @@ const sideOf = (types: DayLineType[]) => (id: number) => {
 };
 
 /** Working days as given, off days re-filled by the company's rule. */
-const refill = (line: DayLine, days: PlannedDay[]) => fillOffDays(days, sideOf(line.types), line.rule);
+const refill = (line: DayLine, days: PlannedDay[]) => fillOffDays(days, sideOf(line.types), line.rule, lopTypeId(line.types));
 
 export const sameDays = (a: PlannedDay[], b: PlannedDay[]) => a.length === b.length && a.every((d, i) => d.leaveMasterId === b[i].leaveMasterId);
 

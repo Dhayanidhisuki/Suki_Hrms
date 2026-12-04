@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_SANDWICH_RULE, fillOffDays, offDayMayCount, sandwichTypeFor, toSandwichRule, type PlannedDay, type SandwichRule, type SideType } from './sandwichRules';
+import { DEFAULT_SANDWICH_RULE, fillOffDays, lopTypeId, offDayMayCount, sandwichTypeFor, toSandwichRule, type PlannedDay, type SandwichRule, type SideType } from './sandwichRules';
 
 // Leave types as the rule sees them: CL / EL paid with the tick off (the
 // default for paid leave), LOP unpaid with the tick on (the default for unpaid).
@@ -78,6 +78,70 @@ describe('fillOffDays', () => {
   it('does not change the working days', () => {
     const days = line(['2026-11-27', 'WORK', 2], ['2026-11-28', 'WEEKLY_OFF', 3], ['2026-11-30', 'WORK', 1]);
     expect(fillOffDays(days, typeOf, SUGGESTED).filter((d) => d.kind === 'WORK')).toEqual(days.filter((d) => d.kind === 'WORK'));
+  });
+});
+
+// Suki (2026-12-04): any full-day leave on both sides of a WO / HO → the off day is LOP.
+describe('ALWAYS_LOP — the table agreed with Suki (rows 1–9)', () => {
+  const SUKI: SandwichRule = { acrossRequests: true, mixedTypes: 'ALWAYS_LOP', holidays: 'LIKE_WEEKLY_OFF' };
+  const COMPOFF: SideType = { leaveMasterId: 4, isPaid: true, countsSandwich: false };
+  const ALL = new Map([CL, LOP, COMPOFF].map((t) => [t.leaveMasterId, t]));
+  const sukiTypeOf = (id: number) => ALL.get(id);
+
+  // [day 1, day 2, joins the LOP side? (rows 1–5) or LOP on its own (rows 6–9)]
+  const cases: [string, SideType, SideType, 'lop-side' | 'as-lop'][] = [
+    ['1 CL | WO | LOP', CL, LOP, 'lop-side'],
+    ['2 LOP | WO | CL', LOP, CL, 'lop-side'],
+    ['3 COMPOFF | WO | LOP', COMPOFF, LOP, 'lop-side'],
+    ['4 LOP | WO | COMPOFF', LOP, COMPOFF, 'lop-side'],
+    ['5 LOP | WO | LOP', LOP, LOP, 'lop-side'],
+    ['6 COMPOFF | WO | CL', COMPOFF, CL, 'as-lop'],
+    ['7 CL | WO | COMPOFF', CL, COMPOFF, 'as-lop'],
+    ['8 CL | WO | CL', CL, CL, 'as-lop'],
+    ['9 COMPOFF | WO | COMPOFF', COMPOFF, COMPOFF, 'as-lop'],
+  ];
+  for (const [name, before, after, how] of cases) {
+    it(`row ${name} → the off day is LOP`, () => {
+      const got = sandwichTypeFor(before, after, SUKI);
+      expect(got).not.toBeNull();
+      if (how === 'lop-side') {
+        expect(got).toEqual(LOP);
+        expect(got?.asLop).toBeUndefined();
+      } else {
+        // Paid on both sides: kept on the leave before, as LOP — never a paid day.
+        expect(got).toEqual({ ...before, asLop: true });
+      }
+    });
+    it(`row ${name} in the approver's day line → LOP type, weekly off and holiday alike`, () => {
+      for (const kind of ['WEEKLY_OFF', 'HOLIDAY'] as const) {
+        const out = fillOffDays(line(['2026-12-05', 'WORK', before.leaveMasterId], ['2026-12-06', kind, null], ['2026-12-07', 'WORK', after.leaveMasterId]), sukiTypeOf, SUKI, LOP.leaveMasterId);
+        expect(out.map((d) => d.leaveMasterId)).toEqual([before.leaveMasterId, LOP.leaveMasterId, after.leaveMasterId]);
+      }
+    });
+  }
+
+  it('ignores the leave types’ own ticks (paid ticks off, LOP tick off)', () => {
+    expect(sandwichTypeFor(CL, CL, SUKI)?.asLop).toBe(true);
+    expect(sandwichTypeFor(CL, LOP_OFF, SUKI)).toEqual(LOP_OFF);
+  });
+
+  it('a holiday still stays paid when the company says holidays never count', () => {
+    const out = fillOffDays(line(['2026-12-05', 'WORK', 1], ['2026-12-06', 'HOLIDAY', null], ['2026-12-07', 'WORK', 1]), sukiTypeOf, { ...SUKI, holidays: 'NEVER' }, LOP.leaveMasterId);
+    expect(out[1].leaveMasterId).toBeNull();
+  });
+
+  it('without a LOP type to use, a paid-both-sides off day stays an off day', () => {
+    const out = fillOffDays(line(['2026-12-05', 'WORK', 1], ['2026-12-06', 'WEEKLY_OFF', null], ['2026-12-07', 'WORK', 4]), sukiTypeOf, SUKI);
+    expect(out[1].leaveMasterId).toBeNull();
+  });
+
+  it('lopTypeId picks the unpaid type', () => {
+    expect(lopTypeId([{ id: 1, isPaid: true }, { id: 3, isPaid: false }])).toBe(3);
+    expect(lopTypeId([{ id: 1, isPaid: true }])).toBeNull();
+  });
+
+  it('is kept when stored', () => {
+    expect(toSandwichRule({ acrossRequests: true, mixedTypes: 'ALWAYS_LOP', holidays: 'LIKE_WEEKLY_OFF' })).toEqual(SUKI);
   });
 });
 

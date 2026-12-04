@@ -32,7 +32,7 @@ import {
   type LeaveApprovalTarget,
 } from '@/lib/leave/finalizeApproval';
 import { applyNeighbourSandwich, loadSandwichRule, sideTypeOf, SANDWICH_TYPE_SELECT } from '@/lib/leave/sandwich';
-import { fillOffDays, type PlannedDay, type SandwichRule } from '@/lib/leave/sandwichRules';
+import { fillOffDays, lopTypeId, type PlannedDay, type SandwichRule } from '@/lib/leave/sandwichRules';
 import { leaveLabel, leaveShortName } from '@/lib/leave/leaveNames';
 import { latestProposal } from '@/lib/approvalEdits';
 
@@ -152,7 +152,7 @@ export async function loadDayLine(app: AppLite, companyId: number): Promise<DayL
       otherLeaveId: row?.leaveApplicationId != null && row.leaveApplicationId !== app.id ? row.leaveApplicationId : null,
     };
   });
-  const defaults = fillOffDays(days, typeOf, rule).map(({ date, kind, leaveMasterId }) => ({ date, kind, leaveMasterId }));
+  const defaults = fillOffDays(days, typeOf, rule, lopTypeId(types)).map(({ date, kind, leaveMasterId }) => ({ date, kind, leaveMasterId }));
   const proposal = proposalRaw ? parseDayTypes(proposalRaw) : null;
   return { applicationId: app.id, appliedLeaveMasterId: app.leaveMasterId, days, defaults, proposal, types, rule };
 }
@@ -197,7 +197,9 @@ export async function planSplit(app: AppLite, companyId: number, wanted: Planned
   }
   const parts = [...groups.values()];
   for (const p of parts) {
-    if (!p.dates.some((d) => d.kind !== 'SANDWICH')) {
+    // ALWAYS_LOP: an off day between two paid days is LOP on its own.
+    const lopOffDaysOnly = line.rule.mixedTypes === 'ALWAYS_LOP' && p.leaveMasterId === lopTypeId(line.types);
+    if (!lopOffDaysOnly && !p.dates.some((d) => d.kind !== 'SANDWICH')) {
       const t = line.types.find((x) => x.id === p.leaveMasterId);
       return { ok: false, error: `Off days can count only as a type that is also on a working day — ${t?.short ?? 'that type'} is on none.` };
     }

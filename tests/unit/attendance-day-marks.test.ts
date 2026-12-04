@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dayCode, dayMarks, type DayCodeContext, type DayCodeRecord, type DayMarkInput } from '@/lib/attendanceDayMarks';
+import { dayCode, dayMarks, isSandwichDay, type DayCodeContext, type DayCodeRecord, type DayMarkInput } from '@/lib/attendanceDayMarks';
 
 const ctx = (o: Partial<DayCodeContext> = {}): DayCodeContext => ({ holiday: false, weeklyOff: false, past: true, today: false, employed: true, ...o });
 const rec = (o: Partial<DayCodeRecord> = {}): DayCodeRecord => ({
@@ -30,6 +30,23 @@ describe('dayCode', () => {
     expect(dayCode(rec({ ...none, status: 'Leave', leaveApplicationId: 5 }), ctx())).toBe('L');
     expect(dayCode(rec({ ...none, status: 'Absent' }), ctx())).toBe('A');
     expect(dayCode(rec({ ...none }), ctx())).toBe('A');
+  });
+
+  it('sandwiched off day: a holiday / weekly off the sandwich rule counted shows as LOP (or L), not H / WO', () => {
+    // Suki, Gowri E131: LOP #1283 7–10 Nov, holiday 8 Nov written LOP / SANDWICH.
+    const sw = rec({ ...none, status: 'LOP', source: 'manual', leaveApplicationId: 1283, leaveDayKind: 'SANDWICH' });
+    expect(dayCode(sw, ctx({ holiday: true }))).toBe('LOP');
+    expect(dayCode(sw, ctx({ weeklyOff: true }))).toBe('LOP');
+    expect(isSandwichDay(sw)).toBe(true);
+    // Paid side: the off day counted as the paid type.
+    const paid = rec({ ...none, status: 'Leave', leaveApplicationId: 9, leaveDayKind: 'SANDWICH' });
+    expect(dayCode(paid, ctx({ holiday: true }))).toBe('L');
+    expect(isSandwichDay(paid)).toBe(true);
+    // Not sandwiched: an ordinary leave day, a SANDWICH kind without a leave, or the day restored to Holiday.
+    expect(isSandwichDay(rec({ ...none, status: 'LOP', leaveApplicationId: 5, leaveDayKind: 'LEAVE' }))).toBe(false);
+    expect(isSandwichDay(rec({ ...none, status: 'LOP', leaveDayKind: 'SANDWICH' }))).toBe(false);
+    expect(dayCode(rec({ ...none, status: 'LOP', leaveDayKind: 'SANDWICH' }), ctx({ holiday: true }))).toBe('H');
+    expect(dayCode(rec({ ...none, status: 'Holiday', leaveApplicationId: 5, leaveDayKind: 'SANDWICH' }), ctx({ holiday: true }))).toBe('H');
   });
 
   it('missing punch, on duty, half day, permission, offs', () => {

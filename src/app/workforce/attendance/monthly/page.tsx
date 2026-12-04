@@ -15,7 +15,7 @@ import { CalendarCheck, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, 
 import { ConfirmDialog, DateInput, FormModal, PersonPhoto, KPICard, OverlayModal, useToast, type FieldDef, PageHeader, Button, PreviewButton, SearchableSelect, Checkbox, EmptyState, periodStatusTone, toneColors } from '@/components/ui';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
-import { dayCode, type DayCode, type InMark, type OutMark } from '@/lib/attendanceDayMarks';
+import { dayCode, isSandwichDay, type DayCode, type InMark, type OutMark } from '@/lib/attendanceDayMarks';
 import { ON_DUTY_COLOR, WFH_COLOR } from '@/lib/attendanceTypeColors';
 import { saveBlob } from '@/lib/downloadUrl';
 import { cycleDates, cycleLabel, salaryCycle, type CycleRule } from '@/lib/salaryCycle';
@@ -50,6 +50,8 @@ interface DayRecord {
   otPayableMinutes?: number;
   metricsManual?: boolean;
   leaveApplicationId?: number | null;
+  /** LEAVE | HALF | SANDWICH — SANDWICH: an off day the sandwich rule counted as leave. */
+  leaveDayKind?: string | null;
   /** Corner flags of a Present day. */
   inMark?: InMark;
   outMark?: OutMark;
@@ -165,6 +167,9 @@ const CELL: Record<Exclude<GridCode, ''>, { label: string; color: string; solid?
 };
 
 const LEGEND: Exclude<GridCode, ''>[] = ['P', 'WFH', 'A', 'LOP', 'MP', 'HD', 'L', 'OD', 'WO', 'H'];
+
+/** A weekly off / holiday between two leave days that the sandwich rule counted as leave. */
+const SANDWICH_LABEL = 'Sandwiched off day';
 
 /**
  * Corner flags. On a Present day top left is about coming in, bottom right
@@ -479,7 +484,9 @@ export default function MonthlyAttendancePage() {
         (base === 'P' ? rec?.outMark : halfLeave === 'second' ? 'leave-second' : null) ?? (rec && otMinutes(rec) > 0 ? 'ot' : null);
       // A Present day covered by approved WFH shows as WFH.
       const code: GridCode = base === 'P' && rec?.wfh ? 'WFH' : base;
-      return { code, inFlag, outFlag, halfLeave: halfLeave !== null };
+      // A weekly off / holiday the sandwich rule counted as leave: dashed cell + "S".
+      const sandwich = (code === 'LOP' || code === 'L') && isSandwichDay(rec);
+      return { code, inFlag, outFlag, halfLeave: halfLeave !== null, sandwich };
     },
     [isoAt, holidays, elapsedDays, isCurrentMonth, todayPos],
   );
@@ -1295,6 +1302,16 @@ export default function MonthlyAttendancePage() {
               </span>
             );
           })}
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              className="relative inline-grid h-[22px] w-7 place-items-center rounded-[3px] text-[10px] font-semibold"
+              style={{ backgroundColor: cellVisual('LOP').bg, color: cellVisual('LOP').fg, outline: `1.5px dashed ${cellVisual('LOP').fg}`, outlineOffset: -3 }}
+            >
+              LOP
+              <SandwichBadge color={cellVisual('LOP').fg} small />
+            </span>
+            {SANDWICH_LABEL}
+          </span>
           {FLAG_LEGEND.map(({ corner, flag, on }) => (
             <span key={flag} className="inline-flex items-center gap-1.5">
               <span
@@ -1428,7 +1445,7 @@ export default function MonthlyAttendancePage() {
                       </td>
                       {dayList.map((d) => {
                         const rec = byDay.get(d);
-                        const { code, inFlag, outFlag } = cellOf(emp, rec, d);
+                        const { code, inFlag, outFlag, sandwich } = cellOf(emp, rec, d);
                         const live = !!rec && isCurrentMonth && d === todayPos && !!rec.inTime && !rec.outTime;
                         const v = cellVisual(code);
                         const ot = rec ? otMinutes(rec) : 0;
@@ -1446,7 +1463,7 @@ export default function MonthlyAttendancePage() {
                                   pickingDays || e.ctrlKey || e.metaKey ? toggleDay(emp.employeeId, d) : openPop(emp.employeeId, d, e.currentTarget)
                                 }
                                 aria-pressed={daySel.has(`${emp.employeeId}|${d}`) || undefined}
-                                aria-label={`${dayMonth(isoAt(d))}: ${live ? 'At work' : code ? CELL[code].label : 'No record yet'}${inFlag ? `, ${FLAG[inFlag].label}` : ''}${outFlag ? `, ${FLAG[outFlag].label}${outFlag === 'ot' ? ` ${hm(ot)}` : ''}` : ''}`}
+                                aria-label={`${dayMonth(isoAt(d))}: ${live ? 'At work' : code ? CELL[code].label : 'No record yet'}${sandwich ? `, ${SANDWICH_LABEL}` : ''}${inFlag ? `, ${FLAG[inFlag].label}` : ''}${outFlag ? `, ${FLAG[outFlag].label}${outFlag === 'ot' ? ` ${hm(ot)}` : ''}` : ''}`}
                                 className="relative grid h-10 w-full place-items-center text-[11px] font-semibold tracking-wide transition-[filter,box-shadow] hover:saturate-150"
                                 style={{
                                   // Own layer at 0 so a cell never paints over the pinned columns (z 2+).
@@ -1463,9 +1480,11 @@ export default function MonthlyAttendancePage() {
                                       : pop?.empId === emp.employeeId && pop.day === d
                                         ? `inset 0 0 0 1.5px ${v.fg}`
                                         : undefined,
+                                  ...(sandwich ? { outline: `1.5px dashed ${v.fg}`, outlineOffset: -4 } : {}),
                                 }}
                               >
                                 {code || '·'}
+                                {sandwich && <SandwichBadge color={v.fg} />}
                                 {inFlag && <CornerFlag corner="tl" color={FLAG[inFlag].color} />}
                                 {outFlag && <CornerFlag corner="br" color={FLAG[outFlag].color} />}
                               </button>
@@ -1788,7 +1807,20 @@ function CornerFlag({ corner, color }: { corner: 'tl' | 'br'; color: string }) {
   );
 }
 
-function PopBody({ rec, cell, live }: { rec: DayRecord | undefined; cell: { code: GridCode; inFlag: InFlag; outFlag: OutFlag }; live: boolean }) {
+/** The "S" tag on a sandwiched off day (top-right, clear of the corner flags). */
+function SandwichBadge({ color, small }: { color: string; small?: boolean }) {
+  return (
+    <span
+      className={`absolute right-0.5 top-0.5 grid place-items-center rounded-[3px] font-bold leading-none text-white ${small ? 'h-2.5 w-2.5 text-[7px]' : 'h-3 w-3 text-[8px]'}`}
+      style={{ backgroundColor: color }}
+      aria-hidden
+    >
+      S
+    </span>
+  );
+}
+
+function PopBody({ rec, cell, live }: { rec: DayRecord | undefined; cell: { code: GridCode; inFlag: InFlag; outFlag: OutFlag; sandwich?: boolean }; live: boolean }) {
   if (!rec) {
     const msg =
       cell.code === 'WO'
@@ -1810,6 +1842,13 @@ function PopBody({ rec, cell, live }: { rec: DayRecord | undefined; cell: { code
         <span className="h-2 w-2 rounded-full" style={{ backgroundColor: fg }} aria-hidden />
         {live ? 'At work' : cell.code ? CELL[cell.code].label : 'No record'}
       </div>
+      {cell.sandwich && (
+        <p className="mb-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
+          {SANDWICH_LABEL}: this week off / holiday sits between two leave days, so the sandwich rule counts it as{' '}
+          {cell.code === 'LOP' ? 'loss of pay' : 'leave'}
+          {rec.leaveApplicationId ? ` (leave #${rec.leaveApplicationId})` : ''}.
+        </p>
+      )}
       {flags.length > 0 && (
         <p className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
           {flags.map((f) => (

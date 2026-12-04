@@ -110,14 +110,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // may no longer be sandwiched; those days leave the count too (unpaid
     // types only have sandwich days, so no ledger is involved).
     const unsandwiched = await unsandwich(tx, app.id, ctx);
-    for (const d of unsandwiched) touched.add(`${d.getUTCFullYear()}-${d.getUTCMonth() + 1}`);
+    for (const { date: d } of unsandwiched) touched.add(`${d.getUTCFullYear()}-${d.getUTCMonth() + 1}`);
+    // A LOP off day on a paid leave (company rule ALWAYS_LOP) was never in its count.
+    const unsandwichedCounted = unsandwiched.filter((u) => !(app.leaveMaster.isPaid && u.status === 'LOP')).length;
 
-    const remaining = Math.max(0, Number(app.numberOfDays) - daysBack - unsandwiched.length);
+    const remaining = Math.max(0, Number(app.numberOfDays) - daysBack - unsandwichedCounted);
     await tx.leaveApplication.update({
       where: { id: app.id },
       data: {
         numberOfDays: remaining,
-        daysReversed: { increment: daysBack + unsandwiched.length },
+        daysReversed: { increment: daysBack + unsandwichedCounted },
         reversalNote: [app.reversalNote, `${formatPeriod(row.date)}: present${note ? ` (${note})` : ''}`].filter(Boolean).join(' | ').slice(0, 500),
         ...(remaining === 0 ? { status: 'cancelled', cancelledAt: new Date(), cancelledByUserId: userId } : {}),
       },

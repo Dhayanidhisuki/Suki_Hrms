@@ -12,9 +12,15 @@
  *      - holidays: whether a declared holiday can count at all;
  *      - acrossRequests: whether two separate leave requests count, or only
  *        days inside one request.
+ *
+ * mixedTypes ALWAYS_LOP (Suki, 2026-12-04) overrides the ticks: an off day
+ * with a full leave day on both sides — any types, CL / comp-off / LOP — is
+ * always LOP. With a LOP side it joins that LOP leave; with paid leave on both
+ * sides it is written as LOP (no paid balance used). A worked off day, or a
+ * half day on either side, never counts.
  */
 
-export type MixedTypesRule = 'LOP_WINS' | 'PAID_SIDE' | 'NONE';
+export type MixedTypesRule = 'LOP_WINS' | 'PAID_SIDE' | 'NONE' | 'ALWAYS_LOP';
 export type HolidayRule = 'LIKE_WEEKLY_OFF' | 'NEVER';
 
 export interface SandwichRule {
@@ -26,7 +32,7 @@ export interface SandwichRule {
 /** The behaviour before the rule existed — what every company gets until HR sets one. */
 export const DEFAULT_SANDWICH_RULE: SandwichRule = { acrossRequests: false, mixedTypes: 'LOP_WINS', holidays: 'LIKE_WEEKLY_OFF' };
 
-export const MIXED_TYPES_RULES: MixedTypesRule[] = ['LOP_WINS', 'PAID_SIDE', 'NONE'];
+export const MIXED_TYPES_RULES: MixedTypesRule[] = ['LOP_WINS', 'PAID_SIDE', 'NONE', 'ALWAYS_LOP'];
 export const HOLIDAY_RULES: HolidayRule[] = ['LIKE_WEEKLY_OFF', 'NEVER'];
 
 export function toSandwichRule(row: { acrossRequests?: boolean | null; mixedTypes?: string | null; holidays?: string | null } | null | undefined): SandwichRule {
@@ -44,6 +50,11 @@ export interface SideType {
   isPaid: boolean;
   /** The type's own tick, as it stands on that date. */
   countsSandwich: boolean;
+  /**
+   * Only on a result of sandwichTypeFor (ALWAYS_LOP, paid leave on both sides):
+   * the off days are LOP although this side's type is paid.
+   */
+  asLop?: boolean;
 }
 
 /**
@@ -52,9 +63,16 @@ export interface SideType {
  *   - same type on both sides: counted when that type's tick is on;
  *   - different types: never when the rule is NONE; otherwise counted when either
  *     side's tick is on — as LOP when either side is unpaid (LOP_WINS), or as the
- *     paid side (PAID_SIDE); the type before the off days breaks a tie.
+ *     paid side (PAID_SIDE); the type before the off days breaks a tie;
+ *   - ALWAYS_LOP: always counted, as LOP — the LOP side when there is one,
+ *     otherwise the type before with `asLop` (paid leave on both sides).
  */
 export function sandwichTypeFor(before: SideType, after: SideType, rule: SandwichRule): SideType | null {
+  if (rule.mixedTypes === 'ALWAYS_LOP') {
+    if (!before.isPaid) return before;
+    if (!after.isPaid) return after;
+    return { ...before, asLop: true };
+  }
   if (before.leaveMasterId === after.leaveMasterId) return before.countsSandwich ? before : null;
   if (rule.mixedTypes === 'NONE') return null;
   if (!before.countsSandwich && !after.countsSandwich) return null;
@@ -86,8 +104,15 @@ export interface PlannedDay {
  * every run of off days with a leave day on both sides takes `sandwichTypeFor`
  * those two days; other off days stay off days. Working days are left as given.
  * `typeOf` describes a leave type id (unknown ids leave the off days alone).
+ * `lopLeaveMasterId`: the company's unpaid type, for off days ALWAYS_LOP puts
+ * between two paid days (without it those stay off days).
  */
-export function fillOffDays(days: PlannedDay[], typeOf: (leaveMasterId: number) => SideType | undefined, rule: SandwichRule): PlannedDay[] {
+export function fillOffDays(
+  days: PlannedDay[],
+  typeOf: (leaveMasterId: number) => SideType | undefined,
+  rule: SandwichRule,
+  lopLeaveMasterId?: number | null
+): PlannedDay[] {
   const out = days.map((d) => ({ ...d }));
   let i = 0;
   while (i < out.length) {
@@ -102,11 +127,17 @@ export function fillOffDays(days: PlannedDay[], typeOf: (leaveMasterId: number) 
     const before = beforeDay?.leaveMasterId != null ? typeOf(beforeDay.leaveMasterId) : undefined;
     const after = afterDay?.leaveMasterId != null ? typeOf(afterDay.leaveMasterId) : undefined;
     const counted = before && after ? sandwichTypeFor(before, after, rule) : null;
+    const countedId = counted ? (counted.asLop ? lopLeaveMasterId ?? null : counted.leaveMasterId) : null;
     for (let k = start; k < i; k++) {
-      out[k].leaveMasterId = counted && offDayMayCount(out[k].kind as 'WEEKLY_OFF' | 'HOLIDAY', rule) ? counted.leaveMasterId : null;
+      out[k].leaveMasterId = countedId != null && offDayMayCount(out[k].kind as 'WEEKLY_OFF' | 'HOLIDAY', rule) ? countedId : null;
     }
   }
   return out;
+}
+
+/** The unpaid (LOP) type among a leave's day-line types — where ALWAYS_LOP puts a paid-both-sides off day. */
+export function lopTypeId(types: { id: number; isPaid: boolean }[]): number | null {
+  return types.find((t) => !t.isPaid)?.id ?? null;
 }
 
 /** Short words for the rule, for Masters and messages. */
@@ -114,6 +145,7 @@ export const MIXED_TYPES_LABEL: Record<MixedTypesRule, string> = {
   LOP_WINS: 'Counted when either type counts them — as LOP if either side is LOP',
   PAID_SIDE: 'Counted when either type counts them — as the paid leave',
   NONE: 'Not counted — they stay paid off days',
+  ALWAYS_LOP: 'Always LOP — whatever the leave on each side (CL, comp-off or LOP)',
 };
 export const HOLIDAY_RULE_LABEL: Record<HolidayRule, string> = {
   LIKE_WEEKLY_OFF: 'Same as a weekly off',
