@@ -88,6 +88,8 @@ export interface ExportEmployee {
     esiApplicable: boolean;
     professionalTaxApplicable: boolean;
     bonusApplicable: boolean;
+    insuranceApplicable: boolean;
+    insuranceAmount: Decimalish;
     ltaEligible: boolean;
     pfRestrictionAmount: Decimalish;
     overtimeAllowed: boolean;
@@ -241,6 +243,8 @@ export async function buildEmployeeExportWorkbook(employees: ExportEmployee[], m
         'ESI Applicable (Yes/No)': yesNo(job.esiApplicable),
         'Professional Tax Applicable (Yes/No)': yesNo(job.professionalTaxApplicable),
         'Bonus Applicable (Yes/No)': yesNo(job.bonusApplicable),
+        'Insurance Applicable (Yes/No)': yesNo(job.insuranceApplicable),
+        'Insurance Slab': dec(job.insuranceAmount),
         'LTA Eligible (Yes/No)': yesNo(job.ltaEligible),
         'PF Restriction Amount': dec(job.pfRestrictionAmount),
         'Overtime Allowed (Yes/No)': yesNo(job.overtimeAllowed),

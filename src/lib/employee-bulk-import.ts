@@ -152,6 +152,8 @@ export const JOB_PROFILE_COLUMNS = [
   'ESI Applicable (Yes/No)',
   'Professional Tax Applicable (Yes/No)',
   'Bonus Applicable (Yes/No)',
+  'Insurance Applicable (Yes/No)',
+  'Insurance Slab',
   'LTA Eligible (Yes/No)',
   'PF Restriction Amount',
   'Overtime Allowed (Yes/No)',
@@ -165,7 +167,7 @@ export const JOB_PROFILE_COLUMNS = [
 ] as const;
 type JobProfileColumn = (typeof JOB_PROFILE_COLUMNS)[number];
 
-const JOB_PROFILE_EXAMPLE_ROW = ['NEW-001', 'Monthly', 'Bank Transfer', '', 'No', 'Yes', 'No', 'No', 'No', 'No', '', 'No', '', '', 'No', '', '', 'No', ''];
+const JOB_PROFILE_EXAMPLE_ROW = ['NEW-001', 'Monthly', 'Bank Transfer', '', 'No', 'Yes', 'No', 'No', 'No', 'No', '', 'No', '', 'No', '', '', 'No', '', '', 'No', ''];
 
 // ─── Personal & Contact sheet ────────────────────────────────────────────────
 
@@ -454,6 +456,10 @@ export interface JobProfilePayload {
   esiApplicable: boolean;
   professionalTaxApplicable: boolean;
   bonusApplicable: boolean;
+  /** Undefined (blank cell / older sheet) = keep the employee's current value. */
+  insuranceApplicable?: boolean;
+  /** Undefined (blank cell) = keep the employee's current slab. */
+  insuranceAmount?: number;
   ltaEligible: boolean;
   pfRestrictionAmount?: number;
   overtimeAllowed: boolean;
@@ -768,6 +774,8 @@ function parseJobProfileRow(row: Record<string, unknown>): { payload?: JobProfil
       esiApplicable: bool(g('ESI Applicable (Yes/No)')),
       professionalTaxApplicable: bool(g('Professional Tax Applicable (Yes/No)')),
       bonusApplicable: bool(g('Bonus Applicable (Yes/No)')),
+      insuranceApplicable: str(g('Insurance Applicable (Yes/No)')) ? bool(g('Insurance Applicable (Yes/No)')) : undefined,
+      insuranceAmount: num(g('Insurance Slab')),
       ltaEligible: bool(g('LTA Eligible (Yes/No)')),
       pfRestrictionAmount: num(g('PF Restriction Amount')),
       overtimeAllowed: bool(g('Overtime Allowed (Yes/No)')),

@@ -89,6 +89,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         glCode: parsed.data.glCode ?? undefined,
         glName: parsed.data.glName ?? undefined,
         defaultAmount: parsed.data.defaultAmount,
+        isInsurance: existing.type === 'deduction' ? parsed.data.isInsurance : undefined,
+        insuranceSlabs: existing.type === 'deduction' ? parsed.data.insuranceSlabs : undefined,
       },
     });
     const appliesPercentSystem = record.type === 'earning' && record.grossTier === 'FIXED';
@@ -107,6 +109,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   }
 
   const { percentOfGross, ...componentData } = parsed.data;
+  // Only a deduction can be the insurance deduction.
+  if (componentData.isInsurance && componentData.type !== 'deduction') componentData.isInsurance = false;
   const record = await prisma.salaryComponent.update({ where: { id: existing.id }, data: componentData });
 
   const appliesPercent = componentData.type === 'earning' && componentData.grossTier === 'FIXED';

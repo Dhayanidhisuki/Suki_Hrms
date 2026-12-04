@@ -441,11 +441,26 @@ export default function EmployeeSalaryDetails({ employeeId, onDirtyChange }: { e
   const isFixation = !loading && revisions.length === 0;
 
   // ── Form ──────────────────────────────────────────────────────────────
+  // Insurance Applicable on Job Info: the insurance deduction (Masters > Salary
+  // Components, "Insurance deduction") comes in only for an eligible employee.
+  const insuranceEligible = ctx?.insuranceApplicable ?? false;
+  const insuranceSlab = ctx?.insuranceAmount != null && ctx.insuranceAmount > 0 ? String(ctx.insuranceAmount) : null;
+  /** Starting amount: the employee's slab for the insurance deduction, else the component's Default Amount. */
+  const startAmountOf = (c: SalaryComponentMeta) => (c.isInsurance && insuranceSlab ? insuranceSlab : defaultAmountOf(c));
   const withFixedDefaults = (rows: FormRow[]) => {
     const present = new Set(rows.filter((r) => r.source === 'fixed').map((r) => r.salaryComponentId));
-    const missing = fixedComponents.filter((c) => !present.has(String(c.id)));
+    const missing = fixedComponents.filter((c) => !present.has(String(c.id)) && (!c.isInsurance || insuranceEligible));
+    // An Additional-tier insurance deduction is not a Fixed default, so add it for an eligible employee here.
+    const anyPresent = new Set(rows.map((r) => r.salaryComponentId));
+    const insuranceRows = insuranceEligible
+      ? allComponents.filter((c) => c.isInsurance && c.type === 'deduction' && c.grossTier === 'ADDITIONAL' && !anyPresent.has(String(c.id)))
+      : [];
     // A Fixed deduction with a Default Amount (Masters > Salary Components) starts at it; Fixed earnings fill from Gross × %.
-    return [...missing.map((c) => ({ salaryComponentId: String(c.id), amount: defaultAmountOf(c), source: 'fixed' as const })), ...rows];
+    return [
+      ...missing.map((c) => ({ salaryComponentId: String(c.id), amount: startAmountOf(c), source: 'fixed' as const })),
+      ...rows,
+      ...insuranceRows.map((c) => ({ salaryComponentId: String(c.id), amount: startAmountOf(c), source: 'manual' as const })),
+    ];
   };
 
   const applyPercentages = (gross: string, rows: FormRow[]) =>

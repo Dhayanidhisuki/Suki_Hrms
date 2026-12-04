@@ -479,7 +479,21 @@ export function applyEmployeeFieldChange(
   return next;
 }
 
-export function buildJobProfileFields(): FieldDef[] {
+/**
+ * `insuranceSlabs`: the insurance deduction's slabs (Masters > Salary
+ * Components, e.g. [1000, 600]). `values`: the form's live values — the Slab
+ * picker shows only while Insurance Applicable is ticked.
+ */
+export function buildJobProfileFields(insuranceSlabs: number[] = [], values: Record<string, unknown> = {}): FieldDef[] {
+  const current = values.insuranceAmount != null && values.insuranceAmount !== '' ? Number(values.insuranceAmount) : null;
+  const slabOptions = [...insuranceSlabs, ...(current != null && current > 0 && !insuranceSlabs.includes(current) ? [current] : [])].map((n) => ({
+    label: `₹${n.toLocaleString('en-IN')} / month`,
+    value: String(n),
+  }));
+  const slabField: FieldDef[] =
+    values.insuranceApplicable === true && slabOptions.length > 0
+      ? [{ name: 'insuranceAmount', label: 'Insurance Slab', type: 'select', required: true, options: slabOptions, helpText: 'Deducted every month in payroll.' }]
+      : [];
   return [
     {
       name: 'wageType',
@@ -506,6 +520,13 @@ export function buildJobProfileFields(): FieldDef[] {
     { name: 'esiApplicable', label: 'ESI Applicable', type: 'checkbox' },
     { name: 'professionalTaxApplicable', label: 'Professional Tax Applicable', type: 'checkbox' },
     { name: 'bonusApplicable', label: 'Bonus Applicable', type: 'checkbox' },
+    {
+      name: 'insuranceApplicable',
+      label: 'Insurance Applicable',
+      type: 'checkbox',
+      helpText: 'Ticked: pick the slab; payroll deducts it every month. Unticked: no insurance deduction.',
+    },
+    ...slabField,
     { name: 'ltaEligible', label: 'LTA/UTA Eligible', type: 'checkbox' },
     {
       name: 'pfRestrictionAmount',

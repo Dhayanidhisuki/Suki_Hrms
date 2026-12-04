@@ -164,6 +164,8 @@ export async function GET(request: NextRequest) {
       esiApplicable: job?.esiApplicable ?? false,
       professionalTaxApplicable: job?.professionalTaxApplicable ?? false,
       bonusApplicable: job?.bonusApplicable ?? false,
+      insuranceApplicable: job?.insuranceApplicable ?? false,
+      insuranceAmount: num(job?.insuranceAmount),
       ltaEligible: job?.ltaEligible ?? false,
       pfRestrictionAmount: num(job?.pfRestrictionAmount),
       overtimeAllowed: job?.overtimeAllowed ?? false,

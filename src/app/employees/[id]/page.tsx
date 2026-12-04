@@ -1149,7 +1149,23 @@ export default function EmployeeProfilePage() {
     (v: Record<string, string | number | boolean | undefined>) => buildContactFields(Boolean(v.sameAsPermanent)),
     []
   );
-  const jobProfileFields: FieldDef[] = useMemo(() => buildJobProfileFields(), []);
+  // Insurance slabs (e.g. 1000 / 600) from the component marked "Insurance
+  // deduction" in Masters — offered once Insurance Applicable is ticked.
+  const [insuranceSlabs, setInsuranceSlabs] = useState<number[]>([]);
+  useEffect(() => {
+    fetch('/api/masters/salary-components')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { data?: { isInsurance?: boolean; insuranceSlabs?: string | null; type?: string; isActive?: boolean }[] } | null) => {
+        const comp = (j?.data ?? []).find((c) => c.isInsurance && c.type === 'deduction' && c.isActive !== false);
+        const slabs = (comp?.insuranceSlabs ?? '').split(',').map(Number).filter((n) => Number.isFinite(n) && n > 0);
+        setInsuranceSlabs(slabs);
+      })
+      .catch(() => setInsuranceSlabs([]));
+  }, []);
+  const jobProfileFields = useCallback(
+    (v: Record<string, string | number | boolean | undefined>) => buildJobProfileFields(insuranceSlabs, v),
+    [insuranceSlabs]
+  );
 
   if (loadingHeader) {
     return (

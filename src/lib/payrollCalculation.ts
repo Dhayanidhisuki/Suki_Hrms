@@ -131,7 +131,7 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
               select: {
                 amount: true,
                 salaryComponent: {
-                  select: { id: true, type: true, code: true, includeInPf: true, includeInEsi: true, includeInGross: true, grossTier: true, cutForLop: true },
+                  select: { id: true, type: true, code: true, includeInPf: true, includeInEsi: true, includeInGross: true, grossTier: true, cutForLop: true, isInsurance: true },
                 },
               },
             },
@@ -143,6 +143,8 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
           select: {
             pfApplicable: true,
             esiApplicable: true,
+            insuranceApplicable: true,
+            insuranceAmount: true,
             professionalTaxApplicable: true,
             lossOfMinutesDeductionApplicable: true,
             overtimeAllowed: true,
@@ -288,10 +290,17 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
     (
       await prisma.salaryComponent.findMany({
         where: { companyId, type: 'deduction', code: { in: deductionRates.map((d) => d.code) } },
-        select: { id: true, code: true },
+        select: { id: true, code: true, isInsurance: true },
       })
-    ).map((c) => [c.code.toUpperCase(), c.id] as const),
+    ).map((c) => [c.code.toUpperCase(), c] as const),
   );
+  // The company's insurance deduction (Masters > Salary Components, "Insurance
+  // deduction"). An employee's Job Info slab is deducted under it.
+  const insuranceComponent = await prisma.salaryComponent.findFirst({
+    where: { companyId, type: 'deduction', isInsurance: true, isActive: true, deletedAt: null },
+    select: { id: true, cutForLop: true },
+    orderBy: { id: 'asc' },
+  });
 
   let calculated = 0;
   let onHold = 0;
@@ -324,6 +333,16 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
     const hrHold = prevLine?.status === 'HOLD' && prevLine.holdByUserId != null;
     const revision = emp.salaryRevisions[0];
     const jobInfo = emp.jobInfos[0];
+    // Insurance Applicable (Job Info): the component marked "Insurance
+    // deduction" in Masters is deducted only when this is ticked — like PF
+    // Applicable, wherever the component reaches the employee from.
+    const insuranceApplicable = jobInfo?.insuranceApplicable ?? false;
+    // Ticked with a slab (e.g. 1000 / 600): that slab is THE insurance
+    // deduction, added once below — any insurance row in the salary, CTC or a
+    // Deduction Rate is then ignored so it is never taken twice. Ticked with
+    // no slab: the salary's own insurance row is used as before.
+    const insuranceSlab = insuranceApplicable && insuranceComponent && jobInfo?.insuranceAmount != null ? Number(jobInfo.insuranceAmount) : 0;
+    const skipInsuranceRow = (isInsurance: boolean | null | undefined) => Boolean(isInsurance) && (!insuranceApplicable || insuranceSlab > 0);
     if (!revision) continue; // no salary structure at all — nothing to run payroll on
     const empExclusions = exclusionsByEmp.get(emp.id);
     /** Applies this employee's exclusion / override for `code` to a computed deduction. */
@@ -411,6 +430,7 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       // figure) must never touch payroll in any way — not Gross, not a
       // deduction, not a PF/ESI/PT/TDS base. Skip before any accumulation.
       if (c.salaryComponent.grossTier === 'NON_PAYROLL') continue;
+      if (skipInsuranceRow(c.salaryComponent.isInsurance)) continue;
       const proratedAmount = componentMonthAmount(Number(c.amount), {
         wageType: isHourly ? 'hourly' : isDaily ? 'daily' : 'monthly',
         payableDays,
@@ -713,6 +733,8 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
     // DeductionRate — active PERCENT (of gross) / FLAT rates.
     let deductionRatesTotal = 0;
     for (const dr of deductionRates) {
+      const drComponent = deductionComponentByCode.get(dr.code.toUpperCase());
+      if (skipInsuranceRow(drComponent?.isInsurance)) continue;
       const amount = applyExclusion(
         dr.code,
         roundPay(dr.deductionType === 'PERCENT' ? grossEarnings * (Number(dr.rateValue) / 100) : Number(dr.rateValue)),
@@ -721,8 +743,7 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       // Only a deduction component may carry it: a code that matches an earning
       // would print money taken FROM salary as a +₹ earning. With no component
       // it still deducts, under "Other Auto Deductions".
-      const componentId = deductionComponentByCode.get(dr.code.toUpperCase());
-      if (amount !== 0 && componentId) autoComponentRows.push({ salaryComponentId: componentId, amount });
+      if (amount !== 0 && drComponent) autoComponentRows.push({ salaryComponentId: drComponent.id, amount });
     }
 
     // PAYROLL_HIDDEN CTC components (e.g. "Medical") — attached per-employee
@@ -739,18 +760,27 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       where: { employeeId: emp.id, effectiveTo: null },
       select: {
         components: {
-          include: { salaryComponent: { select: { id: true, type: true, grossTier: true } } },
+          include: { salaryComponent: { select: { id: true, type: true, grossTier: true, isInsurance: true } } },
         },
       },
     });
     for (const c of currentEmployeeCtc?.components ?? []) {
       if (c.salaryComponent.grossTier !== 'PAYROLL_HIDDEN') continue;
+      if (skipInsuranceRow(c.salaryComponent.isInsurance)) continue;
       if (c.salaryComponent.type !== 'deduction' && c.salaryComponent.type !== 'earning') continue;
       const amount = round(Number(c.amount));
       if (amount === 0) continue;
       autoComponentRows.push({ salaryComponentId: c.salaryComponent.id, amount });
       if (c.salaryComponent.type === 'deduction') payrollHiddenCtcDeductionAmount += amount;
       else payrollHiddenCtcEarningAmount += amount;
+    }
+
+    // Insurance slab from Job Info — a flat monthly amount unless the
+    // component is set to "Cut for LOP days".
+    let insuranceSlabAmount = 0;
+    if (insuranceSlab > 0 && insuranceComponent) {
+      insuranceSlabAmount = round(insuranceSlab * (insuranceComponent.cutForLop ? lopFactor : 1));
+      if (insuranceSlabAmount !== 0) autoComponentRows.push({ salaryComponentId: insuranceComponent.id, amount: insuranceSlabAmount });
     }
 
     // LOM (Loss of Minutes) — only APPROVED LOM minutes are deducted (rule
@@ -904,6 +934,7 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
     autoDeductionsTotal += healthInsuranceAmount;
     autoDeductionsTotal += licDeduction;
     autoDeductionsTotal += payrollHiddenCtcDeductionAmount;
+    autoDeductionsTotal += insuranceSlabAmount;
     autoEarningsTotal += payrollHiddenCtcEarningAmount;
 
     // Loan EMI deduction — for each active loan of this employee, deduct the

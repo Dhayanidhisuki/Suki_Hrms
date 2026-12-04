@@ -39,6 +39,8 @@ export async function GET(
     esiApplicable: currentJob?.esiApplicable ?? false,
     professionalTaxApplicable: currentJob?.professionalTaxApplicable ?? false,
     bonusApplicable: currentJob?.bonusApplicable ?? false,
+    insuranceApplicable: currentJob?.insuranceApplicable ?? false,
+    insuranceAmount: currentJob?.insuranceAmount != null ? Number(currentJob.insuranceAmount) : null,
     ltaEligible: currentJob?.ltaEligible ?? false,
     pfRestrictionAmount: currentJob?.pfRestrictionAmount ?? null,
     overtimeAllowed: currentJob?.overtimeAllowed ?? false,
@@ -104,6 +106,23 @@ export async function PUT(
       { error: 'Complete Basic Details first — no current job record exists to attach Job Profile fields to.' },
       { status: 400 }
     );
+  }
+
+  // Insurance Applicable ticked → a slab must be chosen when the company's
+  // insurance deduction has slabs set (Masters > Salary Components).
+  const insuranceOn = jobInfoFields.insuranceApplicable ?? currentJob.insuranceApplicable;
+  const insuranceAmt = jobInfoFields.insuranceAmount !== undefined ? jobInfoFields.insuranceAmount : currentJob.insuranceAmount;
+  if (insuranceOn && (insuranceAmt == null || Number(insuranceAmt) <= 0)) {
+    const insuranceComp = await prisma.salaryComponent.findFirst({
+      where: { companyId: employee.companyId, type: 'deduction', isInsurance: true, isActive: true, deletedAt: null },
+      select: { insuranceSlabs: true },
+    });
+    if (insuranceComp?.insuranceSlabs) {
+      return NextResponse.json(
+        { error: 'Pick the Insurance Slab', details: { fieldErrors: { insuranceAmount: ['Pick the Insurance Slab'] } } },
+        { status: 400 }
+      );
+    }
   }
 
   const updated = await prisma.$transaction(async (tx) => {

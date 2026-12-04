@@ -1542,6 +1542,13 @@ model JobInfo {
   esiApplicable                    Boolean   @default(false)
   professionalTaxApplicable        Boolean   @default(false)
   bonusApplicable                  Boolean   @default(false)
+  // Medical insurance eligible (2026-12-04). On = the Salary Component marked
+  // isInsurance pre-fills in a new revision and is deducted in payroll; off =
+  // payroll skips that component even if it sits in the salary.
+  insuranceApplicable              Boolean   @default(false)
+  // The employee's insurance slab (e.g. 1000 or 600 a month), picked from the
+  // insurance component's slabs. Set = payroll deducts exactly this.
+  insuranceAmount                  Decimal?  @db.Decimal(18, 2)
   ltaEligible                      Boolean   @default(false)
   pfRestrictionAmount              Decimal?  @db.Decimal(18, 2)
   // Attendance and overtime
@@ -2289,6 +2296,12 @@ model SalaryComponent {
   // total days). Off = the same amount every month, e.g. a medical
   // insurance premium deduction.
   cutForLop         Boolean   @default(true)
+  // The medical insurance deduction (2026-12-04): only for employees whose
+  // Job Info has Insurance Applicable ticked. Pre-filled at its Default Amount
+  // in a new revision for them; skipped in payroll for everyone else.
+  isInsurance       Boolean   @default(false)
+  // Monthly slabs HR picks from on Job Info, comma-separated, e.g. "1000,600".
+  insuranceSlabs    String?   @db.NVarChar(100)
   // Which Gross tier this earning component belongs to, for payslip
   // subtotal display: FIXED (Basic, HRA, LTA, Special, Educational…) or
   // ADDITIONAL (Additional HRA and similar top-up components).

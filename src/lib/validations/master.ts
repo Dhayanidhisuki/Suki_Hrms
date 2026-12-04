@@ -552,6 +552,14 @@ export const salaryComponentSchema = z.object({
   // Optional so the page's one-field quick updates (tier, active, %) never
   // reset it: absent = keep what is saved.
   cutForLop: z.boolean().optional(),
+  // The medical insurance deduction — only for employees with Insurance
+  // Applicable ticked on Job Info. Optional for the same reason as cutForLop.
+  isInsurance: z.boolean().optional(),
+  // Comma-separated monthly slabs, e.g. "1000,600". Blank clears.
+  insuranceSlabs: z.preprocess(
+    (v) => (typeof v === 'string' ? (v.replace(/\s+/g, '') === '' ? null : v.replace(/\s+/g, '')) : v),
+    z.string().max(100).regex(/^\d+(\.\d{1,2})?(,\d+(\.\d{1,2})?)*$/, 'Slabs as numbers separated by commas, e.g. 1000,600').nullish(),
+  ),
   // Finance > Salary JV (COPY-TABLE): expense-side GL account this component
   // posts to. null = rolls into the company's default salary-expense GL.
   glCode: z.preprocess((v) => (v === '' ? null : v), z.string().trim().max(30).nullish()),
@@ -576,8 +584,12 @@ export const salaryComponentSchema = z.object({
 // wired into Gross/PF/ESI/Gratuity by accident via the flag checkboxes.
 // A Fixed earning takes its amount from % of Gross, so it never keeps a
 // default amount.
-export function normalizeSalaryComponentFlags<T extends { type?: string; grossTier?: string; includeInGross?: boolean; includeInPf?: boolean; includeInEsi?: boolean; includeInGratuity?: boolean; defaultAmount?: number | null }>(data: T): T {
+export function normalizeSalaryComponentFlags<T extends { type?: string; grossTier?: string; includeInGross?: boolean; includeInPf?: boolean; includeInEsi?: boolean; includeInGratuity?: boolean; defaultAmount?: number | null; isInsurance?: boolean }>(data: T): T {
   let out = data;
+  // Only a deduction can be the insurance deduction.
+  if (out.isInsurance && out.type !== undefined && out.type !== 'deduction') {
+    out = { ...out, isInsurance: false };
+  }
   if (out.type === 'earning' && out.grossTier === 'FIXED' && out.defaultAmount != null) {
     out = { ...out, defaultAmount: null };
   }

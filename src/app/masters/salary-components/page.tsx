@@ -250,6 +250,8 @@ interface SalaryComponentRow {
   fnfProration: string;
   fnfTaxable: boolean;
   cutForLop?: boolean;
+  isInsurance?: boolean;
+  insuranceSlabs?: string | null;
   isSystemDefined: boolean;
   isActive: boolean;
   glCode: string | null;
@@ -344,6 +346,8 @@ function buildFields(isEditing: boolean, isSystem: boolean): FieldDef[] {
   { name: 'includeInPf', label: 'Include in PF', type: 'checkbox', defaultValue: false, helpText: 'Counts toward the PF eligible-wage base used by payroll.' },
   { name: 'includeInGross', label: 'Include in Gross', type: 'checkbox', defaultValue: true, hidden: true },
   { name: 'cutForLop', label: 'Cut for LOP days', type: 'checkbox', defaultValue: true, helpText: 'On: paid / deducted for payable days only. Off: the same amount every month (e.g. Medical Insurance).' },
+  { name: 'isInsurance', label: 'Insurance deduction', type: 'checkbox', defaultValue: false, helpText: 'Deductions only. Comes in automatically (at the Default Amount) for employees with Insurance Applicable ticked on Job Info; payroll skips it for everyone else.' },
+  { name: 'insuranceSlabs', label: 'Insurance slabs (per month)', type: 'text', placeholder: 'e.g. 1000,600', helpText: 'For the insurance deduction: the amounts HR picks from on Job Info when ticking Insurance Applicable. Payroll deducts the employee\'s slab.' },
   { name: 'fnfPayable', label: 'Include in F&F', type: 'checkbox', defaultValue: true, helpText: 'When off, this earning is skipped on Full & Final salary lines.' },
   {
     name: 'fnfProration',
@@ -497,7 +501,7 @@ export default function SalaryComponentsPage() {
 
   const handleAdd = () => {
     setEditingId(null);
-    setInitialValues({ isActive: true, includeInGratuity: false, includeInEsi: false, includeInPf: false, includeInGross: true, grossTier: 'ADDITIONAL', fnfPayable: true, fnfProration: 'PRO_RATA', fnfTaxable: true, cutForLop: true });
+    setInitialValues({ isActive: true, includeInGratuity: false, includeInEsi: false, includeInPf: false, includeInGross: true, grossTier: 'ADDITIONAL', fnfPayable: true, fnfProration: 'PRO_RATA', fnfTaxable: true, cutForLop: true, isInsurance: false });
     setModalOpen(true);
   };
 
@@ -516,6 +520,8 @@ export default function SalaryComponentsPage() {
       fnfProration: row.fnfProration,
       fnfTaxable: row.fnfTaxable,
       cutForLop: row.cutForLop ?? true,
+      isInsurance: row.isInsurance ?? false,
+      insuranceSlabs: row.insuranceSlabs ?? '',
       glCode: row.glCode ?? '',
       glName: row.glName ?? '',
       isActive: row.isActive,
@@ -864,6 +870,7 @@ export default function SalaryComponentsPage() {
           {r.includeInEsi && <FlagChip>ESI</FlagChip>}
           {r.includeInGratuity && <FlagChip>Gratuity</FlagChip>}
           {(r.cutForLop ?? true) && <FlagChip>Cut for LOP</FlagChip>}
+          {r.isInsurance && <FlagChip>{r.insuranceSlabs ? `Insurance ${r.insuranceSlabs.split(',').join(' / ')}` : 'Insurance'}</FlagChip>}
           {r.fnfPayable && <FlagChip>F&amp;F</FlagChip>}
         </div>
         {notPaid && (

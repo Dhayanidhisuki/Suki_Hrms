@@ -158,6 +158,8 @@ export function JobEmploymentTab({ job }: { job: MoreProfile['job'] }) {
             ['ESI Applicable', fmtBool(j.esiApplicable)],
             ['Professional Tax Applicable', fmtBool(j.professionalTaxApplicable)],
             ['Bonus Applicable', fmtBool(j.bonusApplicable)],
+            ['Insurance Applicable', fmtBool(j.insuranceApplicable)],
+            ['Insurance Slab', j.insuranceApplicable ? fmtMoney(j.insuranceAmount) : '—'],
             ['LTA/UTA Eligible', fmtBool(j.ltaEligible)],
             ['PF Restriction Amount', fmtMoney(j.pfRestrictionAmount)],
             ['Overtime Allowed', fmtBool(j.overtimeAllowed)],

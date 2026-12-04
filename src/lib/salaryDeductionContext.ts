@@ -13,7 +13,7 @@ export async function buildDeductionContext(employeeId: number): Promise<Deducti
     where: { id: employeeId },
     select: {
       companyId: true,
-      jobInfos: { where: { effectiveTo: null }, take: 1, select: { pfApplicable: true, esiApplicable: true, pfRestrictionAmount: true, bonusApplicable: true, professionalTaxApplicable: true, unitId: true } },
+      jobInfos: { where: { effectiveTo: null }, take: 1, select: { pfApplicable: true, esiApplicable: true, pfRestrictionAmount: true, bonusApplicable: true, insuranceApplicable: true, insuranceAmount: true, professionalTaxApplicable: true, unitId: true } },
     },
   });
   // deductionContext — everything the Salary Details tab needs to preview
@@ -103,6 +103,8 @@ export async function buildDeductionContext(employeeId: number): Promise<Deducti
       pfApplicable: employee.jobInfos[0]?.pfApplicable ?? true,
       esiApplicable: employee.jobInfos[0]?.esiApplicable ?? false,
       bonusApplicable: employee.jobInfos[0]?.bonusApplicable ?? false,
+      insuranceApplicable: employee.jobInfos[0]?.insuranceApplicable ?? false,
+      insuranceAmount: employee.jobInfos[0]?.insuranceAmount != null ? Number(employee.jobInfos[0].insuranceAmount) : null,
       // 0 is treated the same as unset (null) — a zero restriction would
       // otherwise zero out the whole PF wage base instead of meaning "no
       // restriction, use the statutory ceiling" (the help text's promise).

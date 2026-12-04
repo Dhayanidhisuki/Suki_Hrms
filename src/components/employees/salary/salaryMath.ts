@@ -6,12 +6,16 @@
  * only (no LOP/attendance context).
  */
 
-export interface SalaryComponentMeta { id: number; code: string; name: string; type: string; grossTier: string; percentOfGross: number | null; defaultAmount?: string | number | null; includeInPf: boolean; includeInEsi: boolean }
+export interface SalaryComponentMeta { id: number; code: string; name: string; type: string; grossTier: string; percentOfGross: number | null; defaultAmount?: string | number | null; includeInPf: boolean; includeInEsi: boolean; isInsurance?: boolean }
 
 export interface DeductionContext {
   pfApplicable: boolean;
   esiApplicable: boolean;
   bonusApplicable: boolean;
+  /** Job Info's Insurance Applicable — the insurance deduction pre-fills only when on. */
+  insuranceApplicable?: boolean;
+  /** The employee's insurance slab from Job Info (e.g. 1000 / 600); null = use the component's Default Amount. */
+  insuranceAmount?: number | null;
   pfRestrictionAmount: number | null;
   pfRateComponentIds: number[];
   pfRateComponents?: { salaryComponentId: number; calculationType: string; value: number }[];

@@ -121,6 +121,10 @@ export const jobProfileSchema = z.object({
   esiApplicable: z.boolean().default(false),
   professionalTaxApplicable: z.boolean().default(false),
   bonusApplicable: z.boolean().default(false),
+  // No default: a caller that leaves it out (an older bulk sheet without the
+  // column) keeps the employee's current value instead of unticking it.
+  insuranceApplicable: z.boolean().optional(),
+  insuranceAmount: z.coerce.number().nonnegative().max(9999999).optional().nullable(),
   ltaEligible: z.boolean().default(false),
   pfRestrictionAmount: z.coerce.number().nonnegative().optional().nullable(),
   overtimeAllowed: z.boolean().default(false),
