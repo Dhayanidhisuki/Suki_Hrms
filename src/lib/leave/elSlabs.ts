@@ -164,9 +164,28 @@ export function describeParts(parts: { rate: number; days: number }[]): string {
 
 // ─── Database ────────────────────────────────────────────────────────────
 
-type Revision = { effectiveFrom: Date; effectiveTo: Date | null; netSalary: unknown; grossSalary: unknown };
+type Revision = {
+  effectiveFrom: Date;
+  effectiveTo: Date | null;
+  netSalary: unknown;
+  components?: { amount: unknown; salaryComponent: { type: string } }[];
+};
 
-/** Take-home of the revision in force on `date` (net; gross when net was never filled in). */
+/** What the revision selects for takeHomeOn. */
+const REVISION_SELECT = {
+  effectiveFrom: true,
+  effectiveTo: true,
+  netSalary: true,
+  components: { select: { amount: true, salaryComponent: { select: { type: true } } } },
+} as const;
+
+/**
+ * Net salary (take-home) of the revision in force on `date` — the user's rule
+ * (5 Dec 2026): one EL day = net salary ÷ 30. Never gross: the stored
+ * grossSalary on Suki's revisions leaves some allowances out. A revision
+ * without a net falls back to its own components (earnings − deductions);
+ * no salary at all → 0.
+ */
 export function takeHomeOn(revisions: Revision[], date: Date): number {
   const t = date.getTime();
   const sorted = [...revisions].sort((a, b) => a.effectiveFrom.getTime() - b.effectiveFrom.getTime());
@@ -177,14 +196,16 @@ export function takeHomeOn(revisions: Revision[], date: Date): number {
   pick ??= [...sorted].reverse().find((r) => r.effectiveFrom.getTime() <= t) ?? sorted[0];
   if (!pick) return 0;
   const net = pick.netSalary != null ? Number(pick.netSalary) : 0;
-  return net > 0 ? net : Number(pick.grossSalary ?? 0);
+  if (net > 0) return net;
+  const fromComponents = (pick.components ?? []).reduce(
+    (s, c) => s + (c.salaryComponent.type === 'deduction' ? -Number(c.amount) : c.salaryComponent.type === 'earning' ? Number(c.amount) : 0),
+    0
+  );
+  return Math.max(0, r2(fromComponents));
 }
 
 export async function takeHomeAt(employeeId: number, date: Date): Promise<number> {
-  const revisions = await prisma.employeeSalaryRevision.findMany({
-    where: { employeeId },
-    select: { effectiveFrom: true, effectiveTo: true, netSalary: true, grossSalary: true },
-  });
+  const revisions = await prisma.employeeSalaryRevision.findMany({ where: { employeeId }, select: REVISION_SELECT });
   return takeHomeOn(revisions, date);
 }
 
@@ -232,10 +253,7 @@ export async function loadSlabLedger(
           select: { year: true, month: true, presentDays: true },
         })
       : Promise.resolve([] as { year: number; month: number; presentDays: unknown }[]),
-    prisma.employeeSalaryRevision.findMany({
-      where: { employeeId },
-      select: { effectiveFrom: true, effectiveTo: true, netSalary: true, grossSalary: true },
-    }),
+    prisma.employeeSalaryRevision.findMany({ where: { employeeId }, select: REVISION_SELECT }),
   ]);
 
   const rateFor = (year: number, month: number) => r2(takeHomeOn(revisions, new Date(Date.UTC(year, month, 0))) / opts.divisor);

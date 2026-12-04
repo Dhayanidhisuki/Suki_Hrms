@@ -87,12 +87,18 @@ describe('buildSlabLedger — the worked example', () => {
 });
 
 describe('takeHomeOn', () => {
+  const comp = (type: string, amount: number) => ({ amount, salaryComponent: { type } });
   const revisions = [
-    { effectiveFrom: new Date('2027-01-01'), effectiveTo: new Date('2027-08-31'), netSalary: 19800, grossSalary: 22000 },
-    { effectiveFrom: new Date('2027-09-01'), effectiveTo: null, netSalary: null, grossSalary: 30800 },
+    { effectiveFrom: new Date('2027-01-01'), effectiveTo: new Date('2027-08-31'), netSalary: 19800, components: [comp('earning', 22000)] },
+    { effectiveFrom: new Date('2027-09-01'), effectiveTo: null, netSalary: null, components: [comp('earning', 32000), comp('deduction', 600)] },
   ];
-  it('the revision in force on the date; gross when net was never filled in', () => {
+  it('net salary of the revision in force on the date — never gross', () => {
     expect(takeHomeOn(revisions, new Date('2027-08-31'))).toBe(19800);
-    expect(takeHomeOn(revisions, new Date('2027-09-30'))).toBe(30800);
+  });
+  it('no net filled in → earnings − deductions of that revision', () => {
+    expect(takeHomeOn(revisions, new Date('2027-09-30'))).toBe(31400);
+  });
+  it('no salary at all → 0', () => {
+    expect(takeHomeOn([], new Date('2027-09-30'))).toBe(0);
   });
 });
