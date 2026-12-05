@@ -442,19 +442,13 @@ function EyeIcon({ open }: { open: boolean }) {
 
 /** Cards view groups, in payslip order. */
 const CARD_GROUPS = [
-  { type: 'earning', label: 'Earnings' },
-  { type: 'deduction', label: 'Deductions' },
-  { type: 'employer_contribution', label: 'Employer contributions' },
+  { type: 'earning', label: 'Earnings', note: 'Added to pay', color: 'var(--color-success)' },
+  { type: 'deduction', label: 'Deductions', note: 'Taken from pay', color: 'var(--color-warning)' },
+  { type: 'employer_contribution', label: 'Employer contributions', note: 'Company cost', color: 'var(--primary)' },
 ] as const;
 
-/** A small yes-chip on a component card (PF, ESI, …). */
-function FlagChip({ children }: { children: string }) {
-  return (
-    <span className="rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
-      {children}
-    </span>
-  );
-}
+/** A colour mixed into the card background / border, for a group's tint. */
+const tint = (color: string, pct: number, base = 'var(--bg-card)') => `color-mix(in srgb, ${color} ${pct}%, ${base})`;
 
 export default function SalaryComponentsPage() {
   const toast = useToast();
@@ -801,11 +795,21 @@ export default function SalaryComponentsPage() {
     </div>
   );
 
-  const renderCard = (r: SalaryComponentRow) => {
+  const renderCard = (r: SalaryComponentRow, accent: string) => {
     const tier = r.grossTier as GrossTier;
     const fixedEarning = r.type === 'earning' && r.grossTier === 'FIXED';
     const notPaid = r.type === 'earning' && (r.grossTier === 'FIXED' || r.grossTier === 'ADDITIONAL') && !r.includeInGross;
     const stop = (e: SyntheticEvent) => e.stopPropagation();
+    const flags = [
+      r.includeInPf && 'PF',
+      r.includeInEsi && 'ESI',
+      r.includeInGratuity && 'Gratuity',
+      (r.cutForLop ?? true) && 'Cut for LOP',
+      r.isInsurance && (r.insuranceSlabs ? `Insurance ${r.insuranceSlabs.split(',').join(' / ')}` : 'Insurance'),
+      r.fnfPayable && 'F&F',
+    ].filter(Boolean) as string[];
+    // Quiet until hovered, so the row reads as text and only the tier stands out.
+    const quietIcon = '!text-[var(--text-muted)]';
     return (
       <div
         key={r.id}
@@ -819,26 +823,28 @@ export default function SalaryComponentsPage() {
           }
         }}
         aria-label={`Edit ${r.name}`}
-        className="min-w-0 cursor-pointer rounded-xl border p-3.5 text-left transition hover:shadow-sm focus:outline-none focus-visible:ring-2"
-        style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', opacity: r.isActive ? 1 : 0.6 }}
+        className="min-w-0 cursor-pointer rounded-xl border px-4 py-3 text-left transition hover:bg-[var(--bg-hover)] focus:outline-none focus-visible:ring-2"
+        style={{ borderColor: tint(accent, 22, 'var(--border-main)'), borderLeft: `3px solid ${accent}`, backgroundColor: 'var(--bg-card)', opacity: r.isActive ? 1 : 0.6 }}
       >
-        <div className="flex items-start gap-2">
-          <span className="shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
-            {r.code}
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{r.name}</div>
-            <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+        {/* One card per row (2026-12-04): line 1 = name first, then code and amount in grey — actions on the right; line 2 = tier and flags. */}
+        <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <span className="truncate text-base font-semibold" style={{ color: 'var(--text-primary)' }}>{r.name}</span>
+            <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{r.code}</span>
+            <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
               {fixedEarning
                 ? r.percentOfGross != null
                   ? `${Number(r.percentOfGross)}% of gross`
-                  : 'Amount set per employee'
+                  : 'Entered per employee'
                 : r.defaultAmount != null && Number(r.defaultAmount) > 0
                   ? `Default ${inr(Number(r.defaultAmount))} a month`
-                  : 'No default amount'}
-              {r.isSystemDefined ? ' · System' : ''}
-              {!r.isActive ? ' · Inactive' : ''}
-            </div>
+                  : 'Entered per employee'}
+            </span>
+            {(r.isSystemDefined || !r.isActive) && (
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                {[r.isSystemDefined ? 'System' : '', !r.isActive ? 'Inactive' : ''].filter(Boolean).join(' · ')}
+              </span>
+            )}
           </div>
           <div className="flex shrink-0 items-center gap-0.5" data-tour="row-actions" onClick={stop} onKeyDown={stop}>
             <button
@@ -846,16 +852,16 @@ export default function SalaryComponentsPage() {
               onClick={() => toggleActive(r)}
               title={r.isActive ? 'Deactivate' : 'Activate'}
               aria-label={r.isActive ? 'Deactivate' : 'Activate'}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
-              style={{ color: r.isActive ? 'var(--primary)' : 'var(--text-muted)' }}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--primary-light)] hover:!text-[var(--primary)]"
+              style={{ color: 'var(--text-muted)' }}
             >
               <EyeIcon open={r.isActive} />
             </button>
-            <RowIconButton kind="edit" label="Edit Salary Component" onClick={() => handleEdit(r)} />
-            <RowIconButton kind="delete" label="Delete Salary Component" onClick={() => setDeleteId(r.id)} />
+            <RowIconButton kind="edit" label="Edit Salary Component" onClick={() => handleEdit(r)} className={`${quietIcon} hover:!text-[var(--primary)]`} />
+            <RowIconButton kind="delete" label="Delete Salary Component" onClick={() => setDeleteId(r.id)} className={`${quietIcon} hover:!text-[var(--color-danger)]`} />
           </div>
         </div>
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <span data-tour="tier-cell" className="inline-flex" onClick={stop} onKeyDown={stop}>
             <InlineSelect
               value={tier}
@@ -866,12 +872,9 @@ export default function SalaryComponentsPage() {
               ariaLabel={`Gross tier for ${r.name}`}
             />
           </span>
-          {r.includeInPf && <FlagChip>PF</FlagChip>}
-          {r.includeInEsi && <FlagChip>ESI</FlagChip>}
-          {r.includeInGratuity && <FlagChip>Gratuity</FlagChip>}
-          {(r.cutForLop ?? true) && <FlagChip>Cut for LOP</FlagChip>}
-          {r.isInsurance && <FlagChip>{r.insuranceSlabs ? `Insurance ${r.insuranceSlabs.split(',').join(' / ')}` : 'Insurance'}</FlagChip>}
-          {r.fnfPayable && <FlagChip>F&amp;F</FlagChip>}
+          {flags.length > 0 && (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{flags.join('  ·  ')}</span>
+          )}
         </div>
         {notPaid && (
           <button
@@ -1026,16 +1029,31 @@ export default function SalaryComponentsPage() {
           ) : cardRows.length === 0 ? (
             <p className="py-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>No salary components match.</p>
           ) : (
-            [...CARD_GROUPS, { type: 'other', label: 'Other' }].map((g) => {
+            [...CARD_GROUPS, { type: 'other', label: 'Other', note: '', color: 'var(--text-muted)' }].map((g) => {
               // 'other' catches any type outside the three, so no row is ever hidden.
               const rows = cardRows.filter((r) => (g.type === 'other' ? !CARD_GROUPS.some((c) => c.type === r.type) : r.type === g.type));
               if (rows.length === 0) return null;
+              // Each group in its own tinted box: green earnings, amber deductions, purple employer contributions.
               return (
-                <section key={g.type} className="min-w-0">
-                  <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
-                    {g.label} <span className="font-normal">· {rows.length}</span>
-                  </h2>
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">{rows.map(renderCard)}</div>
+                <section
+                  key={g.type}
+                  className="min-w-0 overflow-hidden rounded-2xl border"
+                  style={{ borderColor: tint(g.color, 30, 'var(--border-main)'), backgroundColor: tint(g.color, 4) }}
+                >
+                  <header
+                    className="flex items-center justify-between gap-3 border-b px-4 py-2.5"
+                    style={{ borderColor: tint(g.color, 25, 'var(--border-main)'), backgroundColor: tint(g.color, 12) }}
+                  >
+                    <h2 className="flex items-center gap-2 text-sm font-semibold" style={{ color: g.color }}>
+                      <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: g.color }} aria-hidden="true" />
+                      {g.label}
+                      <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: tint(g.color, 18), color: g.color }}>
+                        {rows.length}
+                      </span>
+                    </h2>
+                    {g.note && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{g.note}</span>}
+                  </header>
+                  <div className="space-y-2 p-3">{rows.map((r) => renderCard(r, g.color))}</div>
                 </section>
               );
             })

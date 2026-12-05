@@ -4,6 +4,9 @@ import SlabPage from '@/components/SlabPage';
 import type { Column, FieldDef } from '@/components/ui';
 import { codeField } from '@/components/ui/codeField';
 import { Card, StatTiles, PlainWords, SideCard, inr } from '@/components/masters-ui/SideCards';
+import { PageHeader } from '@/components/ui';
+import AttendanceBonusSection from '@/components/bonus/AttendanceBonusSection';
+import BonusViewerButton from '@/components/bonus/BonusViewer';
 
 // Code is optional on Add — blank lets the server assign the next BONUS-<n>
 // (the same auto-code convention as PF Rates and ESI Rates). Editable on Edit.
@@ -196,10 +199,34 @@ function sideFor(current: BonusRateRow[]) {
   );
 }
 
+/**
+ * Bonus (2026-12-04): the annual bonus rates and the monthly attendance bonus
+ * on one page, with Pluto's "Preview how it works" viewer for both.
+ */
 export default function BonusRatesPage() {
   return (
+    <div className="space-y-10">
+      <PageHeader
+        eyebrow="Masters · Payroll"
+        title="Bonus"
+        description="The yearly bonus under the Payment of Bonus Act, and the monthly bonus for a clean attendance month."
+        actions={<BonusViewerButton />}
+      />
+      <section id="annual" className="scroll-mt-24">
+        <AnnualBonusRates />
+      </section>
+      <section id="attendance" className="scroll-mt-24 border-t pt-8" style={{ borderColor: 'var(--border-main)' }}>
+        <AttendanceBonusSection />
+      </section>
+    </div>
+  );
+}
+
+function AnnualBonusRates() {
+  return (
     <SlabPage<BonusRateRow>
-      title="Bonus Rates"
+      title="Annual bonus"
+      alignedHeader
       apiPath="/api/masters/bonus-rates"
       mastersGroup="statutory"
       fields={buildFields}

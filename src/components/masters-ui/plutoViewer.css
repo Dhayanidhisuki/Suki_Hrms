@@ -1,0 +1,131 @@
+/*
+ * Pluto's visual viewer (PlutoViewer.tsx) — the tutorial look: the page dims
+ * behind, the panel pops up, Pluto talks in a speech bubble. Theme tokens
+ * only, so it follows the company colour and dark mode.
+ */
+
+.pluto-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 85; /* the page tutorial's layer: above the header and Pluto's launcher */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  animation: pluto-viewer-fade 0.25s ease-out;
+}
+
+.pluto-viewer__backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgb(15 23 42 / 0.66);
+  cursor: default;
+}
+
+.pluto-viewer__panel {
+  position: relative;
+  width: 100%;
+  max-width: 60rem;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  border-radius: 1.25rem;
+  border: 2px solid var(--primary);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  padding: 1.25rem;
+  box-shadow: 0 24px 60px -16px rgb(15 23 42 / 0.55), 0 4px 0 0 var(--primary-subtle);
+  animation: pluto-viewer-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.pluto-viewer__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  flex-shrink: 0;
+  border-radius: 999px;
+  color: var(--text-muted);
+}
+.pluto-viewer__close:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+.pluto-viewer__tile { transition: background-color 0.25s, color 0.25s, border-color 0.25s; }
+.pluto-viewer__tile:nth-child(3),
+.pluto-viewer__tile:nth-child(4) { animation: pluto-viewer-flip 0.35s ease-out; }
+
+.pluto-viewer__bar { transition: width 0.35s ease, left 0.35s ease; }
+.pluto-viewer__day { transition: transform 0.12s ease, background-color 0.2s, color 0.2s, border-color 0.2s; }
+.pluto-viewer__day:hover { transform: translateY(-1px); }
+.pluto-viewer__day:active { transform: scale(0.94); }
+
+/* ── Pluto + speech bubble ─────────────────────────────────────────────── */
+.pluto-viewer__talk {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.9rem;
+  padding: 0.25rem 0.25rem 0;
+}
+
+.pluto-viewer__pluto {
+  position: relative;
+  flex-shrink: 0;
+  width: 5.9rem;
+  height: 6.2rem;
+}
+/* Stay out: the launcher's "roll into the corner" pose makes no sense here. */
+.pluto-viewer__pluto .assistant-launcher__robot--hidden .assistant-launcher__ball { transform: none; }
+
+.pluto-viewer__bubble {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0.6rem;
+  border-radius: 1rem;
+  border: 2px solid var(--primary);
+  background: var(--primary-light);
+  padding: 0.7rem 0.95rem;
+  animation: pluto-viewer-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.pluto-viewer__bubble.is-success { border-color: var(--color-success); background: var(--color-success-bg); }
+.pluto-viewer__bubble.is-warning { border-color: var(--color-warning); background: var(--color-warning-bg); }
+
+/* The tail pointing at Pluto. */
+.pluto-viewer__bubble::before,
+.pluto-viewer__bubble::after {
+  content: "";
+  position: absolute;
+  bottom: 1.1rem;
+  border-style: solid;
+  border-color: transparent;
+}
+.pluto-viewer__bubble::before { left: -0.75rem; border-width: 0.6rem 0.75rem 0.6rem 0; border-right-color: var(--primary); }
+.pluto-viewer__bubble::after { left: -0.48rem; border-width: 0.45rem 0.55rem 0.45rem 0; border-right-color: var(--primary-light); }
+.pluto-viewer__bubble.is-success::before { border-right-color: var(--color-success); }
+.pluto-viewer__bubble.is-success::after { border-right-color: var(--color-success-bg); }
+.pluto-viewer__bubble.is-warning::before { border-right-color: var(--color-warning); }
+.pluto-viewer__bubble.is-warning::after { border-right-color: var(--color-warning-bg); }
+
+@media (max-width: 639px) {
+  .pluto-viewer { padding: 0.5rem; }
+  .pluto-viewer__panel { padding: 1rem; max-height: calc(100vh - 1rem); }
+  .pluto-viewer__pluto { width: 3.75rem; height: 3.9rem; }
+}
+
+@keyframes pluto-viewer-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pluto-viewer-pop {
+  0% { opacity: 0; transform: translateY(10px) scale(0.94); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes pluto-viewer-flip {
+  0% { transform: scale(0.9); }
+  60% { transform: scale(1.04); }
+  100% { transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pluto-viewer,
+  .pluto-viewer__panel,
+  .pluto-viewer__bubble,
+  .pluto-viewer__tile { animation: none !important; }
+}

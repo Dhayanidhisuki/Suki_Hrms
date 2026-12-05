@@ -93,6 +93,54 @@ export function Select({
   );
 }
 
+/**
+ * One short choice out of a few, as a compact segmented bar. `title` is the
+ * long wording, shown on hover. Inside a disabled fieldset it greys out.
+ */
+export function Segmented<T extends string>({
+  value,
+  onChange,
+  options,
+  label,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: string; title?: string }[];
+  /** Read out for the group (screen readers). */
+  label: string;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="inline-flex max-w-full flex-wrap gap-0.5 rounded-xl border p-0.5"
+      style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}
+    >
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            title={o.title}
+            onClick={() => onChange(o.value)}
+            className="rounded-[10px] px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+            style={
+              on
+                ? { backgroundColor: 'var(--bg-card)', color: 'var(--primary)', boxShadow: '0 1px 2px rgb(15 23 42 / 0.12), inset 0 0 0 1px var(--primary)' }
+                : { color: 'var(--text-secondary)' }
+            }
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** One choice out of a few, each with a line of explanation. */
 export function ChoiceCards<T extends string>({
   name,

@@ -49,6 +49,12 @@ interface SingleConfigPageProps {
   side?: (values: Record<string, string | number | boolean | null>) => ReactNode;
   cards?: Record<string, Record<string, string>>;
   stacked?: boolean;
+  /**
+   * Last updated / Reset / Save inside the form card, under a line, instead of
+   * a row under both columns — keeps them in line with the form when there is
+   * a side panel (Bonus page, 2026-12-04). Only without `sections`.
+   */
+  footerInCard?: boolean;
 }
 
 export default function SingleConfigPage({
@@ -64,6 +70,7 @@ export default function SingleConfigPage({
   side,
   cards,
   stacked,
+  footerInCard = false,
 }: SingleConfigPageProps) {
   const [values, setValues] = useState<Record<string, string | number | boolean | null>>({});
   const [loading, setLoading] = useState(true);
@@ -155,6 +162,35 @@ export default function SingleConfigPage({
     );
   }
 
+  const inCard = footerInCard && !sections;
+  const footer = (
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          {typeof values.updatedAt === 'string' && values.updatedAt
+            ? `Last updated: ${new Date(values.updatedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`
+            : ''}
+        </p>
+        <div className="flex gap-3">
+          <button
+            onClick={fetchData}
+            disabled={saving}
+            className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50"
+            style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
+          >
+            Reset
+          </button>
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            className="rounded-lg px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+            style={{ backgroundColor: 'var(--primary)' }}
+          >
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </div>
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2.5">
@@ -212,37 +248,14 @@ export default function SingleConfigPage({
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {shown(fields ?? []).map(renderField)}
           </div>
+          {inCard && <div className="mt-6 border-t pt-4" style={{ borderColor: 'var(--border-main)' }}>{footer}</div>}
         </div>
       )}
 
       {renderBelow?.(values)}
       </WithSide>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-          {typeof values.updatedAt === 'string' && values.updatedAt
-            ? `Last updated: ${new Date(values.updatedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`
-            : ''}
-        </p>
-        <div className="flex gap-3">
-          <button
-            onClick={fetchData}
-            disabled={saving}
-            className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50"
-            style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
-          >
-            Reset
-          </button>
-          <button
-            onClick={handleSave}
-            disabled={saving}
-            className="rounded-lg px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
-            style={{ backgroundColor: 'var(--primary)' }}
-          >
-            {saving ? 'Saving…' : 'Save'}
-          </button>
-        </div>
-      </div>
+      {!inCard && footer}
     </div>
   );
 }

@@ -16,9 +16,10 @@ import { useSearchParams } from 'next/navigation';
 import { PageHeader, Button, Alert, FormModal, ConfirmDialog, SectionCard, useToast, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
-import { Label, Hint, NumberUnit, Select, ChoiceCards, TickRow, Pills, Box } from '@/components/leave-policy/controls';
-import { joinYearCredit, compOffDaysForMinutes } from '@/lib/leave/policy';
+import { Label, Hint, NumberUnit, Select, ChoiceCards, TickRow, Pills, Box, Segmented } from '@/components/leave-policy/controls';
+import { joinYearCredit, compOffDaysForMinutes, policyActive } from '@/lib/leave/policy';
 import { OFF_BEFORE_SAME_MONTH } from '@/lib/compOffRules';
+import SandwichPreviewButton, { type PreviewType } from '@/components/leave-policy/SandwichPreview';
 import { useMastersPermissions } from '@/hooks/useMastersPermissions';
 import {
   DEFAULT_SANDWICH_RULE,
@@ -350,6 +351,24 @@ function LeavePolicyPage() {
   const [deactivateOpen, setDeactivateOpen] = useState(false);
   const [tryValue, setTryValue] = useState('');
   const [creditOpen, setCreditOpen] = useState(false);
+  // Active leave types for the sandwich preview, each with its saved own tick as it stands today.
+  const previewTypes = useMemo<PreviewType[]>(
+    () =>
+      rows
+        .filter((r) => r.isActive)
+        .map((r) => {
+          const isPaid = r.isPaid !== false;
+          const from = r.policyEffectiveFrom ? new Date(String(r.policyEffectiveFrom)) : null;
+          return {
+            id: r.id,
+            code: r.code,
+            name: r.name,
+            isPaid,
+            countsSandwich: isPaid ? r.sandwichPaid === true && policyActive({ policyEffectiveFrom: from }, new Date()) : r.countSandwichedNonWorking !== false,
+          };
+        }),
+    [rows]
+  );
   const [crediting, setCrediting] = useState(false);
 
   const sel = rows.find((r) => r.id === selId);
@@ -504,7 +523,7 @@ function LeavePolicyPage() {
         </Alert>
       )}
 
-      <SandwichRuleCard />
+      <SandwichRuleCard types={previewTypes} />
 
       <div className="grid gap-4 xl:grid-cols-[240px_minmax(0,1fr)_300px] lg:grid-cols-[220px_minmax(0,1fr)]">
         {/* Leave types */}
@@ -1187,9 +1206,35 @@ const MIXED_EXAMPLE: Record<MixedTypesRule, string> = {
 };
 
 const HOLIDAY_HINT: Record<HolidayRule, string> = {
-  LIKE_WEEKLY_OFF: 'A holiday between leave days follows the rules above',
-  NEVER: 'Weekly offs can still be counted',
+  LIKE_WEEKLY_OFF: 'A holiday between leave days follows the two rules above',
+  NEVER: 'A holiday always stays paid — weekly offs can still be counted',
 };
+
+const MIXED_SHORT: Record<MixedTypesRule, string> = { LOP_WINS: 'LOP wins', PAID_SIDE: 'Paid leave wins', NONE: 'Not counted', ALWAYS_LOP: 'Always LOP' };
+const HOLIDAY_SHORT: Record<HolidayRule, string> = { LIKE_WEEKLY_OFF: 'Same as a weekly off', NEVER: 'Never counted' };
+const ACROSS_HINT = {
+  off: 'Fri and Mon applied apart leave Sat/Sun paid — only days inside one request count, as before',
+  on: 'Fri and Mon applied as two requests still count Sat/Sun',
+} as const;
+
+/** One setting of the sandwich rule: what it is about on the left, the choice and its effect on the right. */
+function RuleRow({ title, about, effect, children }: { title: string; about: string; effect: string; children: React.ReactNode }) {
+  return (
+    <div className="grid gap-x-6 gap-y-2 py-3 first:pt-0 last:pb-0 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] md:items-center">
+      <div className="min-w-0">
+        <div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{title}</div>
+        <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{about}</div>
+      </div>
+      <div className="min-w-0">
+        {children}
+        <div className="mt-1.5 flex items-start gap-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
+          <span aria-hidden="true" style={{ color: 'var(--primary)' }}>→</span>
+          <span>{effect}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const sameRule = (a: SandwichRule, b: SandwichRule) => a.acrossRequests === b.acrossRequests && a.mixedTypes === b.mixedTypes && a.holidays === b.holidays;
 
@@ -1198,7 +1243,7 @@ const sameRule = (a: SandwichRule, b: SandwichRule) => a.acrossRequests === b.ac
  * own tick "Count week-offs / holidays between leave days" cannot decide
  * alone. Until HR saves, the defaults keep the old behaviour.
  */
-function SandwichRuleCard() {
+function SandwichRuleCard({ types }: { types: PreviewType[] }) {
   const toast = useToast();
   const { masters } = useMastersPermissions();
   // Same permission group as the leave types API (masters.definition); view only until it is known.
@@ -1268,9 +1313,10 @@ function SandwichRuleCard() {
   return (
     <SectionCard
       title="Sandwich rule — this company"
-      description="For week-offs and holidays between two leave days. Each leave type's own tick (Applying › Count week-offs / holidays between leave days) still decides if they count; these choices cover the rest."
+      description="Week-offs and holidays between two leave days. Each leave type's own tick (Applying tab) decides first — these three settle the rest."
       actions={
         <>
+          {status === 'ready' && <SandwichPreviewButton rule={draft} types={types} />}
           <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{note}</span>
           {canEdit && (
             <Button size="sm" variant="primary" onClick={() => void save()} loading={saving} disabled={!changed || migrationPending || status !== 'ready'}>
@@ -1287,33 +1333,34 @@ function SandwichRuleCard() {
         </div>
       ) : (
         <fieldset disabled={!canEdit || status !== 'ready'} className="min-w-0">
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-            <div className="min-w-0 space-y-4">
-              <TickRow
-                checked={draft.acrossRequests}
-                onChange={(v) => set('acrossRequests', v)}
-                title="Also count them between two separate requests"
-                hint="Fri and Mon applied as two requests still count Sat/Sun. Off = only inside one request, as before."
+          <div className="divide-y divide-[var(--border-main)]">
+            <RuleRow title="Separate requests" about="Leave on Fri and on Mon, applied apart" effect={ACROSS_HINT[draft.acrossRequests ? 'on' : 'off']}>
+              <Segmented<'off' | 'on'>
+                label="Separate requests"
+                value={draft.acrossRequests ? 'on' : 'off'}
+                onChange={(v) => set('acrossRequests', v === 'on')}
+                options={[
+                  { value: 'off', label: 'Only inside one request' },
+                  { value: 'on', label: 'Also between two requests', title: 'Also count them between two separate requests' },
+                ]}
               />
-              <div>
-                <Label>Leave types on the two sides</Label>
-                <ChoiceCards<MixedTypesRule>
-                  name="sandwich-mixed"
-                  value={draft.mixedTypes}
-                  onChange={(v) => set('mixedTypes', v)}
-                  options={MIXED_TYPES_RULES.map((v) => ({ value: v, label: MIXED_TYPES_LABEL[v], hint: MIXED_EXAMPLE[v] }))}
-                />
-              </div>
-            </div>
-            <div className="min-w-0">
-              <Label>Declared holidays</Label>
-              <ChoiceCards<HolidayRule>
-                name="sandwich-holidays"
+            </RuleRow>
+            <RuleRow title="Different leave types" about="A different type on each side, e.g. CL and LOP" effect={MIXED_EXAMPLE[draft.mixedTypes]}>
+              <Segmented<MixedTypesRule>
+                label="Different leave types"
+                value={draft.mixedTypes}
+                onChange={(v) => set('mixedTypes', v)}
+                options={MIXED_TYPES_RULES.map((v) => ({ value: v, label: MIXED_SHORT[v], title: MIXED_TYPES_LABEL[v] }))}
+              />
+            </RuleRow>
+            <RuleRow title="Declared holidays" about="A holiday between two leave days" effect={HOLIDAY_HINT[draft.holidays]}>
+              <Segmented<HolidayRule>
+                label="Declared holidays"
                 value={draft.holidays}
                 onChange={(v) => set('holidays', v)}
-                options={HOLIDAY_RULES.map((v) => ({ value: v, label: HOLIDAY_RULE_LABEL[v], hint: HOLIDAY_HINT[v] }))}
+                options={HOLIDAY_RULES.map((v) => ({ value: v, label: HOLIDAY_SHORT[v], title: HOLIDAY_RULE_LABEL[v] }))}
               />
-            </div>
+            </RuleRow>
           </div>
           {migrationPending && canEdit && (
             <Hint>This database is not ready for this setting yet — ask IT to run the update (migration 20261129120000_approver_edits). Until then it works as before.</Hint>

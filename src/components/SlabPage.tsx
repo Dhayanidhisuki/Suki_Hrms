@@ -112,6 +112,12 @@ interface SlabPageProps<T extends SlabRecord> {
   side?: (current: T[], all: T[]) => ReactNode;
   /** Heading over the table when a summary is shown, e.g. "History". */
   tableTitle?: string;
+  /**
+   * Aligned layout (Bonus page, 2026-12-04): the title row spans the page, so
+   * the side panel starts level with the first card, and the table title sits
+   * in the table's own toolbar. Off = as before.
+   */
+  alignedHeader?: boolean;
 }
 
 /** YYYY-MM-DD minus one day, as YYYY-MM-DD (date-only, no time zone). */
@@ -135,6 +141,7 @@ export default function SlabPage<T extends SlabRecord>({
   summary,
   side,
   tableTitle,
+  alignedHeader = false,
 }: SlabPageProps<T>) {
   const [records, setRecords] = useState<T[]>([]);
   const [loading, setLoading] = useState(true);
@@ -348,9 +355,7 @@ export default function SlabPage<T extends SlabRecord>({
   const kpiCards = kpis?.(records) ?? [];
   const currentRows = records.filter((r) => getSlabStatus(r) === 'current');
 
-  return (
-    <WithSide side={side?.(currentRows, records)}>
-    <div className="space-y-4">
+  const header = (
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>{title}</h1>
         {canEdit && (
@@ -358,6 +363,14 @@ export default function SlabPage<T extends SlabRecord>({
             style={{ backgroundColor: 'var(--primary)' }}>+ Add {itemLabel}</button>
         )}
       </div>
+  );
+  // The table title moves into the toolbar only where the toolbar is shown (whole list loaded).
+  const titleInToolbar = alignedHeader && Boolean(summary && tableTitle) && fitsOnOnePage === true;
+
+  const body = (
+    <WithSide side={side?.(currentRows, records)}>
+    <div className="space-y-4">
+      {!alignedHeader && header}
 
       {kpiCards.length > 0 && (
         <KPIGrid columns={2}>
@@ -368,7 +381,7 @@ export default function SlabPage<T extends SlabRecord>({
       )}
 
       {summary?.(currentRows, { canEdit, changeFrom: handleChangeFrom, all: records })}
-      {summary && tableTitle && (
+      {summary && tableTitle && !titleInToolbar && (
         <h2 className="pt-1 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{tableTitle}</h2>
       )}
 
@@ -376,6 +389,7 @@ export default function SlabPage<T extends SlabRecord>({
         filtersLead={fitsOnOnePage === true}
         filters={fitsOnOnePage === true ? (
           <div className="flex flex-wrap items-center gap-2">
+            {titleInToolbar && <h2 className="mr-2 text-base font-semibold" style={{ color: 'var(--text-primary)' }}>{tableTitle}</h2>}
             <StatusPillTabs items={tabs.items} value={tabs.value} onChange={tabs.setValue} idPrefix={`${apiPath}-status`} />
             {filterControls}
           </div>
@@ -396,5 +410,13 @@ export default function SlabPage<T extends SlabRecord>({
         isOpen={deleteId !== null} onConfirm={() => deleteId && handleDelete(deleteId)} onClose={() => setDeleteId(null)} />
     </div>
     </WithSide>
+  );
+
+  if (!alignedHeader) return body;
+  return (
+    <div className="space-y-4">
+      {header}
+      {body}
+    </div>
   );
 }
