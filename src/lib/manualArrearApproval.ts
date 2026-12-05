@@ -63,11 +63,22 @@ const contextFor = (request: NextRequest, arrear: PendingArrear): ActorContext =
 
 const isAdder = (arrear: PendingArrear, userId: number) => arrear.createdByUserId != null && arrear.createdByUserId === userId;
 
+/**
+ * A Company Admin (or super admin) may decide an arrear they added themselves —
+ * for a company with no second person to approve. Everyone else still needs
+ * another approver.
+ */
+const isAdminRequest = (request: NextRequest) =>
+  request.headers.get('x-is-superadmin') === 'true' || request.headers.get('x-role-code') === 'company-admin';
+
+const blockedAsAdder = (request: NextRequest, arrear: PendingArrear, userId: number) =>
+  isAdder(arrear, userId) && !isAdminRequest(request);
+
 /** Whether the caller may approve / reject this pending arrear right now, and who it is waiting for. */
 export async function pendingState(request: NextRequest, companyId: number, arrear: PendingArrear, chain: ChainStage[]) {
   const stage = await currentStage(companyId, arrear, chain);
   const ctx = contextFor(request, arrear);
-  const canAct = !isAdder(arrear, ctx.userId) && (await canActOnStage(stage ?? HR_STAGE, ctx));
+  const canAct = !blockedAsAdder(request, arrear, ctx.userId) && (await canActOnStage(stage ?? HR_STAGE, ctx));
   return { stage, canAct };
 }
 
@@ -87,7 +98,7 @@ export async function decideManualArrear(
   if (arrear.status !== 'PENDING') return { ok: false, status: 409, error: `Arrear is already ${arrear.status}` };
 
   const ctx = contextFor(request, arrear);
-  if (isAdder(arrear, ctx.userId)) {
+  if (blockedAsAdder(request, arrear, ctx.userId)) {
     return { ok: false, status: 403, error: `You added this arrear — another approver has to ${action} it.` };
   }
 
