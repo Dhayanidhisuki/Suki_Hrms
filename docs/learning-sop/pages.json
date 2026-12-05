@@ -1,0 +1,297 @@
+[
+ {
+  "url": "/masters/learning/skill-levels",
+  "file": "01-masters-learning-skill-levels",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/skills",
+  "file": "02-masters-learning-skills",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/competencies",
+  "file": "03-masters-learning-competencies",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/training-catalogue",
+  "file": "04-masters-learning-training-catalogue",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/programs",
+  "file": "05-masters-learning-programs",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/auto-assign",
+  "file": "06-masters-learning-auto-assign",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/score-bands",
+  "file": "07-masters-learning-score-bands",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/online-course-settings",
+  "file": "08-masters-learning-online-course-settings",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/question-bank",
+  "file": "09-masters-learning-question-bank",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/checklists",
+  "file": "10-masters-learning-checklists",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/learning-roles",
+  "file": "11-masters-learning-learning-roles",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/performance-link",
+  "file": "12-masters-learning-performance-link",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/trainers",
+  "file": "13-masters-learning-trainers",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/venues",
+  "file": "14-masters-learning-venues",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/providers",
+  "file": "15-masters-learning-providers",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/methods",
+  "file": "16-masters-learning-methods",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/mentors",
+  "file": "17-masters-learning-mentors",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/resources",
+  "file": "18-masters-learning-resources",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/policies",
+  "file": "19-masters-learning-policies",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/certificate-templates",
+  "file": "20-masters-learning-certificate-templates",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/budgets",
+  "file": "21-masters-learning-budgets",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/certifications",
+  "file": "22-masters-learning-certifications",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/documents",
+  "file": "23-masters-learning-documents",
+  "sec": "masters"
+ },
+ {
+  "url": "/masters/learning/industry-setup",
+  "file": "24-masters-learning-industry-setup",
+  "sec": "masters"
+ },
+ {
+  "url": "/learning/dashboard",
+  "file": "25-learning-dashboard",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/skill-grid",
+  "file": "26-learning-skill-grid",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/skill-matrix",
+  "file": "27-learning-skill-matrix",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/courses",
+  "file": "28-learning-courses",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/learning-paths",
+  "file": "29-learning-learning-paths",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/course-progress",
+  "file": "30-learning-course-progress",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/training-needs",
+  "file": "31-learning-training-needs",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/training-plan",
+  "file": "32-learning-training-plan",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/monthly-plan",
+  "file": "33-learning-monthly-plan",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/training-calendar",
+  "file": "34-learning-training-calendar",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/nominations",
+  "file": "35-learning-nominations",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/assessments",
+  "file": "36-learning-assessments",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/effectiveness",
+  "file": "37-learning-effectiveness",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/induction",
+  "file": "38-learning-induction",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/ojt",
+  "file": "39-learning-ojt",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/external",
+  "file": "40-learning-external",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/idp",
+  "file": "41-learning-idp",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/compliance",
+  "file": "42-learning-compliance",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/recommendations",
+  "file": "43-learning-recommendations",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/certificates",
+  "file": "44-learning-certificates",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/reports",
+  "file": "45-learning-reports",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/skill-coverage",
+  "file": "46-learning-skill-coverage",
+  "sec": "learning"
+ },
+ {
+  "url": "/learning/audit",
+  "file": "47-learning-audit",
+  "sec": "learning"
+ },
+ {
+  "url": "/approvals/learning/nominations",
+  "file": "48-approvals-learning-nominations",
+  "sec": "approvals"
+ },
+ {
+  "url": "/approvals/learning/test-review",
+  "file": "49-approvals-learning-test-review",
+  "sec": "approvals"
+ },
+ {
+  "url": "/approvals/learning/practical-signoff",
+  "file": "50-approvals-learning-practical-signoff",
+  "sec": "approvals"
+ },
+ {
+  "url": "/approvals/learning/external-training",
+  "file": "51-approvals-learning-external-training",
+  "sec": "approvals"
+ },
+ {
+  "url": "/ess/learning",
+  "file": "52-ess-learning",
+  "sec": "ess"
+ },
+ {
+  "url": "/ess/my-skills",
+  "file": "53-ess-my-skills",
+  "sec": "ess"
+ },
+ {
+  "url": "/ess/my-courses",
+  "file": "54-ess-my-courses",
+  "sec": "ess"
+ },
+ {
+  "url": "/ess/my-trainings",
+  "file": "55-ess-my-trainings",
+  "sec": "ess"
+ },
+ {
+  "url": "/ess/team-learning",
+  "file": "56-ess-team-learning",
+  "sec": "ess"
+ },
+ {
+  "url": "/learning/skill-grid",
+  "file": "26b-skill-grid-cell",
+  "clickJs": "(()=>{const b=[...document.querySelectorAll('button')].find(b=>/^\\s*1\\s*\\/\\s*3\\s*$/.test(b.innerText))||[...document.querySelectorAll('td button')].find(b=>/\\//.test(b.innerText)); if(!b) return false; b.click(); return true;})()"
+ },
+ {
+  "url": "/learning/courses",
+  "file": "28b-course-open",
+  "clickJs": "(()=>{const r=[...document.querySelectorAll('tr')].find(t=>/React Fundamentals/.test(t.innerText)); const b=r&&[...r.querySelectorAll('button,a')].find(x=>/^\\s*Open\\s*$/.test(x.innerText)); if(!b) return false; b.click(); return true;})()"
+ },
+ {
+  "url": "/approvals/learning/test-review",
+  "file": "49b-test-review-all",
+  "clickJs": "(()=>{const b=[...document.querySelectorAll('button')].find(x=>/^All(\\s*\\d+)?$/.test(x.innerText.trim())); if(!b) return false; b.click(); return true;})()"
+ }
+]

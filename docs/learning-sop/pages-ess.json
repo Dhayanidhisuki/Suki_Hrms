@@ -1,0 +1,28 @@
+[
+ {
+  "url": "/ess/learning",
+  "file": "52-ess-learning",
+  "sec": "ess"
+ },
+ {
+  "url": "/ess/my-skills",
+  "file": "53-ess-my-skills",
+  "sec": "ess"
+ },
+ {
+  "url": "/ess/my-courses",
+  "file": "54-ess-my-courses",
+  "sec": "ess"
+ },
+ {
+  "url": "/ess/my-trainings",
+  "file": "55-ess-my-trainings",
+  "sec": "ess"
+ },
+ {
+  "url": "/ess/my-courses",
+  "file": "54b-ess-course-player",
+  "clickJs": "(()=>{const b=[...document.querySelectorAll('button,a')].find(x=>/^\\s*(Continue|Resume|Start)/i.test(x.innerText)); if(!b) return false; b.click(); return true;})()",
+  "wait": 2500
+ }
+]

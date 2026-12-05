@@ -1,0 +1,620 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Learning SOP</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+@page { size: A4; margin: 14mm 12mm 14mm 12mm }
+* { box-sizing: border-box }
+body { margin: 0; font-family: Inter, 'Segoe UI', Helvetica, Arial, sans-serif; color: #1f2330; font-size: 12.5px; line-height: 1.5; background: #fff }
+.wrap { max-width: 820px; margin: 0 auto; padding: 24px 0 }
+.cover { }
+.eyebrow { font-size: 12px; color: #2563eb; font-weight: 600; letter-spacing: .5px; text-transform: uppercase }
+h1 { font-size: 28px; margin: 6px 0 4px; letter-spacing: -.3px }
+.sub { color: #555; margin: 0 0 18px; font-size: 13.5px }
+.meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 20px }
+.meta div { border: 1px solid #e3e7ef; border-radius: 8px; padding: 8px 10px; font-size: 11.5px; color: #555 }
+.meta b { display: block; color: #1f2330; font-size: 12.5px }
+h2 { font-size: 19px; margin: 0 }
+.flow { display: flex; align-items: stretch; gap: 4px; margin: 10px 0 22px }
+.fb { flex: 1; border: 1px solid #c7d6fb; background: #f3f7ff; border-radius: 8px; padding: 8px; font-size: 10.5px; color: #555; display: flex; flex-direction: column; gap: 3px }
+.fb b { font-size: 12px; color: #1d3f9b }
+.fn { width: 18px; height: 18px; border-radius: 50%; background: #2563eb; color: #fff; font-size: 10.5px; font-weight: 700; display: flex; align-items: center; justify-content: center }
+.fa { align-self: center; color: #8aa3df; font-weight: 700 }
+table.toc { width: 100%; border-collapse: collapse; font-size: 12px }
+table.toc td { border-top: 1px solid #e6e9f0; padding: 7px 8px; vertical-align: top }
+td.pid { font-weight: 700; color: #2563eb; width: 28px } td.pw { color: #666; width: 190px; font-size: 11.5px }
+.tl { color: #666; font-size: 11px; margin-top: 2px }
+.rules { margin-top: 18px; border: 1px solid #f0d9b5; background: #fff9f0; border-radius: 8px; padding: 10px 14px; font-size: 12px }
+.rules ul { margin: 4px 0 0; padding-left: 18px }
+.part-h { display: flex; align-items: baseline; gap: 10px; border-bottom: 2px solid #2563eb; padding-bottom: 6px }
+.part-h span { font-size: 12px; font-weight: 700; color: #fff; background: #2563eb; border-radius: 5px; padding: 2px 8px }
+.part { page-break-before: always }
+.who { color: #666; font-size: 11.5px; margin: 6px 0 2px }
+.intro { margin: 4px 0 12px; color: #333 }
+.scr { border: 1px solid #e3e7ef; border-radius: 10px; padding: 12px 14px; margin: 0 0 14px; break-inside: avoid; page-break-inside: avoid }
+.scr-h { display: flex; align-items: center; gap: 8px }
+.scr-h h3 { margin: 0; font-size: 15px }
+.no { font-size: 11px; font-weight: 700; color: #1d3f9b; background: #e8efff; border-radius: 5px; padding: 1px 7px }
+.path { font-size: 11px; color: #2563eb; margin: 3px 0 4px; font-weight: 600 }
+.why { margin: 2px 0 6px; color: #333 }
+ol { margin: 0 0 8px; padding-left: 20px } ol li { margin: 2px 0 }
+.tip { background: #fff9f0; border-left: 3px solid #e0a040; padding: 5px 10px; font-size: 11.5px; margin: 0 0 8px; border-radius: 0 6px 6px 0 }
+.tip b { color: #8a5a12; margin-right: 4px }
+.scr img { display: block; width: 100%; border: 1px solid #dfe3ea; border-radius: 6px }
+@media screen { .part { margin-top: 36px } }
+</style></head><body><div class="wrap">
+<section class="cover">
+  <div class="eyebrow">Suki HRMS · Standard Operating Procedure</div>
+  <h1>Learning &amp; Development — SOP</h1>
+  <p class="sub">Step by step, from setting up the Learning masters to the employee's own Learning screens in Services (ESS).</p>
+  <div class="meta">
+    <div>Module<b>Learning &amp; Development</b></div>
+    <div>Version<b>1.0 · 04 Dec 2026</b></div>
+    <div>Screens<b>56 screenshots</b></div>
+    <div>Users<b>HR, managers, employees</b></div>
+  </div>
+  <h2>How the module works</h2>
+  <div class="flow"><div class="fb"><div class="fn">1</div><b>Masters</b><span>Levels, skills, role requirements, catalogue, score bands, roles</span></div><div class="fa">→</div><div class="fb"><div class="fn">2</div><b>Skill Matrix</b><span>Rate levels; gaps show where people are below the role</span></div><div class="fa">→</div><div class="fb"><div class="fn">3</div><b>Assign training</b><span>Online course, classroom need, OJT / external / IDP</span></div><div class="fa">→</div><div class="fb"><div class="fn">4</div><b>Learn & test</b><span>Employee in ESS: lessons, tests, sessions</span></div><div class="fa">→</div><div class="fb"><div class="fn">5</div><b>Review</b><span>Test Review, practical sign-off, session close</span></div><div class="fa">→</div><div class="fb"><div class="fn">6</div><b>Level raised</b><span>Score band → new level; gap closed; certificate</span></div></div>
+  <h2>Contents</h2>
+  <table class="toc"><tr><td class="pid">A</td><td><b>One-time setup — Masters → Learning</b><div class="tl">Skill Levels · Skills · Competencies & Role Requirements · Training Catalogue · Classroom Programs · Auto-assign · Score Bands · Online Course Settings · Question Bank · Checklists · Learning Roles · Performance Link · Classroom Setup — Trainers · Classroom Setup — Venues · Classroom Setup — Providers · Classroom Setup — Methods · Classroom Setup — Mentors · Classroom Setup — Resources · Learning Policy · Certificate Templates · Other Setup — Training Budgets · Other Setup — Certification Master · Other Setup — Training Documents · Other Setup — Industry Setup</div></td><td class="pw">HR Admin / Company Admin</td></tr><tr><td class="pid">B</td><td><b>Find the gaps — Skill Matrix</b><div class="tl">Skill Matrix — Grid · Skill Matrix — Gap list</div></td><td class="pw">HR, reporting managers (own team)</td></tr><tr><td class="pid">C</td><td><b>Online training</b><div class="tl">Online Courses · Learning Paths · Course Progress</div></td><td class="pw">HR (build, assign, monitor)</td></tr><tr><td class="pid">D</td><td><b>Classroom training</b><div class="tl">Training Needs (TNA) · Yearly Plan · Monthly Plan · Sessions · Nominations · Assessments (Tests) · Effectiveness</div></td><td class="pw">HR (plan, schedule, close); managers (nominate, evaluate)</td></tr><tr><td class="pid">E</td><td><b>Other training</b><div class="tl">Induction · On-the-Job Training (OJT) · External Training · Development Plan (IDP) · Compliance · Recommendations</div></td><td class="pw">HR, mentors, managers</td></tr><tr><td class="pid">F</td><td><b>Approvals → Learning</b><div class="tl">Nomination Approval · Test Review · Practical Sign-off · External Training Approval</div></td><td class="pw">HR, reporting managers (per Learning Roles)</td></tr><tr><td class="pid">G</td><td><b>Results and reports</b><div class="tl">Training Dashboard · Certificates · Training Reports · Skill Coverage · Audit Trail</div></td><td class="pw">HR, management</td></tr><tr><td class="pid">H</td><td><b>Employee Self Service (ESS)</b><div class="tl">Learning home · My Skills · My Courses · My Trainings · Team Learning (managers)</div></td><td class="pw">Every employee; managers for Team Learning</td></tr></table>
+  <div class="rules"><b>Rules to remember</b>
+    <ul>
+      <li>Set the masters in Part A in order — levels → skills → role requirements → catalogue → assessment setup → roles.</li>
+      <li>A gap exists only where a role has a requirement. No requirement, no gap, no training suggestion.</li>
+      <li>An online course raises the skill only after its final test is <b>accepted</b> in Test Review.</li>
+      <li>Closing a classroom session raises the level only for people who attended and passed. A failed test or a manager rating below 3 raises a retraining need.</li>
+      <li>Skills marked "practical sign-off" wait for the supervisor's checklist before the level goes up.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="part" id="part-A">
+  <div class="part-h"><span>Part A</span><h2>One-time setup — Masters → Learning</h2></div>
+  <div class="who">Done by: HR Admin / Company Admin</div>
+  <p class="intro">Do these once, in this order, before any training is assigned. Every later screen picks from these masters: the level scale and skills decide what a gap is, the catalogue decides which training closes it, and the assessment setup decides which level a score gives.</p>
+  
+<article class="scr">
+  <div class="scr-h"><span class="no">A1</span><h3>Skill Levels</h3></div>
+  <div class="path">Masters → Learning → Skills & Levels → Skill Levels</div>
+  <p class="why">The level ladder (for example L1 → L7) that every skill, role requirement, score band and course uses.</p>
+  <ol><li>Click <b>+ Add level</b>. Give a name (Level 1), a short badge (L1), a colour and a one-line meaning on the shop floor.</li><li>Add levels lowest first — the order of the scale is the order they are listed.</li><li>Use the pencil to rename or recolour. Don't delete a level that skills already use; mark it Inactive instead.</li></ol>
+  <div class="tip"><b>Note</b> Set this first. Nothing else in Learning can be set up without a level scale.</div>
+  <img src="learning-sop/img/01-masters-learning-skill-levels.png" alt="Skill Levels">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A2</span><h3>Skills</h3></div>
+  <div class="path">Masters → Learning → Skills & Levels → Skills</div>
+  <p class="why">Each skill your roles need, with its category and how long a level lasts.</p>
+  <ol><li>Click <b>+ Add skill</b>. Enter code (SKL001…), name, category and a short description.</li><li><b>Practical sign-off</b> — tick it when a supervisor must watch the employee do the job before the level goes up (for example welding, CNC). Pick the checklist to use.</li><li><b>Valid for</b> — months a level stays valid. <b>When it expires</b> — drop one level, or only flag it. Leave blank for no expiry.</li><li>Filter by category or status to check the list.</li></ol>
+  
+  <img src="learning-sop/img/02-masters-learning-skills.png" alt="Skills">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A3</span><h3>Competencies & Role Requirements</h3></div>
+  <div class="path">Masters → Learning → Skills & Levels → Role Requirements</div>
+  <p class="why">Which level each role needs, skill by skill. Anyone below the required level shows as a gap in the Skill Matrix.</p>
+  <ol><li>Pick <b>Department</b>, <b>Designation</b> or <b>Grade</b> on the left, then the role (for example Junior Developer).</li><li>Click <b>+ Add skill</b>, choose the skill and the lowest level the role accepts.</li><li>Optionally limit the rule to one department (<i>Also limited to</i>).</li><li>Use <b>+ Add Competency</b> for behavioural competencies (not skill-based).</li></ol>
+  <div class="tip"><b>Note</b> This is what creates gaps. If a role has no rows here, its people never show a gap.</div>
+  <img src="learning-sop/img/03-masters-learning-competencies.png" alt="Competencies & Role Requirements">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A4</span><h3>Training Catalogue</h3></div>
+  <div class="path">Masters → Learning → Training Catalogue → Catalogue</div>
+  <p class="why">Every training — online and classroom — with the skill it builds and the level step it covers (from → to). A gap is matched to a training by this step.</p>
+  <ol><li>Check the cards: <b>Not linked to a skill</b> should be 0.</li><li>For each row, click <b>Set level step</b> and choose the skill, the <i>from</i> level and the <i>to</i> level.</li><li>Use <b>+ Online course</b> to build a new course (opens the course builder) or <b>+ Classroom program</b> for a classroom program.</li></ol>
+  
+  <img src="learning-sop/img/04-masters-learning-training-catalogue.png" alt="Training Catalogue">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A5</span><h3>Classroom Programs</h3></div>
+  <div class="path">Masters → Learning → Training Catalogue → Programs</div>
+  <p class="why">Classroom and on-the-job programs. Link each one to a skill so a skill gap can find it, then plan it in the Yearly Plan.</p>
+  <ol><li>Click <b>+ Add Program</b>. Enter code, name, category, type and method, duration and estimated cost.</li><li>Set the skill and level step (from → to), whether it has an assessment, and whether it gives a certificate.</li></ol>
+  
+  <img src="learning-sop/img/05-masters-learning-programs.png" alt="Classroom Programs">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A6</span><h3>Auto-assign</h3></div>
+  <div class="path">Masters → Learning → Training Catalogue → Auto-assign</div>
+  <p class="why">Optional. When an employee is rated below the level their job needs, the matching training is assigned on its own.</p>
+  <ol><li>Tick <b>Assign training automatically</b> to switch it on (off = HR or the manager assigns from the Skill Matrix).</li><li><b>Training to use</b> — <i>Online courses only</i>, or <i>Online, else classroom</i> (then a classroom program becomes an approved training need).</li><li><b>Due in (days)</b> — counted from the day it is assigned. Click <b>Save</b>.</li></ol>
+  <div class="tip"><b>Note</b> Checked after every rating and once an hour. Gaps that already have training, a need or a sign-off under way are left alone.</div>
+  <img src="learning-sop/img/06-masters-learning-auto-assign.png" alt="Auto-assign">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A7</span><h3>Score Bands</h3></div>
+  <div class="path">Masters → Learning → Assessment Setup → Score Bands</div>
+  <p class="why">Which skill level a test score reaches. One company default; a skill can have its own (for example safety at 100%).</p>
+  <ol><li>Under <b>Company default</b>, click <b>+ Add band</b>: <i>Score from</i> % and <i>Reaches level</i>. Example: 60% → L2, 80% → L3, 90% → L4.</li><li>A higher score must give a higher level — a list that breaks this is not saved.</li><li>Use <b>Try a score</b> to check the result before saving. Click <b>Save bands</b>.</li><li>For a skill-specific rule, choose the skill under <b>A skill's own bands</b>.</li></ol>
+  <div class="tip"><b>Note</b> No bands at all → a passed training simply gives the course's <i>to</i> level.</div>
+  <img src="learning-sop/img/07-masters-learning-score-bands.png" alt="Score Bands">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A8</span><h3>Online Course Settings</h3></div>
+  <div class="path">Masters → Learning → Assessment Setup → Course Settings</div>
+  <p class="why">Company defaults for every online lesson test and final test. A single lesson can override any of them in the course builder.</p>
+  <ol><li><b>Video watch required</b> — % of the video that must be actually played before the questions open (skipping ahead doesn't count).</li><li><b>Questions asked</b> — all, or a random number each attempt. <b>Pass mark</b>, <b>Attempts allowed</b> (3 = first try + 2 retries), <b>Time limit</b>.</li><li>Shuffle, screen-exit limit before auto-submit, and when answers are shown. Save.</li></ol>
+  
+  <img src="learning-sop/img/08-masters-learning-online-course-settings.png" alt="Online Course Settings">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A9</span><h3>Question Bank</h3></div>
+  <div class="path">Masters → Learning → Assessment Setup → Question Bank</div>
+  <p class="why">Question groups used by online lesson tests, final tests and classroom assessments.</p>
+  <ol><li>Click <b>Download template</b>, fill one question per row (correct answer as a letter, e.g. <i>B</i>, or several: <i>A,B</i>).</li><li>Click <b>Upload sheet</b>, choose the group (add to it or replace it). If any row is wrong nothing is saved and the row errors are listed.</li><li>Or add one at a time with <b>+ Add question</b>. Each group shows which tests use it.</li></ol>
+  
+  <img src="learning-sop/img/09-masters-learning-question-bank.png" alt="Question Bank">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A10</span><h3>Checklists</h3></div>
+  <div class="path">Masters → Learning → Assessment Setup → Checklists</div>
+  <p class="why">Task lists for practical sign-off on the shop floor, and pre- / post-training checklists for sessions.</p>
+  <ol><li>Click <b>+ Add Checklist</b>, choose the type (Pre-training, Post-training, Practical sign-off).</li><li>Add items one per line. Start an item with <b>!</b> to make it mandatory.</li><li>Link practical checklists to the skill in the Skills master.</li></ol>
+  
+  <img src="learning-sop/img/10-masters-learning-checklists.png" alt="Checklists">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A11</span><h3>Learning Roles</h3></div>
+  <div class="path">Masters → Learning → Learning Roles</div>
+  <p class="why">Who may assign training, review test results and do practical sign-off.</p>
+  <ol><li>Tick the actions for <b>Reporting manager</b> (own team), <b>Department head</b> (own department) and each <b>login role</b> (all employees).</li><li>Add a login role with <b>+ Add a login role</b>. Every action needs at least one tick.</li><li>Click <b>Save</b>. Until you save, the defaults apply (HR/admin do all; managers review and sign off their own team).</li></ol>
+  
+  <img src="learning-sop/img/11-masters-learning-learning-roles.png" alt="Learning Roles">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A12</span><h3>Performance Link</h3></div>
+  <div class="path">Masters → Learning → Performance Link</div>
+  <p class="why">Turns a weak appraisal result into a skill gap with the right training — not just a note.</p>
+  <ol><li>Click <b>Add link</b>. Pick the KPI or competency, the skill behind it and the level the employee should hold.</li><li>When HR finalises an appraisal, a competency rated 2/5 or less (or a KPI under 60% of target) raises a training need for that skill and level.</li></ol>
+  <div class="tip"><b>Note</b> Unlinked items still raise a plain training need for HR to sort out.</div>
+  <img src="learning-sop/img/12-masters-learning-performance-link.png" alt="Performance Link">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A13</span><h3>Classroom Setup — Trainers</h3></div>
+  <div class="path">Masters → Learning → Classroom Setup → Trainers</div>
+  <p class="why">Internal and external trainers that can be picked when a session is scheduled.</p>
+  <ol><li>Click <b>Add trainer</b>: internal (pick an employee) or external (name, provider, skills taught, rate).</li></ol>
+  
+  <img src="learning-sop/img/13-masters-learning-trainers.png" alt="Classroom Setup — Trainers">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A14</span><h3>Classroom Setup — Venues</h3></div>
+  <div class="path">Masters → Learning → Classroom Setup → Venues</div>
+  <p class="why">Training rooms and locations, with capacity, used for session booking and the availability check.</p>
+  <ol><li>Add each venue with its site, capacity and facilities.</li></ol>
+  
+  <img src="learning-sop/img/14-masters-learning-venues.png" alt="Classroom Setup — Venues">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A15</span><h3>Classroom Setup — Providers</h3></div>
+  <div class="path">Masters → Learning → Classroom Setup → Providers</div>
+  <p class="why">Outside training vendors / institutes linked to external trainers and external training.</p>
+  <ol><li>Add the provider with contact details.</li></ol>
+  
+  <img src="learning-sop/img/15-masters-learning-providers.png" alt="Classroom Setup — Providers">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A16</span><h3>Classroom Setup — Methods</h3></div>
+  <div class="path">Masters → Learning → Classroom Setup → Methods</div>
+  <p class="why">Delivery methods (classroom, workshop, on-the-job, webinar…) picked on programs and sessions.</p>
+  <ol><li>Add or deactivate methods as needed.</li></ol>
+  
+  <img src="learning-sop/img/16-masters-learning-methods.png" alt="Classroom Setup — Methods">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A17</span><h3>Classroom Setup — Mentors</h3></div>
+  <div class="path">Masters → Learning → Classroom Setup → Mentors</div>
+  <p class="why">Employees who can mentor on-the-job training and development plans.</p>
+  <ol><li>Add the employee as a mentor with the areas they cover.</li></ol>
+  
+  <img src="learning-sop/img/17-masters-learning-mentors.png" alt="Classroom Setup — Mentors">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A18</span><h3>Classroom Setup — Resources</h3></div>
+  <div class="path">Masters → Learning → Classroom Setup → Resources</div>
+  <p class="why">Equipment and materials (projector, machine, kits) booked for sessions.</p>
+  <ol><li>Add each resource with its type (including Machine) and quantity.</li></ol>
+  
+  <img src="learning-sop/img/18-masters-learning-resources.png" alt="Classroom Setup — Resources">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A19</span><h3>Learning Policy</h3></div>
+  <div class="path">Masters → Learning → Learning Policy</div>
+  <p class="why">Attendance, assessment, feedback and nomination-cutoff rules for every program. Only the newest policy applies; older ones are kept for record.</p>
+  <ol><li>Click <b>+ Add Policy</b>. Set minimum attendance %, whether assessment and feedback are required, nomination cutoff (days) and budget cap.</li></ol>
+  
+  <img src="learning-sop/img/19-masters-learning-policies.png" alt="Learning Policy">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A20</span><h3>Certificate Templates</h3></div>
+  <div class="path">Masters → Learning → Certificate Templates</div>
+  <p class="why">How training certificates look and are numbered, for online courses and classroom training.</p>
+  <ol><li><b>Templates</b> — <b>+ New design</b> (built-in designs) or <b>Upload your PDF</b> (your own layout). Use <b>Preview</b> to check.</li><li><b>Setup</b> — signatory and signature, number format, validity, logo / seal.</li><li><b>Courses and programs</b> — choose which template each course or program prints with.</li></ol>
+  <div class="tip"><b>Note</b> With no template, certificates print with the built-in classic design.</div>
+  <img src="learning-sop/img/20-masters-learning-certificate-templates.png" alt="Certificate Templates">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A21</span><h3>Other Setup — Training Budgets</h3></div>
+  <div class="path">Masters → Learning → Other Setup → Budgets</div>
+  <p class="why">Year-wise training budget per department or company-wide. Utilised goes up as plan lines are approved and costs are recorded.</p>
+  <ol><li>Click <b>+ Add Budget</b>: year, department (or all) and amount.</li></ol>
+  
+  <img src="learning-sop/img/21-masters-learning-budgets.png" alt="Other Setup — Training Budgets">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A22</span><h3>Other Setup — Certification Master</h3></div>
+  <div class="path">Masters → Learning → Other Setup → Certification Master</div>
+  <p class="why">Certification types (internal or external, validity) that training certificates are linked to.</p>
+  <ol><li>Add each certification with its issuing body and validity.</li></ol>
+  
+  <img src="learning-sop/img/22-masters-learning-certifications.png" alt="Other Setup — Certification Master">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A23</span><h3>Other Setup — Training Documents</h3></div>
+  <div class="path">Masters → Learning → Other Setup → Training Documents</div>
+  <p class="why">Handouts, SOPs and manuals for programs. Employees see the ones for their trainings on My Trainings.</p>
+  <ol><li>Upload the file and link it to a program. Only HR can upload or delete.</li></ol>
+  
+  <img src="learning-sop/img/23-masters-learning-documents.png" alt="Other Setup — Training Documents">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">A24</span><h3>Other Setup — Industry Setup</h3></div>
+  <div class="path">Masters → Learning → Other Setup → Industry Setup</div>
+  <p class="why">Starter skill library, level scale, mandatory trainings and hours target for Manufacturing or IT / Software. Import once, then adjust in the masters.</p>
+  <ol><li>Choose <b>Manufacturing</b> or <b>IT / Software</b> and read what you get (skills, programs, coverage target, learning hours).</li><li>Under <b>Skill library by department</b>, pick which of your departments each track applies to (or <i>Skills only</i>), then import.</li></ol>
+  <div class="tip"><b>Note</b> Good starting point for a new company — do it before step 1 and then fine-tune Skill Levels and Skills.</div>
+  <img src="learning-sop/img/24-masters-learning-industry-setup.png" alt="Other Setup — Industry Setup">
+</article>
+</section>
+
+<section class="part" id="part-B">
+  <div class="part-h"><span>Part B</span><h2>Find the gaps — Skill Matrix</h2></div>
+  <div class="who">Done by: HR, reporting managers (own team)</div>
+  <p class="intro">The Skill Matrix compares each employee's current level with what their role needs (Role Requirements). This is where skills are rated and where training is assigned.</p>
+  
+<article class="scr">
+  <div class="scr-h"><span class="no">B1</span><h3>Skill Matrix — Grid</h3></div>
+  <div class="path">Learning → Skill Matrix → Grid</div>
+  <p class="why">Employees × skills. Each cell shows current / required level, coloured by the gap; a dot means training is under way.</p>
+  <ol><li>Filter by department, designation, employee type or category. Tick <b>Only gaps</b> to hide people who already meet the level.</li><li>Switch between <b>Skills</b> and <b>Competencies</b>.</li><li>Read the cards: requirements met %, open gaps, training under way, skills only one person meets (risk).</li><li><b>Click a cell</b> to open it: <b>Rate the level</b> you have seen the employee work at (HR / admin: anyone; reporting manager: own team), and see what is already under way.</li><li>In the same panel, <b>assign training</b> — the matching catalogue training is shown first; assign to this employee or to everyone short on the skill. Online → course enrolled + mail; classroom → approved training need.</li><li><b>Export Excel</b> for the full grid.</li></ol>
+  
+  <img src="learning-sop/img/26-learning-skill-grid.png" alt="Skill Matrix — Grid">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">B2</span><h3>Skill Matrix — Gap list</h3></div>
+  <div class="path">Learning → Skill Matrix → Gap list</div>
+  <p class="why">The same gaps as a list: required vs current per employee and skill, with critical / open / met counts.</p>
+  <ol><li>Filter (critical, open, met; location, department, designation, type) and export (CSV, Excel, PDF).</li><li><b>Create training needs</b> raises classroom needs for the open gaps in one go.</li><li>Edit a row to change the current or target level.</li></ol>
+  
+  <img src="learning-sop/img/27-learning-skill-matrix.png" alt="Skill Matrix — Gap list">
+</article>
+</section>
+
+<section class="part" id="part-C">
+  <div class="part-h"><span>Part C</span><h2>Online training</h2></div>
+  <div class="who">Done by: HR (build, assign, monitor)</div>
+  <p class="intro">Online courses are built from video, documents and tests, linked to a skill step and assigned to people. The course raises the skill only after its final test is accepted in Test Review.</p>
+  
+<article class="scr">
+  <div class="scr-h"><span class="no">C1</span><h3>Online Courses</h3></div>
+  <div class="path">Learning → Online Training → Courses</div>
+  <p class="why">All courses with their skill step, content, repeat rule and enrolments.</p>
+  <ol><li>Click <b>+ New course</b>. Enter title, code, category, the skill and level step (from → to), due days and optional <i>Repeat every N months</i>.</li><li>Add lessons in order: <b>Video</b> (YouTube link or uploaded MP4/WebM up to 500 MB), <b>Document</b> (PDF/PPT/DOC up to 50 MB), <b>Reading</b>, <b>Test</b>, and a <b>Final test</b> last (from a Question Bank group).</li><li>Publish the course. Then <b>Assign</b> to people, a department or a designation (or let the Skill Matrix / auto-assign do it).</li><li>Use <b>Open</b> for the course builder: reorder lessons (employees finish them in this order), set the watch % and question group on a video lesson, override test settings per lesson. <b>Archive</b> retires a course.</li></ol>
+  <div class="tip"><b>Note</b> YouTube videos must allow embedding — the course builder checks the link. A blocked video locks the lessons after it.</div>
+  <img src="learning-sop/img/28-learning-courses.png" alt="Online Courses">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">C2</span><h3>Learning Paths</h3></div>
+  <div class="path">Learning → Online Training → Learning Paths</div>
+  <p class="why">Ordered sets of courses (for example new-joiner induction or role onboarding) assigned in one go.</p>
+  <ol><li>Click <b>+ New Path</b>, add the courses in order, choose the audience and publish.</li><li>Assign the path; employees see its % on their Learning home.</li></ol>
+  
+  <img src="learning-sop/img/29-learning-learning-paths.png" alt="Learning Paths">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">C3</span><h3>Course Progress</h3></div>
+  <div class="path">Learning → Online Training → Progress</div>
+  <p class="why">One row per employee × course; open a row for its lessons — video %, score, attempts, pass/fail, screen exits and last visit.</p>
+  <ol><li>Filter by course, status, department, designation; choose the period.</li><li>Follow up on <b>Overdue</b>. Use <b>Download Excel</b> for one line per lesson.</li></ol>
+  
+  <img src="learning-sop/img/30-learning-course-progress.png" alt="Course Progress">
+</article>
+</section>
+
+<section class="part" id="part-D">
+  <div class="part-h"><span>Part D</span><h2>Classroom training</h2></div>
+  <div class="who">Done by: HR (plan, schedule, close); managers (nominate, evaluate)</div>
+  <p class="intro">Need → Yearly Plan → Monthly Plan → Session → Nomination → Attendance & Test → Effectiveness. Closing a session raises the level only for people who attended and passed the test; a failed test or a weak manager rating raises a retraining need.</p>
+  
+<article class="scr">
+  <div class="scr-h"><span class="no">D1</span><h3>Training Needs (TNA)</h3></div>
+  <div class="path">Learning → Classroom Training → Needs</div>
+  <p class="why">Training needs from skill gaps, appraisals, manager requests and employees' own requests.</p>
+  <ol><li>Click <b>Raise Training Need</b> for a manual need (employee, skill & target level, priority, proposed method, target date, cost).</li><li>Review open needs; select and <b>Approve selected</b>. Approved needs flow into the Yearly Plan.</li></ol>
+  
+  <img src="learning-sop/img/31-learning-training-needs.png" alt="Training Needs (TNA)">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">D2</span><h3>Yearly Plan</h3></div>
+  <div class="path">Learning → Classroom Training → Yearly Plan</div>
+  <p class="why">The year's list of trainings, in four steps.</p>
+  <ol><li><b>1 Create a plan</b> — <b>+ New Plan</b> (for example "FY 2026-27 Plant Training Plan").</li><li><b>2 Add trainings</b> — one line per program: month, people, cost. Approved needs without a program get one picked here.</li><li><b>3 Submit & approve</b> — HR approves, returns or rejects.</li><li><b>4 Schedule sessions</b> — each line becomes a session.</li></ol>
+  
+  <img src="learning-sop/img/32-learning-training-plan.png" alt="Yearly Plan">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">D3</span><h3>Monthly Plan</h3></div>
+  <div class="path">Learning → Classroom Training → Monthly Plan</div>
+  <p class="why">The month's trainings copied from the yearly plan, with its own approval.</p>
+  <ol><li>Click <b>+ New Monthly Plan</b>, choose month and department; lines are copied from the yearly plan.</li><li>Add or change lines, submit for approval. From an approved line use <b>Create session</b>.</li></ol>
+  
+  <img src="learning-sop/img/33-learning-monthly-plan.png" alt="Monthly Plan">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">D4</span><h3>Sessions</h3></div>
+  <div class="path">Learning → Classroom Training → Sessions</div>
+  <p class="why">Schedule sessions, track checklists and costs, mark attendance and close.</p>
+  <ol><li>Click <b>+ Add Schedule</b>: program, title, date/time, trainer, venue, method, seats. Use <b>Availability</b> to avoid clashes.</li><li>On the day, mark attendance. Record costs and tick the pre / post checklists.</li><li><b>Close</b> the session after the test — levels are raised for attended + passed employees.</li><li>Switch views: List, Month, Week, Day, Year.</li></ol>
+  
+  <img src="learning-sop/img/34-learning-training-calendar.png" alt="Sessions">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">D5</span><h3>Nominations</h3></div>
+  <div class="path">Learning → Classroom Training → Nominations</div>
+  <p class="why">Nominate employees for scheduled sessions; each nomination goes through approval.</p>
+  <ol><li>Click <b>+ Nominate Employee</b>: session, employee(s), reason, priority.</li><li>Approve (✓), <b>Return</b> or reject (✗) here or in Approvals → Learning → Nominations.</li></ol>
+  
+  <img src="learning-sop/img/35-learning-nominations.png" alt="Nominations">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">D6</span><h3>Assessments (Tests)</h3></div>
+  <div class="path">Learning → Classroom Training → Tests</div>
+  <p class="why">Pre- / post-training tests for classroom programs, plus manual grading of descriptive answers.</p>
+  <ol><li>Click <b>+ Add Assessment</b>: type (pre / post / periodic / certification), program, schedule, pass %, questions from the Question Bank.</li><li>Nominated employees take it from ESS → My Trainings. Grade descriptive answers under <b>Awaiting Grading</b>.</li></ol>
+  
+  <img src="learning-sop/img/36-learning-assessments.png" alt="Assessments (Tests)">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">D7</span><h3>Effectiveness</h3></div>
+  <div class="path">Learning → Classroom Training → Effectiveness</div>
+  <p class="why">Post-training evaluation — pre/post score lift and Kirkpatrick L1–L4 ratings.</p>
+  <ol><li>Click <b>+ Evaluate</b> after a session: pre % and post %, manager rating. The improvement and rating are worked out.</li><li>A manager average below 3 raises a retraining need.</li></ol>
+  
+  <img src="learning-sop/img/37-learning-effectiveness.png" alt="Effectiveness">
+</article>
+</section>
+
+<section class="part" id="part-E">
+  <div class="part-h"><span>Part E</span><h2>Other training</h2></div>
+  <div class="who">Done by: HR, mentors, managers</div>
+  <p class="intro">Training that is not a course or a scheduled classroom session.</p>
+  
+<article class="scr">
+  <div class="scr-h"><span class="no">E1</span><h3>Induction</h3></div>
+  <div class="path">Learning → Other Training → Induction</div>
+  <p class="why">Induction programs for new joiners and their assignment status.</p>
+  <ol><li><b>+ Program</b> — name, department, designation, days.</li><li><b>+ Assign Joinee</b> — pick the new joiner and target date.</li><li>When done, click <b>Complete</b> (or <b>Cancel</b>) on the assignment.</li></ol>
+  
+  <img src="learning-sop/img/38-learning-induction.png" alt="Induction">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">E2</span><h3>On-the-Job Training (OJT)</h3></div>
+  <div class="path">Learning → Other Training → On-the-Job (OJT)</div>
+  <p class="why">Assign trainees to mentors and track OJT progress.</p>
+  <ol><li>Click <b>+ Assign OJT</b>: trainee, mentor, competency/skill, start and end date.</li><li>Completing the OJT records it in training history and raises the level.</li></ol>
+  
+  <img src="learning-sop/img/39-learning-ojt.png" alt="On-the-Job Training (OJT)">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">E3</span><h3>External Training</h3></div>
+  <div class="path">Learning → Other Training → External Training</div>
+  <p class="why">Provider-managed trainings with commercial tracking: PO → invoice → payment → certificate.</p>
+  <ol><li>Click <b>+ External Training</b>: training, provider, trainer, dates, PO, participants.</li><li><b>Submit</b> it for approval (Approvals → Learning → External Training).</li><li>Record invoice and payment; on completion, attach certificates — history and levels are updated.</li></ol>
+  
+  <img src="learning-sop/img/40-learning-external.png" alt="External Training">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">E4</span><h3>Development Plan (IDP)</h3></div>
+  <div class="path">Learning → Other Training → Development Plan (IDP)</div>
+  <p class="why">Career-development goals tied to a skill target, mentor and target date.</p>
+  <ol><li>Click <b>+ New IDP</b>: employee, goal, skill & target level, program, mentor, target date.</li><li>Use <b>Raise need</b> to turn the plan into a training need.</li></ol>
+  
+  <img src="learning-sop/img/41-learning-idp.png" alt="Development Plan (IDP)">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">E5</span><h3>Compliance</h3></div>
+  <div class="path">Learning → Other Training → Compliance</div>
+  <p class="why">Per-employee status for mandatory trainings (compliant, overdue, pending, exempted).</p>
+  <ol><li>Filter <b>Overdue</b> and follow up; export for audits.</li></ol>
+  
+  <img src="learning-sop/img/42-learning-compliance.png" alt="Compliance">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">E6</span><h3>Recommendations</h3></div>
+  <div class="path">Learning → Other Training → Recommendations</div>
+  <p class="why">Open competency and skill gaps matched to the programs that address them.</p>
+  <ol><li>Look at <b>Needs a Program</b> — these gaps have no matching program; click <i>create one</i> to add it to the catalogue.</li><li>For gaps with a matching program, raise the need or assign the training.</li></ol>
+  
+  <img src="learning-sop/img/43-learning-recommendations.png" alt="Recommendations">
+</article>
+</section>
+
+<section class="part" id="part-F">
+  <div class="part-h"><span>Part F</span><h2>Approvals → Learning</h2></div>
+  <div class="who">Done by: HR, reporting managers (per Learning Roles)</div>
+  <p class="intro">Everything in Learning that waits for a decision.</p>
+  
+<article class="scr">
+  <div class="scr-h"><span class="no">F1</span><h3>Nomination Approval</h3></div>
+  <div class="path">Approvals → Learning → Nominations</div>
+  <p class="why">Approve, return or reject classroom nominations.</p>
+  <ol><li>Open the pending list, check the reason and seats, then approve / return / reject.</li></ol>
+  
+  <img src="learning-sop/img/48-approvals-learning-nominations.png" alt="Nomination Approval">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">F2</span><h3>Test Review</h3></div>
+  <div class="path">Approvals → Learning → Test Review</div>
+  <p class="why">Every online test result — pass or fail — waits here. HR, an admin or the reporting manager can decide alone.</p>
+  <ol><li>Check score, attempt, video watched %, screen exits and any <b>flag</b> (left the screen, over time).</li><li><b>Accept</b> (several passes can be accepted together). An accepted final test completes the course and raises the skill.</li><li><b>Retest</b> with a reason — the lesson's video % resets and attempts start again; for a final test tick the lessons to rewatch. The employee is mailed.</li></ol>
+  
+  <img src="learning-sop/img/49-approvals-learning-test-review.png" alt="Test Review">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">F3</span><h3>Practical Sign-off</h3></div>
+  <div class="path">Approvals → Learning → Practical Sign-off</div>
+  <p class="why">For skills that need a hands-on check: watch the employee do the job, tick the checklist, then pass or say what to practise.</p>
+  <ol><li>Open a waiting check, tick the checklist (mandatory items must be ticked).</li><li><b>Pass</b> raises the level. <b>Not yet</b> needs a note of what to practise.</li></ol>
+  
+  <img src="learning-sop/img/50-approvals-learning-practical-signoff.png" alt="Practical Sign-off">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">F4</span><h3>External Training Approval</h3></div>
+  <div class="path">Approvals → Learning → External Training</div>
+  <p class="why">Approve external training requests before the employee attends.</p>
+  <ol><li>Review cost and provider, then approve or reject.</li></ol>
+  
+  <img src="learning-sop/img/51-approvals-learning-external-training.png" alt="External Training Approval">
+</article>
+</section>
+
+<section class="part" id="part-G">
+  <div class="part-h"><span>Part G</span><h2>Results and reports</h2></div>
+  <div class="who">Done by: HR, management</div>
+  <p class="intro">Where to watch progress and pull reports.</p>
+  
+<article class="scr">
+  <div class="scr-h"><span class="no">G1</span><h3>Training Dashboard</h3></div>
+  <div class="path">Learning → Dashboard</div>
+  <p class="why">Training health at a glance: requirements met, open gaps, hours, completions, pending reviews, expiring levels, gaps by department.</p>
+  <ol><li>Switch Overview / All Metrics / Analytics. Click a card to go to its list.</li></ol>
+  
+  <img src="learning-sop/img/25-learning-dashboard.png" alt="Training Dashboard">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">G2</span><h3>Certificates</h3></div>
+  <div class="path">Learning → Dashboard → Certificates</div>
+  <p class="why">Certificates issued for completed trainings, and upcoming expiries.</p>
+  <ol><li><b>+ Issue Certificate</b> for a completed training; <b>Download PDF</b> prints it with the template set in Masters.</li><li><b>Raise re-training needs (≤ 60 days)</b> creates needs for certificates about to expire.</li></ol>
+  
+  <img src="learning-sop/img/44-learning-certificates.png" alt="Certificates">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">G3</span><h3>Training Reports</h3></div>
+  <div class="path">Learning → Dashboard → Reports</div>
+  <p class="why">Ready-made reports (schedule list, attendance, cost, ratings…).</p>
+  <ol><li>Pick the report and period, click <b>Run Report</b>, then export.</li></ol>
+  
+  <img src="learning-sop/img/45-learning-reports.png" alt="Training Reports">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">G4</span><h3>Skill Coverage</h3></div>
+  <div class="path">Learning → Dashboard → Skill Coverage</div>
+  <p class="why">Cross-training view: how many people are qualified for each skill against the target, who can train, and where one absence stops the work.</p>
+  <ol><li>Set the <b>coverage rules</b>: qualified from level, trainer from level, target qualified people.</li><li>Watch <b>Single point of failure</b> and plan cross-training for those skills.</li></ol>
+  
+  <img src="learning-sop/img/46-learning-skill-coverage.png" alt="Skill Coverage">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">G5</span><h3>Audit Trail</h3></div>
+  <div class="path">Learning → Dashboard → Audit Trail</div>
+  <p class="why">Who changed what in Learning, and when.</p>
+  <ol><li>Filter by user, record type and date.</li></ol>
+  
+  <img src="learning-sop/img/47-learning-audit.png" alt="Audit Trail">
+</article>
+</section>
+
+<section class="part" id="part-H">
+  <div class="part-h"><span>Part H</span><h2>Employee Self Service (ESS)</h2></div>
+  <div class="who">Done by: Every employee; managers for Team Learning</div>
+  <p class="intro">What the employee sees under Services, and the manager's team view.</p>
+  
+<article class="scr">
+  <div class="scr-h"><span class="no">H1</span><h3>Learning home</h3></div>
+  <div class="path">Services → Learning</div>
+  <p class="why">The employee's start page: next step, job skill target, things needing action, continue learning, explore courses, weekly learning hours, goals.</p>
+  <ol><li>Follow Pluto's next step (overdue or soonest due first).</li><li><b>Continue learning</b> opens the course at the next lesson. <b>Explore courses</b> lists courses they can join.</li></ol>
+  
+  <img src="learning-sop/img/52-ess-learning.png" alt="Learning home">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">H2</span><h3>My Skills</h3></div>
+  <div class="path">Services → My Skills</div>
+  <p class="why">Each skill the job needs: current level vs required, valid until, and the training under way to close the gap.</p>
+  <ol><li>Click <b>Continue</b> on a course under way. Ratings are done by the supervisor or HR; passing training raises the level.</li></ol>
+  
+  <img src="learning-sop/img/53-ess-my-skills.png" alt="My Skills">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">H3</span><h3>My Courses</h3></div>
+  <div class="path">Services → My Courses</div>
+  <p class="why">Assigned and self-chosen online courses and learning paths.</p>
+  <ol><li>Tabs: In progress, Not started, Completed, Explore. <b>Join course</b> to self-enrol.</li><li>In the course: lessons unlock in order; a video lesson is done only at the required watch %; the test opens after the video.</li><li>Test rules: read and tick <i>I understand</i>, the test goes full screen; leaving the screen is warned and counted, and at the limit the test submits itself.</li><li>Results wait for HR / manager review. On completion a certificate can be downloaded.</li></ol>
+  
+  <img src="learning-sop/img/54-ess-my-courses.png" alt="My Courses">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">H4</span><h3>My Trainings</h3></div>
+  <div class="path">Services → My Trainings</div>
+  <p class="why">Classroom side: assessments to take, nominations, upcoming sessions and training history with certificates.</p>
+  <ol><li><b>Take Test</b> for a pending assessment.</li><li><b>+ Request Training</b> — goes for approval as a training need.</li><li>Check in to sessions and give feedback; download certificates from history.</li></ol>
+  
+  <img src="learning-sop/img/55-ess-my-trainings.png" alt="My Trainings">
+</article>
+
+<article class="scr">
+  <div class="scr-h"><span class="no">H5</span><h3>Team Learning (managers)</h3></div>
+  <div class="path">My Dashboard → Team Learning</div>
+  <p class="why">Direct reports' skills against their job levels, their courses and classroom training.</p>
+  <ol><li>Watch <b>Below job level</b> and <b>Overdue courses</b>. Click a person for details.</li><li>To rate a skill, open the Skill Matrix (if you have access) or ask HR.</li></ol>
+  
+  <img src="learning-sop/img/56-ess-team-learning.png" alt="Team Learning (managers)">
+</article>
+</section>
+</div></body></html>
