@@ -14,6 +14,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from './prisma';
 import { empId } from './employeeId';
 import { loadChain } from './approvalChainEngine';
+import { grantsForRole } from './rbac';
 import { APPROVAL_FLOWS, approvalPageFor, essPagesFor, hrPermissionFor } from './approvalFlows';
 
 export type FlowStatus = 'LIVE' | 'HOLD';
@@ -197,12 +198,8 @@ interface CallerFacts {
 async function factsFor(companyId: number, caller: FlowCaller): Promise<CallerFacts> {
   const [own, perms, roles] = await Promise.all([
     prisma.employee.findFirst({ where: { userId: caller.userId, deletedAt: null }, select: { id: true } }),
-    caller.roleId
-      ? prisma.rolePermission.findMany({
-          where: { roleId: caller.roleId, role: { isActive: true, deletedAt: null }, permission: { isActive: true, deletedAt: null } },
-          select: { permission: { select: { code: true } } },
-        })
-      : Promise.resolve([]),
+    // Cached per role (rbac.ts) — the same active grants this used to query each time.
+    caller.roleId ? grantsForRole(caller.roleId) : Promise.resolve([]),
     prisma.role.findMany({ where: { companyId, deletedAt: null }, select: { id: true, name: true } }),
   ]);
   const hasReports = own
@@ -210,7 +207,7 @@ async function factsFor(companyId: number, caller: FlowCaller): Promise<CallerFa
     : false;
   return {
     hasReports,
-    permissions: new Set(perms.map((p) => p.permission.code)),
+    permissions: new Set(perms.map((p) => p.code)),
     roleIdByName: new Map(roles.map((r) => [r.name.toLowerCase(), r.id])),
   };
 }

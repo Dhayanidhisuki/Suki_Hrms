@@ -60,12 +60,20 @@ interface UserState {
   sv: number;
 }
 
-const CACHE_MS = 5_000;
+// 30 s (was 5 s, 2026-12-05): with 5 s nearly every user-paced click missed
+// the cache and paid 2 sequential lookups. Logout, password change/reset and
+// admin user edits/deletes clear a user's entry at once (invalidateSessionCache);
+// anything else (e.g. a company switched off) applies within 30 s.
+const CACHE_MS = 30_000;
 const cache = new Map<number, { at: number; state: UserState }>();
+// Bumped on every invalidation: a lookup that started before a logout must not
+// put its (now stale) answer back into the cache afterwards.
+const generation = new Map<number, number>();
 
 /** Drop a user's cached state — call after logout, password change, deactivation. */
 export function invalidateSessionCache(userId: number) {
   cache.delete(userId);
+  generation.set(userId, (generation.get(userId) ?? 0) + 1);
 }
 
 /**
@@ -95,19 +103,24 @@ export async function revokeAllSessions(userId: number): Promise<void> {
 async function loadUserState(userId: number): Promise<UserState> {
   const hit = cache.get(userId);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.state;
+  const gen = generation.get(userId) ?? 0;
 
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      isActive: true,
-      deletedAt: true,
-      isSuperAdmin: true,
-      roleId: true,
-      companyId: true,
-      passwordHash: true,
-      company: { select: { isActive: true, deletedAt: true } },
-    },
-  });
+  // The user row and sessionVersion don't depend on each other — one round trip, not two.
+  const [user, sv] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        isActive: true,
+        deletedAt: true,
+        isSuperAdmin: true,
+        roleId: true,
+        companyId: true,
+        passwordHash: true,
+        company: { select: { isActive: true, deletedAt: true } },
+      },
+    }),
+    readSessionVersion(userId),
+  ]);
   const state: UserState = user
     ? {
         exists: true,
@@ -118,10 +131,10 @@ async function loadUserState(userId: number): Promise<UserState> {
         companyId: user.companyId,
         companyActive: !!user.company && user.company.isActive && !user.company.deletedAt,
         pv: passwordFingerprint(user.passwordHash),
-        sv: await readSessionVersion(userId),
+        sv,
       }
     : { exists: false, isActive: false, deleted: true, isSuperAdmin: false, roleId: null, companyId: null, companyActive: false, pv: '', sv: 0 };
-  cache.set(userId, { at: Date.now(), state });
+  if ((generation.get(userId) ?? 0) === gen) cache.set(userId, { at: Date.now(), state });
   return state;
 }
 

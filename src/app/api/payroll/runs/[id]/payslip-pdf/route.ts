@@ -28,13 +28,12 @@ export async function GET(
   const { searchParams } = new URL(request.url);
   const employeeId = searchParams.get('employeeId');
 
-  const run = await prisma.payrollRun.findFirst({
-    where: { id: runId, companyId: scope.companyId },
-  });
+  const [run, displayConfig] = await Promise.all([
+    prisma.payrollRun.findFirst({ where: { id: runId, companyId: scope.companyId } }),
+    // Display config for formatting.
+    prisma.payrollDisplayConfig.findUnique({ where: { companyId: scope.companyId } }),
+  ]);
   if (!run) return NextResponse.json({ error: 'Payroll run not found' }, { status: 404 });
-
-  // Load display config for formatting.
-  const displayConfig = await prisma.payrollDisplayConfig.findUnique({ where: { companyId: scope.companyId } });
   const decimalPlaces = displayConfig?.decimalPlaces ?? 2;
 
   // Load line(s).
@@ -69,7 +68,45 @@ export async function GET(
     return NextResponse.json({ error: 'No payslip data found' }, { status: 404 });
   }
 
-  const payslips = await Promise.all(lines.map(async (line) => {
+  // Speed (2026-12-05): the YTD, leave-balance and tax extras are read once
+  // for all the run's employees (three queries), not three per payslip.
+  const empIds = [...new Set(lines.map((l) => l.employee.id))];
+  const fyYear = run.month >= 4 ? run.year : run.year - 1;
+  const [ytdAll, balancesAll, declarationsAll] = await Promise.all([
+    displayConfig?.showYTD
+      ? prisma.payrollLine.findMany({
+          where: { employeeId: { in: empIds }, payrollRun: { year: run.year, companyId: scope.companyId } },
+          select: { employeeId: true, grossEarnings: true, netSalary: true, pfEmployee: true, esiEmployee: true, professionalTax: true, tds: true },
+        })
+      : Promise.resolve([]),
+    displayConfig?.showLeaveBalance
+      ? prisma.leaveBalance.findMany({
+          where: { employeeId: { in: empIds }, leaveMaster: { isActive: true, deletedAt: null } },
+          include: { leaveMaster: { select: { code: true, name: true } } },
+        })
+      : Promise.resolve([]),
+    displayConfig?.showTaxBreakdown
+      ? prisma.tdsInvestmentDeclaration.findMany({
+          where: { employeeId: { in: empIds }, financialYear: fyYear, status: 'approved' },
+          orderBy: { id: 'asc' },
+        })
+      : Promise.resolve([]),
+  ]);
+  const groupBy = <T extends { employeeId: number }>(rows: T[]) => {
+    const m = new Map<number, T[]>();
+    for (const r of rows) {
+      const list = m.get(r.employeeId);
+      if (list) list.push(r);
+      else m.set(r.employeeId, [r]);
+    }
+    return m;
+  };
+  const ytdByEmp = groupBy(ytdAll);
+  const balancesByEmp = groupBy(balancesAll);
+  const declarationByEmp = new Map<number, (typeof declarationsAll)[number]>();
+  for (const d of declarationsAll) if (!declarationByEmp.has(d.employeeId)) declarationByEmp.set(d.employeeId, d);
+
+  const payslips = lines.map((line) => {
     const emp = line.employee;
     const earnings = line.components.filter((c) => c.salaryComponent.type === 'earning');
     const deductions = line.components.filter((c) => c.salaryComponent.type === 'deduction');
@@ -78,20 +115,7 @@ export async function GET(
     // same calendar year up to and including this run's month.
     let ytdData = null;
     if (displayConfig?.showYTD) {
-      const ytdLines = await prisma.payrollLine.findMany({
-        where: {
-          employeeId: emp.id,
-          payrollRun: { year: run.year, companyId: scope.companyId },
-        },
-        select: {
-          grossEarnings: true,
-          netSalary: true,
-          pfEmployee: true,
-          esiEmployee: true,
-          professionalTax: true,
-          tds: true,
-        },
-      });
+      const ytdLines = ytdByEmp.get(emp.id) ?? [];
       ytdData = {
         grossEarnings: ytdLines.reduce((s, l) => s + Number(l.grossEarnings), 0).toFixed(decimalPlaces),
         netSalary: ytdLines.reduce((s, l) => s + Number(l.netSalary), 0).toFixed(decimalPlaces),
@@ -105,10 +129,7 @@ export async function GET(
     // Phase 15 — Leave balance: current LeaveBalance for this employee.
     let leaveBalance = null;
     if (displayConfig?.showLeaveBalance) {
-      const balances = await prisma.leaveBalance.findMany({
-        where: { employeeId: emp.id, leaveMaster: { isActive: true, deletedAt: null } },
-        include: { leaveMaster: { select: { code: true, name: true } } },
-      });
+      const balances = balancesByEmp.get(emp.id) ?? [];
       leaveBalance = balances.map((b) => ({
         leaveType: b.leaveMaster?.name ?? b.leaveMaster?.code ?? 'Unknown',
         opening: Number(b.openingBalance),
@@ -121,10 +142,7 @@ export async function GET(
     // Phase 15 — Tax breakdown: TDS declaration summary if available.
     let taxBreakdown = null;
     if (displayConfig?.showTaxBreakdown) {
-      const fyYear = run.month >= 4 ? run.year : run.year - 1;
-      const declaration = await prisma.tdsInvestmentDeclaration.findFirst({
-        where: { employeeId: emp.id, financialYear: fyYear, status: 'approved' },
-      });
+      const declaration = declarationByEmp.get(emp.id);
       if (declaration) {
         const totalDeductions = Number(declaration.section80C) + Number(declaration.section80D) +
           Number(declaration.section80CCD) + Number(declaration.section80G) +
@@ -187,7 +205,7 @@ export async function GET(
       leaveBalance,
       taxBreakdown,
     };
-  }));
+  });
 
   return NextResponse.json({
     displayConfig: {

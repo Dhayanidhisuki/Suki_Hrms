@@ -26,9 +26,17 @@ export async function GET(request: NextRequest) {
   // matching employees. Absent, the counts are exactly as before.
   const org = parseOrgFilter(sp);
   const lineOrg = hasOrgFilter(org) ? { employee: employeeOrgWhere(org) } : {};
+  // Optional ?year=&month= (2026-12-05): just that month's run, so a page that
+  // opens one month need not list every run first. Absent → every run, as before.
+  const yearQ = Number(sp.get('year'));
+  const monthQ = Number(sp.get('month'));
+  const periodWhere =
+    Number.isInteger(yearQ) && yearQ > 2000 && Number.isInteger(monthQ) && monthQ >= 1 && monthQ <= 12
+      ? { year: yearQ, month: monthQ }
+      : {};
 
   const runs = await prisma.payrollRun.findMany({
-    where: { companyId: scope.companyId },
+    where: { companyId: scope.companyId, ...periodWhere },
     orderBy: [{ year: 'desc' }, { month: 'desc' }],
     ...(take ? { take } : {}),
     include: { _count: { select: { lines: hasOrgFilter(org) ? { where: lineOrg } : true } } },
@@ -36,19 +44,22 @@ export async function GET(request: NextRequest) {
 
   // Additive: number of HOLD lines per run, so list views can show "On Hold"
   // for every run without opening each one.
-  const holdGroups = runs.length
-    ? await prisma.payrollLine.groupBy({
-        by: ['payrollRunId'],
-        where: { payrollRunId: { in: runs.map((r) => r.id) }, status: 'HOLD', ...lineOrg },
-        _count: { _all: true },
-      })
-    : [];
+  const [holdGroups, cycleRule] = await Promise.all([
+    runs.length
+      ? prisma.payrollLine.groupBy({
+          by: ['payrollRunId'],
+          where: { payrollRunId: { in: runs.map((r) => r.id) }, status: 'HOLD', ...lineOrg },
+          _count: { _all: true },
+        })
+      : Promise.resolve([]),
+    cycleRuleForCompany(scope.companyId),
+  ]);
   const holdByRun = new Map(holdGroups.map((g) => [g.payrollRunId, g._count._all]));
 
   return NextResponse.json({
     data: runs.map((r) => ({ ...r, holdCount: holdByRun.get(r.id) ?? 0 })),
     // Which dates a run's month covers (null = calendar months).
-    cycleRule: await cycleRuleForCompany(scope.companyId),
+    cycleRule,
   });
 }
 

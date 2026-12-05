@@ -356,7 +356,7 @@ export default function LeaveEntryPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    fetch('/api/employees?limit=5000')
+    fetch('/api/employees?limit=5000&view=options')
       .then((r) => r.json())
       .then((json: { data: EmployeeOption[] }) => setEmployees(json.data ?? []))
       .catch(() => {});

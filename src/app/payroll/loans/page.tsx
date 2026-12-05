@@ -137,7 +137,7 @@ export default function LoansPage() {
 
   // Pickers for the Add Loan form — loaded once, not on every table refresh.
   useEffect(() => {
-    fetch('/api/employees?limit=5000')
+    fetch('/api/employees?limit=5000&view=options')
       .then((r) => (r.ok ? r.json() : { data: [] }))
       .then((json: { data: EmployeeOption[] }) => setEmployees(json.data ?? []))
       .catch(() => {});

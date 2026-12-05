@@ -14,6 +14,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { firstIssueMessage, isEmailFormat, userUpdateSchema } from '@/lib/validations/user';
 import { resolveLoginGate } from '@/lib/visitor-gate-login';
 import { seatLimitMessage, seatOverflow, seatsNeeded, seatSummary } from '@/lib/loginSeats';
+import { invalidateSessionCache } from '@/lib/session';
 
 /**
  * True if `userId` is currently the only active company-admin IN THIS
@@ -181,6 +182,8 @@ export async function PUT(
     data,
     select: userSelect,
   });
+  // Role / active / password changes apply on the user's next request, not after the session cache expires.
+  invalidateSessionCache(targetId);
 
   return NextResponse.json(record);
 }
@@ -226,6 +229,7 @@ export async function DELETE(
     }),
     prisma.employee.updateMany({ where: { userId: targetId }, data: { userId: null } }),
   ]);
+  invalidateSessionCache(targetId);
 
   return NextResponse.json({ message: 'Soft-deleted' }, { status: 200 });
 }

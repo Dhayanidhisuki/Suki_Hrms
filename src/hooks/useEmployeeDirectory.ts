@@ -63,7 +63,8 @@ export const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowe
 function load(): Promise<Omit<EmployeeDirectory, 'loading'>> {
   if (cache && Date.now() - cache.at < TTL_MS) return Promise.resolve(cache.data);
   if (!inFlight) {
-    inFlight = fetch('/api/employees?limit=5000')
+    // view=directory: just these fields, not the full Employees-list row (personal details, documents…).
+    inFlight = fetch('/api/employees?limit=5000&view=directory')
       .then((r) => (r.ok ? r.json() : { data: [] }))
       .then((json: { data?: RawEmployee[] }) => {
         const byId = new Map<number, EmployeeOrg>();

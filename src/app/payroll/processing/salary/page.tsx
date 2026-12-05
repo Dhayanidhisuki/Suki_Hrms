@@ -242,7 +242,7 @@ export default function PayrollSalaryPage() {
     setLoading(true);
     setError(null);
     try {
-      const listRes = await fetch('/api/payroll/runs');
+      const listRes = await fetch(`/api/payroll/runs?year=${year}&month=${month}`);
       const listJson = await listRes.json().catch(() => null);
       if (!listRes.ok) throw new Error(listJson?.error ?? 'Failed to fetch runs');
       const { data }: { data: RunSummary[] } = listJson;
@@ -403,7 +403,7 @@ export default function PayrollSalaryPage() {
   const openAddDialog = async () => {
     if (!run) return;
     try {
-      const res = await fetch('/api/employees?limit=500');
+      const res = await fetch('/api/employees?limit=5000&view=options');
       const json = await res.json();
       const allEmps: { id: number; oldEmployeeCode: string | null; firstName: string; lastName: string }[] = json.data ?? json ?? [];
       const inRun = new Set(run.lines.map((l) => l.employeeId));

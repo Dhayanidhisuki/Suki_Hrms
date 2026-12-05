@@ -562,7 +562,7 @@ export default function SalaryRevisionPage() {
   const f = useTableFilters(tabs.filtered, filterDefs);
 
   useEffect(() => {
-    fetch('/api/employees?limit=200')
+    fetch('/api/employees?limit=5000&view=options')
       .then((r) => r.json())
       .then((json: { data: EmployeeOption[] }) => setEmployees(json.data ?? []))
       .catch(() => {});

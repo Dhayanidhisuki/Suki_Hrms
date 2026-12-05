@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkAdminPermission } from '@/lib/rbac-admin';
+import { invalidatePermissionCache } from '@/lib/rbac';
 import { getCompanyId } from '@/lib/companyScope';
 import { rolePermissionsSchema } from '@/lib/validations/role';
 
@@ -115,5 +116,6 @@ export async function PUT(
     ),
   ]);
 
+  invalidatePermissionCache(roleId);
   return NextResponse.json({ message: 'Permissions updated', permissionIds: desiredIds });
 }

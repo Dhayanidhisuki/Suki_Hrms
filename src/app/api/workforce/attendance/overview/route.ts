@@ -115,11 +115,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Employee not found' }, { status: 404 });
   }
 
-  const shiftConfig = await resolveEmployeeShiftConfig(employee.id);
-  const byDate = new Map(employee.dailyAttendances.map((r) => [r.date.toISOString().slice(0, 10), r]));
-
-  // Declared Holidays and the Yearly Leave Calendar both count (a declared holiday wins on a shared date).
-  const [holidays, yearlyLeaves] = await Promise.all([
+  // Speed (2026-12-05): the lookups below need only the employee, so they are
+  // read in ONE parallel round instead of five steps one after another.
+  const [shiftConfig, holidays, yearlyLeaves, weeklyOff, otPlan, lomConfig, permissionRequests, permissionFreeHours] = await Promise.all([
+    resolveEmployeeShiftConfig(employee.id),
+    // Declared Holidays and the Yearly Leave Calendar both count (a declared holiday wins on a shared date).
     prisma.holidayMaster.findMany({
       where: { companyId: scope.companyId, isActive: true, deletedAt: null, date: { gte: monthStart, lt: monthEnd } },
       select: { date: true, name: true },
@@ -128,7 +128,25 @@ export async function GET(request: NextRequest) {
       where: { companyId: scope.companyId, isActive: true, deletedAt: null, date: { gte: monthStart, lt: monthEnd } },
       select: { date: true, name: true },
     }),
+    buildWeeklyOffResolver(scope.companyId, [employee.id]),
+    prisma.oTPlan.findFirst({ where: { isActive: true, deletedAt: null } }),
+    prisma.lomConfig.findUnique({ where: { companyId: scope.companyId } }),
+    prisma.permissionRequest.findMany({
+      where: { employeeId: employee.id, date: { gte: monthStart, lt: monthEnd } },
+      orderBy: [{ date: 'asc' }, { fromTime: 'asc' }],
+      select: {
+        date: true,
+        fromTime: true,
+        toTime: true,
+        hours: true,
+        usedHours: true,
+        reason: true,
+        status: true,
+      },
+    }),
+    getFreeHoursPerMonth(scope.companyId),
   ]);
+  const byDate = new Map(employee.dailyAttendances.map((r) => [r.date.toISOString().slice(0, 10), r]));
   const holidayByIso = new Map<string, string>([
     ...yearlyLeaves.map((y) => [y.date.toISOString().slice(0, 10), y.name] as [string, string]),
     ...holidays.map((h) => [h.date.toISOString().slice(0, 10), h.name] as [string, string]),
@@ -154,25 +172,6 @@ export async function GET(request: NextRequest) {
     ).map((s) => [s.id, s])
   );
 
-  const weeklyOff = await buildWeeklyOffResolver(scope.companyId, [employee.id]);
-  const [otPlan, lomConfig, permissionRequests, permissionFreeHours] = await Promise.all([
-    prisma.oTPlan.findFirst({ where: { isActive: true, deletedAt: null } }),
-    prisma.lomConfig.findUnique({ where: { companyId: scope.companyId } }),
-    prisma.permissionRequest.findMany({
-      where: { employeeId: employee.id, date: { gte: monthStart, lt: monthEnd } },
-      orderBy: [{ date: 'asc' }, { fromTime: 'asc' }],
-      select: {
-        date: true,
-        fromTime: true,
-        toTime: true,
-        hours: true,
-        usedHours: true,
-        reason: true,
-        status: true,
-      },
-    }),
-    getFreeHoursPerMonth(scope.companyId),
-  ]);
 
   // A day can carry more than one permission request (e.g. an hour in the
   // morning and half an hour in the evening), so the grid shows the day's

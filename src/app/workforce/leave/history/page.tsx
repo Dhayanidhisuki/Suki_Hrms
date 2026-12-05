@@ -66,7 +66,7 @@ export default function LeaveHistoryPage() {
   const filters = useTableFilters(tabs.filtered, APPLICATION_FILTERS);
 
   useEffect(() => {
-    fetch('/api/employees?limit=200')
+    fetch('/api/employees?limit=5000&view=options')
       .then((r) => r.json())
       .then((json: { data: EmployeeOption[] }) => {
         setEmployees(json.data ?? []);

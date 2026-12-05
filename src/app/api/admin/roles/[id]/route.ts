@@ -7,6 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkAdminPermission } from '@/lib/rbac-admin';
+import { invalidatePermissionCache } from '@/lib/rbac';
 import { getCompanyId } from '@/lib/companyScope';
 import { roleSchema } from '@/lib/validations/role';
 
@@ -79,6 +80,7 @@ export async function PUT(
     },
   });
 
+  invalidatePermissionCache(record.id);
   return NextResponse.json(record);
 }
 
@@ -119,5 +121,6 @@ export async function DELETE(
     data: { deletedAt: new Date(), isActive: false },
   });
 
+  invalidatePermissionCache();
   return NextResponse.json({ message: 'Soft-deleted' }, { status: 200 });
 }

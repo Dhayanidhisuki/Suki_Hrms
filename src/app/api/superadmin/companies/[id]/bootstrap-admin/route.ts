@@ -33,6 +33,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireSuperAdmin } from '@/lib/rbac-superadmin';
+import { invalidatePermissionCache } from '@/lib/rbac';
 import { DEFAULT_SALARY_COMPONENTS } from '@/lib/defaultSalaryComponents';
 import bcrypt from 'bcryptjs';
 import { passwordPolicyError } from '@/lib/passwordPolicy';
@@ -297,6 +298,7 @@ export async function POST(
     }
   }
 
+  invalidatePermissionCache();
   const targetRoleId = roleIdByCode[requestedRoleCode];
   if (!targetRoleId) {
     return NextResponse.json({ error: `Failed to seed "${requestedRoleCode}" role` }, { status: 500 });

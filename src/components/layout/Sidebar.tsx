@@ -59,8 +59,12 @@ function CollapsedTooltip({ label }: { label: string }) {
   );
 }
 
-/** How often the Approvals rail re-checks pending counts without a reload. */
-const COUNTS_POLL_MS = 60_000;
+/**
+ * How often the Approvals rail re-checks pending counts without a reload.
+ * 2 min (was 1, 2026-12-05): each check is ~40 queries; opening a page
+ * still loads fresh counts.
+ */
+const COUNTS_POLL_MS = 120_000;
 
 export default function Sidebar({ open, onClose, collapsed: railCollapsed, onToggleCollapse }: SidebarProps) {
   // Phones always get the full drawer — the desktop's saved "collapsed rail"

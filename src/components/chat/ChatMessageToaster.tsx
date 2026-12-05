@@ -11,7 +11,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageCircle, Users, X } from 'lucide-react';
 import { api, avatarColor, initials, type ChatGroupRow } from './chatApi';
 
-const POLL_MS = 10_000;
+// 60 s (was 10 s, 2026-12-05 — every open page was asking 6 times a minute);
+// coming back to the tab checks at once.
+const POLL_MS = 60_000;
 const SHOW_MS = 8_000;
 const MAX_SHOWN = 3;
 
@@ -73,9 +75,14 @@ export default function ChatMessageToaster({ panelOpen, onUnread, onOpenGroup }:
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') void poll();
     }, POLL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void poll();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       cancelled = true;
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
 

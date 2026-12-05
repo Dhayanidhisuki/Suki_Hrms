@@ -42,10 +42,18 @@ export default function LocationTracker() {
     // Polling an external source (the server) after mount is the point here.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
-    const t = setInterval(() => void refresh(), 60_000);
+    // Only while the tab is in view (2026-12-05) — background tabs were asking every minute;
+    // coming back to the tab refreshes at once. Position pings below are unaffected.
+    const t = setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 60_000);
+    const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
     const onPunch = () => void refresh();
     window.addEventListener("hrms:punch", onPunch);
-    return () => { clearInterval(t); window.removeEventListener("hrms:punch", onPunch); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("hrms:punch", onPunch);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [refresh]);
 
   const sending = !!state?.enabled && !!state.consented && !!state.onDuty;

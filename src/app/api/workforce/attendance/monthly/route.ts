@@ -54,7 +54,12 @@ export async function GET(request: NextRequest) {
   // cycle=1: the salary month's dates — Masters > Payroll Workflow Config
   // (salaryCycle.ts). Without it the calendar month, for the screens that
   // read this as one.
-  const cycleRule = searchParams.get('cycle') === '1' ? await cycleRuleForCompany(scope.companyId) : null;
+  // Read together with the leave-view check (it decides the leave balance column).
+  const [cycleRule, leaveErr] = await Promise.all([
+    searchParams.get('cycle') === '1' ? cycleRuleForCompany(scope.companyId) : Promise.resolve(null),
+    checkSpecificPermission(request, 'workforce.leave.view'),
+  ]);
+  const canSeeLeave = !leaveErr;
   const cycle = salaryCycle(year, month, cycleRule);
   const monthStart = cycle.start;
   const monthEnd = cycle.endExclusive;
@@ -115,42 +120,42 @@ export async function GET(request: NextRequest) {
     new Set(employees.map((e) => e.monthlyAttendance[0]?.verifiedByUserId).filter((id): id is number => !!id))
   );
   const actorIds = Array.from(new Set([...reopenerIds, ...verifierIds]));
-  const actors = actorIds.length
-    ? await prisma.user.findMany({
-        where: { id: { in: actorIds } },
-        select: { id: true, email: true, employee: { select: { firstName: true, lastName: true } } },
-      })
-    : [];
-  const actorNames = new Map(
-    actors.map((u) => [u.id, u.employee ? `${u.employee.firstName} ${u.employee.lastName}`.trim() : u.email])
-  );
-
-  const holidays = Array.from(await buildHolidayLookup(scope.companyId, monthStart, new Date(monthEnd.getTime() - 1))).sort();
-
-  const weeklyOff = await buildWeeklyOffResolver(scope.companyId, employees.map((e) => e.id));
-  const monthDates = cycleDates(cycle);
-
-  // Late-in shown after the shift grace and approved permission (same order as LOM).
-  const lateShown = await loadLateAfterGrace(scope.companyId, employees.flatMap((e) => e.dailyAttendances));
-
-  // LOM and permission per day, as Daily Attendance and payroll count them.
+  // Speed (2026-12-05): everything below needs only the employee list, so it
+  // is read in ONE parallel round instead of eight steps one after another.
   const ids = employees.map((e) => e.id);
-  const canSeeLeave = !(await checkSpecificPermission(request, 'workforce.leave.view'));
-  const [permission, lomConfig, shifts, leaveBalances, wfhDays, absenceSandwich] = await Promise.all([
+  const allDays = employees.flatMap((e) => e.dailyAttendances);
+  const [actors, holidayLookup, weeklyOff, lateShown, leaveBalances, permission, lomConfig, shifts, wfhDays, marksFor, absenceSandwich] = await Promise.all([
+    actorIds.length
+      ? prisma.user.findMany({
+          where: { id: { in: actorIds } },
+          select: { id: true, email: true, employee: { select: { firstName: true, lastName: true } } },
+        })
+      : Promise.resolve([]),
+    buildHolidayLookup(scope.companyId, monthStart, new Date(monthEnd.getTime() - 1)),
+    buildWeeklyOffResolver(scope.companyId, ids),
+    // Late-in shown after the shift grace and approved permission (same order as LOM).
+    loadLateAfterGrace(scope.companyId, allDays),
+    // Leave balance column: only for someone who may see leave.
+    canSeeLeave ? loadLeaveBalances(ids, new Date(monthEnd.getTime() - 1).getUTCFullYear()) : Promise.resolve(new Map<number, never>()),
+    // LOM and permission per day, as Daily Attendance and payroll count them.
     ids.length ? getApprovedPermissionMinutes(ids, monthStart, monthEnd) : Promise.resolve(new Map<string, number>()),
     prisma.lomConfig.findUnique({ where: { companyId: scope.companyId }, select: { graceMinutesExempt: true, dailyLomCap: true } }),
     prisma.shiftMaster.findMany({ select: { id: true, startTime: true, endTime: true, graceMinutes: true } }),
-    canSeeLeave ? loadLeaveBalances(ids, new Date(monthEnd.getTime() - 1).getUTCFullYear()) : Promise.resolve(new Map<number, never>()),
     // Days covered by an approved WFH request — read-only flag so the grid can
     // show WFH instead of P (the row itself stays Present for payroll).
     getApprovedWfhDays(ids, monthStart, monthEnd),
+    // Corner flags of a Present day.
+    loadDayMarks(scope.companyId, allDays, monthStart, monthEnd),
     // Weekly offs / holidays that are LOP because of absences on both sides
     // (company rule ALWAYS_LOP) — the same days the monthly summary deducts.
     loadAbsenceSandwich(scope.companyId, ids, monthStart, monthEnd),
   ]);
+  const actorNames = new Map(
+    actors.map((u) => [u.id, u.employee ? `${u.employee.firstName} ${u.employee.lastName}`.trim() : u.email])
+  );
+  const holidays = Array.from(holidayLookup).sort();
+  const monthDates = cycleDates(cycle);
   const shiftById = new Map(shifts.map((s) => [s.id, s]));
-  // Corner flags of a Present day.
-  const marksFor = await loadDayMarks(scope.companyId, employees.flatMap((e) => e.dailyAttendances), monthStart, monthEnd);
 
   const data = employees.map((e) => {
     const summary = e.monthlyAttendance[0] ?? null;

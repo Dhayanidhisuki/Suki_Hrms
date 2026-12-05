@@ -12,10 +12,14 @@ export async function GET(request: NextRequest) {
     where: { userId: actor.userId, group: { companyId: actor.companyId, isArchived: false } },
     select: { groupId: true, lastReadAt: true },
   });
-  const counts = await Promise.all(
-    memberships.map((m) =>
-      prisma.chatMessage.count({ where: { groupId: m.groupId, deletedAt: null, NOT: { senderUserId: actor.userId }, ...(m.lastReadAt ? { createdAt: { gt: m.lastReadAt } } : {}) } }),
-    ),
-  );
-  return NextResponse.json({ total: counts.reduce((a, b) => a + b, 0) });
+  if (memberships.length === 0) return NextResponse.json({ total: 0 });
+  // One count across every chat (each with its own "read up to" time), not one query per chat.
+  const total = await prisma.chatMessage.count({
+    where: {
+      deletedAt: null,
+      NOT: { senderUserId: actor.userId },
+      OR: memberships.map((m) => ({ groupId: m.groupId, ...(m.lastReadAt ? { createdAt: { gt: m.lastReadAt } } : {}) })),
+    },
+  });
+  return NextResponse.json({ total });
 }

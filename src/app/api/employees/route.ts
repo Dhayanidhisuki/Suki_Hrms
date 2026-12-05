@@ -119,6 +119,54 @@ export async function GET(request: NextRequest) {
       : {}),
   };
 
+  // view=directory (useEmployeeDirectory, ~120 pages): only the org placement
+  // the lookup reads — same permission, scope and filters, but none of the
+  // personal details, managers or documents the full list carries per row.
+  // view=options (2026-12-05): employee pickers — id, codes and name only, one
+  // query, so a dropdown can hold the whole company instead of the first 200.
+  if (searchParams.get('view') === 'options') {
+    const rows = await prisma.employee.findMany({
+      where,
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: employeeOrderBy(sortBy, sortDir),
+      select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true, isActive: true, status: true },
+    });
+    return NextResponse.json({ data: rows, pagination: { page, limit, total: rows.length, totalPages: 1 } });
+  }
+
+  if (searchParams.get('view') === 'directory') {
+    const rows = await prisma.employee.findMany({
+      where,
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: employeeOrderBy(sortBy, sortDir),
+      select: {
+        id: true,
+        employeeCode: true,
+        oldEmployeeCode: true,
+        firstName: true,
+        lastName: true,
+        profilePhotoPath: true,
+        isActive: true,
+        jobInfos: {
+          where: { effectiveTo: null },
+          take: 1,
+          select: {
+            shiftMasterId: true,
+            shiftAssignmentType: true,
+            department: { select: { id: true, name: true } },
+            designation: { select: { name: true } },
+            employeeType: { select: { name: true } },
+            unit: { select: { id: true, name: true } },
+            shiftRotationPlan: { select: { slots: { select: { shiftMasterId: true } } } },
+          },
+        },
+      },
+    });
+    return NextResponse.json({ data: rows, pagination: { page, limit, total: rows.length, totalPages: 1 } });
+  }
+
   const [employees, total] = await Promise.all([
     prisma.employee.findMany({
       where,

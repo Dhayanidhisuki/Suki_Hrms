@@ -59,20 +59,80 @@ export async function GET(request: NextRequest) {
     orderBy: { id: 'asc' },
   });
 
-  const existing = await prisma.dailyAttendance.findMany({
-    where: { date, employeeId: { in: employees.map((e) => e.id) } },
-    include: {
-      shiftMaster: { select: { id: true, code: true, name: true, startTime: true, endTime: true, graceMinutes: true } },
-    },
-  });
+  // Speed (2026-12-05): everything below that only needs the employee list is
+  // read in ONE parallel round instead of ~10 lookups one after another; the
+  // current JobInfo is read once (shift resolution + OT eligibility).
+  const empIds = employees.map((e) => e.id);
+  const nextDay = new Date(date.getTime() + 24 * 60 * 60 * 1000);
+  const [existing, jobInfoRows, dayOverrides, otPlan, lomConfig, permissionExcused, wfhDays, photoChecks, sources, leaveErr, holidayLookup] = await Promise.all([
+    prisma.dailyAttendance.findMany({
+      where: { date, employeeId: { in: empIds } },
+      include: {
+        shiftMaster: { select: { id: true, code: true, name: true, startTime: true, endTime: true, graceMinutes: true } },
+      },
+    }),
+    prisma.jobInfo.findMany({
+      where: { employeeId: { in: empIds }, effectiveTo: null },
+      select: { employeeId: true, shiftAssignmentType: true, shiftMasterId: true, shiftRotationPlanId: true, overtimeAllowed: true },
+    }),
+    prisma.shiftAssignmentOverride.findMany({
+      where: { employeeId: { in: empIds }, date },
+      include: { shiftMaster: true },
+    }),
+    // OT plan + LOM config so the API can return computed LOM (after shift
+    // grace) and OT payable (after threshold) for each row — matching payroll.
+    prisma.oTPlan.findFirst({ where: { isActive: true, deletedAt: null } }),
+    prisma.lomConfig.findUnique({ where: { companyId: scope.companyId } }),
+    // Approved permission on this date excuses that much late/early time.
+    getApprovedPermissionMinutes(empIds, date, nextDay),
+    // Read-only: which of these employees have an approved WFH request for
+    // this date, so the row can show WFH (it stays Present for payroll).
+    getApprovedWfhDays(empIds, date, nextDay),
+    // Web punch photo vs profile photo (src/lib/faceMatch.ts) — a warning for HR, never a block.
+    prisma.attendanceSourceDay.findMany({
+      where: { employeeId: { in: empIds }, date, source: 'hrms' },
+      select: { employeeId: true, inPhotoCheck: true, inPhotoScore: true, outPhotoCheck: true, outPhotoScore: true },
+    }),
+    // Sources filter: where each employee is expected to punch (device or
+    // App / Web, from their recent attendance) and where today's punch came from.
+    sourceResolver(scope.companyId, date),
+    // Leave balance column: only for someone who may see leave.
+    checkSpecificPermission(request, 'workforce.leave.view'),
+    buildHolidayLookup(scope.companyId, date, date),
+  ]);
   const byEmployeeId = new Map(existing.map((r) => [r.employeeId, r]));
+  const canSeeLeave = !leaveErr;
 
   // No punch at all on a working day up to today reads as Absent. A weekly off or holiday keeps its own label,
   // and a future date stays "No record". Display only — nothing is written here.
   const missingIds = employees.filter((e) => !byEmployeeId.has(e.id)).map((e) => e.id);
-  const [weeklyOff, holidays] = missingIds.length
-    ? await Promise.all([buildWeeklyOffResolver(scope.companyId, missingIds), buildHolidayLookup(scope.companyId, date, date)])
-    : [null, new Set<string>()];
+  const holidays = missingIds.length ? holidayLookup : new Set<string>();
+
+  // Rows whose DailyAttendance carries no shiftMasterId would never get
+  // late/early/OT/LOM calculated ("some days it doesn't calculate"). Resolve
+  // the employee's roster shift for the date — the same precedence the
+  // biometric conversion uses (day override > rotation slot > JobInfo fixed
+  // shift) — and attach it so the table, the edit modal's live recalc and
+  // the LOM grace all see the real shift. Batched, regardless of headcount.
+  const noShiftIds = employees.filter((e) => !byEmployeeId.get(e.id)?.shiftMasterId).map((e) => e.id);
+  const noShiftSet = new Set(noShiftIds);
+  const jobInfos = jobInfoRows.filter((j) => noShiftSet.has(j.employeeId));
+  const overrides = dayOverrides.filter((o) => noShiftSet.has(o.employeeId));
+  const planIds = [...new Set(jobInfos.filter((j) => j.shiftAssignmentType === 'ROTATIONAL' && j.shiftRotationPlanId).map((j) => j.shiftRotationPlanId!))];
+  const generalIds = [...new Set(jobInfos.map((j) => j.shiftMasterId).filter((x): x is number => !!x))];
+  // Second parallel round: the weekly-off resolver for the no-punch rows and
+  // the roster shifts for rows without a stored shift.
+  const [weeklyOff, plans, generalMasters] = await Promise.all([
+    missingIds.length ? buildWeeklyOffResolver(scope.companyId, missingIds) : Promise.resolve(null),
+    planIds.length
+      ? prisma.shiftRotationPlan.findMany({
+          where: { id: { in: planIds } },
+          include: { slots: { orderBy: { sequenceOrder: 'asc' }, include: { shiftMaster: true } } },
+        })
+      : Promise.resolve([]),
+    generalIds.length ? prisma.shiftMaster.findMany({ where: { id: { in: generalIds } } }) : Promise.resolve([]),
+  ]);
+
   const isFuture = date.getTime() > utcMidnight(istWallClock()).getTime();
   const noPunchStatus = (employeeId: number) => {
     if (isFuture) return 'NoRecord';
@@ -114,36 +174,7 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  // Rows whose DailyAttendance carries no shiftMasterId would never get
-  // late/early/OT/LOM calculated ("some days it doesn't calculate"). Resolve
-  // the employee's roster shift for the date — the same precedence the
-  // biometric conversion uses (day override > rotation slot > JobInfo fixed
-  // shift) — and attach it so the table, the edit modal's live recalc and
-  // the LOM grace all see the real shift. Batched: three queries total,
-  // regardless of headcount.
-  const noShiftIds = employees.filter((e) => !byEmployeeId.get(e.id)?.shiftMasterId).map((e) => e.id);
   if (noShiftIds.length > 0) {
-    const [jobInfos, overrides] = await Promise.all([
-      prisma.jobInfo.findMany({
-        where: { employeeId: { in: noShiftIds }, effectiveTo: null },
-        select: { employeeId: true, shiftAssignmentType: true, shiftMasterId: true, shiftRotationPlanId: true },
-      }),
-      prisma.shiftAssignmentOverride.findMany({
-        where: { employeeId: { in: noShiftIds }, date },
-        include: { shiftMaster: true },
-      }),
-    ]);
-    const planIds = [...new Set(jobInfos.filter((j) => j.shiftAssignmentType === 'ROTATIONAL' && j.shiftRotationPlanId).map((j) => j.shiftRotationPlanId!))];
-    const generalIds = [...new Set(jobInfos.map((j) => j.shiftMasterId).filter((x): x is number => !!x))];
-    const [plans, generalMasters] = await Promise.all([
-      planIds.length
-        ? prisma.shiftRotationPlan.findMany({
-            where: { id: { in: planIds } },
-            include: { slots: { orderBy: { sequenceOrder: 'asc' }, include: { shiftMaster: true } } },
-          })
-        : Promise.resolve([]),
-      generalIds.length ? prisma.shiftMaster.findMany({ where: { id: { in: generalIds } } }) : Promise.resolve([]),
-    ]);
     const jobByEmp = new Map(jobInfos.map((j) => [j.employeeId, j]));
     const overrideByEmp = new Map(overrides.map((o) => [o.employeeId, o]));
     const masterById = new Map<number, { id: number; code: string; name: string; startTime: string; endTime: string; graceMinutes: number }>();
@@ -173,54 +204,20 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  // Load OT plan + LOM config so the API can return computed LOM (after shift
-  // grace) and OT payable (after threshold) for each row — matching payroll.
-  const [otPlan, lomConfig, permissionExcused, wfhDays] = await Promise.all([
-    prisma.oTPlan.findFirst({ where: { isActive: true, deletedAt: null } }),
-    prisma.lomConfig.findUnique({ where: { companyId: scope.companyId } }),
-    // Approved permission on this date excuses that much late/early time.
-    getApprovedPermissionMinutes(
-      employees.map((e) => e.id),
-      date,
-      new Date(date.getTime() + 24 * 60 * 60 * 1000)
-    ),
-    // Read-only: which of these employees have an approved WFH request for
-    // this date, so the row can show WFH (it stays Present for payroll).
-    getApprovedWfhDays(
-      employees.map((e) => e.id),
-      date,
-      new Date(date.getTime() + 24 * 60 * 60 * 1000)
-    ),
-  ]);
-
   // OT is only calculated for OT-eligible employees (Job Info > Overtime allowed).
-  const eligibility = await prisma.jobInfo.findMany({
-    where: { employeeId: { in: employees.map((e) => e.id) }, effectiveTo: null },
-    select: { employeeId: true, overtimeAllowed: true },
-  });
-  const otEligibleByEmp = new Map(eligibility.map((j) => [j.employeeId, j.overtimeAllowed]));
-
-  // Web punch photo vs profile photo (src/lib/faceMatch.ts) — a warning for HR, never a block.
-  const photoChecks = await prisma.attendanceSourceDay.findMany({
-    where: { employeeId: { in: employees.map((e) => e.id) }, date, source: 'hrms' },
-    select: { employeeId: true, inPhotoCheck: true, inPhotoScore: true, outPhotoCheck: true, outPhotoScore: true },
-  });
+  const otEligibleByEmp = new Map(jobInfoRows.map((j) => [j.employeeId, j.overtimeAllowed]));
   const photoCheckByEmp = new Map(photoChecks.map((p) => [p.employeeId, p]));
 
-  // Late-in shown on screen: raw late − shift grace − approved permission inside the late window.
-  // Uses the resolved shift (rows without a stored shiftMasterId get the roster shift above).
-  const lateShown = await loadLateAfterGrace(
-    scope.companyId,
-    records.map((r) => ({ employeeId: r.employeeId, date: r.date, shiftMasterId: r.shiftMaster?.id ?? r.shiftMasterId })),
-  );
-
-  // Sources filter: where each employee is expected to punch (device or
-  // App / Web, from their recent attendance) and where today's punch came from.
-  const sources = await sourceResolver(scope.companyId, date);
-
-  // Leave balance column: only for someone who may see leave.
-  const canSeeLeave = !(await checkSpecificPermission(request, 'workforce.leave.view'));
-  const leaveBalances = canSeeLeave ? await loadLeaveBalances(employees.map((e) => e.id), date.getUTCFullYear()) : new Map<number, never>();
+  // Last round, together: late-in shown on screen (raw late − shift grace −
+  // approved permission inside the late window; uses the resolved shift) and
+  // the leave balance column.
+  const [lateShown, leaveBalances] = await Promise.all([
+    loadLateAfterGrace(
+      scope.companyId,
+      records.map((r) => ({ employeeId: r.employeeId, date: r.date, shiftMasterId: r.shiftMaster?.id ?? r.shiftMasterId })),
+    ),
+    canSeeLeave ? loadLeaveBalances(empIds, date.getUTCFullYear()) : Promise.resolve(new Map<number, never>()),
+  ]);
 
   const data = records.map((r) => {
     // GPS stays server-side for now — strip it from the response (inSource/
