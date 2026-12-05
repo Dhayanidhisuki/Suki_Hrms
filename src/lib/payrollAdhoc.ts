@@ -11,6 +11,7 @@
  */
 
 import { prisma } from './prisma';
+import { pfSplit } from './payroll/pfSplit';
 
 function round(n: number) {
   return Math.round(n);
@@ -60,13 +61,8 @@ export async function applyAdhocLine(payrollLineId: number, salaryComponentId: n
     if (pfRate) {
       const ceiling = Number(pfRate.wageCeilingMonthly);
       const pfWage = Math.min(totalTaxable, ceiling);
-      pfEmployee = round(pfWage * (Number(pfRate.employeeContributionRate) / 100));
-      // Employer: total employerContributionRate split into EPF + EPS
-      const employerRate = Number(pfRate.employerContributionRate) / 100;
-      const epsRate = Number(pfRate.pensionContributionRate ?? 8.33) / 100;
-      const pfEmployerTotal = round(pfWage * employerRate);
-      epsEmployer = round(pfWage * epsRate);
-      pfEmployer = pfEmployerTotal - epsEmployer;
+      // Employer share split into EPS (8.33% of at most ₹15,000) + EPF (the rest) — pfSplit.ts.
+      ({ pfEmployee, pfEmployer, epsEmployer } = pfSplit(pfWage, pfRate, round));
     }
   }
 

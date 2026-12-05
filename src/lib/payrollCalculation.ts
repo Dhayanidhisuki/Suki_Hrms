@@ -56,6 +56,7 @@ import { computeEmployeeOtForMonth } from './payroll/otCalculation';
 import { priceLapsedLeavePay } from './lapsedLeavePay';
 import { priceRequestedLeaveEncash } from './leaveEncashRequests';
 import { componentMonthAmount } from './payroll/componentAmount';
+import { pfSplit } from './payroll/pfSplit';
 import { priceCompOffEncash } from './compOffCredits';
 import { isSalaryAdvance } from './loanLimit';
 
@@ -543,13 +544,8 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
         }
       }
       const pfWage = Math.min(pfWageBase, pfWageCap);
-      pfEmployee = round(pfWage * (Number(pfRate.employeeContributionRate) / 100));
-      // Employer: total employerContributionRate (12%) split into EPF (3.67%) + EPS (8.33%)
-      const employerRate = Number(pfRate.employerContributionRate) / 100;
-      const epsRate = Number(pfRate.pensionContributionRate ?? 8.33) / 100;
-      const pfEmployerTotal = round(pfWage * employerRate);
-      epsEmployer = round(pfWage * epsRate);
-      pfEmployer = pfEmployerTotal - epsEmployer;
+      // Employer 12% split into EPS (8.33% of at most ₹15,000) + EPF (the rest) — pfSplit.ts.
+      ({ pfEmployee, pfEmployer, epsEmployer } = pfSplit(pfWage, pfRate, round));
     }
 
     const esiApplicable = jobInfo?.esiApplicable ?? false;
