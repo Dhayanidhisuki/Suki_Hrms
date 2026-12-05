@@ -95,8 +95,8 @@ const ARREAR_FILTERS: FilterDef<Row>[] = [
   { key: 'month', label: 'Months', get: (r) => r.arrearPeriod as string, format: formatMonthKey, sort: 'desc' },
 ];
 
-const fields: FieldDef[] = [
-  { name: 'employeeId', label: 'Employee ID', type: 'number', required: true },
+/** Every field after the employee picker, which needs the loaded directory. */
+const restFields: FieldDef[] = [
   { name: 'arrearType', label: 'Arrear Type', type: 'select', required: true, options: [
     { value: 'ALLOWANCE', label: 'Allowance Arrear' },
     { value: 'DEDUCTION_REVERSAL', label: 'Deduction Reversal' },
@@ -127,6 +127,19 @@ export default function ManualArrearsPage() {
 
   const tabs = useStatusTabs(rows, getArrearStatus, { statuses: ARREAR_STATUSES, initial: 'pending' });
   const dir = useEmployeeDirectory();
+  // Pick the employee by code or name — the API wants the internal id, which
+  // nobody knows (typing "E089" was refused as "Please enter a number").
+  const fields = useMemo<FieldDef[]>(() => [
+    {
+      name: 'employeeId', label: 'Employee', type: 'select', required: true, typeToSearch: true, span: 'full',
+      placeholder: dir.loading ? 'Loading employees…' : 'Search by name or code',
+      options: [...dir.byId.values()]
+        .filter((e) => e.isActive)
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((e) => ({ value: e.id, label: `${e.oldEmployeeCode?.trim() || e.employeeCode} — ${e.name}` })),
+    },
+    ...restFields,
+  ], [dir]);
   const filterDefs = useMemo(
     () => [...orgFilterDefs<Row>(dir, (r) => dir.byId.get(r.employee.id), ['department', 'designation']), ...ARREAR_FILTERS],
     [dir],
