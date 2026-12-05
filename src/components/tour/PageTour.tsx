@@ -22,6 +22,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { createPortal } from 'react-dom';
 import { GraduationCap, RotateCcw, X } from 'lucide-react';
 import AssistantRobot from '@/components/assistant/AssistantRobot';
+import { arcMs, bounceParts, playParts, plutoBody, turnPart } from '@/components/assistant/plutoMotion';
 import { useRegisterPageTour } from './PageTourContext';
 import { useToast } from '@/components/ui';
 import '@/components/assistant/pluto.css';
@@ -137,6 +138,10 @@ const PAD = 8; // spotlight margin round the element
 const GAP = 76; // room between spotlight and bubble for the arrow
 const EDGE = 16; // keep clear of the screen edge
 const WIDE = 640; // from here Pluto stands beside the bubble, below it sits on top
+/** Pluto's bounces (px, for a full-size robot; plutoMotion.ts): dropping in on the first step, hopping over to each next one. */
+const DROP_IN = 150;
+const LAND = [46, 16];
+const HOP_OVER = [110, 34, 12];
 
 interface Layout {
   spot: Box | null;
@@ -227,8 +232,12 @@ export default function PageTour({
   const [rect, setRect] = useState<Box | null>(null);
   const [view, setView] = useState({ w: 1280, h: 800 });
   const [size, setSize] = useState({ w: 360, h: 220 });
-  const [jump, setJump] = useState(false);
+  const [hopping, setHopping] = useState(false);
   const bubbleRef = useRef<HTMLDivElement>(null);
+  const plutoRef = useRef<HTMLDivElement>(null);
+  const prevStep = useRef<number | null>(null);
+  /** Where the bubble is heading (its left, px): the way Pluto turns as it hops over. */
+  const bubbleTarget = useRef<number | null>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   const autoStarted = useRef(false);
 
@@ -328,15 +337,45 @@ export default function PageTour({
     return () => ro.disconnect();
   }, [running]);
 
-  // Each step: Pluto jumps, and Next takes the focus.
+  // Each step: Pluto bounces over to it with the bubble, turning the way it
+  // goes (on the first step it drops in from above), the card pops up as it
+  // comes down (pageTour.css), and Next takes the focus. Same bounces as its
+  // idle play on the launcher (plutoMotion.ts).
   useEffect(() => {
-    if (step === null) return;
-    const on = setTimeout(() => setJump(true), 60);
-    const off = setTimeout(() => setJump(false), 1200);
+    if (step === null) {
+      prevStep.current = null;
+      return;
+    }
     nextRef.current?.focus({ preventScroll: true });
+    const first = prevStep.current === null;
+    prevStep.current = step;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const live = new Set<Animation>();
+    let done = false;
+    const startLeft = bubbleRef.current?.getBoundingClientRect().left ?? 0;
+    // A moment in, the new step's element has been measured and the bubble
+    // knows where it is going.
+    const t = setTimeout(
+      () => {
+        const body = plutoRef.current && plutoBody(plutoRef.current);
+        if (!body) return;
+        const dx = (bubbleTarget.current ?? startLeft) - startLeft;
+        const b = first
+          ? bounceParts(body, LAND.map((h) => h * body.k), DROP_IN * body.k)
+          : bounceParts(body, HOP_OVER.map((h) => h * body.k));
+        const parts = [...b.parts];
+        if (!first && Math.abs(dx) > 2) parts.push(turnPart(body, Math.sign(dx), arcMs(HOP_OVER[0] * body.k), 'ease-in-out'));
+        setHopping(true);
+        void playParts(parts, live).then(() => {
+          if (!done) setHopping(false);
+        });
+      },
+      first ? 0 : 90,
+    );
     return () => {
-      clearTimeout(on);
-      clearTimeout(off);
+      done = true;
+      clearTimeout(t);
+      live.forEach((a) => a.cancel());
     };
   }, [step]);
 
@@ -356,6 +395,10 @@ export default function PageTour({
   }, [running, go, finish]);
 
   const layout = running ? layoutFor(rect, view, size) : null;
+  const bubbleLeft = layout?.bubble.left ?? null;
+  useEffect(() => {
+    bubbleTarget.current = bubbleLeft;
+  }, [bubbleLeft]);
   const spot = layout?.spot ?? { top: view.h / 2, left: view.w / 2, width: 0, height: 0 };
 
   return (
@@ -414,8 +457,8 @@ export default function PageTour({
               className={`page-tour__bubble${view.w >= WIDE ? ' is-wide' : ''}`}
               style={{ top: layout.bubble.top, left: layout.bubble.left }}
             >
-              <div className="page-tour__pluto" aria-hidden="true">
-                <AssistantRobot className="assistant-launcher__robot" excited={jump} />
+              <div ref={plutoRef} className="page-tour__pluto" aria-hidden="true">
+                <AssistantRobot className="assistant-launcher__robot" moving={hopping} />
               </div>
 
               <div key={step} className="page-tour__card">

@@ -13,6 +13,8 @@ import AssistantRobot from './AssistantRobot';
 import ReadingText from './ReadingText';
 import './pluto.css';
 import { usePlutoStatus } from './usePlutoStatus';
+import { usePlutoRoam } from './usePlutoRoam';
+import { usePlutoEntrance } from './usePlutoEntrance';
 
 interface ChatMessage {
   id: number;
@@ -111,6 +113,10 @@ export default function AssistantWidget() {
   // panel) slides it out fully; the motion gives the "runs out from the
   // edge" effect.
   const launchRef = useRef<HTMLButtonElement>(null);
+  // Idle a minute → Pluto plays along the bottom of the screen; back → home fast.
+  const roaming = usePlutoRoam(launchRef, open);
+  // Just signed in → Pluto drops in from the top and bounces twice.
+  const dropping = usePlutoEntrance(launchRef);
 
   useEffect(() => {
     let cancelled = false;
@@ -234,20 +240,13 @@ export default function AssistantWidget() {
         aria-label={open ? 'Close Pluto' : hoverLabel}
         data-label={hoverLabel}
         className="assistant-launcher assistant-launcher--robot fixed bottom-2 right-0 z-50 flex items-center justify-center transition-transform duration-300 ease-out"
+        // Only `transform` (hover, hiding) eases by CSS; the idle play animates `translate` itself.
+        style={{ transitionProperty: 'transform' }}
       >
-        <AssistantRobot
-          className="assistant-launcher__robot"
-          excited={hovered}
-          reading={open}
-          busy={open && busy}
-          preferMood={pluto.mood ?? undefined}
-          carrying={pluto.carrying}
-          screen={pluto.screen}
-          hat={pluto.hat}
-        />
+        <AssistantRobot className="assistant-launcher__robot" excited={hovered} reading={open} busy={open && busy} moving={roaming || dropping} />
       </button>
 
-      {!open && teaserVisible && tip && (
+      {!open && !roaming && !dropping && teaserVisible && tip && (
         <button
           type="button"
           onClick={() => (tip.href ? router.push(tip.href) : setOpen(true))}

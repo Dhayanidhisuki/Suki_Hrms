@@ -22,6 +22,7 @@ import { SukiHrmsWordmark } from '@/components/ui/SukiHrmsWordmark';
 import { useToast } from '@/components/ui';
 import { clearCurrentUser } from '@/lib/currentUser';
 import { clearRememberedFilters, markTabSignedIn } from '@/lib/sessionClient';
+import { cuePlutoEntrance } from '@/components/assistant/usePlutoEntrance';
 import GradientWaves from '@/components/ui/GradientWaves';
 import { HrIllustration } from './HrIllustration';
 import OnDutyLocationSender from '@/components/tracking/OnDutyLocationSender';
@@ -102,6 +103,8 @@ export default function LoginPage() {
       clearRememberedFilters();
       // This tab is now signed in (SessionGuard): reloads keep it, closing it ends it.
       markTabSignedIn();
+      // Pluto drops in on the first page.
+      cuePlutoEntrance();
       router.push('/');
       router.refresh();
     } catch (err) {
