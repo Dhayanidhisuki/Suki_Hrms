@@ -356,10 +356,13 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
 
     const line = await prisma.payrollLine.upsert({
       where: { payrollRunId_employeeId: { payrollRunId, employeeId: emp.id } },
-      update: {},
-      // pfApplicable defaults from JobInfo (same convention as esiApplicable
-      // below), not hardcoded true — only applies the first time a line is
-      // created for this run; a manual per-run override afterward persists.
+      // pfApplicable follows the current Job Info on EVERY calculation (same
+      // convention as esiApplicable below). It used to be copied only when the
+      // line was first created, so ticking PF off in Job Info afterwards never
+      // reached a month already calculated (Suki Nov 2026, E125: PF unticked,
+      // still deducted). Nothing in the app sets a per-line PF override, so
+      // there is no manual choice to preserve.
+      update: { pfApplicable: jobInfo?.pfApplicable ?? true },
       create: { payrollRunId, employeeId: emp.id, pfApplicable: jobInfo?.pfApplicable ?? true },
     });
 
