@@ -942,6 +942,21 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
     let loanDeductionTotal = 0;
     let loanItemised = 0;
     let advanceItemised = 0;
+    // Installments this same run already took on an earlier calculation. The
+    // loan has moved past them (marked deducted, maybe closed), so the pending
+    // lookup below no longer sees them — without this a recalculation silently
+    // dropped the deduction while the loan still counted it as recovered
+    // (Suki, Madubalan E022, Nov 2026: ₹7,500 advance closed, not deducted).
+    const alreadyTaken = await prisma.loanInstallment.findMany({
+      where: { payrollRunId, status: 'deducted', loan: { employeeId: emp.id } },
+      select: { totalAmount: true, loan: { select: { loanType: { select: { name: true } } } } },
+    });
+    for (const inst of alreadyTaken) {
+      const amount = Number(inst.totalAmount);
+      loanDeductionTotal += amount;
+      if (isSalaryAdvance(inst.loan.loanType)) advanceItemised += amount;
+      else loanItemised += amount;
+    }
     const activeLoans = await prisma.loan.findMany({
       where: { employeeId: emp.id, status: 'active' },
       include: {
