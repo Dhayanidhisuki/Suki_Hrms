@@ -14,6 +14,8 @@
  * take it), and each employee `leaveBalance` (null without workforce.leave.view).
  * Employees also carry `joinDate` / `exitDate`, and each day `inMark` / `outMark`:
  * the corner flags of a Present day (attendanceDayMarks.ts).
+ * `absenceSandwichDates`: weekly offs / holidays that are LOP because the
+ * employee was absent or on LOP on both sides (absenceSandwich.ts).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -29,6 +31,7 @@ import { getApprovedPermissionMinutes, excusedMinutesFor, permissionWindowsFor }
 import { dayLomMinutes } from '@/lib/dayLom';
 import { getApprovedWfhDays, isWfhDay } from '@/lib/wfhDays';
 import { loadLeaveBalances } from '@/lib/leave/balanceSummary';
+import { loadAbsenceSandwich } from '@/lib/absenceSandwichDb';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
@@ -133,7 +136,7 @@ export async function GET(request: NextRequest) {
   // LOM and permission per day, as Daily Attendance and payroll count them.
   const ids = employees.map((e) => e.id);
   const canSeeLeave = !(await checkSpecificPermission(request, 'workforce.leave.view'));
-  const [permission, lomConfig, shifts, leaveBalances, wfhDays] = await Promise.all([
+  const [permission, lomConfig, shifts, leaveBalances, wfhDays, absenceSandwich] = await Promise.all([
     ids.length ? getApprovedPermissionMinutes(ids, monthStart, monthEnd) : Promise.resolve(new Map<string, number>()),
     prisma.lomConfig.findUnique({ where: { companyId: scope.companyId }, select: { graceMinutesExempt: true, dailyLomCap: true } }),
     prisma.shiftMaster.findMany({ select: { id: true, startTime: true, endTime: true, graceMinutes: true } }),
@@ -141,6 +144,9 @@ export async function GET(request: NextRequest) {
     // Days covered by an approved WFH request — read-only flag so the grid can
     // show WFH instead of P (the row itself stays Present for payroll).
     getApprovedWfhDays(ids, monthStart, monthEnd),
+    // Weekly offs / holidays that are LOP because of absences on both sides
+    // (company rule ALWAYS_LOP) — the same days the monthly summary deducts.
+    loadAbsenceSandwich(scope.companyId, ids, monthStart, monthEnd),
   ]);
   const shiftById = new Map(shifts.map((s) => [s.id, s]));
   // Corner flags of a Present day.
@@ -155,6 +161,7 @@ export async function GET(request: NextRequest) {
       oldEmployeeCode: e.oldEmployeeCode,
       name: `${e.firstName} ${e.lastName}`.trim(),
       weeklyOffDates: monthDates.filter((iso) => weeklyOff.isWeeklyOff(e.id, new Date(`${iso}T00:00:00.000Z`))),
+      absenceSandwichDates: Array.from(absenceSandwich.get(e.id) ?? []).sort(),
       joinDate: job?.joinDate?.toISOString() ?? null,
       exitDate: e.exitInterview?.exitDate?.toISOString() ?? null,
       department: job?.department?.name ?? null,

@@ -76,6 +76,8 @@ interface EmployeeMonth {
   name: string;
   /** This employee's weekly-off dates for the month (department setting; none when nothing is set). */
   weeklyOffDates?: string[];
+  /** Weekly offs / holidays that are LOP: absent or LOP on both sides (company rule "Always LOP"). */
+  absenceSandwichDates?: string[];
   joinDate?: string | null;
   exitDate?: string | null;
   department?: string | null;
@@ -168,7 +170,7 @@ const CELL: Record<Exclude<GridCode, ''>, { label: string; color: string; solid?
 
 const LEGEND: Exclude<GridCode, ''>[] = ['P', 'WFH', 'A', 'LOP', 'MP', 'HD', 'L', 'OD', 'WO', 'H'];
 
-/** A weekly off / holiday between two leave days that the sandwich rule counted as leave. */
+/** A weekly off / holiday between two leave (or absent / LOP) days that the sandwich rule counted as leave or LOP. */
 const SANDWICH_LABEL = 'Sandwiched off day';
 
 /**
@@ -482,11 +484,14 @@ export default function MonthlyAttendancePage() {
       const inFlag: InFlag = base === 'P' ? rec?.inMark ?? null : halfLeave === 'first' ? 'leave-first' : null;
       const outFlag: OutFlag =
         (base === 'P' ? rec?.outMark : halfLeave === 'second' ? 'leave-second' : null) ?? (rec && otMinutes(rec) > 0 ? 'ot' : null);
+      // A weekly off / holiday with absent / LOP days on both sides is LOP
+      // (company rule "Always LOP") — the server decides, as the summary does.
+      const absenceSandwich = (base === 'WO' || base === 'H') && !!emp.absenceSandwichDates?.includes(iso);
       // A Present day covered by approved WFH shows as WFH.
-      const code: GridCode = base === 'P' && rec?.wfh ? 'WFH' : base;
+      const code: GridCode = absenceSandwich ? 'LOP' : base === 'P' && rec?.wfh ? 'WFH' : base;
       // A weekly off / holiday the sandwich rule counted as leave: dashed cell + "S".
-      const sandwich = (code === 'LOP' || code === 'L') && isSandwichDay(rec);
-      return { code, inFlag, outFlag, halfLeave: halfLeave !== null, sandwich };
+      const sandwich = absenceSandwich || ((code === 'LOP' || code === 'L') && isSandwichDay(rec));
+      return { code, inFlag, outFlag, halfLeave: halfLeave !== null, sandwich, absenceSandwich };
     },
     [isoAt, holidays, elapsedDays, isCurrentMonth, todayPos],
   );
@@ -1820,7 +1825,21 @@ function SandwichBadge({ color, small }: { color: string; small?: boolean }) {
   );
 }
 
-function PopBody({ rec, cell, live }: { rec: DayRecord | undefined; cell: { code: GridCode; inFlag: InFlag; outFlag: OutFlag; sandwich?: boolean }; live: boolean }) {
+function PopBody({ rec, cell, live }: { rec: DayRecord | undefined; cell: { code: GridCode; inFlag: InFlag; outFlag: OutFlag; sandwich?: boolean; absenceSandwich?: boolean }; live: boolean }) {
+  if (cell.absenceSandwich) {
+    const fg = CELL.LOP.color;
+    return (
+      <>
+        <div className="mb-2 inline-flex items-center gap-1.5 font-semibold" style={{ color: fg }}>
+          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: fg }} aria-hidden />
+          {CELL.LOP.label}
+        </div>
+        <p className="mb-3 text-xs" style={{ color: 'var(--text-secondary)' }}>
+          {SANDWICH_LABEL}: this week off / holiday sits between absent or loss-of-pay days, so the sandwich rule counts it as loss of pay.
+        </p>
+      </>
+    );
+  }
   if (!rec) {
     const msg =
       cell.code === 'WO'

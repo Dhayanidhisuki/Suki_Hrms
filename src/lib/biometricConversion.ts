@@ -50,6 +50,7 @@ import { cycleDates, cycleMonthOf, cyclesBetween, salaryCycle } from './salaryCy
 import { cycleRuleForEmployee } from './salaryCycleDb';
 import { checkMonthNotFrozen, getAttendanceLock } from './attendanceFreeze';
 import { employmentSpan, unpaidOutsideDays } from './employedDays';
+import { loadAbsenceSandwich } from './absenceSandwichDb';
 import { upsertDailyAttendanceWithHistory, isProtectedFromDeviceOverwrite, recordLeaveConflict } from './attendanceHistory';
 import { notifyLeaveConflict, type LeaveConflictNotice } from './ess/notifyRequest';
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave, buildWeeklyOffResolver } from './weeklyOff';
@@ -788,9 +789,16 @@ export async function refreshMonthlySummary(employeeId: number, year: number, mo
     ? await openMispunchCost(employment.companyId, employeeId, openMispunchDays)
     : 0;
 
+  // Sandwich on absences (company rule ALWAYS_LOP, 2026-12-05): a weekly off /
+  // holiday with absent or LOP days on both sides is LOP (absenceSandwich.ts).
+  // Its row stays WeeklyOff / Holiday, so it was not counted above.
+  const absenceSandwichLopDays = employment
+    ? (await loadAbsenceSandwich(employment.companyId, [employeeId], monthStart, monthEnd)).get(employeeId)?.size ?? 0
+    : 0;
+
   const totalAbsentDays = absentDays + halfDays * 0.5 + mispunchDeductionDays;
   // Add permission excess LOP days to the total LOP count.
-  const totalLopDays = lopDays + permissionLopDays;
+  const totalLopDays = lopDays + permissionLopDays + absenceSandwichLopDays;
   const payableDays = Math.max(0, cycle.days - outsideDays - totalAbsentDays - totalLopDays);
 
   const counts = {
