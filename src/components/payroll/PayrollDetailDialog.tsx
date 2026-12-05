@@ -254,7 +254,7 @@ export default function PayrollDetailDialog({ runId, lineId, onClose }: PayrollD
               Salary Details — {empId(line.employee)} {line.employee.firstName} {line.employee.lastName} -
             </h2>
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              {monthName} {line.payrollRun.year} · Payable {line.payableDays}/{line.totalWorkingDays} days (LOP {line.lopDays})
+              {monthName} {line.payrollRun.year} · Payable {line.payableDays}/{line.totalWorkingDays} days (unpaid {Math.max(0, Math.round((line.totalWorkingDays - Number(line.payableDays)) * 100) / 100)})
             </p>
           </div>
           <div className="flex items-center gap-2">

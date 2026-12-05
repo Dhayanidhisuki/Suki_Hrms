@@ -42,6 +42,12 @@ interface LineComponent {
   salaryComponent: { id: number; code: string; name: string; type: string };
 }
 
+/** Days not paid this month: total days − payable days (a held line with no attendance shows its stored LOP). */
+function unpaidDays(r: PayrollLine): number {
+  if (r.status === 'HOLD' && Number(r.payableDays) === 0) return r.lopDays;
+  return Math.max(0, Math.round((r.totalWorkingDays - Number(r.payableDays)) * 100) / 100);
+}
+
 interface PayrollLine {
   id: number;
   employeeId: number;
@@ -589,7 +595,17 @@ export default function PayrollSalaryPage() {
     {
       key: 'lopDays',
       label: 'LOP',
-      render: (r) => (r.lopDays > 0 ? <StatusBadge tone="danger">{r.lopDays}</StatusBadge> : <span style={{ color: 'var(--text-secondary)' }}>0</span>),
+      // Every unpaid day the pay was cut for (LOP, absent, unpaid half day,
+      // permission LOP) = total days − payable days. The stored lopDays is a
+      // whole number of LOP-status days only, so a half-day absence showed 0
+      // although 0.5 day's pay was cut.
+      sortValue: unpaidDays,
+      render: (r) => {
+        const n = unpaidDays(r);
+        return n > 0
+          ? <span title={`${n} unpaid day${n === 1 ? '' : 's'} — Gross is already cut for ${n === 1 ? 'it' : 'them'}`}><StatusBadge tone="danger">{n}</StatusBadge></span>
+          : <span style={{ color: 'var(--text-secondary)' }}>0</span>;
+      },
     },
     { key: 'grossEarnings', label: 'Gross', className: 'text-right', render: editableCell('grossEarnings', 'var(--color-success)', grossTooltip) },
     { key: 'otAmount', label: 'OT', className: 'text-right', render: editableCell('otAmount', 'var(--color-success)') },
