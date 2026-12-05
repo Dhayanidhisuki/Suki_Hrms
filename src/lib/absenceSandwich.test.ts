@@ -3,7 +3,7 @@ import { absenceSandwichDates, slotOf, type SlotDay, type SandwichSlot } from '.
 
 /** Builds consecutive days from 2026-11-01 out of short codes. */
 function row(codes: string, holidays: number[] = []): SlotDay[] {
-  const map: Record<string, SandwichSlot> = { O: 'OFF', A: 'UNPAID', P: 'OTHER', U: 'UNKNOWN' };
+  const map: Record<string, SandwichSlot> = { O: 'OFF', A: 'UNPAID', L: 'PAID_LEAVE', P: 'OTHER', U: 'UNKNOWN' };
   return codes.split('').map((c, i) => ({
     date: `2026-11-${String(i + 1).padStart(2, '0')}`,
     slot: map[c],
@@ -24,6 +24,25 @@ describe('absenceSandwichDates', () => {
   it('worked / paid on one side → no sandwich', () => {
     expect(absenceSandwichDates(row('AOP'))).toEqual([]);
     expect(absenceSandwichDates(row('POA'))).toEqual([]);
+  });
+
+  it('paid leave on one side, absent / LOP on the other → the off day is LOP', () => {
+    expect(absenceSandwichDates(row('LOA'))).toEqual([day(2)]);
+    expect(absenceSandwichDates(row('AOL'))).toEqual([day(2)]);
+    expect(absenceSandwichDates(row('LOOA'))).toEqual([day(2), day(3)]);
+  });
+
+  it('paid leave on both sides is left to the leave rule; leave next to a worked / unknown day is no sandwich', () => {
+    expect(absenceSandwichDates(row('LOL'))).toEqual([]);
+    expect(absenceSandwichDates(row('LOP'))).toEqual([]);
+    expect(absenceSandwichDates(row('POL'))).toEqual([]);
+    expect(absenceSandwichDates(row('LOU'))).toEqual([]);
+  });
+
+  it('Divya, Nov 2026: 7 L (Sat) | 8 H | 9 LOP → the 8 Nov holiday is LOP', () => {
+    const days = row('PPPPPPLOAP', [8]); // 1–6 P, 7 L, 8 H, 9 LOP, 10 P
+    expect(absenceSandwichDates(days)).toEqual([day(8)]);
+    expect(absenceSandwichDates(days, false)).toEqual([]); // holidays "never counted" → stays paid
   });
 
   it('unknown side (today, future, outside employment) → no sandwich yet', () => {
@@ -72,9 +91,13 @@ describe('slotOf', () => {
     expect(slotOf(rec('LOP', { source: 'SYSTEM_AUTO' }), ctx)).toBe('UNPAID');
   });
 
-  it('half day, paid leave, present are OTHER', () => {
+  it('a full day of paid leave is PAID_LEAVE, also on a holiday', () => {
+    expect(slotOf(rec('Leave', { leaveApplicationId: 5 }), ctx)).toBe('PAID_LEAVE');
+    expect(slotOf(rec('Leave', { leaveApplicationId: 5 }), { ...ctx, holiday: true })).toBe('PAID_LEAVE');
+  });
+
+  it('half day (leave or not) and present are OTHER', () => {
     expect(slotOf(rec('HalfDay', { leaveApplicationId: 5 }), ctx)).toBe('OTHER');
-    expect(slotOf(rec('Leave', { leaveApplicationId: 5 }), ctx)).toBe('OTHER');
     expect(slotOf(rec('Present', { inTime: '2026-11-02T09:00:00Z', outTime: '2026-11-02T18:00:00Z', workingMinutes: 540 }), ctx)).toBe('OTHER');
   });
 

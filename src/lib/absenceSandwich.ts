@@ -8,9 +8,12 @@
  *
  *   A | WO | A        → the WO is LOP
  *   LOP | H | WO | A  → H and WO are LOP (a run of off days counts whole)
+ *   L | H | LOP       → H is LOP (full-day paid leave on one side, absent /
+ *                       LOP on the other — Suki, 2026-12-05: "make it LOP")
  *   A | WO | P        → no sandwich (worked on one side)
- *   A | WO | HD / L   → no sandwich (half day or paid leave on one side —
- *                       paid leave on both sides is the leave rule's job)
+ *   A | WO | HD       → no sandwich (half day on one side)
+ *   L | WO | L        → not here: paid leave on both sides is the leave rule's
+ *                       job (it also moves the leave counters)
  *   A | WO | (future / not yet known) → no sandwich yet
  *
  * A worked off day is never sandwiched. A holiday counts only when the
@@ -26,7 +29,9 @@ export type SandwichSlot =
   | 'OFF'
   /** A full unpaid day: absent (incl. a past working day with no record) or LOP. */
   | 'UNPAID'
-  /** Anything else: present, half day, paid leave, on duty, missing punch, worked off day. */
+  /** A full day of paid leave: a side only when the other side is UNPAID. */
+  | 'PAID_LEAVE'
+  /** Anything else: present, half day, on duty, missing punch, worked off day. */
   | 'OTHER'
   /** Not known yet (today, the future) or outside employment — never a side. */
   | 'UNKNOWN';
@@ -59,13 +64,14 @@ export function slotOf(rec: (DayCodeRecord & { status: string }) | null | undefi
     return rec.status === 'Absent' || rec.status === 'LOP' ? 'UNPAID' : 'OTHER';
   }
   if (code === 'A' || code === 'LOP') return 'UNPAID';
+  if (code === 'L') return 'PAID_LEAVE';
   if (code === '') return 'UNKNOWN';
   return 'OTHER';
 }
 
 /**
- * The off days that become LOP: every run of OFF days with an UNPAID day
- * directly before and after it. `holidaysCount` false: holidays in the run stay
+ * The off days that become LOP: every run of OFF days with an UNPAID day on
+ * one side and an UNPAID or full-day PAID_LEAVE day on the other. `holidaysCount` false: holidays in the run stay
  * paid (they still do not break the run), as the leave rule does.
  */
 export function absenceSandwichDates(days: SlotDay[], holidaysCount = true): string[] {
@@ -80,7 +86,9 @@ export function absenceSandwichDates(days: SlotDay[], holidaysCount = true): str
     while (i < days.length && days[i].slot === 'OFF') i++;
     const before = days[start - 1];
     const after = days[i];
-    if (before?.slot !== 'UNPAID' || after?.slot !== 'UNPAID') continue;
+    const isSide = (d: SlotDay | undefined): d is SlotDay => d?.slot === 'UNPAID' || d?.slot === 'PAID_LEAVE';
+    if (!isSide(before) || !isSide(after)) continue;
+    if (before.slot !== 'UNPAID' && after.slot !== 'UNPAID') continue; // L | WO | L — the leave rule's
     for (let k = start; k < i; k++) {
       if (holidaysCount || !days[k].holiday) out.push(days[k].date);
     }
