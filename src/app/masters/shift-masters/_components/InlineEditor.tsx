@@ -14,6 +14,7 @@
  */
 
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, Check, Search } from 'lucide-react';
 import { Field, ConfirmDialog, StatusPillTabs, FormSubmitError, type FieldDef, type FieldValue } from '@/components/ui';
 import { PAGE_SIZE_OPTIONS } from '@/hooks/usePageSize';
 import { WithSide } from '@/components/masters-ui/SideCards';
@@ -85,9 +86,48 @@ export interface ListItem {
   name: string;
   meta: string;
   inactive?: boolean;
+  /** `rich` cards only: a line under the card, e.g. "In 1 rotation plan". */
+  foot?: ReactNode;
 }
 
 type StatusValue = '' | 'active' | 'inactive';
+
+/** One record as a full card (code + status, name, timing, foot line) — the `rich` list look. */
+function RichCard({ r, on, onPick }: { r: ListItem; on: boolean; onPick: (id: number) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onPick(r.id)}
+      aria-current={on ? 'true' : undefined}
+      className="flex w-[230px] flex-none flex-col gap-2 rounded-xl border p-3 text-left transition-shadow hover:shadow-sm lg:w-full"
+      style={on ? { borderColor: 'var(--primary-subtle)', backgroundColor: 'var(--primary-light)' } : { borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+    >
+      <span className="flex items-center justify-between gap-2">
+        <span
+          className="truncate rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold"
+          style={on ? { backgroundColor: 'var(--primary)', color: 'var(--primary-foreground, #fff)' } : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+        >
+          {r.code || 'New'}
+        </span>
+        <span
+          className="flex-none rounded-full px-2 py-0.5 text-[11px] font-semibold"
+          style={r.inactive ? { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' } : { backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success-text)' }}
+        >
+          {r.inactive ? 'Inactive' : 'Active'}
+        </span>
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{r.name}</span>
+        <span className="mt-0.5 block truncate font-mono text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>{r.meta}</span>
+      </span>
+      {r.foot && (
+        <span className="flex items-center justify-between gap-2 border-t pt-1.5 text-xs" style={{ borderColor: on ? 'var(--primary-subtle)' : 'var(--border-main)', color: 'var(--text-muted)' }}>
+          {r.foot}
+        </span>
+      )}
+    </button>
+  );
+}
 
 /** Search, Active/Inactive pills, the records as cards, and the same server paging as the table. */
 export function ListPanel({
@@ -108,7 +148,12 @@ export function ListPanel({
   pageSize,
   onPage,
   onPageSize,
+  rich = false,
+  searchPlaceholder = 'Search',
 }: {
+  /** Full cards (code + status, name, timing, foot line) instead of compact rows. */
+  rich?: boolean;
+  searchPlaceholder?: string;
   items: ListItem[];
   selectedId: number | 'new' | null;
   onPick: (id: number) => void;
@@ -129,15 +174,29 @@ export function ListPanel({
 }) {
   const totalPages = Math.max(1, Math.ceil(total / Math.max(1, limit)));
   return (
-    <div className="min-w-0 space-y-2 rounded-2xl border p-2 lg:self-start" style={card}>
-      <input
-        type="search"
-        value={search}
-        onChange={(e) => onSearch(e.target.value)}
-        placeholder="Search"
-        aria-label="Search"
-        className="form-control h-9 text-sm"
-      />
+    <div className={`min-w-0 rounded-2xl border lg:self-start ${rich ? 'space-y-3 p-3' : 'space-y-2 p-2'}`} style={card}>
+      {rich ? (
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} aria-hidden />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => onSearch(e.target.value)}
+            placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder}
+            className="form-control h-9 pl-9 text-sm"
+          />
+        </div>
+      ) : (
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => onSearch(e.target.value)}
+          placeholder={searchPlaceholder}
+          aria-label="Search"
+          className="form-control h-9 text-sm"
+        />
+      )}
       <StatusPillTabs
         size="sm"
         items={[
@@ -149,11 +208,12 @@ export function ListPanel({
         onChange={(v) => onStatus(v as StatusValue)}
         idPrefix={idPrefix}
       />
-      <div className="flex gap-1.5 overflow-x-auto lg:block lg:space-y-1">
+      <div className={`flex overflow-x-auto lg:block ${rich ? 'gap-2 lg:space-y-2' : 'gap-1.5 lg:space-y-1'}`}>
         {loading && items.length === 0 && <div className="p-3 text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div>}
         {!loading && items.length === 0 && <div className="p-3 text-sm" style={{ color: 'var(--text-muted)' }}>{search || status ? 'Nothing matches.' : 'None yet.'}</div>}
         {items.map((r) => {
           const on = r.id === selectedId;
+          if (rich) return <RichCard key={r.id} r={r} on={on} onPick={onPick} />;
           return (
             <button
               key={r.id}
@@ -288,6 +348,8 @@ export interface FormCtx {
   choice: (name: string, hints?: Record<string, string>, labels?: Record<string, string>) => ReactNode;
   def: (name: string) => FieldDef | undefined;
   errors: Record<string, string>;
+  /** Something on the form differs from what it opened with (or last saved). */
+  dirty: boolean;
 }
 
 export interface EditorStep {
@@ -296,6 +358,10 @@ export interface EditorStep {
   /** Field names on this step — a failed check jumps here. */
   fields: string[];
   render: (c: FormCtx) => ReactNode;
+  /** `guided` only: the small line under the step name, e.g. "Required" / "Optional". */
+  note?: string;
+  /** `guided` only: the step is filled in — its circle shows a tick. */
+  done?: (values: Values) => boolean;
 }
 
 export function Section({ title, why, children }: { title: string; why?: string; children: ReactNode }) {
@@ -360,7 +426,16 @@ export function InlineForm({
   footNote,
   submitLabel,
   onRemove,
+  variant = 'tabs',
+  below,
 }: {
+  /**
+   * `tabs` (default): steps as a tab row, Reset/Remove/Save in the footer.
+   * `guided`: steps as cards with a status line, and Back / Next in the footer.
+   */
+  variant?: 'tabs' | 'guided';
+  /** Shown under the form card, in the same column (e.g. a danger zone). */
+  below?: ReactNode;
   fields: FieldDef[];
   initialValues: Values;
   onSubmit: (values: Record<string, string | number | boolean>) => Promise<void>;
@@ -382,17 +457,22 @@ export function InlineForm({
   const [step, setStep] = useState(steps?.[0]?.k ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [dirty, setDirtyFlag] = useState(false);
   const invalidHandled = useRef(false);
 
   const defs = Object.fromEntries(fields.map((f) => [f.name, f]));
   const stepOf = (name: string | null | undefined) => (name ? steps?.find((s) => s.fields.includes(name))?.k : undefined);
+  const markDirty = (d: boolean) => {
+    setDirtyFlag(d);
+    onDirty?.(d);
+  };
 
   const set = (name: string, v: FieldValue) => {
     const next = applyComputed(fields, { ...values, [name]: v });
     setValues(next);
     setErrors((prev) => ({ ...prev, [name]: '' }));
     setMsg(null);
-    onDirty?.(fields.some((f) => normalize(next[f.name]) !== normalize(seeded[f.name])));
+    markDirty(fields.some((f) => normalize(next[f.name]) !== normalize(seeded[f.name])));
   };
 
   const visible = (d: FieldDef) => !d.hidden && (!d.showIf || d.showIf(narrow(values)));
@@ -430,14 +510,14 @@ export function InlineForm({
     );
   };
 
-  const ctx: FormCtx = { values, set, field, choice, def: (n) => defs[n], errors };
+  const ctx: FormCtx = { values, set, field, choice, def: (n) => defs[n], errors, dirty };
 
   const reset = () => {
     setValues(seeded);
     setErrors({});
     setMsg(null);
     onReset?.();
-    onDirty?.(false);
+    markDirty(false);
   };
 
   const submit = async (e: FormEvent) => {
@@ -462,7 +542,7 @@ export function InlineForm({
     try {
       await onSubmit(values as Record<string, string | number | boolean>);
       setSeeded(values);
-      onDirty?.(false);
+      markDirty(false);
       setMsg({ ok: true, text: 'Saved.' });
       onSaved?.(values);
     } catch (err) {
@@ -495,13 +575,68 @@ export function InlineForm({
     }
   };
 
+  const guided = variant === 'guided';
+  const stepIdx = steps ? steps.findIndex((s) => s.k === step) : -1;
+  const prevStep = steps && stepIdx > 0 ? steps[stepIdx - 1] : undefined;
+  const nextStep = steps && stepIdx >= 0 && stepIdx < steps.length - 1 ? steps[stepIdx + 1] : undefined;
+
   const editor = (
     <form onSubmit={submit} onInvalidCapture={onInvalid} className="min-w-0 overflow-hidden rounded-2xl border" style={card}>
       <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
         {head(ctx)}
       </div>
 
-      {steps && steps.length > 0 && (
+      {guided && steps && steps.length > 0 && (
+        <div
+          className="grid grid-cols-1 gap-2 border-b px-4 py-3 sm:grid-cols-3"
+          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}
+          role="tablist"
+          aria-label="Setup steps"
+        >
+          {steps.map((s) => {
+            const on = s.k === step;
+            const bad = s.fields.some((n) => errors[n]);
+            const done = !bad && Boolean(s.done?.(values));
+            const circle = bad
+              ? { backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }
+              : on
+                ? { backgroundColor: 'var(--primary)', color: 'var(--primary-foreground, #fff)' }
+                : done
+                  ? { backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success-text)' }
+                  : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' };
+            const line = bad ? 'Needs a fix' : [s.note, on && done ? 'Valid ✓' : ''].filter(Boolean).join(' · ');
+            return (
+              <button
+                key={s.k}
+                role="tab"
+                aria-selected={on}
+                type="button"
+                onClick={() => setStep(s.k)}
+                className="flex min-w-0 items-center gap-2.5 rounded-xl border p-2.5 text-left transition-shadow hover:shadow-sm"
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  borderColor: bad ? 'var(--color-danger)' : on ? 'var(--primary)' : 'var(--border-main)',
+                  boxShadow: on ? '0 0 0 1px var(--primary)' : undefined,
+                }}
+              >
+                <span className="grid h-6 w-6 flex-none place-items-center rounded-full text-[11px] font-semibold" style={circle}>
+                  {bad ? '!' : done && !on ? <Check className="h-3.5 w-3.5" aria-hidden /> : s.k}
+                </span>
+                <span className="min-w-0">
+                  <span className={`block truncate text-sm ${on ? 'font-semibold' : 'font-medium'}`} style={{ color: 'var(--text-primary)' }}>{s.label}</span>
+                  {line && (
+                    <span className="block truncate text-[11px] font-medium" style={{ color: bad ? 'var(--color-danger)' : on ? 'var(--primary)' : 'var(--text-muted)' }}>
+                      {line}
+                    </span>
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {!guided && steps && steps.length > 0 && (
         <div className="flex gap-1 overflow-x-auto border-b px-2" style={{ borderColor: 'var(--border-main)' }} role="tablist">
           {steps.map((s) => {
             const on = s.k === step;
@@ -542,25 +677,82 @@ export function InlineForm({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
-        <span className="min-w-[180px] flex-1 text-xs" style={{ color: 'var(--text-muted)' }}>{footNote}</span>
-        <button type="button" onClick={reset} disabled={submitting} className="rounded-lg border px-3.5 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}>
-          Reset
-        </button>
-        {onRemove && (
-          <button type="button" onClick={onRemove} disabled={submitting} className="rounded-lg border px-3.5 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--color-danger)' }}>
-            Remove
+      {guided ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => prevStep && setStep(prevStep.k)}
+              disabled={!prevStep}
+              className="inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-45"
+              style={quietBtn}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden />
+              Back
+            </button>
+            {footNote && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{footNote}</span>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {dirty && (
+              <button type="button" onClick={reset} disabled={submitting} className="rounded-lg border px-3.5 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50" style={quietBtn}>
+                Reset
+              </button>
+            )}
+            {onRemove && (
+              <button type="button" onClick={onRemove} disabled={submitting} className="rounded-lg border px-3.5 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50" style={{ ...quietBtn, color: 'var(--color-danger)' }}>
+                Remove
+              </button>
+            )}
+            {nextStep ? (
+              <>
+                <button type="submit" disabled={submitting} className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50" style={quietBtn}>
+                  {submitting ? 'Saving…' : submitLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStep(nextStep.k)}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition hover:opacity-90"
+                  style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-foreground, #fff)' }}
+                >
+                  Next: {nextStep.label}
+                  <ArrowRight className="h-4 w-4" aria-hidden />
+                </button>
+              </>
+            ) : (
+              <button type="submit" disabled={submitting} className="rounded-lg px-4 py-2 text-sm font-semibold transition hover:opacity-90 disabled:opacity-50" style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-foreground, #fff)' }}>
+                {submitting ? 'Saving…' : submitLabel}
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+          <span className="min-w-[180px] flex-1 text-xs" style={{ color: 'var(--text-muted)' }}>{footNote}</span>
+          <button type="button" onClick={reset} disabled={submitting} className="rounded-lg border px-3.5 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50" style={quietBtn}>
+            Reset
           </button>
-        )}
-        <button type="submit" disabled={submitting} className="rounded-lg px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50" style={{ backgroundColor: 'var(--primary)' }}>
-          {submitting ? 'Saving…' : submitLabel}
-        </button>
-      </div>
+          {onRemove && (
+            <button type="button" onClick={onRemove} disabled={submitting} className="rounded-lg border px-3.5 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50" style={{ ...quietBtn, color: 'var(--color-danger)' }}>
+              Remove
+            </button>
+          )}
+          <button type="submit" disabled={submitting} className="rounded-lg px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50" style={{ backgroundColor: 'var(--primary)' }}>
+            {submitting ? 'Saving…' : submitLabel}
+          </button>
+        </div>
+      )}
     </form>
   );
 
-  return <WithSide side={side?.(values)}>{editor}</WithSide>;
+  return (
+    <WithSide side={side?.(values)}>
+      {editor}
+      {below}
+    </WithSide>
+  );
 }
+
+const quietBtn = { borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' } as const;
 
 /** The record's name as the editor title — still the page's own required `name` field. */
 export function NameInput({ c, label }: { c: FormCtx; label: string }) {
@@ -578,6 +770,17 @@ export function NameInput({ c, label }: { c: FormCtx; label: string }) {
         className="w-full min-w-0 bg-transparent text-base font-semibold outline-none"
         style={{ color: 'var(--text-primary)' }}
       />
+    </span>
+  );
+}
+
+/** "Unsaved changes" — shown in the title row while the form differs from what was saved. */
+export function UnsavedDot({ c }: { c: FormCtx }) {
+  if (!c.dirty) return null;
+  return (
+    <span className="inline-flex flex-none items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text)' }}>
+      <i className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--color-warning)' }} aria-hidden />
+      Unsaved changes
     </span>
   );
 }

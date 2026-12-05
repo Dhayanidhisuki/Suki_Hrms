@@ -29,6 +29,7 @@ import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { codeField, AUTO_CODE_HELP } from '@/components/ui/codeField';
 import { PlainWords } from '@/components/masters-ui/SideCards';
 import { ActiveTick, CodeChip, HeadError, InlineForm, ListPanel, NameInput, Section, ViewSwitch, grid2, useCardSelection, type ListView } from '../shift-masters/_components/InlineEditor';
+import { ShiftsTabs } from '../shift-masters/_components/ShiftsSetup';
 
 interface ShiftRef {
   id: number;
@@ -268,6 +269,8 @@ export default function ShiftRotationPlansPage() {
   return (
     <div className="space-y-4">
       <MasterGroupTabs groupLabel="Workforce" />
+      {/* Shifts redesign 2026-12-04: the Shift Masters / Rotation Plans switch replaces the layout tab strip. */}
+      <ShiftsTabs current="rotation" />
       <PageHeader
         title="Shift Rotation Plans"
         description="A weekly shift cycle (e.g. Shift 1 → Shift 2 → Shift 3 → back to Shift 1). Assign it via Employees > Job Profile > Shift Assignment = Rotational — the shift for any day is worked out from the anchor date."

@@ -25,6 +25,11 @@ export type NavLeaf = {
    * Sidebar highlighting and search treat every tab href as this link.
    */
   tabs?: NavTab[];
+  /**
+   * The pages draw these tabs themselves (e.g. Shifts' segmented switch with
+   * counts), so the layout's tab strip is left out for this link.
+   */
+  tabsInPage?: boolean;
   /** Full BRD name. Used for page titles, breadcrumbs and search results. */
   label: string;
   /** Compact name shown in the sidebar rail. Falls back to `label`. */
@@ -224,7 +229,7 @@ export const navigation: NavModule[] = [
       {
         label: "Time & Attendance",
         items: [
-          { label: "Shifts", href: "/masters/shift-masters", ready: true, tabs: [
+          { label: "Shifts", href: "/masters/shift-masters", ready: true, tabsInPage: true, tabs: [
             { label: "Shift Master", href: "/masters/shift-masters" },
             { label: "Shift Rotation Plans", short: "Rotation Plans", href: "/masters/shift-rotation-plans" },
           ] },
@@ -252,10 +257,8 @@ export const navigation: NavModule[] = [
             { label: "Benefit Components", href: "/masters/benefit-rates" },
             { label: "Common Logic", href: "/masters/common-logic" },
           ] },
-          { label: "Bonus", href: "/masters/bonus-rates", ready: true, tabs: [
-            { label: "Bonus Rates", href: "/masters/bonus-rates" },
-            { label: "Attendance Bonus Config", short: "Attendance Bonus", href: "/masters/attendance-bonus-config" },
-          ] },
+          // Annual + attendance bonus on one page since 2026-12-04; /masters/attendance-bonus-config redirects there.
+          { label: "Bonus", href: "/masters/bonus-rates", ready: true },
           { label: "Loan Types", href: "/masters/loan-types", ready: true },
           { label: "Bank File Templates", href: "/masters/bank-file-templates", ready: true },
           { label: "Payroll Settings", href: "/masters/rounding-config", ready: true, tabs: [

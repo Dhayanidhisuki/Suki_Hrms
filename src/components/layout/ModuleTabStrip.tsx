@@ -50,7 +50,7 @@ export default function ModuleTabStrip({ moduleKey }: { moduleKey: string }) {
     return () => { cancelled = true; };
   }, []);
   const hit = combinedLinkFor(moduleKey, pathname);
-  if (!hit?.leaf.tabs) return null;
+  if (!hit?.leaf.tabs || hit.leaf.tabsInPage) return null;
   const tabs = access ? hit.leaf.tabs.filter((t) => levelFor(t.href, access) !== 'NONE') : hit.leaf.tabs;
 
   return (

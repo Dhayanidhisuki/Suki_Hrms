@@ -1,16 +1,17 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
+import Link from 'next/link';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { usePageSize } from '@/hooks/usePageSize';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, StatusPillTabs, KPICard, KPIGrid, FilePreviewModal } from '@/components/ui';
-import { CalendarClock, CircleCheck, Clock3, Download, Eye } from 'lucide-react';
+import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, StatusPillTabs, FilePreviewModal } from '@/components/ui';
+import { CircleCheck, Download, Eye, FileText, Lock, Moon, Plus, Route, Timer } from 'lucide-react';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { codeField } from '@/components/ui/codeField';
-import { PlainWords } from '@/components/masters-ui/SideCards';
-import { ActiveTick, CodeChip, HeadError, InlineForm, ListPanel, NameInput, Section, ViewSwitch, grid2, useCardSelection, type FormCtx, type ListView } from './_components/InlineEditor';
-import { DayBar, clock12, hm, shiftLength, shiftWords, toMinutes } from './_components/shiftWords';
+import { HeadError, InlineForm, ListPanel, NameInput, Section, UnsavedDot, ViewSwitch, grid2, useCardSelection, type FormCtx, type ListView } from './_components/InlineEditor';
+import { DayBar, clock12, clock24, coverageGaps, hm, shiftLength, shiftWordGroups, toMinutes, type WordGroup } from './_components/shiftWords';
+import { SetupPipeline, ShiftsTabs } from './_components/ShiftsSetup';
 
 interface ShiftMaster {
   id: number; code: string; name: string; startTime: string; endTime: string;
@@ -31,6 +32,9 @@ interface ShiftMaster {
 }
 
 interface ApiResponse { data: ShiftMaster[]; pagination: { page: number; limit: number; total: number; totalPages: number }; }
+
+/** Just what the "In N rotation plans" line needs from a rotation plan. */
+interface PlanRef { id: number; slots: { shiftMasterId: number }[] }
 
 /**
  * Stable per-shift badge colour — hashed from the code so General/Morning/
@@ -136,9 +140,127 @@ function Allowance({ c, flag, amount, title, hint }: { c: FormCtx; flag: string;
   );
 }
 
+/** Break presets plus a box for any other length — the same `breakMinutes` field. */
+function BreakPicker({ c }: { c: FormCtx }) {
+  const d = c.def('breakMinutes');
+  const raw = c.values.breakMinutes;
+  const cur = raw === '' || raw === undefined || raw === null ? '' : Number(raw);
+  return (
+    <div data-field="breakMinutes" className="flex min-w-0 flex-col gap-1">
+      <span className="form-label mb-0">Unpaid break</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {[0, 30, 45, 60].map((m) => {
+          const on = cur === m;
+          return (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={on}
+              onClick={() => c.set('breakMinutes', m)}
+              className="rounded-lg border px-3 py-2 font-mono text-xs tabular-nums transition-colors"
+              style={on ? { borderColor: 'var(--primary)', backgroundColor: 'var(--primary-light)', color: 'var(--primary)', fontWeight: 600 } : { borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-secondary)' }}
+            >
+              {m}m
+            </button>
+          );
+        })}
+        <label className="flex h-[34px] items-stretch overflow-hidden rounded-lg border focus-within:border-[var(--primary)]" style={{ borderColor: c.errors.breakMinutes ? 'var(--color-danger)' : 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+          <span className="sr-only">Other break length in minutes</span>
+          <input
+            type="number"
+            value={cur === '' ? '' : String(cur)}
+            onChange={(e) => c.set('breakMinutes', e.target.value === '' ? '' : Number(e.target.value))}
+            min={d?.min}
+            step={1}
+            placeholder="Other"
+            className="w-16 min-w-0 bg-transparent px-2 font-mono text-xs tabular-nums outline-none"
+            style={{ color: 'var(--text-primary)' }}
+          />
+          <span className="flex items-center px-2 text-[11px]" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}>min</span>
+        </label>
+      </div>
+      <span className="form-hint mt-0">Taken off the working hours.</span>
+      {c.errors.breakMinutes && <span className="form-error mt-0">{c.errors.breakMinutes}</span>}
+    </div>
+  );
+}
+
+/** "Starts at 08:30 · Ends at 16:00 → 7h 30m" — the read-out beside the two time boxes. */
+function NetHours({ values }: { values: Record<string, unknown> }) {
+  const s = toMinutes(values.startTime);
+  const e = toMinutes(values.endTime);
+  const brk = Number(values.breakMinutes) || 0;
+  const net = s !== null && e !== null ? hm(Math.max(0, shiftLength(s, e) - brk)) : '—';
+  return (
+    <div className="flex flex-col justify-center rounded-xl border px-3 py-2" style={{ borderColor: 'var(--primary-subtle)', backgroundColor: 'var(--primary-light)' }}>
+      <span className="text-[11px] font-semibold" style={{ color: 'var(--primary)' }}>Net working hours</span>
+      <span className="text-lg font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{net}</span>
+    </div>
+  );
+}
+
+/** Right column: the shift in plain words, grouped by step, updating as you type. */
+function WordsCard({ groups }: { groups: WordGroup[] }) {
+  return (
+    <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+      <div className="mb-3 flex items-center justify-between">
+        <h3 className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+          <FileText className="h-4 w-4" style={{ color: 'var(--primary)' }} aria-hidden />
+          In plain words
+        </h3>
+        <span className="text-[11px] font-semibold" style={{ color: 'var(--primary)' }}>Live</span>
+      </div>
+      <div className="space-y-3">
+        {groups.map((g, i) => (
+          <div key={g.title} className={i ? 'border-t pt-3' : ''} style={{ borderColor: 'var(--border-main)' }}>
+            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{g.title}</div>
+            {g.lines.length === 0 ? (
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Set the start time first.</p>
+            ) : i === 0 ? (
+              <p className="rounded-md border-l-2 px-2.5 py-1.5 text-sm" style={{ backgroundColor: 'var(--primary-light)', borderColor: 'var(--primary)', color: 'var(--text-primary)' }}>{g.lines[0]}</p>
+            ) : (
+              <div className="space-y-1">
+                {g.lines.map((l, j) => <p key={j} className="text-sm" style={{ color: 'var(--text-secondary)' }}>{l}</p>)}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function NextBox() {
+  const link = 'font-semibold underline underline-offset-2';
+  return (
+    <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--primary-subtle)', backgroundColor: 'var(--primary-light)' }}>
+      <h4 className="flex items-center gap-1.5 text-sm font-semibold" style={{ color: 'var(--primary)' }}>
+        <Route className="h-4 w-4" aria-hidden />
+        What happens next
+      </h4>
+      <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
+        After saving, add this shift to a <Link href="/masters/shift-rotation-plans" className={link}>Rotation Plan</Link>, or give it to people
+        in <Link href="/workforce/shift-plan" className={link}>Shift Plan</Link>.
+      </p>
+    </div>
+  );
+}
+
+function Chip({ children, tone = 'plain' }: { children: ReactNode; tone?: 'plain' | 'warn' | 'ok' }) {
+  const look =
+    tone === 'warn'
+      ? { borderColor: 'var(--color-warning)', backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text)' }
+      : tone === 'ok'
+        ? { borderColor: 'var(--border-main)', backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success-text)' }
+        : { borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' };
+  return <div className="inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium tabular-nums" style={look}>{children}</div>;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 export default function ShiftMastersPage() {
   const toast = useToast();
-  const { stats } = useModuleStats('shift-masters');
+  const { stats, refetch: refetchStats } = useModuleStats('shift-masters');
   const [records, setRecords] = useState<ShiftMaster[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = usePersistedState('search', '');
@@ -156,6 +278,15 @@ export default function ShiftMastersPage() {
   // Masters redesign 2026-11-28: list + editor by default; "Table" is the page as it was.
   const [view, setView] = usePersistedState<ListView>('view', 'cards');
   const sel = useCardSelection(records);
+  // Bumped after any save/remove so the setup strip, the tab counts and the insight chips re-read.
+  const [refreshKey, setRefreshKey] = useState(0);
+  // Every active shift (for the 24-hour coverage gap) and every rotation plan (for "In N rotation plans").
+  const [activeShifts, setActiveShifts] = useState<ShiftMaster[]>([]);
+  const [plans, setPlans] = useState<PlanRef[]>([]);
+  // A new shift started from the coverage-gap chip opens with the gap's hours.
+  const [newSeed, setNewSeed] = useState<{ startTime: string; endTime: string } | null>(null);
+  const [newKey, setNewKey] = useState(0);
+  const [toggleRow, setToggleRow] = useState<ShiftMaster | null>(null);
 
   const fields: FieldDef[] = useMemo(() => fieldsFor(Boolean(editingId)), [editingId]);
 
@@ -179,6 +310,26 @@ export default function ShiftMastersPage() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const list = <T,>(url: string) => fetch(url).then((r) => (r.ok ? r.json() : { data: [] })).then((j) => (Array.isArray(j?.data) ? (j.data as T[]) : [])).catch(() => [] as T[]);
+    Promise.all([list<ShiftMaster>('/api/masters/shift-masters?status=active&limit=500'), list<PlanRef>('/api/masters/shift-rotation-plans?limit=500')]).then(([a, p]) => {
+      if (cancelled) return;
+      setActiveShifts(a);
+      setPlans(p);
+    });
+    return () => { cancelled = true; };
+  }, [refreshKey]);
+
+  /** shift id → how many rotation plans use it. */
+  const planUse = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const p of plans) for (const id of new Set((p.slots ?? []).map((s) => s.shiftMasterId))) m.set(id, (m.get(id) ?? 0) + 1);
+    return m;
+  }, [plans]);
+  const gaps = useMemo(() => coverageGaps(activeShifts), [activeShifts]);
+  const changed = () => { setRefreshKey((k) => k + 1); refetchStats(); };
+
   const handleAdd = () => { setEditingId(null); setInitialValues({ ...ADD_VALUES }); setModalOpen(true); };
   const handleEdit = (row: ShiftMaster) => {
     setEditingId(row.id);
@@ -194,6 +345,7 @@ export default function ShiftMastersPage() {
     const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     if (!res.ok) { const err = await res.json(); throw new Error(err.error ?? 'Save failed'); }
     fetchData();
+    changed();
     toast.success(id ? 'Shift updated successfully.' : 'Shift created successfully.');
   };
   const handleSubmit = saveShift(editingId);
@@ -202,7 +354,23 @@ export default function ShiftMastersPage() {
     const res = await fetch(`/api/masters/shift-masters/${id}`, { method: 'DELETE' });
     if (!res.ok) { const err = await res.json(); toast.error(err.error ?? 'Delete failed'); return; }
     fetchData();
+    changed();
     toast.success('Shift deleted successfully.');
+  };
+
+  /** Danger zone: flip Active on the saved shift (its saved values, not any unsaved edits on screen). */
+  const handleToggleActive = async (row: ShiftMaster) => {
+    const values = editValues(row);
+    const res = await fetch(`/api/masters/shift-masters/${row.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...values, isActive: !row.isActive, description: values.description || null }),
+    });
+    if (!res.ok) { const err = await res.json().catch(() => ({})); toast.error(err.error ?? 'Save failed'); return; }
+    sel.setDirty(false);
+    fetchData();
+    changed();
+    toast.success(row.isActive ? `${row.name} deactivated.` : `${row.name} is active again.`);
   };
 
   // The CSV file itself — shared by Export CSV and Preview, so the preview is exactly the saved file.
@@ -319,66 +487,127 @@ export default function ShiftMastersPage() {
   ];
 
   const changeView = (v: ListView) => { setModalOpen(false); setView(v); };
-  const onAddClick = () => (view === 'table' ? handleAdd() : sel.pick('new'));
+  const onAddClick = () => {
+    setNewSeed(null);
+    setNewKey((k) => k + 1);
+    if (view === 'table') handleAdd();
+    else sel.pick('new');
+  };
+  /** "Add a shift?" on the coverage-gap chip: a new shift that opens with the uncovered hours. */
+  const addForGap = (from: number, to: number) => {
+    const seed = { startTime: clock24(from), endTime: clock24(to) };
+    setNewSeed(seed);
+    setNewKey((k) => k + 1);
+    if (view === 'table') { setEditingId(null); setInitialValues({ ...ADD_VALUES, ...seed }); setModalOpen(true); }
+    else sel.pick('new');
+  };
 
-  /** The record's editor — the Edit/Add form laid out in three steps. */
+  const usageLine = (id: number) => {
+    const n = planUse.get(id) ?? 0;
+    return n > 0 ? `In ${plural(n, 'rotation plan')}` : 'Not in a rotation plan yet';
+  };
+
+  /** The record's editor — the Edit/Add form laid out as three guided steps. */
   const editor = (row: ShiftMaster | null) => (
     <InlineForm
-      key={row ? String(row.id) : 'new'}
+      key={row ? `${row.id}:${row.isActive}` : `new-${newKey}`}
+      variant="guided"
       fields={fieldsFor(row !== null)}
-      initialValues={row ? editValues(row) : { ...ADD_VALUES }}
+      initialValues={row ? editValues(row) : { ...ADD_VALUES, ...(newSeed ?? {}) }}
       onSubmit={saveShift(row?.id ?? null)}
       onSaved={(v) => { if (!row) sel.savedNew(String(v.name ?? '')); }}
       onDirty={sel.setDirty}
-      onRemove={row ? () => setDeleteId(row.id) : undefined}
       submitLabel={row ? 'Save shift' : 'Create shift'}
-      head={(c) => (
-        <>
-          <CodeChip code={row?.code ?? (String(c.values.code ?? '') || 'New')} />
-          <NameInput c={c} label="Shift name" />
-          <ActiveTick c={c} />
-          <HeadError text={c.errors.name} />
-        </>
-      )}
+      head={(c) => {
+        const on = Boolean(c.values.isActive);
+        return (
+          <>
+            <span className="flex-none rounded-md px-2.5 py-1 font-mono text-xs font-semibold" style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-foreground, #fff)' }}>
+              {row?.code ?? (String(c.values.code ?? '') || 'New')}
+            </span>
+            <NameInput c={c} label="Shift name" />
+            <UnsavedDot c={c} />
+            <span
+              role="status"
+              className="inline-flex flex-none items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"
+              style={on ? { backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success-text)' } : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+            >
+              {on && <CircleCheck className="h-3.5 w-3.5" aria-hidden />}
+              {on ? 'Active' : 'Inactive'}
+            </span>
+            <HeadError text={c.errors.name} />
+          </>
+        );
+      }}
       steps={[
         {
           k: '1',
           label: 'Timing',
+          note: 'Required',
+          done: (v) => toMinutes(v.startTime) !== null && toMinutes(v.endTime) !== null,
           fields: ['startTime', 'endTime', 'breakMinutes', 'code', 'description'],
-          render: (c) => (
-            <Section title="Working hours" why="The bar shows the day at a glance.">
-              <DayBar values={c.values} />
-              <div className={`${grid2} mt-4`}>
-                {c.field('startTime', { label: 'Starts at', help: '24-hour time, HH:mm' })}
-                {c.field('endTime', { label: 'Ends at', help: 'Earlier than the start = ends the next day (night shift)' })}
-                {c.field('breakMinutes', { label: 'Break', unit: 'minutes', help: 'Taken off the working hours.' })}
-                {c.field('code', { label: 'Shift code', help: row ? 'Set automatically' : 'Leave blank and the next code is set automatically.' })}
-                {c.field('description', { label: 'Description', full: true })}
+          render: (c) => {
+            const s = toMinutes(c.values.startTime);
+            const e = toMinutes(c.values.endTime);
+            return (
+              <div className="space-y-5">
+                <DayBar values={c.values} onChange={(name, v) => c.set(name, v)} />
+                <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-3">
+                  {c.field('startTime', { label: 'Starts at', help: s !== null ? `= ${clock12(s)} · 24-hour HH:mm` : '24-hour time, HH:mm' })}
+                  {c.field('endTime', { label: 'Ends at', help: e !== null ? `= ${clock12(e)}${s !== null && e <= s ? ' the next day' : ''}` : 'Earlier than the start = next day' })}
+                  <NetHours values={c.values} />
+                </div>
+                <div className={grid2}>
+                  <BreakPicker c={c} />
+                  <div className="min-w-0">
+                    {row ? (
+                      <div className="flex flex-col gap-1">
+                        <span className="form-label mb-0 inline-flex items-center gap-1.5">
+                          Shift code <Lock className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} aria-hidden />
+                        </span>
+                        <div className="flex h-10 items-center rounded-lg border px-3 font-mono text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
+                          {row.code}
+                        </div>
+                        <span className="form-hint mt-0">Set automatically</span>
+                      </div>
+                    ) : (
+                      c.field('code', { label: 'Shift code', help: 'Leave blank and the next code is set automatically.' })
+                    )}
+                  </div>
+                </div>
+                {c.field('description', { label: 'Description (optional)', placeholder: 'Notes for supervisors or payroll…' })}
               </div>
-            </Section>
-          ),
+            );
+          },
         },
         {
           k: '2',
           label: 'Late & punch',
+          note: 'Required',
+          done: (v) => v.punchToleranceMinutes !== '' && v.punchToleranceMinutes !== undefined && v.punchToleranceMinutes !== null,
           fields: ['graceMinutes', 'bufferMinutes', 'punchToleranceMinutes'],
           render: (c) => {
             const start = toMinutes(c.values.startTime);
             const grace = Number(c.values.graceMinutes) || 0;
             return (
-              <Section title="Late coming and punching" why="How much leeway people get around the start time.">
-                <div className={grid2}>
-                  {c.field('graceMinutes', { label: 'Grace', unit: 'minutes', help: start !== null ? `Up to ${clock12(start + grace)} is not late.` : 'Minutes after the start that are not late.' })}
-                  {c.field('bufferMinutes', { label: 'Buffer', unit: 'minutes', help: 'Extra minutes allowed beyond the shift window.' })}
-                  {c.field('punchToleranceMinutes', { label: 'Punch-in matched within', unit: 'min of start', help: 'A punch-in this close to the start counts for this shift. Outside every shift, HR is told.' })}
-                </div>
-              </Section>
+              <div className="space-y-5">
+                <DayBar values={c.values} />
+                <Section title="Late coming and punching" why="How much leeway people get around the start time.">
+                  <div className={grid2}>
+                    {c.field('graceMinutes', { label: 'Grace', unit: 'minutes', help: start !== null ? `Up to ${clock12(start + grace)} is not late.` : 'Minutes after the start that are not late.' })}
+                    {c.field('bufferMinutes', { label: 'Buffer', unit: 'minutes', help: 'Extra minutes allowed beyond the shift window.' })}
+                    {c.field('punchToleranceMinutes', { label: 'Punch-in matched within', unit: 'min of start', help: 'A punch-in this close to the start counts for this shift. Outside every shift, HR is told.' })}
+                  </div>
+                </Section>
+              </div>
             );
           },
         },
         {
           k: '3',
           label: 'Allowances',
+          note: 'Optional',
+          done: (v) => Boolean(v.nightAllowed || v.snacksAllowed || v.mealsAllowed),
           fields: ['nightAllowed', 'nightAllowanceAmount', 'snacksAllowed', 'snacksAllowanceAmount', 'mealsAllowed', 'mealsAllowanceAmount'],
           render: (c) => (
             <Section title="Shift allowances" why="Tick what this shift pays. The amount box shows once ticked.">
@@ -391,24 +620,60 @@ export default function ShiftMastersPage() {
           ),
         },
       ]}
-      side={(v) => <PlainWords items={shiftWords(v)} />}
+      below={row && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4"
+          style={{ borderColor: 'color-mix(in srgb, var(--color-danger) 30%, var(--border-main))', backgroundColor: 'var(--bg-card)' }}
+        >
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--color-danger)' }}>Danger zone</h3>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              {usageLine(row.id)}. {row.isActive ? 'Deactivate instead of removing to keep attendance history intact.' : 'Inactive — activate it to use it again.'}
+            </p>
+          </div>
+          <div className="flex flex-none items-center gap-2">
+            <button type="button" onClick={() => setToggleRow(row)} className="rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:opacity-80" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}>
+              {row.isActive ? 'Deactivate' : 'Activate'}
+            </button>
+            <button type="button" onClick={() => setDeleteId(row.id)} className="rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:opacity-80" style={{ borderColor: 'var(--color-danger-bg)', backgroundColor: 'var(--bg-card)', color: 'var(--color-danger)' }}>
+              Remove
+            </button>
+          </div>
+        </div>
+      )}
+      side={(v) => (
+        <>
+          <WordsCard groups={shiftWordGroups(v)} />
+          <NextBox />
+        </>
+      )}
     />
   );
 
+  const btnQuiet = 'flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50';
+  const quietStyle = { borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-secondary)' };
+  const activeCount = Number(stats.active ?? activeShifts.length);
+  const gap = gaps[0];
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <MasterGroupTabs groupLabel="Workforce" />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>Shift Masters</h1>
-          <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
-            Working hours, grace, breaks and shift allowances.
-          </p>
+
+      <SetupPipeline current="shifts" refreshKey={refreshKey} />
+
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-3">
+          <div>
+            <h1 className="text-xl font-semibold sm:text-2xl" style={{ color: 'var(--text-primary)' }}>Shifts</h1>
+            <p className="mt-0.5 text-sm" style={{ color: 'var(--text-muted)' }}>
+              Define working hours, late rules and allowances. Shifts are then grouped into rotation plans.
+            </p>
+          </div>
+          <ShiftsTabs current="shifts" refreshKey={refreshKey} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ViewSwitch value={view} onChange={changeView} />
-          <button onClick={() => setPreviewOpen(true)} disabled={records.length === 0} className="flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium shadow-sm transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
-            style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}>
+          <button onClick={() => setPreviewOpen(true)} disabled={records.length === 0} className={btnQuiet} style={quietStyle}>
             <Eye className="h-4 w-4" />
             <span>Preview</span>
           </button>
@@ -421,43 +686,44 @@ export default function ShiftMastersPage() {
               fileName={`shift-masters-${new Date().toISOString().slice(0, 10)}.csv`}
             />
           )}
-          <button onClick={handleExportCsv} className="flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium shadow-sm transition hover:opacity-80"
-            style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}>
+          <button onClick={handleExportCsv} className={btnQuiet} style={quietStyle}>
             <Download className="h-4 w-4" />
             <span>Export CSV</span>
           </button>
-          <button onClick={onAddClick} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-            style={{ backgroundColor: 'var(--primary)' }}>+ Add Shift Master</button>
+          <button onClick={onAddClick} className="flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition hover:opacity-90"
+            style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-foreground, #fff)' }}>
+            <Plus className="h-4 w-4" />
+            New shift
+          </button>
         </div>
       </div>
 
-      <KPIGrid columns={3}>
-        <KPICard
-          label="Configured Shifts"
-          value={stats.total}
-          tone="info"
-          icon={<CalendarClock />}
-          subtitle={typeof stats.custom?.shiftNames === 'string' && stats.custom.shiftNames ? stats.custom.shiftNames : undefined}
-        />
-        <KPICard
-          label="24-Hour Coverage"
-          value={`${stats.custom?.coveragePct ?? 0}%`}
-          tone={Number(stats.custom?.coveragePct ?? 0) >= 100 ? 'success' : 'warning'}
-          icon={<CircleCheck />}
-          subtitle={
-            Number(stats.custom?.coveragePct ?? 0) >= 100
-              ? 'Active shifts span the full day'
-              : 'Gaps exist in the daily shift window'
-          }
-        />
-        <KPICard
-          label="Avg Shift Duration"
-          value={`${stats.custom?.avgShiftHours ?? 0}h ${stats.custom?.avgShiftMinutes ?? 0}m`}
-          tone="accent"
-          icon={<Clock3 />}
-          subtitle="Across active shift definitions"
-        />
-      </KPIGrid>
+      <div aria-label="Shift insights" className="flex flex-wrap items-center gap-2">
+        <Chip>
+          <i className="h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--color-success)' }} aria-hidden />
+          {plural(activeCount, 'active shift')}
+        </Chip>
+        <Chip>
+          <Timer className="h-4 w-4" style={{ color: 'var(--primary)' }} aria-hidden />
+          Avg {stats.custom?.avgShiftHours ?? 0}h {String(stats.custom?.avgShiftMinutes ?? 0).padStart(2, '0')}m
+        </Chip>
+        {gap ? (
+          <Chip tone="warn">
+            <Moon className="h-4 w-4" aria-hidden />
+            Coverage gap {clock24(gap.from)}–{clock24(gap.to)}
+            {gaps.length > 1 && <span className="opacity-75">+{gaps.length - 1} more</span>}
+            <span className="opacity-50" aria-hidden>·</span>
+            <button type="button" onClick={() => addForGap(gap.from, gap.to)} className="font-semibold underline underline-offset-2 hover:opacity-80">
+              Add a shift for it?
+            </button>
+          </Chip>
+        ) : activeShifts.length > 0 ? (
+          <Chip tone="ok">
+            <CircleCheck className="h-4 w-4" aria-hidden />
+            Active shifts cover all 24 hours
+          </Chip>
+        ) : null}
+      </div>
 
       {view === 'table' ? (
         <DataTable columns={columns} data={records} pagination={pagination} loading={loading}
@@ -478,13 +744,35 @@ export default function ShiftMastersPage() {
           pageSize={pager.pageSize} onPageSizeChange={(n) => { pager.setPageSize(n); setPage(1); }}
           onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)} />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+        <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
           <ListPanel
-            items={records.map((r) => ({ id: r.id, code: r.code, name: r.name, meta: shiftMeta(r), inactive: !r.isActive }))}
+            rich
+            searchPlaceholder="Search shifts…"
+            items={records.map((r) => {
+              const noAllowance = !r.nightAllowed && !r.snacksAllowed && !r.mealsAllowed;
+              return {
+                id: r.id,
+                code: r.code,
+                name: r.name,
+                meta: shiftMeta(r),
+                inactive: !r.isActive,
+                foot: (
+                  <>
+                    <span className="truncate">{usageLine(r.id)}</span>
+                    {noAllowance && (
+                      <span title="Allowances not set (optional)" className="inline-flex flex-none items-center gap-1 font-medium" style={{ color: 'var(--color-warning-text)' }}>
+                        <i className="h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--color-warning)' }} aria-hidden />
+                        Allowances
+                      </span>
+                    )}
+                  </>
+                ),
+              };
+            })}
             selectedId={sel.selectedId}
             onPick={sel.pick}
-            onAdd={() => sel.pick('new')}
-            addLabel="+ Add shift"
+            onAdd={onAddClick}
+            addLabel="+ New shift"
             search={search}
             onSearch={(v) => { setSearch(v); setPage(1); }}
             status={status}
@@ -501,7 +789,7 @@ export default function ShiftMastersPage() {
           <div className="min-w-0">
             {sel.isNew ? editor(null) : sel.sel ? editor(sel.sel) : (
               <div className="rounded-2xl border p-6 text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
-                {loading ? 'Loading…' : 'No shift here yet. Use “+ Add shift” to create one.'}
+                {loading ? 'Loading…' : 'No shift here yet. Use “New shift” to create one.'}
               </div>
             )}
           </div>
@@ -512,6 +800,19 @@ export default function ShiftMastersPage() {
         onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} layout="two-column" />
       <ConfirmDialog title="Delete Shift Master" message="Are you sure you want to soft-delete this shift master?"
         isOpen={deleteId !== null} onConfirm={() => deleteId && handleDelete(deleteId)} onClose={() => setDeleteId(null)} />
+      <ConfirmDialog
+        title={toggleRow?.isActive ? `Deactivate ${toggleRow?.name ?? 'shift'}?` : `Activate ${toggleRow?.name ?? 'shift'}?`}
+        message={
+          (toggleRow?.isActive
+            ? 'The shift and its attendance history are kept; you can activate it again any time.'
+            : 'The shift becomes active again.') + ' Unsaved edits on this shift, if any, are dropped.'
+        }
+        confirmLabel={toggleRow?.isActive ? 'Deactivate' : 'Activate'}
+        tone={toggleRow?.isActive ? 'danger' : 'primary'}
+        isOpen={toggleRow !== null}
+        onConfirm={() => toggleRow && handleToggleActive(toggleRow)}
+        onClose={() => setToggleRow(null)}
+      />
       {sel.confirmDialog}
     </div>
   );
