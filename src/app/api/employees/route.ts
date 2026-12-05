@@ -173,6 +173,10 @@ export async function GET(request: NextRequest) {
       skip: (page - 1) * limit,
       take: limit,
       orderBy: employeeOrderBy(sortBy, sortDir),
+      // The photo bytes (VarBinary) went out as a JSON number array — 15 rows
+      // were 4.5 MB and took 20–40 s (Suki, 5 Dec). The list shows the photo
+      // through profilePhotoPath → /api/employees/[id]/photo instead.
+      omit: { profilePhoto: true },
       include: {
         company: { select: { id: true, name: true } },
         personalDetails: true,

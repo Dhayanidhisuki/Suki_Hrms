@@ -80,6 +80,8 @@ export async function GET(request: NextRequest) {
     prisma.employee.findMany({
       where,
       orderBy: { employeeCode: 'asc' },
+      // Photo bytes aren't exported — don't read ~75 KB per row for nothing.
+      omit: { profilePhoto: true },
       include: {
         company: named,
         reportingManager: managerRef,
