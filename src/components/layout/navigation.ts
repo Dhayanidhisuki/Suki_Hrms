@@ -608,6 +608,7 @@ export const navigation: NavModule[] = [
           { label: "Salary Processing", href: "/payroll/processing/salary", ready: true },
           { label: "Project Allocations", short: "Project Alloc", href: "/payroll/project-allocations", ready: true },
           { label: "Additions & Deductions", href: "/payroll/processing/additions-deductions", ready: true },
+          { label: "Loans & Advances", href: "/payroll/loans", ready: true },
           { label: "Salary Revision", href: "/payroll/processing/revision", ready: true },
           { label: "Arrears", href: "/payroll/processing/arrears", ready: true },
           { label: "Manual Arrears", href: "/payroll/processing/manual-arrears", ready: true },
