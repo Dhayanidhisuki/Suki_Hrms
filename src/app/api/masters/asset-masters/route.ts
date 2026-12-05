@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { typedOrNextCode } from '@/lib/master-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { assetMasterSchema } from '@/lib/validations/master';
+import { readQuantityInput, setTypeQuantity, stockByMaster } from '@/lib/assetRegister.server';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -26,7 +27,18 @@ export async function GET(request: NextRequest) {
     prisma.assetMaster.count({ where }),
   ]);
 
-  return NextResponse.json({ data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
+  // Stock of each type for the caller's company (asset register + allocations):
+  // with employees, in stock, under repair. Types are shared; counts are not.
+  const companyId = Number(request.headers.get('x-company-id'));
+  const stock = Number.isInteger(companyId) && companyId > 0 ? await stockByMaster(companyId, data.map((d) => d.id)) : null;
+  const rows = stock ? data.map((d) => ({ ...d, ...stock.get(d.id) })) : data;
+
+  // The company's branches, for the form's "Kept at Branch" (Total Quantity).
+  const branches = stock
+    ? await prisma.unit.findMany({ where: { companyId, deletedAt: null }, select: { id: true, name: true }, orderBy: { name: 'asc' } })
+    : [];
+
+  return NextResponse.json({ data: rows, branches, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
 }
 
 export async function POST(request: NextRequest) {
@@ -45,6 +57,18 @@ export async function POST(request: NextRequest) {
   // A soft-deleted row still holds its code (the column is unique), so it blocks reuse too.
   if (existing) return NextResponse.json({ error: existing.deletedAt ? 'This code belongs to a deleted record — use a different code' : 'Code already exists' }, { status: 409 });
 
+  // Total Quantity (optional): this company's In Stock units of the new type.
+  const qty = await readQuantityInput(request.headers, body);
+  if (qty && 'error' in qty) return NextResponse.json({ error: qty.error }, { status: 400 });
+  if (qty && qty.target > 0 && qty.unitId == null) {
+    const branches = await prisma.unit.count({ where: { companyId: qty.companyId, deletedAt: null } });
+    if (branches) return NextResponse.json({ error: 'Pick the branch where this stock is kept.' }, { status: 400 });
+  }
+
   const record = await prisma.assetMaster.create({ data: parsed.data });
+  if (qty && qty.target > 0) {
+    const stockError = await setTypeQuantity(qty.companyId, record.id, qty.target, qty.unitId, qty.userId);
+    if (stockError) return NextResponse.json({ error: `Asset type saved, but stock was not added: ${stockError}` }, { status: 400 });
+  }
   return NextResponse.json(record, { status: 201 });
 }

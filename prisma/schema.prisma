@@ -2056,6 +2056,9 @@ model EmployeeAssetAllocation {
   expectedReturnDate DateTime?
   returnedDate       DateTime? // NULL = currently allocated
   notes              String?   @db.NVarChar(500)
+  // The register unit handed over (AssetItem), when it came from the Asset
+  // Desk stock. NULL = entered by hand on the Assets tab, outside the register.
+  assetItemId        Int?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2066,6 +2069,7 @@ model EmployeeAssetAllocation {
 
   @@index([employeeId])
   @@index([assetMasterId])
+  @@index([assetItemId])
   @@map("EmployeeAssetAllocation")
 }
 
@@ -2101,6 +2105,45 @@ model AssetManager {
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@map("AssetManager")
+}
+
+/// Asset register (2026-12-04): every unit IT holds — in the store, with an
+/// employee, under repair or retired — added one by one or by bulk upload on
+/// the ESS Asset Desk. "With an employee" is not stored here: it is an open
+/// EmployeeAssetAllocation whose assetItemId points at the unit. unitId is
+/// the branch (Unit: Chennai / Hosur) where it is kept; allocating or taking
+/// it back moves it to the holder's branch. See src/lib/assetRegister.ts.
+/// Relation-free on purpose (additive delta SQL, no FKs to existing tables).
+model AssetItem {
+  id              Int       @id @default(autoincrement())
+  companyId       Int
+  assetMasterId   Int
+  // Unique per company. Left blank on entry → "<asset type code>-0001".
+  assetTag        String    @db.NVarChar(30)
+  serialNumber    String?   @db.NVarChar(50)
+  make            String?   @db.NVarChar(50)
+  model           String?   @db.NVarChar(100)
+  ram             String?   @db.NVarChar(30)
+  rom             String?   @db.NVarChar(30)
+  os              String?   @db.NVarChar(50)
+  unitId          Int?
+  // IN_STOCK | REPAIR | RETIRED. A unit with an open allocation shows "With employee".
+  status          String    @default("IN_STOCK") @db.NVarChar(20)
+  purchaseDate    DateTime?
+  purchaseValue   Decimal?  @db.Decimal(12, 2)
+  vendor          String?   @db.NVarChar(100)
+  invoiceNo       String?   @db.NVarChar(50)
+  warrantyUntil   DateTime?
+  notes           String?   @db.NVarChar(500)
+  createdByUserId Int?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([companyId, assetTag])
+  @@index([companyId])
+  @@index([assetMasterId])
+  @@index([unitId])
+  @@map("AssetItem")
 }
 
 // E7: Exit interview — 1:1 with Employee, created on exit.

@@ -1,6 +1,9 @@
 /**
  * PUT    /api/employees/[id]/assets/[recordId]   — update (incl. setting
- *                                                    Actual Return Date)
+ *                                                    Actual Return Date).
+ *        A register unit (assetItemId) keeps its link; taking it back moves it
+ *        to the employee's branch, and re-opening is refused while the unit is
+ *        with someone else.
  * DELETE /api/employees/[id]/assets/[recordId]   — remove a mistaken entry
  *                                                    (its photos too)
  */
@@ -11,6 +14,7 @@ import { checkEmployeePermission } from '@/lib/rbac-employee';
 import { assetAllocationSchema } from '@/lib/validations/employee';
 import { logActivity } from '@/lib/activity-log';
 import { deleteStoredFile } from '@/lib/file-storage';
+import { moveItemToEmployeeBranch } from '@/lib/assetRegister.server';
 
 export async function PUT(
   request: NextRequest,
@@ -30,27 +34,41 @@ export async function PUT(
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
-  if (parsed.data.serialNumber && !parsed.data.returnedDate) {
+  // The link to a register unit is never changed here.
+  const { assetItemId: _link, ...data } = parsed.data;
+  void _link;
+  const returning = !existing.returnedDate && !!data.returnedDate;
+  const reopening = !!existing.returnedDate && !data.returnedDate;
+  if (existing.assetItemId && reopening) {
+    const busy = await prisma.employeeAssetAllocation.findFirst({
+      where: { assetItemId: existing.assetItemId, returnedDate: null, NOT: { id: existing.id } },
+      select: { id: true },
+    });
+    if (busy) return NextResponse.json({ error: 'This asset is now with someone else — allocate another one instead.' }, { status: 409 });
+  }
+
+  if (data.serialNumber && !data.returnedDate) {
     const clash = await prisma.employeeAssetAllocation.findFirst({
-      where: { serialNumber: parsed.data.serialNumber, returnedDate: null, NOT: { id: existing.id } },
+      where: { serialNumber: data.serialNumber, returnedDate: null, NOT: { id: existing.id } },
     });
     if (clash) {
       return NextResponse.json(
-        { error: `Serial number "${parsed.data.serialNumber}" is already on an active allocation` },
+        { error: `Serial number "${data.serialNumber}" is already on an active allocation` },
         { status: 409 }
       );
     }
   }
 
   const record = await prisma.$transaction(async (tx) => {
-    const updated = await tx.employeeAssetAllocation.update({ where: { id: existing.id }, data: parsed.data });
+    const updated = await tx.employeeAssetAllocation.update({ where: { id: existing.id }, data });
+    if (existing.assetItemId && returning) await moveItemToEmployeeBranch(tx, existing.assetItemId, employeeId);
     await logActivity(tx, {
       employeeId,
-      activityType: parsed.data.returnedDate ? 'asset_returned' : 'asset_updated',
+      activityType: data.returnedDate ? 'asset_returned' : 'asset_updated',
       module: 'assets',
       performedByUserId,
       oldValue: { serialNumber: existing.serialNumber },
-      newValue: { serialNumber: parsed.data.serialNumber, returnedDate: parsed.data.returnedDate },
+      newValue: { serialNumber: data.serialNumber, returnedDate: data.returnedDate },
       relatedRecordId: existing.id,
     });
     return updated;

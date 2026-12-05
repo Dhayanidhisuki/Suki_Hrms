@@ -303,6 +303,9 @@ export const assetAllocationSchema = z.object({
   expectedReturnDate: z.coerce.date().optional().nullable(),
   returnedDate: z.coerce.date().optional().nullable(),
   notes: z.string().max(500).optional().nullable(),
+  // ESS Asset Desk → "From stock": the register unit handed over (AssetItem).
+  // Only read when allocating; an edit keeps the link it has.
+  assetItemId: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number().int().positive().nullable()).optional(),
 });
 
 // ─── CTC ─────────────────────────────────────────────────────────────────────

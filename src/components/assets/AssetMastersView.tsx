@@ -1,6 +1,7 @@
 /**
  * The asset types table — each type with its device type and standard
- * details (make, model, RAM, ROM, OS, default value). Picking the type on an
+ * details (make, model, RAM, ROM, OS, default value), and how many units the
+ * company has: total, with employees, in stock, under repair (2026-12-04). Picking the type on an
  * Assets form fills the same fields there; serial number and IP address stay
  * per unit. Used by Masters > Asset Masters (HR, with "Allocate" jumping to
  * an employee's Assets tab) and the ESS Asset Desk's Asset Types tab.
@@ -43,6 +44,48 @@ const detailFields: FieldDef[] = [
   },
 ];
 
+type FormValues = Record<string, string | number | boolean | undefined>;
+const num = (v: unknown) => (v === '' || v === undefined || v === null ? null : Number(v));
+/** New stock is being added: Total Quantity above what the type has now. */
+const adding = (v: FormValues) => (num(v.quantity) ?? 0) > (num(v.stockWas) ?? 0);
+
+// Total Quantity (2026-12-04): this company's units of the type. Raising it adds
+// idle (In Stock) units to the Asset Register; lowering it retires idle ones.
+// Allocating the type to an employee takes an idle unit — none left, refused.
+const stockFields = (branches: { id: number; name: string }[]): FieldDef[] => [
+  {
+    name: 'quantity',
+    label: 'Total Quantity',
+    type: 'number',
+    min: 0,
+    placeholder: 'e.g. 50',
+    section: 'Stock',
+    helpText: 'How many your company has. New ones are added as idle (In Stock); assigned and idle counts follow allocations.',
+  },
+  ...(branches.length
+    ? [
+        {
+          name: 'unitId',
+          label: 'Kept at Branch',
+          type: 'select',
+          options: branches.map((b) => ({ value: String(b.id), label: b.name })),
+          showIf: adding,
+          requiredIf: adding,
+          helpText: 'Where the new idle units are stored.',
+        } satisfies FieldDef,
+      ]
+    : []),
+  { name: 'stockWas', label: 'Current total', type: 'number', hidden: true },
+];
+
+/** Send Total Quantity only when it changed, so the status toggle and edits that leave it alone never touch stock. */
+const stockPayload = (p: Record<string, unknown>) => {
+  const { stockWas, quantity, unitId, ...rest } = p;
+  const q = num(quantity);
+  if (q === null || q === (num(stockWas) ?? 0)) return rest;
+  return { ...rest, quantity: q, unitId: unitId || null };
+};
+
 const dash = <span style={{ color: 'var(--text-muted)' }}>—</span>;
 
 const detailColumns: Column<SimpleMaster>[] = [
@@ -51,6 +94,25 @@ const detailColumns: Column<SimpleMaster>[] = [
   { key: 'ramRom', label: 'RAM / ROM', render: (r) => join([r.ram, r.rom], ' / ') || dash },
   { key: 'os', label: 'OS', render: (r) => text(r.os) || dash },
   { key: 'defaultValue', label: 'Asset Value', render: (r) => money(r.defaultValue) || dash },
+];
+
+// Stock of each type for the login's company (GET /api/masters/asset-masters adds
+// these from the Asset Register and allocations; absent for a login without a company).
+const count = (v: unknown) => (typeof v === 'number' ? v : null);
+const stockCell = (v: unknown, color: string) => {
+  const n = count(v);
+  if (n === null) return dash;
+  return (
+    <span className="font-semibold tabular-nums" style={{ color: n ? color : 'var(--text-muted)' }}>
+      {n}
+    </span>
+  );
+};
+const stockColumns: Column<SimpleMaster>[] = [
+  { key: 'stockTotal', label: 'Total', sortValue: (r) => count(r.stockTotal) ?? -1, render: (r) => stockCell(r.stockTotal, 'var(--text-primary)') },
+  { key: 'stockWithEmployees', label: 'With Employees', sortValue: (r) => count(r.stockWithEmployees) ?? -1, render: (r) => stockCell(r.stockWithEmployees, 'var(--primary)') },
+  { key: 'stockInStock', label: 'Idle (In Stock)', sortValue: (r) => count(r.stockInStock) ?? -1, render: (r) => stockCell(r.stockInStock, 'var(--color-success)') },
+  { key: 'stockRepair', label: 'Under Repair', sortValue: (r) => count(r.stockRepair) ?? -1, render: (r) => stockCell(r.stockRepair, 'var(--color-warning)') },
 ];
 
 const exportColumns = [
@@ -63,6 +125,10 @@ const exportColumns = [
   { label: 'ROM', value: (r: SimpleMaster) => text(r.rom) },
   { label: 'OS', value: (r: SimpleMaster) => text(r.os) },
   { label: 'Asset Value', value: (r: SimpleMaster) => money(r.defaultValue) },
+  { label: 'Total Units', value: (r: SimpleMaster) => String(count(r.stockTotal) ?? '') },
+  { label: 'With Employees', value: (r: SimpleMaster) => String(count(r.stockWithEmployees) ?? '') },
+  { label: 'Idle (In Stock)', value: (r: SimpleMaster) => String(count(r.stockInStock) ?? '') },
+  { label: 'Under Repair', value: (r: SimpleMaster) => String(count(r.stockRepair) ?? '') },
   { label: 'Description', value: (r: SimpleMaster) => r.description ?? '' },
   { label: 'Status', value: (r: SimpleMaster) => (r.isActive ? 'Active' : 'Inactive') },
 ];
@@ -83,6 +149,25 @@ export default function AssetMastersView({ embedded = false, editable = false, a
   // Allocating needs the employee module and an editable Assets tab (Admin > Roles).
   const [canAllocate, setCanAllocate] = useState(false);
   const [allocating, setAllocating] = useState<AllocateAssetTarget | null>(null);
+  // Company branches (and whether stock counts apply at all — a login without a company gets none).
+  const [stockInfo, setStockInfo] = useState<{ branches: { id: number; name: string }[] } | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/masters/asset-masters?limit=1')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!alive || !j) return;
+        const withStock = Array.isArray(j.data) && (j.data.length === 0 || typeof j.data[0]?.stockTotal === 'number');
+        if (withStock) setStockInfo({ branches: Array.isArray(j.branches) ? j.branches : [] });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const formFields = useMemo(() => (stockInfo ? [...detailFields, ...stockFields(stockInfo.branches)] : detailFields), [stockInfo]);
 
   useEffect(() => {
     let alive = true;
@@ -102,6 +187,7 @@ export default function AssetMastersView({ embedded = false, editable = false, a
       allowAllocate && canAllocate
         ? [
             ...detailColumns,
+            ...stockColumns,
             {
               key: 'allocate',
               label: 'Allocate',
@@ -115,7 +201,7 @@ export default function AssetMastersView({ embedded = false, editable = false, a
                 ),
             },
           ]
-        : detailColumns,
+        : [...detailColumns, ...stockColumns],
     [allowAllocate, canAllocate]
   );
 
@@ -132,7 +218,8 @@ export default function AssetMastersView({ embedded = false, editable = false, a
       autoCode
       nameLabel="Asset Type Name"
       namePlaceholder="e.g. Dell Laptop"
-      detailFields={detailFields}
+      detailFields={formFields}
+      transformPayload={stockPayload}
       extraColumns={extraColumns}
       extraInitialValues={(r) => ({
         deviceType: text(r.deviceType),
@@ -142,6 +229,9 @@ export default function AssetMastersView({ embedded = false, editable = false, a
         rom: text(r.rom),
         os: text(r.os),
         defaultValue: r.defaultValue === null || r.defaultValue === undefined ? '' : Number(r.defaultValue),
+        quantity: count(r.stockTotal) ?? '',
+        stockWas: count(r.stockTotal) ?? '',
+        unitId: '',
       })}
       exportColumns={exportColumns}
       filterColumns={FILTER_COLUMNS}

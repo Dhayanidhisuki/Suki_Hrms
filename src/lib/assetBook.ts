@@ -6,6 +6,7 @@
  */
 
 import type { AssetMasterSpecs } from './assetMaster';
+import type { AssetBranch, AssetItemRow } from './assetRegister';
 
 export interface AssetPerson {
   id: number;
@@ -14,6 +15,9 @@ export interface AssetPerson {
   department: string | null;
   designation: string | null;
   isActive: boolean;
+  /** Current Job Info unit — the branch (Chennai / Hosur) they work in. */
+  unitId: number | null;
+  branch: string | null;
 }
 
 export interface AssetAllocationRow {
@@ -33,16 +37,22 @@ export interface AssetAllocationRow {
   expectedReturnDate: string | null;
   returnedDate: string | null;
   notes: string | null;
+  /** The register unit handed over (assetRegister.ts), when it came from the Asset Desk stock. */
+  assetItemId: number | null;
   photoCount: number;
   employee: AssetPerson;
 }
 
-export type AssetTypeRow = AssetMasterSpecs & { name: string; isActive: boolean; deviceType?: string | null };
+export type AssetTypeRow = AssetMasterSpecs & { name: string; isActive: boolean; code?: string; deviceType?: string | null };
 
 export interface AssetBook {
   allocations: AssetAllocationRow[];
   assetTypes: AssetTypeRow[];
   employees: AssetPerson[];
+  /** Asset register units (assetRegister.ts) — the Asset Desk's stock. */
+  items?: AssetItemRow[];
+  /** The company's branches (Units) with their headcount. */
+  branches?: AssetBranch[];
 }
 
 /** One employee and the allocations of theirs that are in view, most devices first. */
