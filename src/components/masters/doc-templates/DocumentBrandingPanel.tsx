@@ -196,7 +196,7 @@ export default function DocumentBrandingPanel() {
               <span className="text-sm" style={{ color: 'var(--text-primary)' }}>{assets?.letterhead ? 'Print the logo and company block on the design' : 'Print the logo'}</span>
               <Toggle on={form.showLogo} onChange={(v) => set('showLogo', v)} />
             </div>
-            <AssetRow asset="logo" label="Logo" help="PNG or JPG, up to 2 MB. Printed top-right of every document." has={assets?.logo ?? false} accept="image/png,image/jpeg" onChanged={assetsChanged} />
+            <AssetRow asset="logo" label="Logo" help="PNG or JPG, up to 2 MB. Printed top-left of every document, with the company block on the right." has={assets?.logo ?? false} accept="image/png,image/jpeg" onChanged={assetsChanged} />
             <AssetRow asset="letterhead" label="Letterhead design (optional)" help="Your printed letterhead as a PDF, PNG or JPG — drawn behind every page. If the design already shows your name and logo, turn off the switch above." has={assets?.letterhead ?? false} accept="application/pdf,image/png,image/jpeg" onChanged={assetsChanged} />
             {assets?.letterhead && (
               <div className="grid grid-cols-2 gap-3">

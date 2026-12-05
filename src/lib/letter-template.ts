@@ -223,29 +223,45 @@ function companyLines(chrome: LetterChrome, opts: LetterheadOpts) {
 }
 
 /**
- * Logo top-right, company name, address and contact line on the left, from
- * `top` down. Returns the y under the last line.
+ * Logo on the left, company name, address and contact line right-aligned
+ * beside it (Suki, 2026-12-05 — same as the payslip header), from `top` down.
+ * Returns the y under the last line.
  */
 function drawCompanyBlock(page: PDFPage, chrome: LetterChrome, opts: LetterheadOpts, top: number): number {
   const { font, bold, logo } = chrome;
-  const { name, addressLines, contact } = companyLines(chrome, opts);
+  const { name, addressLines, contact, height } = companyLines(chrome, opts);
   let y = top;
-  // Logo sits top-right, balanced against the company name on the left.
+  // Logo as tall as the company block (34–48pt), centred on it.
+  let logoW = 0;
   if (logo) {
-    const h = 34;
-    const w = Math.min((logo.width / logo.height) * h, 180);
-    page.drawImage(logo, { x: M.right - w, y: y - h + 6, width: w, height: (w / logo.width) * logo.height });
+    const h = Math.min(48, Math.max(34, height - 4));
+    logoW = Math.min((logo.width / logo.height) * h, 180);
+    const logoH = (logoW / logo.width) * logo.height;
+    page.drawImage(logo, { x: M.left, y: top - 2 - (height + logoH) / 2, width: logoW, height: logoH });
   }
-  drawSafe(page, name, { x: M.left, y: y - 12, size: 15, font: bold, color: INK });
+  // The text never runs into the logo: the name shrinks to fit, lines are cut.
+  const textW = M.right - M.left - (logoW ? logoW + 16 : 0);
+  const safeName = pdfSafe(name);
+  let nameSize = 15;
+  while (nameSize > 10 && textWidth(bold, safeName, nameSize) > textW) nameSize -= 0.5;
+  drawRight(page, bold, fitWidth(bold, safeName, nameSize, textW), M.right, y - 12, nameSize);
   for (const line of addressLines) {
     y -= 12;
-    page.drawText(line, { x: M.left, y: y - 12, size: 8, font, color: MUTED });
+    drawRight(page, font, fitWidth(font, line, 8, textW), M.right, y - 12, 8, MUTED);
   }
   if (contact) {
     y -= 12;
-    drawSafe(page, contact, { x: M.left, y: y - 12, size: 8, font, color: MUTED });
+    drawRight(page, font, fitWidth(font, contact, 8, textW), M.right, y - 12, 8, MUTED);
   }
   return y;
+}
+
+/** `text` cut with "…" so it is at most `maxWidth` wide. */
+function fitWidth(f: PDFFont, text: string, size: number, maxWidth: number): string {
+  text = pdfSafe(text);
+  if (textWidth(f, text, size) <= maxWidth) return text;
+  while (text.length > 1 && textWidth(f, `${text}…`, size) > maxWidth) text = text.slice(0, -1);
+  return `${text.trimEnd()}…`;
 }
 
 /**

@@ -465,30 +465,33 @@ async function renderPayslipPdf(data: PayslipData, opts: { settings?: FormSettin
   // Skipped when an uploaded template supplies the branding band — the admin
   // owns everything in the top strip; only the y offset is kept so the data
   // grid still starts at the same place.
-  const hHeader = 52;
+  const hHeader = 62;
   if (!usingTemplate) {
     page.drawRectangle({ x: L, y: y - hHeader, width: R - L, height: hHeader, color: WHITE, borderColor: LINE, borderWidth: 0.6 });
-    page.drawText(data.companyName, { x: L + 8, y: y - 18, size: 16, font: bold, color: BLACK });
-    const contactLine = [data.companyPhone, data.companyEmail].filter(Boolean).join('  ·  ');
-    // An address saved on several lines is one line here, short of the contact details.
-    const contactW = contactLine ? font.widthOfTextAtSize(contactLine, 8) + 20 : 0;
-    const address = data.companyAddress.split(/\s*[\r\n]+\s*/).filter((s) => s && s !== data.companyName).join(', ');
-    page.drawText(clipped(font, address, 8, R - L - 16 - contactW), { x: L + 8, y: y - 32, size: 8, font, color: MUTED });
-    if (contactLine) right(page, font, contactLine, R - 8, y - 32, 8, MUTED);
-    // The Factories Act heading the client's own payslip carries.
-    page.drawText(pdfSafe(v.title('PAYSLIP / TIME CARD AS PER RULE 103-B')), { x: L + 8, y: y - 46, size: 10, font: bold, color: BLACK });
-    right(page, bold, `FOR THE MONTH ${formatKunMonth(data.year, data.month).toUpperCase()}`, R - 8, y - 46, 10);
-    page.drawLine({ start: { x: L, y: y - hHeader }, end: { x: R, y: y - hHeader }, thickness: 1, color: ACCENT });
+    // Company Branding logo on the left, company name + address + contacts
+    // right-aligned beside it; the title row runs full width underneath.
+    const bandTop = y - 4;
+    const bandH = 44;
+    let logoW = 0;
     if (logoImg) {
-      const maxH = hHeader - 14;
-      const scale = Math.min(70 / logoImg.width, maxH / logoImg.height);
-      page.drawImage(logoImg, {
-        x: R - 8 - logoImg.width * scale,
-        y: y - hHeader + (hHeader - logoImg.height * scale) / 2,
-        width: logoImg.width * scale,
-        height: logoImg.height * scale,
-      });
+      const scale = Math.min(90 / logoImg.width, bandH / logoImg.height);
+      logoW = logoImg.width * scale;
+      const logoH = logoImg.height * scale;
+      page.drawImage(logoImg, { x: L + 8, y: bandTop - (bandH + logoH) / 2, width: logoW, height: logoH });
     }
+    const textW = R - L - 16 - (logoW ? logoW + 14 : 0);
+    let nameSize = 16;
+    while (nameSize > 10 && bold.widthOfTextAtSize(data.companyName, nameSize) > textW) nameSize -= 0.5;
+    right(page, bold, clipped(bold, data.companyName, nameSize, textW), R - 8, y - 18, nameSize);
+    // An address saved on several lines is one line here.
+    const address = data.companyAddress.split(/\s*[\r\n]+\s*/).filter((s) => s && s !== data.companyName).join(', ');
+    if (address) right(page, font, clipped(font, address, 8, textW), R - 8, y - 31, 8, MUTED);
+    const contactLine = [data.companyPhone, data.companyEmail].filter(Boolean).join('  ·  ');
+    if (contactLine) right(page, font, clipped(font, contactLine, 8, textW), R - 8, y - 42, 8, MUTED);
+    // The Factories Act heading the client's own payslip carries.
+    page.drawText(pdfSafe(v.title('PAYSLIP / TIME CARD AS PER RULE 103-B')), { x: L + 8, y: y - 56, size: 10, font: bold, color: BLACK });
+    right(page, bold, `FOR THE MONTH ${formatKunMonth(data.year, data.month).toUpperCase()}`, R - 8, y - 56, 10);
+    page.drawLine({ start: { x: L, y: y - hHeader }, end: { x: R, y: y - hHeader }, thickness: 1, color: ACCENT });
   }
   y -= hHeader;
 
