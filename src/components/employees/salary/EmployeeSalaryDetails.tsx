@@ -12,7 +12,7 @@
  * Revisions inside a paid (LOCKED/POSTED) payroll month are shown locked.
  */
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useEffect, useMemo, useState, useContext, type ReactNode } from 'react';
 import { ArrowLeftRight, CalendarDays, CheckCircle2, Eye, History, Info, Lock, Megaphone, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button, ConfirmDialog, DataTable, OverlayModal, PreviewButton, SearchableSelect, useToast, type Column } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
@@ -200,15 +200,43 @@ function IconButton({ label, onClick, tone = 'muted', children }: { label: strin
   );
 }
 
+/** True inside the form's Live summary panel — only that panel gets the banded look. */
+const LiveSummaryStyle = createContext(false);
+
+/**
+ * One breakdown line. Item rows: label wraps, amounts stay on one line, the
+ * per-year figure is a step quieter. `strong` rows (Actual Gross, Net Pay) sit
+ * on a tinted band so the subtotals read at a glance.
+ */
 function Row({ label, m, y, strong, neg, muted, extra }: { label: ReactNode; m: number | null; y: number | null; strong?: boolean; neg?: boolean; muted?: boolean; extra?: ReactNode }) {
+  if (!useContext(LiveSummaryStyle)) {
+    return (
+      <tr>
+        <td className={`whitespace-normal break-words py-1.5 pr-2 ${strong ? 'font-semibold' : ''}`} style={{ color: muted ? 'var(--text-secondary)' : 'var(--text-primary)' }}>
+          {label}
+          {extra}
+        </td>
+        {[m, y].map((v, i) => (
+          <td key={i} className={`whitespace-nowrap py-1.5 pl-2 text-right tabular-nums ${strong ? 'font-semibold' : ''}`} style={{ color: neg ? 'var(--color-danger)' : 'var(--text-primary)' }}>
+            {v === null ? '—' : `${neg ? '− ' : ''}${fmtINR(v)}`}
+          </td>
+        ))}
+      </tr>
+    );
+  }
+  const pad = strong ? 'py-2' : 'py-1.5';
   return (
-    <tr>
-      <td className={`py-1.5 pr-2 ${strong ? 'font-semibold' : ''}`} style={{ color: muted ? 'var(--text-secondary)' : 'var(--text-primary)' }}>
+    <tr style={{ backgroundColor: strong ? tint('var(--primary)', 8) : undefined }}>
+      <td className={`whitespace-normal break-words ${pad} pl-2.5 pr-2 ${strong ? 'rounded-l-lg font-semibold' : ''}`} style={{ color: muted ? 'var(--text-secondary)' : 'var(--text-primary)' }}>
         {label}
         {extra}
       </td>
       {[m, y].map((v, i) => (
-        <td key={i} className={`py-1.5 pl-2 text-right tabular-nums whitespace-nowrap ${strong ? 'font-semibold' : ''}`} style={{ color: neg ? 'var(--color-danger)' : 'var(--text-primary)' }}>
+        <td
+          key={i}
+          className={`whitespace-nowrap ${pad} pl-2 text-right tabular-nums ${i === 1 ? 'pr-2.5' : ''} ${strong ? 'font-semibold' : ''} ${strong && i === 1 ? 'rounded-r-lg' : ''}`}
+          style={{ color: neg ? 'var(--color-danger)' : i === 1 && !strong ? 'var(--text-secondary)' : 'var(--text-primary)' }}
+        >
           {v === null ? '—' : `${neg ? '− ' : ''}${fmtINR(v)}`}
         </td>
       ))}
@@ -216,18 +244,32 @@ function Row({ label, m, y, strong, neg, muted, extra }: { label: ReactNode; m: 
   );
 }
 
-function Section({ title }: { title: string }) {
+/** Section heading with a colour dot: earnings green, deductions red, employer cost blue. */
+function Section({ title, tone = 'var(--text-muted)' }: { title: string; tone?: string }) {
+  if (!useContext(LiveSummaryStyle)) {
+    return (
+      <tr>
+        <td colSpan={3} className="pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>{title}</td>
+      </tr>
+    );
+  }
   return (
     <tr>
-      <td colSpan={3} className="pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>{title}</td>
+      <td colSpan={3} className="whitespace-normal pt-4 pb-1.5 pl-2.5">
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+          <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: tone }} aria-hidden />
+          {title}
+        </span>
+      </td>
     </tr>
   );
 }
 
 function Line() {
-  return (
-    <tr><td colSpan={3}><div className="my-1 border-t" style={{ borderColor: 'var(--border-main)' }} /></td></tr>
-  );
+  if (!useContext(LiveSummaryStyle)) {
+    return <tr><td colSpan={3}><div className="my-1 border-t" style={{ borderColor: 'var(--border-main)' }} /></td></tr>;
+  }
+  return <tr><td colSpan={3} className="h-1.5" /></tr>;
 }
 
 /**
@@ -251,20 +293,43 @@ function Breakdown({
   const [editing, setEditing] = useState<{ code: string; amount: string } | null>(null);
   const { d } = b;
   const visibleOther = d.otherDeductions.filter((o) => o.amount > 0 || (onDeduction && o.excluded));
+  // The banded Live-summary look is for the form's summary panel only; the
+  // View dialog keeps its plain table.
+  const live = !!compact;
+  const cellL = live ? 'pl-2.5' : '';
+  const cellR = live ? 'pr-2.5' : '';
 
   return (
-    <table className={`w-full ${compact ? 'text-[13px]' : 'text-sm'}`}>
+    <LiveSummaryStyle.Provider value={live}>
+    <table className={`w-full ${live ? 'table-fixed border-separate border-spacing-0 text-[13px]' : 'text-sm'}`}>
+      {live && (
+        <colgroup>
+          <col />
+          <col className="w-[88px]" />
+          <col className="w-[100px]" />
+        </colgroup>
+      )}
+      {live ? (
+      <thead>
+        <tr className="text-[10px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+          <th className="pb-1.5 text-left font-semibold" />
+          <th className="whitespace-nowrap border-b pb-1.5 pl-2 text-right font-semibold" style={{ borderColor: 'var(--border-main)' }}>Per month</th>
+          <th className="whitespace-nowrap border-b pb-1.5 pl-2 pr-2.5 text-right font-semibold" style={{ borderColor: 'var(--border-main)' }}>Per year</th>
+        </tr>
+      </thead>
+      ) : (
       <thead>
         <tr className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
           <th className="pb-1 text-left font-medium" />
-          <th className="pb-1 text-right font-medium">Per month</th>
-          <th className="pb-1 text-right font-medium">Per year</th>
+          <th className="whitespace-nowrap pb-1 pl-2 text-right font-medium">Per month</th>
+          <th className="whitespace-nowrap pb-1 pl-2 text-right font-medium">Per year</th>
         </tr>
       </thead>
+      )}
       <tbody>
         {earnings ? (
           <>
-            <Section title="Earnings" />
+            <Section title="Earnings" tone="var(--color-success)" />
             {earnings.map((e) => <Row key={e.key} label={e.name} m={e.amount} y={annualOf(e.amount)} muted />)}
           </>
         ) : (
@@ -276,7 +341,7 @@ function Breakdown({
         <Line />
         <Row label="Actual Gross" m={b.actualGross} y={annualOf(b.actualGross)} strong />
 
-        <Section title="Deductions" />
+        <Section title="Deductions" tone="var(--color-danger)" />
         {d.pfEmployee > 0 && <Row label="PF (employee)" m={d.pfEmployee} y={annualOf(d.pfEmployee)} neg muted />}
         {d.esiEligible && (
           <Row
@@ -291,7 +356,7 @@ function Breakdown({
         {d.ptEligible && <Row label="Professional Tax" m={d.ptEmployee} y={annualOf(d.ptEmployee)} neg muted />}
         {visibleOther.map((o) => (
           <tr key={o.code}>
-            <td className="py-1.5 pr-2" style={{ color: 'var(--text-secondary)', textDecoration: o.excluded ? 'line-through' : undefined }}>
+            <td className={`whitespace-normal break-words py-1.5 pr-2 ${cellL}`} style={{ color: 'var(--text-secondary)', textDecoration: o.excluded ? 'line-through' : undefined }}>
               {o.name}
               {o.overrideAmount != null && !o.excluded && <span className="ml-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>(edited)</span>}
               {onDeduction && (
@@ -312,7 +377,7 @@ function Breakdown({
                 </span>
               )}
             </td>
-            <td className="py-1.5 pl-2 text-right tabular-nums" style={{ color: 'var(--color-danger)' }}>
+            <td className="whitespace-nowrap py-1.5 pl-2 text-right tabular-nums" style={{ color: 'var(--color-danger)' }}>
               {editing?.code === o.code ? (
                 <input
                   type="number"
@@ -325,34 +390,48 @@ function Breakdown({
                 />
               ) : o.excluded ? '—' : `− ${fmtINR(o.amount)}`}
             </td>
-            <td className="py-1.5 pl-2 text-right tabular-nums" style={{ color: 'var(--color-danger)' }}>{o.excluded ? '—' : `− ${fmtINR(annualOf(o.amount))}`}</td>
+            <td className={`whitespace-nowrap py-1.5 pl-2 text-right tabular-nums ${cellR}`} style={{ color: 'var(--color-danger)' }}>{o.excluded ? '—' : `− ${fmtINR(annualOf(o.amount))}`}</td>
           </tr>
         ))}
         {d.componentDeductions.map((o) => <Row key={o.key} label={o.name} m={o.amount} y={annualOf(o.amount)} neg muted />)}
         {d.total === 0 && visibleOther.length === 0 && (
-          <tr><td colSpan={3} className="py-1 text-xs" style={{ color: 'var(--text-muted)' }}>No deductions apply.</td></tr>
+          <tr><td colSpan={3} className={`whitespace-normal py-1 text-xs ${live ? 'pl-2.5 italic' : ''}`} style={{ color: 'var(--text-muted)' }}>No deductions apply.</td></tr>
         )}
         <Line />
         <Row label="Net Pay" m={b.net} y={annualOf(b.net)} strong />
 
-        <Section title="Employer cost" />
+        <Section title="Employer cost" tone="var(--color-info)" />
         {d.pfEmployer > 0 && <Row label="PF (employer)" m={d.pfEmployer} y={annualOf(d.pfEmployer)} muted />}
         {d.esiEmployer > 0 && <Row label="ESI (employer)" m={d.esiEmployer} y={annualOf(d.esiEmployer)} muted />}
         {b.ctcOnly.map((c) => <Row key={c.key} label={c.name} m={c.amount} y={annualOf(c.amount)} muted />)}
         {b.bonusYearly > 0 && <Row label="Bonus (yearly)" m={null} y={b.bonusYearly} muted />}
         {d.employerTotal === 0 && b.ctcOnly.length === 0 && b.bonusYearly === 0 && (
-          <tr><td colSpan={3} className="py-1 text-xs" style={{ color: 'var(--text-muted)' }}>None.</td></tr>
+          <tr><td colSpan={3} className={`whitespace-normal py-1 text-xs ${live ? 'pl-2.5 italic' : ''}`} style={{ color: 'var(--text-muted)' }}>None.</td></tr>
         )}
+        {live ? (
+        <>
+        <tr><td colSpan={3} className="h-3" /></tr>
+        <tr style={{ backgroundColor: tint('var(--primary)', 14) }}>
+          <td className="whitespace-normal rounded-l-lg py-2.5 pl-2.5 pr-2 text-[14px] font-bold" style={{ color: 'var(--primary)' }}>Total CTC</td>
+          <td className="whitespace-nowrap py-2.5 pl-2 text-right text-[14px] font-bold tabular-nums" style={{ color: 'var(--primary)' }}>{fmtINR(b.monthlyCtc)}</td>
+          <td className="whitespace-nowrap rounded-r-lg py-2.5 pl-2 pr-2.5 text-right text-[14px] font-bold tabular-nums" style={{ color: 'var(--primary)' }}>{fmtINR(b.annualCtc)}</td>
+        </tr>
+        </>
+        ) : (
+        <>
         <tr>
           <td colSpan={3}><div className="my-1 border-t-2" style={{ borderColor: 'var(--primary)' }} /></td>
         </tr>
         <tr>
-          <td className="py-1.5 font-semibold" style={{ color: 'var(--primary)' }}>Total CTC</td>
-          <td className="py-1.5 text-right font-semibold tabular-nums" style={{ color: 'var(--primary)' }}>{fmtINR(b.monthlyCtc)}</td>
-          <td className="py-1.5 text-right font-semibold tabular-nums" style={{ color: 'var(--primary)' }}>{fmtINR(b.annualCtc)}</td>
+          <td className="whitespace-normal py-1.5 pr-2 font-semibold" style={{ color: 'var(--primary)' }}>Total CTC</td>
+          <td className="whitespace-nowrap py-1.5 pl-2 text-right font-semibold tabular-nums" style={{ color: 'var(--primary)' }}>{fmtINR(b.monthlyCtc)}</td>
+          <td className="whitespace-nowrap py-1.5 pl-2 text-right font-semibold tabular-nums" style={{ color: 'var(--primary)' }}>{fmtINR(b.annualCtc)}</td>
         </tr>
+        </>
+        )}
       </tbody>
     </table>
+    </LiveSummaryStyle.Provider>
   );
 }
 
@@ -996,8 +1075,14 @@ export default function EmployeeSalaryDetails({ employeeId, onDirtyChange }: { e
             </div>
 
             <div className="space-y-3">
-              <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
-                <h4 className="mb-1 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Live summary</h4>
+              <div className="rounded-xl border p-4 shadow-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+                <h4 className="mb-3 flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  <span className="relative flex h-2 w-2" aria-hidden>
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-60" style={{ backgroundColor: 'var(--color-success)' }} />
+                    <span className="relative inline-flex h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--color-success)' }} />
+                  </span>
+                  Live summary
+                </h4>
                 <Breakdown b={formB} ctx={ctx} onDeduction={deductionActions} compact />
               </div>
               {bonusEstimate !== null && bonusEstimate > 0 && (
