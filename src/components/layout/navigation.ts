@@ -820,6 +820,12 @@ export const navigation: NavModule[] = [
     href: "/approvals",
     groups: [
       {
+        label: "Overview",
+        items: [
+          { label: "Unified Approvals", short: "All Approvals", href: "/approvals", ready: true },
+        ],
+      },
+      {
         label: "Recruitment",
         items: [
           { label: "Interview Override Approval", short: "Override", href: "/approvals/recruitment/interview-override", ready: true },
