@@ -1,0 +1,180 @@
+/**
+ * Live On-Duty for the logged-in employee (src/lib/liveOnDuty.ts).
+ *
+ * GET  /api/ess/live-od
+ *      — today's check-in, the OD that is on now (if any) and today's live ODs.
+ *        Also closes the employee's live ODs left open on earlier days
+ *        ('day_end': the day ended at OD out) and re-derives those days.
+ * POST /api/ess/live-od  { action: 'start', siteId | null, location?, purpose, latitude?, longitude? }
+ *      — starts OD now. Needs today's check-in and no OD already on. The
+ *        request goes to the On-Duty approval flow; approvers are told.
+ * POST /api/ess/live-od  { action: 'end', latitude?, longitude? }
+ *      — ends the OD that is on now (OD in = now).
+ */
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { prisma } from '@/lib/prisma';
+import { getCompanyId } from '@/lib/companyScope';
+import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+import { chainStart } from '@/lib/approvalChainEngine';
+import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
+import { checkRangeNotFrozen } from '@/lib/attendanceFreeze';
+import { istWallClock, loadEffectiveIn, utcMidnight } from '@/lib/attendancePunch';
+import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
+import { refreshSummaryForDate } from '@/lib/biometricConversion';
+import { LIVE_OD, notifyLiveOd } from '@/lib/liveOnDuty';
+
+const OD_SELECT = {
+  id: true, fromDate: true, odOutAt: true, odInAt: true, odEndedBy: true, status: true,
+  location: true, purpose: true, siteId: true,
+  site: { select: { id: true, code: true, name: true, radiusMeters: true } },
+} as const;
+
+const startSchema = z.object({
+  action: z.literal('start'),
+  siteId: z.number().int().positive().nullable(),
+  location: z.string().trim().max(200).optional().nullable(),
+  purpose: z.string().trim().min(1, 'Enter the purpose').max(500),
+  latitude: z.number().min(-90).max(90).optional().nullable(),
+  longitude: z.number().min(-180).max(180).optional().nullable(),
+});
+const endSchema = z.object({
+  action: z.literal('end'),
+  latitude: z.number().min(-90).max(90).optional().nullable(),
+  longitude: z.number().min(-180).max(180).optional().nullable(),
+});
+
+async function reDeriveDay(employeeId: number, date: Date, companyId: number, userId: number | null) {
+  await reconcileAttendanceDay(prisma, employeeId, date, { companyId, userId });
+  await refreshSummaryForDate(employeeId, date);
+}
+
+/** Live ODs of earlier days that were never ended: the day ended at OD out. */
+async function closeStaleOpenOds(employeeId: number, today: Date, companyId: number) {
+  const stale = await prisma.onDutyRequest.findMany({
+    where: { employeeId, durationType: LIVE_OD, odOutAt: { not: null }, odInAt: null, fromDate: { lt: today } },
+    select: { id: true, fromDate: true },
+  });
+  for (const od of stale) {
+    await prisma.onDutyRequest.updateMany({ where: { id: od.id, odInAt: null }, data: { odEndedBy: 'day_end' } });
+    await reDeriveDay(employeeId, od.fromDate, companyId, null).catch((e) => console.error('[live-od] day_end reconcile', e));
+  }
+}
+
+export async function GET(request: NextRequest) {
+  const userId = Number(request.headers.get('x-user-id'));
+  if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const employeeId = await resolveOwnEmployeeId(userId);
+  if (!employeeId) return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
+
+  const today = utcMidnight(istWallClock());
+  await closeStaleOpenOds(employeeId, today, scope.companyId);
+
+  const [checkedIn, todays] = await Promise.all([
+    loadEffectiveIn(employeeId, today),
+    prisma.onDutyRequest.findMany({
+      where: { employeeId, durationType: LIVE_OD, fromDate: today },
+      select: OD_SELECT,
+      orderBy: { odOutAt: 'asc' },
+    }),
+  ]);
+  const open = todays.find((o) => o.odInAt == null && o.odEndedBy == null) ?? null;
+  return NextResponse.json({
+    data: {
+      checkedInAt: checkedIn?.inTime ?? null,
+      checkedInSource: checkedIn?.source ?? null,
+      open,
+      today: todays,
+    },
+  });
+}
+
+export async function POST(request: NextRequest) {
+  const userId = Number(request.headers.get('x-user-id'));
+  if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const employeeId = await resolveOwnEmployeeId(userId);
+  if (!employeeId) return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
+
+  const body = await request.json().catch(() => null);
+  const wall = istWallClock();
+  const today = utcMidnight(wall);
+
+  const openNow = await prisma.onDutyRequest.findFirst({
+    where: { employeeId, durationType: LIVE_OD, fromDate: today, odOutAt: { not: null }, odInAt: null, odEndedBy: null },
+    select: { id: true },
+  });
+
+  if (body?.action === 'end') {
+    const parsed = endSchema.safeParse(body);
+    if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
+    if (!openNow) return NextResponse.json({ error: 'You are not on OD right now.' }, { status: 409 });
+    const res = await prisma.onDutyRequest.updateMany({
+      where: { id: openNow.id, odInAt: null },
+      data: {
+        odInAt: wall, odEndedBy: 'employee',
+        endLatitude: parsed.data.latitude ?? null, endLongitude: parsed.data.longitude ?? null,
+      },
+    });
+    if (res.count === 0) return NextResponse.json({ error: 'This OD has already ended. Refresh the page.' }, { status: 409 });
+    await reDeriveDay(employeeId, today, scope.companyId, userId);
+    void notifyLiveOd(openNow.id, 'ended');
+    const data = await prisma.onDutyRequest.findUnique({ where: { id: openNow.id }, select: OD_SELECT });
+    return NextResponse.json({ data });
+  }
+
+  // ── start ──
+  const flowHold = await flowOnHoldResponse(scope.companyId, 'ON_DUTY');
+  if (flowHold) return flowHold;
+  const parsed = startSchema.safeParse(body);
+  if (!parsed.success) {
+    const msg = parsed.error.issues[0]?.message ?? 'Validation failed';
+    return NextResponse.json({ error: msg, details: parsed.error.flatten() }, { status: 400 });
+  }
+  if (openNow) return NextResponse.json({ error: 'You are already on OD. End it before starting another.' }, { status: 409 });
+
+  const checkedIn = await loadEffectiveIn(employeeId, today);
+  if (!checkedIn) return NextResponse.json({ error: 'Check in first, then start OD.' }, { status: 400 });
+
+  const freezeErr = await checkRangeNotFrozen(employeeId, today, today);
+  if (freezeErr) return freezeErr;
+
+  const companyId = (await prisma.employee.findUnique({ where: { id: employeeId }, select: { companyId: true } }))?.companyId ?? scope.companyId;
+  let siteId: number | null = null;
+  let location = parsed.data.location?.trim() || '';
+  if (parsed.data.siteId != null) {
+    const site = await prisma.site.findFirst({
+      where: { id: parsed.data.siteId, companyId, isActive: true, deletedAt: null },
+      select: { id: true, name: true },
+    });
+    if (!site) return NextResponse.json({ error: 'Site not found' }, { status: 400 });
+    siteId = site.id;
+    location = site.name;
+  }
+  if (!location) return NextResponse.json({ error: 'Enter where you are going' }, { status: 400 });
+
+  const chain = await chainStart(companyId, 'ON_DUTY', employeeId);
+  const hasGps = parsed.data.latitude != null && parsed.data.longitude != null;
+  const record = await prisma.onDutyRequest.create({
+    data: {
+      ...(chain ? { status: chain.status, approvalStage: chain.stage } : {}),
+      employeeId,
+      fromDate: today,
+      toDate: today,
+      location,
+      purpose: parsed.data.purpose,
+      durationType: LIVE_OD,
+      siteId,
+      odOutAt: wall,
+      latitude: hasGps ? parsed.data.latitude! : null,
+      longitude: hasGps ? parsed.data.longitude! : null,
+      locationCapturedAt: hasGps ? new Date() : null,
+    },
+    select: OD_SELECT,
+  });
+  void notifyLiveOd(record.id, 'started');
+  return NextResponse.json({ data: record }, { status: 201 });
+}

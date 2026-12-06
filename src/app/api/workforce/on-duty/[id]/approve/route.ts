@@ -28,6 +28,7 @@ import { findLinkedLeaveDates, linkedLeaveMessage } from '@/lib/leave/leaveDays'
 import { refreshSummariesForCalendarMonth } from '@/lib/biometricConversion';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { getCompanyId } from '@/lib/companyScope';
+import { applyLiveOdDecision, isLiveOd } from '@/lib/liveOnDutyDecision';
 import { refuseSelfApproval } from '@/lib/selfApproval';
 
 function eachDate(from: Date, to: Date): Date[] {
@@ -94,6 +95,27 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!chainFinal) {
       const permErr = await checkSpecificPermission(request, 'workforce.on-duty.approve');
       if (permErr) return permErr;
+    }
+
+    // Live OD: the day keeps its real punches and is re-derived, so the OD time now counts.
+    if (isLiveOd(record)) {
+      const freezeErr = await checkMonthNotFrozen(record.employeeId, record.fromDate);
+      if (freezeErr) return freezeErr;
+      const updated = await prisma.onDutyRequest.update({
+        where: { id: requestId },
+        data: { status: 'approved', approvedByUserId: userId, approvedAt: new Date() },
+      });
+      await applyLiveOdDecision(record, 'approved', scope.companyId, userId);
+      await notifyEssRequest({
+        kind: 'ON_DUTY',
+        action: 'APPROVED',
+        employeeId: record.employeeId,
+        requestId,
+        period: formatPeriod(record.fromDate, record.toDate),
+        reason: record.purpose,
+        linkPath: `/ess/remote-field?open=${requestId}`,
+      });
+      return NextResponse.json(updated);
     }
 
     const dates = eachDate(record.fromDate, record.toDate);

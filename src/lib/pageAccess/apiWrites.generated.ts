@@ -96,6 +96,7 @@ export const API_WRITES: Record<string, string[]> = {
   '/api/ess/face/check': ['/ess/attendance-punch/face', '/workforce/attendance/face-enrollment'],
   '/api/ess/face/consent': ['/ess/attendance-punch/face'],
   '/api/ess/face/request': ['/ess/attendance-punch/face'],
+  '/api/ess/live-od': ['/ess/remote-field'],
   '/api/ess/location': ['*'],
   '/api/ess/location/pass': ['/login'],
   '/api/ess/location/ping': ['*'],

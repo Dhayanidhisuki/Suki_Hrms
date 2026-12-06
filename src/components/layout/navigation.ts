@@ -537,6 +537,8 @@ export const navigation: NavModule[] = [
             { label: "Daily Attendance", href: "/workforce/attendance/daily" },
             { label: "Monthly Attendance", href: "/workforce/attendance/monthly" },
             { label: "Time Office Final", href: "/workforce/attendance/time-office-final" },
+            // Live On-Duty of the day: who is out, OD out / OD in, approval status (src/lib/liveOnDuty.ts).
+            { label: "Today's OD", href: "/workforce/attendance/today-od" },
           ] },
           // The salary month moving between desks; the same screen as Payroll > Month Close.
           { label: "Month Close", href: "/workforce/attendance/month-close", ready: true },

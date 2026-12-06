@@ -21,6 +21,7 @@ import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import DateInput from '@/components/ui/DateInput';
 import { POSE_LABEL } from '@/lib/faceScoring';
 import { BulkStatusBar, BulkUploadModal, type TemplateRow } from '@/components/attendance/AttendanceBulkTools';
+import { LiveOdLines, groupLiveOds, type LiveOdRow } from '@/components/attendance/LiveOdLine';
 
 /** Left edge of the Late/Early/OT/LOM cluster — separates it from the In/Out/Work cluster with a subtle rule. */
 const CLUSTER_DIVIDER = 'border-l border-[var(--border-main)]';
@@ -408,6 +409,8 @@ export default function DailyAttendancePage() {
   }, []);
 
   const [allRecords, setRecords] = useState<AttendanceRow[]>([]);
+  // Live On-Duty of this date, by employee: one OD line under their row (src/lib/liveOnDuty.ts).
+  const [liveOds, setLiveOds] = useState<Map<number, LiveOdRow[]>>(new Map());
   // Dashboard drill-down links (?unitId=&departmentId=&shiftId=&onlyEmployeeId=)
   // narrow the whole page — KPIs and table — to the dashboard's selection,
   // matched on the employee's current placement. "Show everyone" clears it.
@@ -569,11 +572,18 @@ export default function DailyAttendancePage() {
     const seq = ++fetchSeqRef.current;
     setLoading(true);
     try {
-      const res = await fetch(`/api/workforce/attendance/daily?date=${date}`);
+      // Live OD lines are extra: a failure there must not hide the attendance.
+      const [res, odJson] = await Promise.all([
+        fetch(`/api/workforce/attendance/daily?date=${date}`),
+        fetch(`/api/workforce/attendance/live-od?from=${date}&to=${date}`)
+          .then((r) => (r.ok ? r.json() : { data: [] }))
+          .catch(() => ({ data: [] })) as Promise<{ data?: LiveOdRow[] }>,
+      ]);
       if (!res.ok) throw new Error('Failed to fetch');
       const json: { data: AttendanceRow[] } = await res.json();
       if (seq !== fetchSeqRef.current) return;
       setRecords(json.data);
+      setLiveOds(groupLiveOds(odJson.data ?? []));
     } catch (err) {
       if (seq !== fetchSeqRef.current) return;
       toast.error(err instanceof Error ? err.message : 'Unknown error');
@@ -1509,6 +1519,10 @@ export default function DailyAttendancePage() {
             )}
           </div>
         )}
+        renderExpandedRow={(row) => {
+          const ods = liveOds.get(row.employeeId);
+          return ods && ods.length > 0 ? <LiveOdLines ods={ods} /> : null;
+        }}
         actionStyle="icon"
         zebra
         emptyMessage={

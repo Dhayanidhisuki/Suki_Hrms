@@ -56,6 +56,9 @@ import {
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from './weeklyOff';
 import { cycleMonthOf } from './salaryCycle';
 import { cycleRuleForCompany } from './salaryCycleDb';
+import { deriveAttendanceStatus } from './attendanceCalc';
+import { istWallClock, utcMidnight } from './attendancePunch';
+import { applyLiveOdToDay, closeOpenLiveOdOnPunchOut, loadLiveOdsForDay, notifyLiveOd } from './liveOnDuty';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -250,6 +253,28 @@ export async function reconcileAttendanceDay(
     biometric: toCandidate('out', 'biometric', bio),
   });
 
+  // Live On-Duty (src/lib/liveOnDuty.ts): a punch-out while on OD ends the OD;
+  // an OD that is not approved does not count as worked time.
+  const liveOds = await loadLiveOdsForDay(db, employeeId, date);
+  let awayMinutes = 0;
+  if (liveOds.length > 0) {
+    const closed = await closeOpenLiveOdOnPunchOut(db, liveOds, outPick.time);
+    for (const od of closed) void notifyLiveOd(od.id, 'ended');
+    const dayOver = date.getTime() < utcMidnight(istWallClock()).getTime();
+    const adj = applyLiveOdToDay(inPick.time, outPick.time, liveOds, dayOver);
+    if (adj.changed) {
+      if ((adj.outTime?.getTime() ?? null) !== (outPick.time?.getTime() ?? null)) {
+        // The out now comes from the OD record, not a punch: keep the source label, drop the GPS.
+        outPick.time = adj.outTime;
+        outPick.lat = null;
+        outPick.lon = null;
+        outPick.ref = null;
+        if (!outPick.source && adj.outTime) outPick.source = inPick.source;
+      }
+      awayMinutes = adj.awayMinutes;
+    }
+  }
+
   // Day-level source: which feed(s) supplied the stored punches, e.g.
   // 'app', 'app+hrms', 'biometric+app+hrms' — joined in SOURCE_PRIORITY
   // order so the label is deterministic regardless of which punch
@@ -279,6 +304,11 @@ export async function reconcileAttendanceDay(
     null,
     config.overtimeAllowed
   );
+  // Time away on an OD that is not approved (came back and punched out at the site) is not worked.
+  if (awayMinutes > 0 && inPick.time && outPick.time) {
+    derived.workingMinutes = Math.max(0, derived.workingMinutes - awayMinutes);
+    derived.status = deriveAttendanceStatus(derived.workingMinutes);
+  }
 
   // A lone punch on either endpoint is MissingPunch, matching the existing
   // sync convention; the hours-only fallback inside deriveStatusAndMinutes

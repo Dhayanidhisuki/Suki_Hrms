@@ -17,6 +17,7 @@ import { mispunchRejectSchema } from '@/lib/validations/workforce';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { getCompanyId } from '@/lib/companyScope';
 import { refuseSelfApproval } from '@/lib/selfApproval';
+import { applyLiveOdDecision, isLiveOd } from '@/lib/liveOnDutyDecision';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -77,6 +78,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       linkPath: `/ess/on-duty?open=${requestId}`,
     });
 
+    if (isLiveOd(record)) await applyLiveOdDecision(record, 'rejected', scope.companyId, userId);
     return NextResponse.json(updated);
   }
 
@@ -105,6 +107,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       linkPath: `/ess/on-duty?open=${requestId}`,
     });
 
+    if (isLiveOd(record)) await applyLiveOdDecision(record, 'rejected', scope.companyId, userId);
     return NextResponse.json(updated);
   }
 

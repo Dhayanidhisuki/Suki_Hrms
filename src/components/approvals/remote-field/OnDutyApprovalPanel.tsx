@@ -20,6 +20,7 @@ import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import { empId } from '@/lib/employeeId';
+import { liveOdState, liveOdTimeStyle, odHm } from '@/lib/liveOdDisplay';
 import { RevokeButton, HistoryScopeSwitch, type HistoryScope } from '@/components/approvals/RevokeButton';
 
 interface OnDutyRow {
@@ -33,7 +34,21 @@ interface OnDutyRow {
   purpose: string;
   customerProject: string | null;
   remarks: string | null;
+  /** Live OD (durationType 'live'): IST wall-clock OD out / OD in; OD in null = still on. */
+  durationType?: string | null;
+  odOutAt?: string | null;
+  odInAt?: string | null;
   employee: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
+}
+
+/** Live OD: the times instead of a To date — red while pending, green once approved. */
+function LiveOdTimes({ r }: { r: OnDutyRow }) {
+  const st = { ...liveOdTimeStyle(liveOdState(r.status ?? 'pending')), fontWeight: 600 };
+  return (
+    <span>
+      OD <span style={st}>{odHm(r.odOutAt)}</span> – <span style={st}>{r.odInAt ? odHm(r.odInAt) : 'on OD'}</span>
+    </span>
+  );
 }
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
@@ -118,7 +133,7 @@ function OnDutyQueueSection({ title, scope, description, highlightKey }: { title
   const columns: Column<OnDutyRow>[] = [
     { key: 'employee', label: 'Employee', render: (r) => `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
-    { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
+    { key: 'toDate', label: 'To', render: (r) => (r.durationType === 'live' ? <LiveOdTimes r={r} /> : new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' })) },
     { key: 'location', label: 'Location', render: (r) => locationCell(r) },
     { key: 'purpose', label: 'Purpose' },
     { key: 'customerProject', label: 'Customer/Project', render: (r) => r.customerProject ?? '—' },
@@ -161,7 +176,9 @@ function OnDutyQueueSection({ title, scope, description, highlightKey }: { title
         message={
           scope === 'manager'
             ? 'This sends the request on to HR for final approval. Continue?'
-            : "This will mark the covered days as On-Duty (present) in the employee's attendance. Continue?"
+            : f.filtered.find((r) => r.id === approveId)?.durationType === 'live'
+              ? "The OD out–in time will count as worked time in the employee's attendance. Continue?"
+              : "This will mark the covered days as On-Duty (present) in the employee's attendance. Continue?"
         }
         confirmLabel="Approve"
         isOpen={approveId !== null}
@@ -226,7 +243,7 @@ function OnDutyHistorySection({ highlightKey }: { highlightKey?: number }) {
   const columns: Column<OnDutyRow>[] = [
     { key: 'employee', label: 'Employee', render: (r) => `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
-    { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
+    { key: 'toDate', label: 'To', render: (r) => (r.durationType === 'live' ? <LiveOdTimes r={r} /> : new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' })) },
     { key: 'location', label: 'Location', render: (r) => locationCell(r) },
     {
       key: 'status',

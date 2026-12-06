@@ -104,7 +104,8 @@ const SITE_GEO = { name: true, latitude: true, longitude: true, radiusMeters: tr
  *   - On-Duty with no site ("Others"): any location.
  *   - On-Duty with a site: that site is accepted as well as the assigned ones.
  * Pending or rejected requests change nothing, and once the dates pass the
- * normal geofence applies again. Returns the reason when the punch is outside
+ * normal geofence applies again. A live OD (src/lib/liveOnDuty.ts) applies the
+ * same site / Others rule, pending or approved, only while it is still on. Returns the reason when the punch is outside
  * every allowed place, otherwise null.
  */
 export async function checkPunchGeofence(
@@ -126,13 +127,24 @@ export async function checkPunchGeofence(
   if (assigned.length === 0) return null;
 
   const covering = { employeeId, status: 'approved', fromDate: { lte: day }, toDate: { gte: day } };
-  const [wfh, onDuty] = await Promise.all([
+  const odSite = { siteId: true, site: { select: { ...SITE_GEO, isActive: true, deletedAt: true } } } as const;
+  const [wfh, dayOnDuty, liveOnDuty] = await Promise.all([
     prisma.wfhRequest.findFirst({ where: covering, select: { id: true } }),
+    // Date-range OD: whole approved days. A live OD (below) counts only while it is on.
     prisma.onDutyRequest.findMany({
-      where: covering,
-      select: { siteId: true, site: { select: { ...SITE_GEO, isActive: true, deletedAt: true } } },
+      where: { ...covering, OR: [{ durationType: null }, { durationType: { not: 'live' } }] },
+      select: odSite,
+    }),
+    // Live OD still on today (src/lib/liveOnDuty.ts): pending counts too — the employee is out on it now.
+    prisma.onDutyRequest.findMany({
+      where: {
+        employeeId, durationType: 'live', fromDate: day, odOutAt: { not: null }, odInAt: null,
+        status: { in: ['pending_manager', 'pending_hr', 'approved'] },
+      },
+      select: odSite,
     }),
   ]);
+  const onDuty = [...dayOnDuty, ...liveOnDuty];
   if (wfh) return null;
   if (onDuty.some((o) => o.siteId == null)) return null;
   const odSites = onDuty

@@ -11,6 +11,8 @@ import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { Button, DataTable, FormModal, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { LiveOdCard } from './LiveOdCard';
+import { liveOdState, liveOdTimeStyle, odHm } from '@/lib/liveOdDisplay';
 
 interface OnDutyRow {
   id: number;
@@ -28,6 +30,9 @@ interface OnDutyRow {
   longitude: number | null;
   /** Masters > Sites entry; null = Others (any location on the OD days). */
   site?: { id: number; code: string; name: string } | null;
+  /** Live OD (durationType 'live'): IST wall-clock OD out / OD in. */
+  odOutAt?: string | null;
+  odInAt?: string | null;
 }
 
 /** Site picker value for "not in the list" — no site, any location on the OD days. */
@@ -38,6 +43,7 @@ const DURATION_LABEL: Record<string, string> = {
   half_day: 'Half Day',
   '3_hours': '3 Hours',
   '4_hours': '4 Hours',
+  live: 'Live OD',
 };
 
 // Best-effort, one-shot — captured at the moment of submit as a location
@@ -197,7 +203,20 @@ export function OnDutyPanel() {
   const columns: Column<OnDutyRow>[] = [
     { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
-    { key: 'durationType', label: 'Duration', render: (r) => DURATION_LABEL[r.durationType ?? 'full_day'] ?? 'Full Day' },
+    {
+      key: 'durationType',
+      label: 'Duration',
+      render: (r) =>
+        r.durationType === 'live' ? (
+          <span>
+            OD <span style={liveOdTimeStyle(liveOdState(r.status))}>{odHm(r.odOutAt)}</span>
+            {' – '}
+            <span style={liveOdTimeStyle(liveOdState(r.status))}>{odHm(r.odInAt)}</span>
+          </span>
+        ) : (
+          DURATION_LABEL[r.durationType ?? 'full_day'] ?? 'Full Day'
+        ),
+    },
     {
       key: 'location',
       label: 'Location',
@@ -223,6 +242,7 @@ export function OnDutyPanel() {
 
   return (
     <div className="space-y-4">
+      <LiveOdCard sites={sites} onChanged={fetchData} />
       <div className="flex justify-end">
         <Button
             variant="primary"

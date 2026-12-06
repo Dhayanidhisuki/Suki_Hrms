@@ -8702,6 +8702,17 @@ model OnDutyRequest {
   // Null ("Others"): on the approved dates the web punch is accepted anywhere.
   siteId Int?
 
+  // Live OD (durationType = 'live', migration 20261206120000): started from
+  // ESS during a working day after check-in, one date only. Times are the IST
+  // wall clock, like every attendance time. odInAt null = OD still on.
+  // odEndedBy: 'employee' (tapped End OD) | 'punch_out' (punched out while on
+  // OD, odInAt = that out) | 'day_end' (never ended; closed at OD out).
+  odOutAt      DateTime?
+  odInAt       DateTime?
+  odEndedBy    String?   @db.NVarChar(20)
+  endLatitude  Float?
+  endLongitude Float?
+
   // pending_manager | pending_hr | approved | rejected
   status                 String    @default("pending_manager") @db.NVarChar(20)
   // Masters > Approval Chain stage (null = built-in Manager -> HR flow).
@@ -8723,6 +8734,7 @@ model OnDutyRequest {
   @@index([employeeId])
   @@index([status])
   @@index([siteId])
+  @@index([employeeId, fromDate])
   @@map("OnDutyRequest")
 }
 

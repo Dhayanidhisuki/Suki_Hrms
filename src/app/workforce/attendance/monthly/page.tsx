@@ -25,6 +25,8 @@ import { empId } from '@/lib/employeeId';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import { BulkStatusBar, BulkUploadModal, type MusterTemplateRow, type TemplateRow } from '@/components/attendance/AttendanceBulkTools';
 import { musterCodeForStatus } from '@/lib/attendanceMusterCodes';
+import { LiveOdLines, type LiveOdRow } from '@/components/attendance/LiveOdLine';
+import { liveOdCornerColor, liveOdState, type LiveOdState } from '@/lib/liveOdDisplay';
 
 interface DayRecord {
   id: number;
@@ -384,6 +386,30 @@ export default function MonthlyAttendancePage() {
   const numDays = cycle.days;
   const dayList = useMemo(() => Array.from({ length: numDays }, (_, i) => i + 1), [numDays]);
   const isoAt = useCallback((d: number) => dates[d - 1] ?? '', [dates]);
+
+  // Live On-Duty days (src/lib/liveOnDuty.ts): a coloured top-right corner, details in the day pop-up.
+  const [liveOds, setLiveOds] = useState<Map<string, LiveOdRow[]>>(new Map());
+  const odFrom = dates[0] ?? '';
+  const odTo = dates[dates.length - 1] ?? '';
+  useEffect(() => {
+    if (!odFrom || !odTo) return;
+    let cancelled = false;
+    fetch(`/api/workforce/attendance/live-od?from=${odFrom}&to=${odTo}`)
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((j: { data?: LiveOdRow[] }) => {
+        if (cancelled) return;
+        const map = new Map<string, LiveOdRow[]>();
+        for (const od of j.data ?? []) {
+          const k = `${od.employeeId}|${od.date}`;
+          map.set(k, [...(map.get(k) ?? []), od]);
+        }
+        setLiveOds(map);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [odFrom, odTo]);
   const monthLabel = `${MONTHS[month - 1]} ${year}`;
   const monthAbbr = MONTHS[month - 1].slice(0, 3);
   const isCalendarMonth = dates[0].endsWith('-01') && dates[numDays - 1].slice(0, 7) === dates[0].slice(0, 7);
@@ -1329,6 +1355,18 @@ export default function MonthlyAttendancePage() {
               {FLAG[flag].label}
             </span>
           ))}
+          {(['pending', 'approved', 'rejected'] as LiveOdState[]).map((st) => (
+            <span key={`od-${st}`} className="inline-flex items-center gap-1.5">
+              <span
+                className="relative inline-grid h-[22px] w-7 place-items-center overflow-hidden rounded-[3px] text-[10px] font-semibold"
+                style={{ backgroundColor: cellVisual('P').bg, color: cellVisual('P').fg }}
+              >
+                P
+                <CornerFlag corner="tr" color={liveOdCornerColor(st)} />
+              </span>
+              {st === 'pending' ? 'OD pending' : st === 'approved' ? 'OD approved' : 'OD rejected'}
+            </span>
+          ))}
         </div>
 
         <div ref={gridRef} className="max-h-[calc(100vh-150px)] overflow-auto">
@@ -1451,6 +1489,7 @@ export default function MonthlyAttendancePage() {
                       {dayList.map((d) => {
                         const rec = byDay.get(d);
                         const { code, inFlag, outFlag, sandwich } = cellOf(emp, rec, d);
+                        const odState = dayOdState(liveOds.get(`${emp.employeeId}|${isoAt(d)}`));
                         const live = !!rec && isCurrentMonth && d === todayPos && !!rec.inTime && !rec.outTime;
                         const v = cellVisual(code);
                         const ot = rec ? otMinutes(rec) : 0;
@@ -1492,6 +1531,7 @@ export default function MonthlyAttendancePage() {
                                 {sandwich && <SandwichBadge color={v.fg} />}
                                 {inFlag && <CornerFlag corner="tl" color={FLAG[inFlag].color} />}
                                 {outFlag && <CornerFlag corner="br" color={FLAG[outFlag].color} />}
+                                {odState && <CornerFlag corner="tr" color={liveOdCornerColor(odState)} />}
                               </button>
                             )}
                           </td>
@@ -1573,6 +1613,10 @@ export default function MonthlyAttendancePage() {
             {new Date(`${isoAt(pop.day)}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}
           </p>
           <PopBody rec={popRec} cell={cellOf(popRow.emp, popRec, pop.day)} live={!!popRec && isCurrentMonth && pop.day === todayPos && !!popRec.inTime && !popRec.outTime} />
+          {(() => {
+            const ods = liveOds.get(`${popRow.emp.employeeId}|${isoAt(pop.day)}`);
+            return ods?.length ? <div className="mb-3"><LiveOdLines ods={ods} /></div> : null;
+          })()}
           <Link
             href={`/workforce/attendance/daily?date=${isoAt(pop.day)}&employeeId=${popRow.emp.employeeId}`}
             className="inline-flex rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--bg-hover)]"
@@ -1801,12 +1845,21 @@ function totalCellBase(i: number): CSSProperties {
   };
 }
 
-function CornerFlag({ corner, color }: { corner: 'tl' | 'br'; color: string }) {
+/** Worst state of a day's live ODs: any pending shows pending, else approved, else rejected. */
+function dayOdState(ods: LiveOdRow[] | undefined): LiveOdState | null {
+  if (!ods?.length) return null;
+  const states = ods.map((o) => liveOdState(o.status));
+  if (states.includes('pending')) return 'pending';
+  if (states.includes('approved')) return 'approved';
+  return 'rejected';
+}
+
+function CornerFlag({ corner, color }: { corner: 'tl' | 'br' | 'tr'; color: string }) {
   const side = `11px solid ${color}`;
   return (
     <i
-      className={`absolute h-0 w-0 ${corner === 'tl' ? 'left-0 top-0' : 'bottom-0 right-0'}`}
-      style={corner === 'tl' ? { borderTop: side, borderRight: '11px solid transparent' } : { borderBottom: side, borderLeft: '11px solid transparent' }}
+      className={`absolute h-0 w-0 ${corner === 'tl' ? 'left-0 top-0' : corner === 'tr' ? 'right-0 top-0' : 'bottom-0 right-0'}`}
+      style={corner === 'tl' ? { borderTop: side, borderRight: '11px solid transparent' } : corner === 'tr' ? { borderTop: side, borderLeft: '11px solid transparent' } : { borderBottom: side, borderLeft: '11px solid transparent' }}
       aria-hidden
     />
   );

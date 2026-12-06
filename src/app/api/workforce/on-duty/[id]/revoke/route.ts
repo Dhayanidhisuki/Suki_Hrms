@@ -40,6 +40,7 @@ import {
   revokeNote,
 } from '@/lib/approvalRevoke';
 import { calendarMonthsOf, dayOwnedBy, revokedDayRemark } from '@/lib/revokeDayOwnership';
+import { applyLiveOdDecision, isLiveOd } from '@/lib/liveOnDutyDecision';
 
 const TX_OPTS = { maxWait: 10_000, timeout: 60_000 };
 
@@ -120,6 +121,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!result) {
     return NextResponse.json({ error: 'This request was changed by someone else just now — reload and try again.' }, { status: 409 });
   }
+
+  // Live OD never marked the day 'OnDuty': re-derive it so the OD time stops counting.
+  if (isLiveOd(record)) await applyLiveOdDecision(record, 'revoked', companyId, userId);
 
   for (const { year, month } of calendarMonthsOf(dates)) {
     await refreshSummariesForCalendarMonth(record.employeeId, year, month);
