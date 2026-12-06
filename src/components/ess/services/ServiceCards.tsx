@@ -56,6 +56,23 @@ export interface LeaveBal {
   pendingApproval: number;
 }
 
+/**
+ * Leave balances as the Leave page shows them. Comp-Off is spent from its own
+ * running ledger (CompOffBalance), not from LeaveBalance, so a COMPOFF
+ * LeaveBalance row never goes down when a comp-off is taken. Swap its numbers
+ * for the ledger's, or Services counts used comp-offs as still left.
+ */
+export function leaveRows(d: Pick<Dashboard, 'leaveBalances' | 'compOffBalance'> | null | undefined): LeaveBal[] {
+  if (!d) return [];
+  return d.leaveBalances.map((b) =>
+    b.code.toUpperCase() === 'COMPOFF'
+      ? d.compOffBalance
+        ? { ...b, available: d.compOffBalance.available, total: d.compOffBalance.earned, used: d.compOffBalance.used }
+        : { ...b, available: 0 }
+      : b,
+  );
+}
+
 export interface DayRow {
   date: string;
   status: string;
@@ -508,7 +525,7 @@ function Kpi({ title, href, icon: Icon, value, note, noteTone, loading }: { titl
 
 export function KpiRow({ c, openRequests }: { c: CardCtx; openRequests: number | null }) {
   const d = c.dash;
-  const left = d ? d.leaveBalances.reduce((s, b) => s + b.available, 0) : 0;
+  const left = leaveRows(d).reduce((s, b) => s + b.available, 0);
   const monthDays = d?.month.days ?? [];
   const counted = monthDays.filter((x) => x.date.slice(0, 10) <= c.todayKey && !['weekly-off', 'holiday', 'none'].includes(dayStatus(x))).length;
   const present = d?.month.summary?.presentDays;
@@ -618,7 +635,7 @@ const BAR_TONES: Tone[] = ['accent', 'success', 'violet'];
 
 export function LeaveCard({ c }: { c: CardCtx }) {
   const { dash, loading, holidays, todayKey } = c;
-  const bal = dash?.leaveBalances ?? [];
+  const bal = leaveRows(dash);
   const shown = [...bal].sort((a, b) => b.total - a.total).filter((b) => b.total > 0 || b.available > 0).slice(0, 3);
   const left = bal.reduce((s, b) => s + b.available, 0);
   const holMap = new Map(holidays.map((h) => [h.date.slice(0, 10), h.name]));
