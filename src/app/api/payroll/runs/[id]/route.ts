@@ -38,6 +38,22 @@ export async function GET(
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 
+  // Active employees the calculation skips because they have no current
+  // salary revision — listed so the page can say who is missing and why,
+  // instead of them silently not appearing in the run.
+  const inRun = new Set(run.lines.map((l) => l.employeeId));
+  const noSalary = await prisma.employee.findMany({
+    where: {
+      companyId: scope.companyId,
+      deletedAt: null,
+      isActive: true,
+      salaryRevisions: { none: { effectiveTo: null } },
+    },
+    select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true },
+    orderBy: { employeeCode: 'asc' },
+  });
+  const missingSalary = noSalary.filter((e) => !inRun.has(e.id));
+
   // Batches as the page shows them (counts per payment status), not their raw lines.
-  return NextResponse.json({ ...run, batches: run.batches.map(summariseBatch) });
+  return NextResponse.json({ ...run, batches: run.batches.map(summariseBatch), missingSalary });
 }

@@ -370,7 +370,12 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
       where: { employeeId_year_month: { employeeId: emp.id, year, month } },
     });
 
-    if (!summary || summary.status === 'OPEN' || !summary.verifiedAt) {
+    // A salary saved with a gross but no earning components would calculate
+    // to ₹0 (pay is built from components, not grossSalary) — hold it with a
+    // reason instead of silently paying nothing.
+    const noEarningComponents = !revision.components.some((c) => c.salaryComponent.type === 'earning');
+
+    if (noEarningComponents || !summary || summary.status === 'OPEN' || !summary.verifiedAt) {
       await prisma.payrollLine.update({
         where: { id: line.id },
         data: {
@@ -391,7 +396,9 @@ export async function calculatePayrollRun(payrollRunId: number, opts: { onlyEmpl
           otherDeductionsTotal: 0,
           netSalary: 0,
           status: 'HOLD',
-          holdReason: !summary
+          holdReason: noEarningComponents
+            ? `Salary has no component breakdown (gross ₹${Number(revision.grossSalary).toLocaleString('en-IN')}) — re-save the salary in Salary Details`
+            : !summary
             ? 'No attendance record for this period'
             : summary.status === 'OPEN'
               ? 'Attendance not finalized for this period'

@@ -92,6 +92,8 @@ interface PayrollRun {
   status: RunStatus;
   lines: PayrollLine[];
   batches: BatchSummary[];
+  /** Active employees left out of the run because they have no current salary. */
+  missingSalary?: { id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string }[];
 }
 
 interface RunSummary {
@@ -950,6 +952,30 @@ export default function PayrollSalaryPage() {
             )}
           </div>
         </SectionCard>
+      )}
+
+      {/* Active employees the calculation skipped — no salary on file */}
+      {run && run.missingSalary && run.missingSalary.length > 0 && (
+        <Alert tone="warning">
+          <p className="font-medium">
+            {run.missingSalary.length} active employee{run.missingSalary.length === 1 ? ' is' : 's are'} not in this run — no salary on file
+          </p>
+          <p className="mt-0.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
+            Add their salary in Salary Details, then recalculate the run (reopen it first if it is already approved).
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {run.missingSalary.map((e) => (
+              <Link
+                key={e.id}
+                href={`/employees/${e.id}?tab=salary`}
+                className="rounded-full px-2.5 py-0.5 text-xs font-medium transition hover:opacity-80"
+                style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', border: '1px solid var(--border)' }}
+              >
+                {`${e.firstName} ${e.lastName}`.trim()} · {e.oldEmployeeCode || e.employeeCode}
+              </Link>
+            ))}
+          </div>
+        </Alert>
       )}
 
       {/* KPI totals */}
