@@ -16,7 +16,7 @@ import { prisma, ensureDbConnected } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { Prisma } from '@prisma/client';
-import { isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight, checkPunchGeofence } from '@/lib/attendancePunch';
+import { isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight, checkPunchGeofence, checkLiveOdPunchOut, LIVE_OD_ON_CODE } from '@/lib/attendancePunch';
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
 import { checkStoredPunchPhoto } from '@/lib/faceMatch';
 import { FINGERPRINT_CHECK, validatePunchInput, verifyPunchProof, type PunchBody } from '@/lib/punchProof';
@@ -53,8 +53,19 @@ export async function POST(request: NextRequest) {
 
   const { latitude, longitude } = body as { latitude: number; longitude: number };
 
-  // Employees with assigned attendance sites may punch only from within one of them.
-  const outsideSite = await checkPunchGeofence(employeeId, latitude, longitude);
+  // A live On-Duty still on today: punch out at the OD site (that ends it), or end the OD first.
+  // "Others" may punch out anywhere. A Check Out for an earlier open day is not today's OD.
+  const liveOd = body.openDayDate === undefined
+    ? await checkLiveOdPunchOut(employeeId, latitude, longitude)
+    : { kind: 'none' as const };
+  if (liveOd.kind === 'blocked') {
+    return NextResponse.json(
+      { error: liveOd.error, code: LIVE_OD_ON_CODE, liveOd: { id: liveOd.odId, siteName: liveOd.siteName } },
+      { status: 403 },
+    );
+  }
+  // Otherwise employees with assigned attendance sites may punch only from within one of them.
+  const outsideSite = liveOd.kind === 'allowed' ? null : await checkPunchGeofence(employeeId, latitude, longitude);
   if (outsideSite) return NextResponse.json({ error: outsideSite }, { status: 403 });
   // Date and time are the Indian wall clock, like every other attendance source (see istWallClock).
   const now = new Date();

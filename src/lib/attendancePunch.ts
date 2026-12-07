@@ -165,6 +165,61 @@ export async function checkPunchGeofence(
   return `You are ${away} from ${nearest.name}. Web punch is allowed only within ${nearest.radius} m of ${where}.`;
 }
 
+/** Error code the punch-out route returns when a live On-Duty must be ended first (web card + mobile app). */
+export const LIVE_OD_ON_CODE = 'LIVE_OD_ON';
+
+export type LiveOdPunchOutCheck =
+  /** No live OD on, or "punch from anywhere": the normal geofence applies. */
+  | { kind: 'none' }
+  /** Live OD to "Others" (no site), or within the OD site: punch out here, no further location check. */
+  | { kind: 'allowed' }
+  /** Live OD to a site, but not at it: refuse; the employee ends the OD first, then punches out. */
+  | { kind: 'blocked'; error: string; odId: number; siteName: string };
+
+/**
+ * Punch-out while a live On-Duty (src/lib/liveOnDuty.ts) is on today. To a site, the punch-out must be
+ * within that site's radius — it then ends the OD. Anywhere else, the employee's own sites included,
+ * is refused with LIVE_OD_ON: they end the OD (POST /api/ess/live-od { action: 'end' }), then punch out
+ * under the normal rules. "Others" (no site) may punch out anywhere. Applies whether or not the employee
+ * has assigned sites; only "punch from anywhere" skips it.
+ */
+export async function checkLiveOdPunchOut(
+  employeeId: number,
+  latitude: number,
+  longitude: number,
+  day: Date = utcMidnight(istWallClock()),
+): Promise<LiveOdPunchOutCheck> {
+  const employee = await prisma.employee.findUnique({ where: { id: employeeId }, select: { webPunchAnywhere: true } });
+  if (employee?.webPunchAnywhere) return { kind: 'none' };
+  const live = await prisma.onDutyRequest.findMany({
+    where: {
+      employeeId, durationType: 'live', fromDate: day, odOutAt: { not: null }, odInAt: null,
+      status: { in: ['pending_manager', 'pending_hr', 'approved'] },
+    },
+    orderBy: { odOutAt: 'desc' },
+    select: { id: true, siteId: true, location: true, site: { select: { ...SITE_GEO, isActive: true, deletedAt: true } } },
+  });
+  if (live.length === 0) return { kind: 'none' };
+  if (live.some((o) => o.siteId == null)) return { kind: 'allowed' };
+  const geo = live.flatMap((o) =>
+    o.site && o.site.isActive && o.site.deletedAt == null && o.site.latitude != null && o.site.longitude != null
+      ? [{ id: o.id, name: o.site.name || o.location, lat: Number(o.site.latitude), lon: Number(o.site.longitude), radius: o.site.radiusMeters ?? DEFAULT_SITE_RADIUS_M }]
+      : [],
+  );
+  // The OD site has no coordinates (or was removed): nothing to check against.
+  if (geo.length === 0) return { kind: 'allowed' };
+  const dist = geo.map((g) => ({ ...g, distance: distanceMeters(latitude, longitude, g.lat, g.lon) }));
+  if (dist.some((d) => d.distance <= d.radius)) return { kind: 'allowed' };
+  const od = dist[0];
+  const away = od.distance >= 1000 ? `${(od.distance / 1000).toFixed(1)} km` : `${Math.round(od.distance)} m`;
+  return {
+    kind: 'blocked',
+    odId: od.id,
+    siteName: od.name,
+    error: `You are on On-Duty at ${od.name} (${away} away). End On-Duty first, then punch out.`,
+  };
+}
+
 /** Whether this company has opted in to the in-app punch feature. */
 export async function isHrmsPunchEnabledForCompany(companyId: number): Promise<boolean> {
   const company = await prisma.company.findUnique({

@@ -79,6 +79,10 @@ export default function AttendancePunchCard() {
   const [error, setError] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const [lateReason, setLateReason] = useState<LateReason | null>(null);
+  // Punch-out refused because a live On-Duty is still on away from its site (code LIVE_OD_ON):
+  // the card offers End On-Duty, then Punch Out again.
+  const [liveOdBlock, setLiveOdBlock] = useState<{ siteName: string } | null>(null);
+  const [endingOd, setEndingOd] = useState(false);
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Synchronous re-entrancy guard — `submitting` is React state (applied on
   // the next render), so a second near-simultaneous call to handleCapture
@@ -150,6 +154,7 @@ export default function AttendancePunchCard() {
         } else {
           await fetchStatus();
         }
+        if (json.code === 'LIVE_OD_ON') setLiveOdBlock({ siteName: json.liveOd?.siteName ?? 'the On-Duty site' });
         setError(json.error ?? (mode === 'checkout' ? 'Check out failed.' : `Punch ${mode === 'in' ? 'in' : 'out'} failed.`));
         if (mode === 'checkout') await fetchStatus();
         return;
@@ -164,6 +169,7 @@ export default function AttendancePunchCard() {
             : 'Punched out successfully.'
       );
       setLateReason(null);
+      setLiveOdBlock(null);
       // Field tracking starts/stops with the punch (LocationTracker listens).
       window.dispatchEvent(new Event('hrms:punch'));
       setNow(Date.now());
@@ -174,6 +180,30 @@ export default function AttendancePunchCard() {
       submittingRef.current = false;
       setSubmitting(false);
       setCameraMode(null);
+    }
+  };
+
+  const endOnDuty = async () => {
+    if (endingOd) return;
+    setEndingOd(true);
+    setError('');
+    try {
+      const gps = await captureGPS();
+      const res = await fetch('/api/ess/live-od', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'end', ...(gps ?? {}) }),
+      });
+      const json = await res.json().catch(() => ({}));
+      // 409 "not on OD" means it has already ended: nothing left in the way of the punch-out.
+      if (!res.ok && res.status !== 409) { setError(json.error ?? 'Could not end On-Duty.'); return; }
+      setLiveOdBlock(null);
+      toast.success('On-Duty ended. Now punch out.');
+      await fetchStatus();
+    } catch {
+      setError('Could not end On-Duty.');
+    } finally {
+      setEndingOd(false);
     }
   };
 
@@ -310,6 +340,11 @@ export default function AttendancePunchCard() {
 
         {error && (
           <p className="text-xs" style={{ color: 'var(--color-danger)' }}>{error}</p>
+        )}
+        {liveOdBlock && (
+          <Button variant="secondary" disabled={endingOd || submitting} onClick={endOnDuty} className="w-full">
+            <MapPin className="mr-2 h-4 w-4" /> {endingOd ? 'Ending On-Duty…' : `End On-Duty at ${liveOdBlock.siteName}`}
+          </Button>
         )}
         {statusLoadError && !error && (
           <button

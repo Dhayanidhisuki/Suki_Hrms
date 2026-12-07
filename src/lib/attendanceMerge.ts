@@ -241,16 +241,27 @@ export async function reconcileAttendanceDay(
     };
   };
 
+  // Some device feeds write the day row directly, with no biometric source row. A web or app punch must not
+  // wipe that device in/out: with no biometric source row, the day row's device endpoint stands in for it.
+  const deviceOnDayRow = (kind: 'in' | 'out'): EndpointCandidate | null => {
+    if (bio || !existing) return null;
+    const time = kind === 'in' ? existing.inTime : existing.outTime;
+    const from = (kind === 'in' ? existing.inSource : existing.outSource) ?? existing.source;
+    if (!time || !from || !from.split('+').includes('biometric')) return null;
+    const ref = (kind === 'in' ? existing.inSourceRef : existing.outSourceRef) ?? null;
+    return { time, source: 'biometric', ref, lat: null, lon: null };
+  };
+
   const inPick = pickEndpoint('in', {
     app: toCandidate('in', 'app', app),
     hrms: toCandidate('in', 'hrms', hrms),
-    biometric: toCandidate('in', 'biometric', bio),
+    biometric: toCandidate('in', 'biometric', bio) ?? deviceOnDayRow('in'),
   });
   // First in, last out: a web punch-out is one more candidate — the latest out across all three sources wins.
   const outPick = pickEndpoint('out', {
     app: toCandidate('out', 'app', app),
     hrms: toCandidate('out', 'hrms', hrms),
-    biometric: toCandidate('out', 'biometric', bio),
+    biometric: toCandidate('out', 'biometric', bio) ?? deviceOnDayRow('out'),
   });
 
   // Live On-Duty (src/lib/liveOnDuty.ts): a punch-out while on OD ends the OD;
