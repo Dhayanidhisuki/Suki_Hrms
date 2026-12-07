@@ -59,7 +59,7 @@ import { mispunchDeduction } from './mispunchRules';
 import type { BiometricAttendanceImport } from '@prisma/client';
 import { getFreeHoursPerMonthForEmployee } from './permissionPolicy';
 import { effectivePermissionHours } from './permissionUsage';
-import { appMergeEnabled, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
+import { dayNeedsMerge, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
 import { parseShiftTime, HALF_DAY_THRESHOLD_MINUTES, lateOffsetByStayingBack } from './attendanceCalc';
 
 // Shared with the Daily Attendance edit modal's live status suggestion —
@@ -483,7 +483,8 @@ export async function convertImportToDailyAttendance(
     const inTime = parsedIn ? combineDateAndTime(date, parsedIn) : null;
     const outTime = parsedOut ? combineDateAndTime(date, parsedOut) : null;
 
-    if (appMergeEnabled()) {
+    // Merge on, or this day also has a web/app punch or a live OD (dayNeedsMerge).
+    if (await dayNeedsMerge(prisma, employeeId, date)) {
       // Merged mode: this import is just one source feeding the shared
       // merge — record its contribution and let reconcileAttendanceDay
       // decide the final row (with the locked-month, manual-correction and

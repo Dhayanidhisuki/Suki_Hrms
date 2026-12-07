@@ -39,7 +39,7 @@ import {
   type EmployeeShiftConfig,
   type DailyShift,
 } from './biometricConversion';
-import { appMergeEnabled, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
+import { dayNeedsMerge, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
 import { SYNC_CANCELLED, cancelWatcher } from './syncCancel';
 import { isBiometricSyncEnabledForCompany } from './attendanceSourceToggles';
 
@@ -256,7 +256,8 @@ export async function runBiometricSync(opts: SyncOptions): Promise<SyncOutcome> 
         carried.closes.get(day) ??
         (day.lastOut && day.firstIn && day.lastOut.at.getTime() !== day.firstIn.at.getTime() ? day.lastOut.at : null);
 
-      if (appMergeEnabled()) {
+      // Merge on, or this day also has a web/app punch or a live OD (dayNeedsMerge).
+      if (await dayNeedsMerge(prisma, employeeId, day.date)) {
         // Merged mode: record THIS source's contribution, then let the
         // shared merge decide the final row from both feeds. The merge
         // itself enforces the locked-month and human-decision protections.

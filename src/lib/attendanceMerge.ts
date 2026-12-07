@@ -69,6 +69,21 @@ export function appMergeEnabled(): boolean {
   return process.env.ESSL_SYNC_ENABLED === 'true';
 }
 
+/**
+ * With the merge switched off, a device writer still takes the merged path for a day that has a
+ * web or app punch, or a live On-Duty: the direct write rebuilds the day from device punches alone
+ * and would drop the web/app punch-out and the OD effect on every sync. Days with device punches
+ * only keep the old direct write, unchanged.
+ */
+export async function dayNeedsMerge(db: Db, employeeId: number, date: Date): Promise<boolean> {
+  if (appMergeEnabled()) return true;
+  const [otherSource, liveOd] = await Promise.all([
+    db.attendanceSourceDay.findFirst({ where: { employeeId, date, source: { in: ['app', 'hrms'] } }, select: { id: true } }),
+    db.onDutyRequest.findFirst({ where: { employeeId, fromDate: date, durationType: 'live', odOutAt: { not: null } }, select: { id: true } }),
+  ]);
+  return otherSource != null || liveOd != null;
+}
+
 /** One source's contribution to an employee's working day. */
 export interface SourceContribution {
   inTime: Date | null;
