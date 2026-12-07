@@ -116,11 +116,12 @@ export const MAX_AUTO_SAMPLES = 10;
  * is told, or null to let the punch through.
  *
  * Refused: a different person (measured against ENROLLED face photos), no
- * face, more than one face, or a photo of a photo / screen. Let through:
- * anything that could not be verified (no photos to compare with, the model
- * failed) and a mismatch against only the profile photo — profile photos are
- * often old or ID-style, so that fallback stays a warning for HR rather than
- * locking the real employee out.
+ * face, more than one face, a photo of a photo / screen, and an employee with
+ * nothing to compare with (no face photos set up and no usable profile photo):
+ * face setup is required to punch with a selfie. Let through: a failure of the
+ * face model itself, and a mismatch against only the profile photo — profile
+ * photos are often old or ID-style, so that fallback stays a warning for HR
+ * rather than locking the real employee out.
  */
 export function punchRejection(input: { check: string; matched: string | null }): string | null {
   switch (input.check) {
@@ -136,6 +137,8 @@ export function punchRejection(input: { check: string; matched: string | null })
       return 'This looks like a photo of a photo or a screen. Punch with your own face in front of the camera.';
     case 'small':
       return 'Your face is too small in the photo to check. Move closer to the camera and try again.';
+    case 'noprofile':
+      return 'Set up your face photos before punching (ESS › Attendance Punch › Face Photos). There is nothing yet to check your face against.';
     default:
       return null;
   }

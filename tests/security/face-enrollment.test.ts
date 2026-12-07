@@ -86,8 +86,10 @@ describe('punchRejection', () => {
   it('accepts the account holder', () => {
     expect(punchRejection({ check: 'match', matched: 'front' })).toBeNull();
   });
-  it('never locks anyone out on what could not be verified', () => {
-    expect(punchRejection({ check: 'noprofile', matched: null })).toBeNull();
+  it('refuses an employee with no face photos set up and no usable profile photo', () => {
+    expect(punchRejection({ check: 'noprofile', matched: null })).toMatch(/^Set up your face photos/);
+  });
+  it('does not lock anyone out when the face model itself fails', () => {
     expect(punchRejection({ check: 'error', matched: null })).toBeNull();
     // Profile-photo fallback (no enrolled photos) stays a warning for HR.
     expect(punchRejection({ check: 'mismatch', matched: 'profile' })).toBeNull();
