@@ -1,5 +1,7 @@
 "use client";
 
+import { useId } from "react";
+
 /**
  * Suki HRMS wordmark, inline.
  *
@@ -36,12 +38,20 @@ export function SukiHrmsWordmark({
   /** Inline style on the <svg> — e.g. to pin --logo-grad-* to a fixed palette regardless of theme. */
   style?: React.CSSProperties;
 }) {
-  const gradientId = "suki-hrms-accent";
+  // Gradient ids are per instance: with fixed ids, a second logo on the page
+  // (e.g. the login page's mobile one) pointed at the defs of a copy hidden by
+  // display:none and painted nothing.
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const gradientId = `suki-hrms-accent-${uid}`;
+  const brandLeft = `suki-hrms-brand-left-${uid}`;
+  const brandRight = `suki-hrms-brand-right-${uid}`;
+  const brandText = `suki-hrms-brand-text-${uid}`;
+  const brandTextLight = `suki-hrms-brand-text-light-${uid}`;
   // Gradient mode: each half of the H mark gets its own left-to-right fall, and the
   // letters take the light half's fall, so they stay readable on a dark surface.
-  const leftFill = gradient ? "url(#suki-hrms-brand-left)" : `url(#${gradientId})`;
-  const rightFill = gradient ? "url(#suki-hrms-brand-right)" : `url(#${gradientId})`;
-  const textFill = gradient ? (gradient === "light" ? "url(#suki-hrms-brand-text-light)" : "url(#suki-hrms-brand-text)") : `url(#${gradientId})`;
+  const leftFill = gradient ? `url(#${brandLeft})` : `url(#${gradientId})`;
+  const rightFill = gradient ? `url(#${brandRight})` : `url(#${gradientId})`;
+  const textFill = gradient ? (gradient === "light" ? `url(#${brandTextLight})` : `url(#${brandText})`) : `url(#${gradientId})`;
   const from = accent ?? "var(--primary)";
   // Second stop keeps the original art's light-to-dark fall without a second colour token.
   const to = `color-mix(in srgb, ${accent ?? "var(--primary)"} 55%, #000)`;
@@ -74,25 +84,25 @@ export function SukiHrmsWordmark({
         {gradient ? (
           <>
             {/* Left half: theme's darkest colour to its bright colour at the join. */}
-            <linearGradient id="suki-hrms-brand-left" x1="0" y1="0" x2="217" y2="0" gradientUnits="userSpaceOnUse">
+            <linearGradient id={brandLeft} x1="0" y1="0" x2="217" y2="0" gradientUnits="userSpaceOnUse">
               <stop style={{ stopColor: "var(--logo-grad-1, #071c58)" }} />
               <stop offset="0.6" style={{ stopColor: "color-mix(in srgb, var(--logo-grad-1, #071c58) 70%, var(--logo-grad-2, #208bf8))" }} />
               <stop offset="1" style={{ stopColor: "color-mix(in srgb, var(--logo-grad-1, #071c58) 35%, var(--logo-grad-2, #208bf8))" }} />
             </linearGradient>
             {/* Right half: pale at the join, through light, to the bright colour at the outer edge. */}
-            <linearGradient id="suki-hrms-brand-right" x1="217" y1="0" x2="434" y2="0" gradientUnits="userSpaceOnUse">
+            <linearGradient id={brandRight} x1="217" y1="0" x2="434" y2="0" gradientUnits="userSpaceOnUse">
               <stop style={{ stopColor: "var(--logo-grad-3, #bfecff)" }} />
               <stop offset="0.4" style={{ stopColor: "color-mix(in srgb, var(--logo-grad-3, #bfecff) 60%, var(--logo-grad-2, #208bf8))" }} />
               <stop offset="1" style={{ stopColor: "color-mix(in srgb, var(--logo-grad-2, #208bf8) 80%, var(--logo-grad-3, #bfecff))" }} />
             </linearGradient>
             {/* HRMS letters: the light half's fall, stretched across the word. */}
-            <linearGradient id="suki-hrms-brand-text" x1="508" y1="0" x2="1138" y2="0" gradientUnits="userSpaceOnUse">
+            <linearGradient id={brandText} x1="508" y1="0" x2="1138" y2="0" gradientUnits="userSpaceOnUse">
               <stop style={{ stopColor: "var(--logo-grad-3, #bfecff)" }} />
               <stop offset="0.5" style={{ stopColor: "color-mix(in srgb, var(--logo-grad-3, #bfecff) 60%, var(--logo-grad-2, #208bf8))" }} />
               <stop offset="1" style={{ stopColor: "color-mix(in srgb, var(--logo-grad-2, #208bf8) 80%, var(--logo-grad-3, #bfecff))" }} />
             </linearGradient>
             {/* Light surface: the letters run dark to bright, like the left half of the mark. */}
-            <linearGradient id="suki-hrms-brand-text-light" x1="508" y1="0" x2="1138" y2="0" gradientUnits="userSpaceOnUse">
+            <linearGradient id={brandTextLight} x1="508" y1="0" x2="1138" y2="0" gradientUnits="userSpaceOnUse">
               <stop style={{ stopColor: "var(--logo-grad-1, #071c58)" }} />
               <stop offset="0.5" style={{ stopColor: "color-mix(in srgb, var(--logo-grad-1, #071c58) 45%, var(--logo-grad-2, #208bf8))" }} />
               <stop offset="1" style={{ stopColor: "var(--logo-grad-2, #208bf8)" }} />

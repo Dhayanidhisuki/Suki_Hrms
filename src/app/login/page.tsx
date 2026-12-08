@@ -2,7 +2,8 @@
  * Login page — /login
  * Email-or-Emp-ID + password form (Emp ID sign-in added 2026-11-20). On success, redirects to home.
  *
- * Animated GradientWaves backdrop (React Bits) on deep navy with a wide
+ * Animated PayrollCircuitField backdrop (dot-matrix field with sample ₹ pay
+ * and HR-input labels flowing into PAYROLL RUN, 2026-12-08) on deep navy with a wide
  * two-column card: brand panel (headline, animated HR scene from
  * ./HrIllustration, module chips) on the left, sign-in form on the right; the
  * Log In button carries a periodic shimmer.
@@ -23,13 +24,21 @@ import { useToast } from '@/components/ui';
 import { clearCurrentUser } from '@/lib/currentUser';
 import { clearRememberedFilters, markTabSignedIn } from '@/lib/sessionClient';
 import { cuePlutoEntrance } from '@/components/assistant/usePlutoEntrance';
-import GradientWaves from '@/components/ui/GradientWaves';
+import PayrollCircuitField from '@/components/ui/PayrollCircuitField';
+import GhostType from '@/components/ui/GhostType';
+import GlyphLottery from '@/components/ui/GlyphLottery';
 import { HrIllustration } from './HrIllustration';
 import OnDutyLocationSender from '@/components/tracking/OnDutyLocationSender';
 
 const BLUE = '#1d6fbf';
+// White card over the dark circuit field (2026-12-08).
 const INK = '#1f2a37';
 const MUTED = '#6b7280';
+const FAINT = '#9ca3af';
+const LINK = BLUE;
+
+/** First-render reveal: `i` is the element's place in the stagger. */
+const rise = (i: number, s?: React.CSSProperties) => ({ ...s, '--i': i }) as React.CSSProperties;
 // The login page is always blue, whatever theme the user last picked, so the
 // logo's gradient is pinned to the blue theme's palette instead of following it.
 const LOGIN_LOGO_GRADIENT = {
@@ -115,7 +124,7 @@ export default function LoginPage() {
   };
 
   const field =
-    'group/field flex h-12 w-full items-center gap-3 rounded-xl border border-gray-200 bg-gray-50/70 px-3.5 text-gray-400 transition hover:border-gray-300 focus-within:border-[#1d6fbf] focus-within:bg-white focus-within:text-[#1d6fbf] focus-within:ring-4 focus-within:ring-[#1d6fbf]/10';
+    'group/field flex h-12 w-full items-center gap-3 rounded-xl border border-[#cfe0f5] bg-white/75 px-3.5 text-gray-400 transition hover:border-[#b5cdec] focus-within:border-[#1d6fbf] focus-within:bg-white focus-within:text-[#1d6fbf] focus-within:ring-4 focus-within:ring-[#1d6fbf]/10';
 
   return (
     <div
@@ -128,25 +137,29 @@ export default function LoginPage() {
       <OnDutyLocationSender />
 
       {/* ── Sign-in card ─────────────────────────────────────────── */}
-      <section className="login-card-in login-card-ring relative z-10 grid max-h-[calc(100dvh-2rem)] w-full max-w-[520px] overflow-hidden rounded-[28px] bg-white shadow-[0_40px_100px_-24px_rgba(2,12,40,0.75),0_0_0_1px_rgba(255,255,255,0.08)] md:h-[min(calc(100dvh-4rem),820px)] md:max-w-[1360px] md:grid-cols-[1.05fr_1fr] lg:w-[71vw]">
+      <section data-circuit-avoid className="login-card-in login-card-ring relative z-10 grid max-h-[calc(100dvh-2rem)] w-full max-w-[440px] overflow-hidden rounded-[24px] shadow-[0_40px_100px_-24px_rgba(2,12,40,0.8),0_0_0_1px_rgba(255,255,255,0.1),0_0_90px_-20px_rgba(59,130,246,0.55)] md:h-[min(calc(100dvh-6rem),640px)] md:max-w-[1080px] md:grid-cols-[1.05fr_1fr] lg:w-[62vw]"
+        style={{ background: 'linear-gradient(135deg, #f7fbff 0%, #e8f2ff 45%, #d3e6ff 100%)' }}
+      >
+        <div aria-hidden className="login-sweep pointer-events-none absolute inset-0 z-30" />
         <BrandPanel />
 
-        <div className="flex min-h-0 flex-col overflow-y-auto bg-white px-8 py-8 sm:px-12 sm:py-10 lg:px-16">
+        <div className="flex min-h-0 flex-col overflow-y-auto px-7 py-7 sm:px-10 sm:py-8 lg:px-12">
         <div className="m-auto flex w-full max-w-[420px] flex-col">
         <SukiHrmsWordmark
           accent="#2090FF"
           gradient="light"
-          style={LOGIN_LOGO_GRADIENT}
-          className="mb-6 h-14 w-auto self-start text-[#2090FF] md:hidden"
+          style={rise(0, LOGIN_LOGO_GRADIENT)}
+          className="mb-5 h-11 w-auto self-start text-[#2090FF] md:hidden login-rise"
         />
-        <span className="mb-3 inline-flex items-center gap-1.5 self-start rounded-full border border-[#1d6fbf]/15 bg-[#1d6fbf]/[0.06] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: BLUE }}>
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.18)]" />
-          Welcome back
-        </span>
-        <h1 className="text-[30px] font-bold leading-tight tracking-[-0.02em]" style={{ color: INK }}>
-          Log in to your account
-        </h1>
-        <p className="mt-2 text-sm" style={{ color: MUTED }}>
+        <GhostType
+          as="h1"
+          text="Welcome"
+          completion=" back"
+          accentColor="#2090FF"
+          className="login-rise min-h-[1.2em] text-[30px] font-bold leading-tight tracking-[-0.02em]"
+          style={rise(1, { color: INK })}
+        />
+        <p className="login-rise mt-2 text-sm" style={rise(3, { color: MUTED })}>
           Enter your work email or Emp ID and your password to continue.
         </p>
         {expired && (
@@ -155,8 +168,8 @@ export default function LoginPage() {
           </p>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-7 space-y-5">
-          <div>
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <div className="login-rise" style={rise(4)}>
             <label htmlFor="login-email" className="mb-1.5 block text-[13px] font-semibold" style={{ color: INK }}>
               Email or Emp ID
             </label>
@@ -181,7 +194,7 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <div>
+          <div className="login-rise" style={rise(5)}>
             <label htmlFor="login-password" className="mb-1.5 block text-[13px] font-semibold" style={{ color: INK }}>
               Password
             </label>
@@ -224,7 +237,7 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="login-rise flex items-center justify-between gap-3" style={rise(6)}>
             <label className="flex cursor-pointer select-none items-center gap-2 text-[13px] font-medium" style={{ color: INK }}>
               <input
                 type="checkbox"
@@ -238,7 +251,7 @@ export default function LoginPage() {
             <Link
               href="/forgot-password"
               className="text-[13px] font-semibold transition hover:underline"
-              style={{ color: BLUE }}
+              style={{ color: LINK }}
             >
               Forgot password
             </Link>
@@ -247,8 +260,8 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="login-shine group relative flex h-12 w-full items-center justify-center gap-2 overflow-hidden rounded-xl text-sm font-semibold text-white shadow-[0_12px_28px_-12px_rgba(12,78,163,0.95),inset_0_1px_0_rgba(255,255,255,0.25)] transition hover:-translate-y-px hover:brightness-110 active:translate-y-0 disabled:pointer-events-none disabled:opacity-70"
-            style={{ background: `linear-gradient(135deg, #3b92f0, ${BLUE} 60%, #155a9e)` }}
+            className="login-rise login-shine group relative flex h-12 w-full items-center justify-center gap-2 overflow-hidden rounded-xl text-sm font-semibold text-white shadow-[0_12px_28px_-12px_rgba(12,78,163,0.95),inset_0_1px_0_rgba(255,255,255,0.25)] transition hover:-translate-y-px hover:brightness-110 active:translate-y-0 disabled:pointer-events-none disabled:opacity-70"
+            style={rise(7, { background: `linear-gradient(135deg, #3b92f0, ${BLUE} 60%, #155a9e)` })}
           >
             {loading && (
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className="animate-spin">
@@ -266,13 +279,13 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <p className="mt-8 border-t border-gray-100 pt-6 text-center text-xs leading-5" style={{ color: '#9ca3af' }}>
+        <p className="login-rise mt-6 border-t border-[#d6e4f5] pt-5 text-center text-xs leading-5" style={rise(8, { color: FAINT })}>
         By signing in, you agree to your organisation&apos;s{' '}
         <button
           type="button"
           onClick={() => toast.info('Your organisation’s HR policy applies. Contact your administrator for the terms of use.')}
           className="font-medium underline underline-offset-2"
-          style={{ color: BLUE }}
+          style={{ color: LINK }}
         >
           Terms of Use
         </button>
@@ -282,8 +295,15 @@ export default function LoginPage() {
       </section>
 
       <style>{`
-        @keyframes login-card-in { from { opacity: 0; transform: translateY(16px) scale(0.98); } to { opacity: 1; transform: none; } }
-        .login-card-in { animation: login-card-in 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+        @keyframes login-card-in { 0% { opacity: 0; transform: translateY(28px) scale(0.94); filter: blur(10px); } 60% { opacity: 1; filter: blur(0); } 100% { opacity: 1; transform: none; filter: none; } }
+        .login-card-in { animation: login-card-in 900ms cubic-bezier(0.16, 1, 0.3, 1) 150ms backwards; }
+        /* Contents rise in one after another once the card lands; fill-mode backwards releases them after, so hover transforms still work. */
+        @keyframes login-rise { from { opacity: 0; transform: translateY(14px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
+        .login-rise { animation: login-rise 650ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; animation-delay: calc(500ms + var(--i, 0) * 70ms); }
+        @keyframes login-pop { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: none; } }
+        .login-pop { animation: login-pop 900ms cubic-bezier(0.16, 1, 0.3, 1) backwards; animation-delay: calc(500ms + var(--i, 0) * 70ms); }
+        .login-sweep { border-radius: inherit; transform: translateX(-110%); background: linear-gradient(105deg, transparent 30%, rgba(147,197,253,0.28) 47%, rgba(255,255,255,0.55) 50%, rgba(147,197,253,0.28) 53%, transparent 70%); animation: login-sweep 1.3s cubic-bezier(0.4, 0, 0.2, 1) 850ms forwards; }
+        @keyframes login-sweep { to { transform: translateX(110%); } }
         .login-card-ring::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 20;
           background: linear-gradient(140deg, rgba(255,255,255,0.9), rgba(147,197,253,0.35) 40%, rgba(255,255,255,0.05) 70%, rgba(103,232,249,0.4));
           -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
@@ -292,35 +312,35 @@ export default function LoginPage() {
         @keyframes login-shine { 0%, 70% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
         .login-shine::before { animation: login-shine 4s ease-in-out 1.2s infinite; }
         .login-shine:hover::before { animation-duration: 1.4s; }
+        [data-login-page] input:-webkit-autofill { -webkit-text-fill-color: ${INK}; caret-color: ${INK}; transition: background-color 99999s ease-out 0s; }
         .login-tile { transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease; }
         .login-tile:hover { transform: translateY(-2px); box-shadow: 0 14px 28px -16px rgba(12,78,163,0.45); border-color: rgba(29,111,191,0.18); }
-        @media (prefers-reduced-motion: reduce) { .login-card-in { animation: none; } .login-shine::before { display: none; } .login-tile:hover { transform: none; } }
+        @media (prefers-reduced-motion: reduce) { .login-card-in { animation: none; } .login-shine::before { display: none; } .login-tile:hover { transform: none; } .login-rise, .login-pop { animation: none; } .login-sweep { display: none; } }
       `}</style>
     </div>
   );
 }
 
 /**
- * Backdrop: animated gradient waves only.
+ * Backdrop: the payroll circuit field (sample data only — this page is public).
  */
 function LoginBackdrop() {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0">
-      <GradientWaves
-        className="!absolute inset-0"
-        horizonColor="#06b6d4"
-        waveColor="#3b82f6"
-        crestColor="#ffffff"
-        speed={0.25}
-        amplitude={2.2}
-        relief={1}
-        lightAngle={130}
-        mouseInteraction
-        swellOnClick
-        waveScale={0.5}
-        swell={30}
-        turbulence={16}
-      />
+      <PayrollCircuitField className="!absolute inset-0" colors={['#3b82f6', '#22d3ee']} />
+      {/* "Salary credited" slot-reel tag in the top-right space, clear of the card. */}
+      <div data-circuit-avoid-tag className="absolute right-6 top-5 hidden items-center gap-2.5 rounded-full border border-emerald-300/25 bg-emerald-400/[0.08] py-1.5 pl-2 pr-4 backdrop-blur-sm md:flex">
+        <span className="grid h-6 w-6 place-items-center rounded-full bg-emerald-400/90 text-[13px] font-bold text-[#04263f]">₹</span>
+        <GlyphLottery
+          text="Salary credited"
+          loop
+          interval={6}
+          delay={1.2}
+          accentColor="#34d399"
+          className="text-[17px] font-semibold tracking-[-0.01em] text-white/90"
+        />
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#34d399" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+      </div>
     </div>
   );
 }
@@ -336,8 +356,8 @@ function BrandPanel() {
 
   return (
     <aside
-      className="relative hidden min-h-0 flex-col gap-5 overflow-hidden border-r border-[#dbe7f6] p-10 md:flex lg:p-12"
-      style={{ background: 'linear-gradient(160deg, #f3f8ff 0%, #e3eefc 100%)' }}
+      className="relative hidden min-h-0 flex-col gap-4 overflow-hidden border-r border-[#c9dcf3] p-8 md:flex lg:p-9"
+      style={{ background: 'linear-gradient(160deg, rgba(255,255,255,0.6) 0%, rgba(255,255,255,0.08) 100%)' }}
     >
       <div aria-hidden className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[#2090ff]/10 blur-2xl" />
       <div aria-hidden className="absolute -bottom-28 -left-20 h-80 w-80 rounded-full bg-[#06b6d4]/10 blur-2xl" />
@@ -355,12 +375,12 @@ function BrandPanel() {
       <SukiHrmsWordmark
         accent="#2090FF"
         gradient="light"
-        style={LOGIN_LOGO_GRADIENT}
-        className="relative h-14 w-auto shrink-0 self-start text-[#2090FF]"
+        style={rise(0, LOGIN_LOGO_GRADIENT)}
+        className="relative h-11 w-auto shrink-0 self-start text-[#2090FF] login-rise"
       />
 
-      <div className="relative shrink-0">
-        <h2 className="text-[28px] font-bold leading-[1.12] tracking-[-0.025em] lg:text-[34px]" style={{ color: INK }}>
+      <div className="login-rise relative shrink-0" style={rise(1)}>
+        <h2 className="text-[24px] font-bold leading-[1.12] tracking-[-0.025em] lg:text-[28px]" style={{ color: INK }}>
           Seamless, intuitive &amp;{' '}
           <span className="whitespace-nowrap bg-clip-text text-transparent" style={{ backgroundImage: 'linear-gradient(90deg, #1d6fbf, #0891b2)' }}>
             cloud-based HR.
@@ -371,13 +391,13 @@ function BrandPanel() {
         </p>
       </div>
 
-      <div className="relative flex min-h-0 flex-1 items-center justify-center">
-        <HrIllustration className="h-full max-h-[400px] w-full" />
+      <div className="login-pop relative flex min-h-0 flex-1 items-center justify-center" style={rise(2)}>
+        <HrIllustration className="h-full max-h-[300px] w-full" />
       </div>
 
       <div className="relative grid shrink-0 grid-cols-2 gap-2">
-        {modules.map((m) => (
-          <div key={m.name} title={m.hint} className="login-tile flex items-center gap-2 rounded-xl border border-white bg-white/80 px-2.5 py-2 shadow-[0_6px_18px_-12px_rgba(12,78,163,0.35)] backdrop-blur-sm">
+        {modules.map((m, i) => (
+          <div key={m.name} title={m.hint} className="login-tile login-rise flex items-center gap-2 rounded-xl border border-white bg-white/80 px-2.5 py-2 shadow-[0_6px_18px_-12px_rgba(12,78,163,0.35)] backdrop-blur-sm" style={rise(3 + i)}>
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]" style={{ background: m.tint }}>
               <ModuleIcon name={m.icon} />
             </span>
@@ -389,7 +409,7 @@ function BrandPanel() {
         ))}
       </div>
 
-      <p className="relative shrink-0 flex items-center gap-1.5 text-[11px]" style={{ color: '#9ca3af' }}>
+      <p className="login-rise relative shrink-0 flex items-center gap-1.5 text-[11px]" style={rise(7, { color: FAINT })}>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" />
           <path d="m9 12 2 2 4-4" />
