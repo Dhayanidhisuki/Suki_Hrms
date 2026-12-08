@@ -160,6 +160,8 @@ export interface PayrollCircuitFieldProps {
   intro?: boolean;
   /** Element the word and module widgets must not sit under (e.g. the sign-in card). */
   avoidSelector?: string;
+  /** Texture only: the dot matrix, twinkles and row signals — no tracked points, tags, rays, target, status or lit word. */
+  ambient?: boolean;
   className?: string;
 }
 
@@ -172,6 +174,7 @@ export default function PayrollCircuitField({
   seed = 7,
   intro = true,
   avoidSelector = '[data-circuit-avoid]',
+  ambient = false,
   className,
 }: PayrollCircuitFieldProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -750,6 +753,7 @@ export default function PayrollCircuitField({
       drawGrid();
       drawCells();
       drawFlashes();
+      if (ambient) return;
       drawWord();
       const pos = points.map(pointPos);
       const hud = hudAlpha();
@@ -847,7 +851,7 @@ export default function PayrollCircuitField({
       window.removeEventListener('pointerout', onLeave);
       window.removeEventListener('pointerdown', onDown);
     };
-  }, [signalHex, accentHex, backgroundColor, speed, interactive, cellSize, seed, intro, avoidSelector]);
+  }, [signalHex, accentHex, backgroundColor, speed, interactive, cellSize, seed, intro, avoidSelector, ambient]);
 
   return <canvas ref={canvasRef} aria-hidden className={className} style={{ display: 'block', width: '100%', height: '100%' }} />;
 }

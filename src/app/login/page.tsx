@@ -2,11 +2,11 @@
  * Login page — /login
  * Email-or-Emp-ID + password form (Emp ID sign-in added 2026-11-20). On success, redirects to home.
  *
- * Animated PayrollCircuitField backdrop (dot-matrix field with sample ₹ pay
- * and HR-input labels flowing into PAYROLL RUN, 2026-12-08) on deep navy with a wide
- * two-column card: dark navy brand panel (three auto-sliding isometric scenes —
- * the office day, one payroll run and the module campus) on the left,
- * sign-in form on the right; the Log In button carries a periodic shimmer.
+ * Deep navy page with the PayrollCircuitField dot matrix as texture. On the
+ * left, straight on the background (no container), three isometric scenes
+ * slide through on their own — the office day, one payroll run and the module
+ * campus (2026-12-08). On the right, the sign-in card is the only container:
+ * logo, greeting with Pluto, the form; the Log In button carries a periodic shimmer.
  * Everything fits one viewport — no page scroll at 100% zoom.
  * "Remember me" (2026-11-30) only keeps the Email / Emp ID filled in on this
  * device (localStorage); it never keeps anyone signed in — a session still ends
@@ -139,27 +139,29 @@ export default function LoginPage() {
   return (
     <div
       data-login-page
-      className="relative flex h-[100dvh] items-center justify-center overflow-hidden px-4"
+      className="relative flex h-[100dvh] items-center justify-center gap-8 overflow-hidden px-4 lg:justify-between lg:px-12 xl:gap-12 xl:px-16"
       style={{ background: 'linear-gradient(180deg, #020617 0%, #06244a 55%, #0b3a75 100%)' }}
     >
       <LoginBackdrop />
       {/* Still punched in after an idle sign-out: keep the on-duty route going (location pass only). */}
       <OnDutyLocationSender />
 
-      {/* ── Sign-in card ─────────────────────────────────────────── */}
-      <section data-circuit-avoid className="login-card-in login-card-ring relative z-10 grid max-h-[calc(100dvh-2rem)] w-full max-w-[440px] overflow-hidden rounded-[24px] shadow-[0_40px_100px_-24px_rgba(2,12,40,0.8),0_0_0_1px_rgba(255,255,255,0.1),0_0_90px_-20px_rgba(59,130,246,0.55)] md:h-[min(calc(100dvh-6rem),640px)] md:[@media(min-height:1000px)]:h-[720px] md:max-w-[1080px] md:grid-cols-[1.05fr_1fr] lg:w-[62vw]"
+      {/* ── The scenes, straight on the page background (no container) ── */}
+      <BrandStage />
+
+      {/* ── Sign-in card: the only container on the page ───────────── */}
+      <section data-circuit-avoid className="login-card-in login-card-ring relative z-10 flex max-h-[calc(100dvh-2rem)] w-full max-w-[440px] shrink-0 overflow-hidden rounded-[24px] shadow-[0_40px_100px_-24px_rgba(2,12,40,0.8),0_0_0_1px_rgba(255,255,255,0.1),0_0_90px_-20px_rgba(59,130,246,0.55)]"
         style={{ background: 'linear-gradient(135deg, #f7fbff 0%, #e8f2ff 45%, #d3e6ff 100%)' }}
       >
         <div aria-hidden className="login-sweep pointer-events-none absolute inset-0 z-30" />
-        <BrandPanel />
 
-        <div className="flex min-h-0 flex-col overflow-y-auto px-7 py-7 sm:px-10 sm:py-8 lg:px-12">
+        <div className="flex min-h-0 w-full flex-col overflow-y-auto px-7 py-8 sm:px-10 sm:py-10">
         <div className="m-auto flex w-full max-w-[420px] flex-col">
         <SukiHrmsWordmark
           accent="#2090FF"
           gradient="light"
           style={rise(0, LOGIN_LOGO_GRADIENT)}
-          className="mb-5 h-11 w-auto self-start text-[#2090FF] md:hidden login-rise"
+          className="mb-5 h-11 w-auto self-start text-[#2090FF] login-rise"
         />
         {/* Greeting, with Pluto (the assistant ball) beside it: it jumps when hovered and while signing in. */}
         <div className="flex items-end justify-between gap-3">
@@ -353,13 +355,13 @@ export default function LoginPage() {
 }
 
 /**
- * Backdrop: the circuit field with module tags and SUKI HRMS lit in the
- * cells (sample data only — this page is public).
+ * Backdrop: the circuit field's dot matrix only (ambient) — the isometric
+ * scenes in front of it carry the story (sample data only — this page is public).
  */
 function LoginBackdrop() {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0">
-      <PayrollCircuitField className="!absolute inset-0" colors={['#3b82f6', '#22d3ee']} />
+      <PayrollCircuitField ambient className="!absolute inset-0" colors={['#3b82f6', '#22d3ee']} />
       {/* "Salary credited" slot-reel tag in the top-right space, clear of the card. */}
       <div data-circuit-avoid-tag className="absolute right-6 top-5 hidden items-center gap-2.5 rounded-full border border-emerald-300/25 bg-emerald-400/[0.08] py-1.5 pl-2 pr-4 backdrop-blur-sm md:flex">
         <span className="grid h-6 w-6 place-items-center rounded-full bg-emerald-400/90 text-[13px] font-bold text-[#04263f]">₹</span>
@@ -410,8 +412,12 @@ const SLIDES = [
 /** How long the track takes to glide; the slide that left stays mounted this long. */
 const SLIDE_MS = 900;
 
-/** Left half of the card: logo, then three designs that slide sideways on their own. */
-function BrandPanel() {
+/**
+ * The page's left side: three isometric scenes that slide sideways on their own,
+ * drawn straight on the background — no card around them. Shown from 1024px wide;
+ * below that the sign-in card stands alone.
+ */
+function BrandStage() {
   const reduced = useReducedMotion();
   const [index, setIndex] = useState(0);
   const [leaving, setLeaving] = useState<number | null>(null);
@@ -457,81 +463,58 @@ function BrandPanel() {
 
   return (
     <aside
-      className="relative hidden min-h-0 flex-col gap-4 overflow-hidden border-r border-[#0b2a5c] p-8 md:flex lg:p-9"
-      style={{ background: 'radial-gradient(120% 75% at 50% 0%, #0d3684 0%, #071d4d 48%, #030c26 100%)' }}
+      className="relative z-10 hidden h-full min-w-0 max-w-[980px] flex-1 flex-col gap-4 py-10 lg:flex xl:py-12"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => {
         setPaused(false);
         setRun((r) => r + 1);
       }}
     >
-      {/* The panel is one dark stage for all three slides: dot grid up top, a soft glow on the floor. */}
+      {/* A soft dark pool behind the scenes, so the dot matrix stays quiet under them. */}
       <div
         aria-hidden
-        className="absolute inset-0 opacity-70"
-        style={{
-          backgroundImage: 'radial-gradient(rgba(125,211,252,0.22) 1px, transparent 1px)',
-          backgroundSize: '18px 18px',
-          maskImage: 'radial-gradient(ellipse 85% 55% at 60% 12%, #000 10%, transparent 72%)',
-          WebkitMaskImage: 'radial-gradient(ellipse 85% 55% at 60% 12%, #000 10%, transparent 72%)',
-        }}
+        className="pointer-events-none absolute -inset-x-16 inset-y-0 -z-10"
+        style={{ background: 'radial-gradient(62% 58% at 48% 56%, rgba(3,12,38,0.9) 0%, rgba(3,12,38,0.6) 55%, rgba(3,12,38,0) 100%)' }}
       />
-      <div aria-hidden className="absolute -bottom-24 left-1/2 h-56 w-[120%] -translate-x-1/2 rounded-full bg-[#22d3ee]/10 blur-3xl" />
 
-      <div className="relative flex shrink-0 items-center justify-between gap-3">
-        <SukiHrmsWordmark
-          accent="#2090FF"
-          gradient
-          style={rise(0, { ...LOGIN_LOGO_GRADIENT, '--logo-grad-1': '#3b9bff' } as React.CSSProperties)}
-          className="h-11 w-auto shrink-0 text-white login-rise"
-        />
-        <span className="login-rise flex min-w-0 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 font-mono text-[10px] font-semibold tracking-[0.08em] text-white" style={rise(1)}>
-          <span className="login-unit-dot h-1.5 w-1.5 shrink-0 rounded-full bg-[#22d3ee]" />
-          <span key={index} className={`truncate ${moved ? 'login-tag-in' : ''}`}>{SLIDES[index].tag}</span>
-        </span>
-      </div>
+      <span className="login-rise flex shrink-0 items-center gap-1.5 self-start rounded-full border border-white/25 bg-white/10 px-3 py-1 font-mono text-[11px] font-semibold tracking-[0.08em] text-white backdrop-blur-sm" style={rise(0)}>
+        <span className="login-unit-dot h-1.5 w-1.5 shrink-0 rounded-full bg-[#22d3ee]" />
+        <span key={index} className={`truncate ${moved ? 'login-tag-in' : ''}`}>{SLIDES[index].tag}</span>
+      </span>
 
-      {/* The slides. The viewport runs edge to edge so a slide leaves at the panel's edge, not at its padding. */}
-      <div className="relative -mx-8 min-h-0 flex-1 overflow-hidden lg:-mx-9">
+      {/* The slides. The edges fade, so a slide dissolves as it leaves instead of being cut. */}
+      <div
+        className="relative min-h-0 flex-1 overflow-hidden"
+        style={{
+          maskImage: 'linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%)',
+          WebkitMaskImage: 'linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%)',
+        }}
+      >
         <div className="login-track flex h-full" style={{ transform: `translateX(-${index * 100}%)` }}>
           {SLIDES.map((slide, i) => {
             const shown = i === index || i === leaving;
             return (
-              <div key={slide.key} aria-hidden={i !== index} className="flex h-full w-full shrink-0 flex-col gap-4 px-8 pb-3 lg:px-9">
+              <div key={slide.key} aria-hidden={i !== index} className="flex h-full w-full shrink-0 flex-col gap-3 px-[5%]">
                 {shown && (
                   <>
                     <div className={`${enter} shrink-0`} style={moved ? vars(0) : rise(1)}>
-                      <h2 className="text-[24px] font-bold leading-[1.12] tracking-[-0.025em] lg:text-[28px]" style={{ color: '#ffffff' }}>
+                      <h2 className="text-[28px] font-bold leading-[1.1] tracking-[-0.025em] text-white xl:text-[36px] 2xl:text-[40px]">
                         {slide.title}{' '}
-                        <span className="whitespace-nowrap bg-clip-text text-transparent" style={{ backgroundImage: 'linear-gradient(90deg, #ffffff, #a5f3fc)' }}>
+                        <span className="whitespace-nowrap bg-clip-text text-transparent" style={{ backgroundImage: 'linear-gradient(90deg, #ffffff, #7dd3fc)' }}>
                           {slide.accent}
                         </span>
                       </h2>
-                      <p className="mt-2 max-w-[440px] text-[13px] leading-5" style={{ color: 'rgba(255,255,255,0.82)' }}>
-                        {slide.sub}
-                      </p>
+                      <p className="mt-2 max-w-[560px] text-[14px] leading-6 text-white/80 xl:text-[15px]">{slide.sub}</p>
                     </div>
 
-                    {slide.key === 'office' && (
-                      /* People using the HRMS: punch in, HR approves, payroll prints, salary credited. */
-                      <div className={`${pop} flex min-h-0 flex-1`} style={vars(1)}>
-                        <HrmsOfficeScene bare className="min-h-0 flex-1" month={PAY_MONTH} delay={sceneDelay} />
-                      </div>
-                    )}
-
-                    {slide.key === 'payslip' && (
-                      /* One payslip, start to finish: inputs in, deductions out, slip printed, net pay credited. */
-                      <div className={`${pop} flex min-h-0 flex-1`} style={vars(1)}>
-                        <HrmsPayrollScene bare className="min-h-0 flex-1" month={PAY_MONTH} delay={sceneDelay} />
-                      </div>
-                    )}
-
-                    {slide.key === 'units' && (
-                      /* The HRMS core in the cloud, and a tour of the module stations around it. */
-                      <div className={`${pop} flex min-h-0 flex-1`} style={vars(1)}>
-                        <HrmsModulesScene bare className="min-h-0 flex-1" total={MODULES.length} delay={sceneDelay} />
-                      </div>
-                    )}
+                    <div className={`${pop} flex min-h-0 flex-1`} style={vars(1)}>
+                      {/* People using the HRMS: punch in, HR approves, payroll prints, salary credited. */}
+                      {slide.key === 'office' && <HrmsOfficeScene bare roomy className="min-h-0 flex-1" month={PAY_MONTH} delay={sceneDelay} />}
+                      {/* One payslip, start to finish: inputs in, deductions out, slip printed, net pay credited. */}
+                      {slide.key === 'payslip' && <HrmsPayrollScene bare roomy className="min-h-0 flex-1" month={PAY_MONTH} delay={sceneDelay} />}
+                      {/* The HRMS core in the cloud, and a tour of the module stations around it. */}
+                      {slide.key === 'units' && <HrmsModulesScene bare roomy className="min-h-0 flex-1" total={MODULES.length} delay={sceneDelay} />}
+                    </div>
                   </>
                 )}
               </div>
@@ -540,8 +523,8 @@ function BrandPanel() {
         </div>
       </div>
 
-      <div className="login-rise relative flex shrink-0 items-center justify-between gap-3" style={rise(7)}>
-        <p className="flex items-center gap-1.5 text-[11px]" style={{ color: 'rgba(255,255,255,0.78)' }}>
+      <div className="login-rise relative flex shrink-0 items-center justify-between gap-3 px-[5%]" style={rise(7)}>
+        <p className="flex items-center gap-1.5 text-[11px] text-white/75">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" />
             <path d="m9 12 2 2 4-4" />
@@ -559,11 +542,7 @@ function BrandPanel() {
               onClick={() => go(i, i > index ? 1 : -1)}
               className="group grid h-5 cursor-pointer place-items-center"
             >
-              <span
-                className={`relative block h-1.5 overflow-hidden rounded-full transition-all duration-500 ${
-                  i === index ? 'w-8 bg-white/25' : 'w-1.5 bg-white/45 group-hover:bg-white/80'
-                }`}
-              >
+              <span className={`relative block h-1.5 overflow-hidden rounded-full transition-all duration-500 ${i === index ? 'w-10 bg-white/25' : 'w-1.5 bg-white/45 group-hover:bg-white/80'}`}>
                 {i === index && (
                   <span
                     key={`${index}-${run}`}

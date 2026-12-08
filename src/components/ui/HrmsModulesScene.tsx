@@ -65,10 +65,12 @@ export interface HrmsModulesSceneProps {
   delay?: number;
   /** No card of its own: for a surface that is already dark. */
   bare?: boolean;
+  /** A big stage: larger stepper and caption. */
+  roomy?: boolean;
   className?: string;
 }
 
-export default function HrmsModulesScene({ total = 14, delay = 1.4, bare = false, className }: HrmsModulesSceneProps) {
+export default function HrmsModulesScene({ total = 14, delay = 1.4, bare = false, roomy = false, className }: HrmsModulesSceneProps) {
   const { step, live, lit, on } = useIsoCycle(STEP_MS, delay);
   const is = (key: (typeof MODS)[number]['key']) => on(MODS.findIndex((m) => m.key === key));
   const pad = (key: (typeof MODS)[number]['key']) => MODS.find((m) => m.key === key)!.pad;
@@ -81,7 +83,7 @@ export default function HrmsModulesScene({ total = 14, delay = 1.4, bare = false
   const [payX, payY] = headOf(8.7, 5.75, 0.1);
 
   return (
-    <IsoStage bare={bare} className={className} steps={STEPS} step={step} lit={lit} sequential={false} compact note={`${total} MODULES`} caption={caption} captionKey={`${step}-${lit}`}>
+    <IsoStage bare={bare} roomy={roomy} className={className} steps={STEPS} step={step} lit={lit} sequential={false} compact note={`${total} MODULES`} caption={caption} captionKey={`${step}-${lit}`}>
       <IsoFloor />
 
       {/* Floor paths from the core's hub to every station. */}

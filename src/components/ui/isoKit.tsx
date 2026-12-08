@@ -237,6 +237,8 @@ const STYLES = `
 export interface IsoStageProps {
   /** No card of its own: for a surface that is already dark, where the scene should run to the edges. */
   bare?: boolean;
+  /** A big stage (the scene fills a page side): larger stepper and caption. */
+  roomy?: boolean;
   className?: string;
   /** The scene, drawn in the 360-wide isometric viewBox. */
   children: ReactNode;
@@ -255,19 +257,19 @@ export interface IsoStageProps {
 }
 
 /** The scene's frame: the SVG, then a stepper and a one-line caption of what just happened. */
-export function IsoStage({ bare = false, className, children, steps, step, lit, sequential = true, compact = false, note, caption, captionKey }: IsoStageProps) {
+export function IsoStage({ bare = false, roomy = false, className, children, steps, step, lit, sequential = true, compact = false, note, caption, captionKey }: IsoStageProps) {
   return (
     <div
       className={`relative flex flex-col ${bare ? '' : 'overflow-hidden rounded-2xl border border-[#0b2a5c] shadow-[0_18px_40px_-22px_rgba(2,12,40,0.85),inset_0_1px_0_rgba(255,255,255,0.06)]'} ${className ?? ''}`}
       style={bare ? undefined : { background: 'radial-gradient(120% 90% at 50% 0%, #0b2f73 0%, #061a45 55%, #030c26 100%)' }}
     >
       <style>{STYLES}</style>
-      <svg aria-hidden viewBox="0 22 360 254" preserveAspectRatio="xMidYMid meet" className={`min-h-0 flex-1 ${bare ? '-mx-5' : 'w-full'}`}>
+      <svg aria-hidden viewBox="0 22 360 254" preserveAspectRatio="xMidYMid meet" className={`min-h-0 flex-1 ${bare && !roomy ? '-mx-5' : 'w-full'}`}>
         {children}
       </svg>
 
-      <div className={`shrink-0 border-t pt-2 ${bare ? 'border-white/15 pb-1' : 'border-white/[0.07] px-3 pb-2.5'}`}>
-        <div className="flex items-center font-mono text-[8.5px] font-bold tracking-[0.06em]">
+      <div className={`shrink-0 border-t ${roomy ? 'pt-3' : 'pt-2'} ${bare ? 'border-white/15 pb-1' : 'border-white/[0.07] px-3 pb-2.5'}`}>
+        <div className={`flex items-center font-mono font-bold tracking-[0.06em] ${roomy ? 'text-[11px]' : 'text-[8.5px]'}`}>
           {steps.map((s, i) => {
             const active = lit && step === i;
             const done = sequential && lit && step > i;
@@ -275,7 +277,7 @@ export function IsoStage({ bare = false, className, children, steps, step, lit, 
             return (
               <div key={s} className={`flex min-w-0 items-center gap-1 ${compact ? '' : 'flex-1 last:flex-none'}`}>
                 <span
-                  className="grid h-4 w-4 shrink-0 place-items-center rounded-full border text-[8px] transition-colors duration-300"
+                  className={`grid shrink-0 place-items-center rounded-full border transition-colors duration-300 ${roomy ? 'h-5 w-5 text-[10px]' : 'h-4 w-4 text-[8px]'}`}
                   style={{ borderColor: active || done ? '#67e8f9' : 'rgba(255,255,255,0.4)', background: active ? '#22d3ee' : 'transparent', color: active ? '#04102e' : color }}
                 >
                   {done ? '✓' : i + 1}
@@ -291,7 +293,7 @@ export function IsoStage({ bare = false, className, children, steps, step, lit, 
           })}
           {note && <span className="ml-auto shrink-0 pl-2 text-white/70">{note}</span>}
         </div>
-        <p key={captionKey} className="mt-1.5 truncate text-[11.5px] font-medium text-white">
+        <p key={captionKey} className={`truncate font-medium text-white ${roomy ? 'mt-2 text-[14.5px]' : 'mt-1.5 text-[11.5px]'}`}>
           {caption}
         </p>
       </div>

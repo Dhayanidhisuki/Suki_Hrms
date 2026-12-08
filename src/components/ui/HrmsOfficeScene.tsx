@@ -41,10 +41,12 @@ export interface HrmsOfficeSceneProps {
   delay?: number;
   /** No card of its own: for a surface that is already dark, where the scene should run to the edges. */
   bare?: boolean;
+  /** A big stage: larger stepper and caption. */
+  roomy?: boolean;
   className?: string;
 }
 
-export default function HrmsOfficeScene({ month = 'DEC 2026', delay = 1.4, bare = false, className }: HrmsOfficeSceneProps) {
+export default function HrmsOfficeScene({ month = 'DEC 2026', delay = 1.4, bare = false, roomy = false, className }: HrmsOfficeSceneProps) {
   const reduced = useReducedMotion();
   const clipId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const [started, setStarted] = useState(false);
@@ -102,7 +104,7 @@ export default function HrmsOfficeScene({ month = 'DEC 2026', delay = 1.4, bare 
   const [hx, hy] = P(7.0, 1.89, 1.28); // HR's head
 
   return (
-    <IsoStage bare={bare} className={className} steps={STEPS} step={step} lit={live || reduced} caption={caption} captionKey={`${emp}-${step}-${live}`}>
+    <IsoStage bare={bare} roomy={roomy} className={className} steps={STEPS} step={step} lit={live || reduced} caption={caption} captionKey={`${emp}-${step}-${live}`}>
         <defs>
           <clipPath id={`${clipId}-paper`}>
             <rect x={-6} y={-130} width={80} height={130} />

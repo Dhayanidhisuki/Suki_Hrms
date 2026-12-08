@@ -57,10 +57,12 @@ export interface HrmsPayrollSceneProps {
   delay?: number;
   /** No card of its own: for a surface that is already dark. */
   bare?: boolean;
+  /** A big stage: larger stepper and caption. */
+  roomy?: boolean;
   className?: string;
 }
 
-export default function HrmsPayrollScene({ month = 'DEC 2026', delay = 1.4, bare = false, className }: HrmsPayrollSceneProps) {
+export default function HrmsPayrollScene({ month = 'DEC 2026', delay = 1.4, bare = false, roomy = false, className }: HrmsPayrollSceneProps) {
   const clipId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const { step, live, lit, reduced, round, on } = useIsoCycle(STEP_MS, delay, SLIPS.length);
 
@@ -107,7 +109,7 @@ export default function HrmsPayrollScene({ month = 'DEC 2026', delay = 1.4, bare
   );
 
   return (
-    <IsoStage bare={bare} className={className} steps={STEPS} step={step} lit={lit} caption={caption} captionKey={`${round}-${step}-${lit}`}>
+    <IsoStage bare={bare} roomy={roomy} className={className} steps={STEPS} step={step} lit={lit} caption={caption} captionKey={`${round}-${step}-${lit}`}>
       <defs>
         <clipPath id={`${clipId}-paper`}>
           <rect x={-6} y={-(PAPER_H + 40)} width={PAPER_W + 12} height={PAPER_H + 40} />
