@@ -80,6 +80,13 @@ export const EVENTS = [
     'Your request to change the KPI target for {{Employee.FullName|default:the employee}} was not approved.\n\n' +
     'KPI     : {{Revision.Kpi|default:—}}\nAsked   : {{Revision.OldTarget|default:—}} → {{Revision.NewTarget|default:—}} {{Revision.Unit|default:}}\nReason  : {{Revision.RejectionReason|default:—}}\n\n' +
     'The original target stays. Goal Assignment: {{Link.RequestDetail}}'),
+  // 360 feedback (2026-12-08): the rater is named per mail (EMPLOYEE:<code>).
+  perf('PMS_FEEDBACK_REQUESTED', '360 feedback requested', '', 'TRANSACTIONAL',
+    'Your feedback is requested — {{Employee.FullName|default:a colleague}}',
+    'You have been asked to give feedback on {{Employee.FullName|default:a colleague}} for the {{Goal.Cycle|default:appraisal}} appraisal.\n\n' +
+    'It takes about two minutes: rate a few points from 1 to 5. The employee will not see your name.\n' +
+    'Please answer by : {{Goal.DueDate|date:dd-MMM-yyyy|default:as soon as you can}}\n\n' +
+    'Give feedback: {{Link.RequestDetail}}'),
   // ── Learning: e-learning ────────────────────────────────────────────────
   course('COURSE_ASSIGNED', 'E-learning course assigned', 'SUBJECT_EMPLOYEE', 'TRANSACTIONAL',
     'New course for you: {{Course.Title|default:e-learning course}}',

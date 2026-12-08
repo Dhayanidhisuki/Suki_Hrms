@@ -91,6 +91,7 @@ export const EVENT_REGISTRY: EventDef[] = [
   { code: 'PMS_KPI_REVISION_REQUESTED', name: 'KPI target revision requested', moduleCode: 'PERF', recipients: 'ROLE:hr-admin' },
   { code: 'PMS_KPI_REVISION_APPROVED', name: 'KPI target revision approved', moduleCode: 'PERF', recipients: 'SUBJECT_EMPLOYEE' },
   { code: 'PMS_KPI_REVISION_REJECTED', name: 'KPI target revision rejected', moduleCode: 'PERF', recipients: '' },
+  { code: 'PMS_FEEDBACK_REQUESTED', name: '360 feedback requested', moduleCode: 'PERF', recipients: '' },
   { code: 'FNF_SUBMITTED', name: 'F&F submitted for approval', moduleCode: 'FNFS', recipients: 'ROLE:hr-admin,SUBJECT_MANAGER_L1' },
   { code: 'FNF_MANAGER_APPROVED', name: 'F&F manager approved', moduleCode: 'FNFS', recipients: 'ROLE:hr-admin' },
   { code: 'FNF_APPROVED', name: 'F&F HR approved', moduleCode: 'FNFS', recipients: 'SUBJECT_EMPLOYEE,ROLE:hr-admin' },

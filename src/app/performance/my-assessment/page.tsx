@@ -16,6 +16,7 @@ import { MEASUREMENT_TYPE_OPTIONS, type MeasurementType } from '@/lib/performanc
 import CompetencyRatings, {
   competencyDraftComplete, competencyPayload, initialCompetencyDraft, type CompetencyDraft, type GoalSetCompetencyRow,
 } from '@/components/performance/CompetencyRatings';
+import AppraisalEvidencePanel from '@/components/performance/AppraisalEvidencePanel';
 
 interface GoalKpi {
   id: number;
@@ -225,6 +226,7 @@ export default function MyAssessmentPage() {
                   onChange={(next) => setCompDrafts((prev) => ({ ...prev, [set.id]: next }))}
                   weightLabel={set.competencyWeightPct != null ? `${Number(set.competencyWeightPct)}% of final score` : undefined}
                 />
+                <div className="mt-3"><AppraisalEvidencePanel goalSetId={set.id} employeeId={0} /></div>
               </div>
 
               <div className="mt-4 flex flex-wrap gap-2">

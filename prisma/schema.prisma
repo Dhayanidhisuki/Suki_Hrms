@@ -6870,6 +6870,17 @@ model PerformanceCycle {
   industryPreset      String? @db.NVarChar(20)
   kpiWeightPct        Decimal @default(100) @db.Decimal(5, 2)
   competencyWeightPct Decimal @default(0) @db.Decimal(5, 2)
+  // Appraisal evidence (2026-12-08): two more score parts. Attendance & Conduct
+  // is computed from Time Office + DisciplineIncident by attendanceRuleJson
+  // (src/lib/performance/attendanceConduct.ts); 360 feedback from peer ratings.
+  // All four weights add up to 100; 0 = the part is off (old behaviour).
+  attendanceWeightPct  Decimal @default(0) @db.Decimal(5, 2)
+  feedbackWeightPct    Decimal @default(0) @db.Decimal(5, 2)
+  attendanceRuleJson   String? @db.NVarChar(Max)
+  /// 360 part counts only with at least this many answered requests.
+  feedbackMinResponses Int     @default(2)
+  /// 360 questions for this cycle: [{ code, text }]. Null = the default five (feedback360.ts).
+  feedbackQuestionsJson String? @db.NVarChar(Max)
 
   goalSets     EmployeeGoalSet[]
   competencies PerformanceCompetency[]
@@ -7098,6 +7109,13 @@ model EmployeeGoalSet {
   competencyWeightPct   Decimal? @db.Decimal(5, 2)
   kpiScorePct           Decimal? @db.Decimal(7, 2)
   competencyScorePct    Decimal? @db.Decimal(7, 2)
+  // Appraisal evidence (2026-12-08): weights snapshotted with the two above,
+  // the part scores, and the attendance figures frozen when the score is final.
+  attendanceWeightPct    Decimal? @db.Decimal(5, 2)
+  feedbackWeightPct      Decimal? @db.Decimal(5, 2)
+  attendanceScorePct     Decimal? @db.Decimal(7, 2)
+  feedbackScorePct       Decimal? @db.Decimal(7, 2)
+  attendanceSnapshotJson String?  @db.NVarChar(Max)
 
   cycle       PerformanceCycle  @relation(fields: [cycleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   ratingScale RatingScale?      @relation(fields: [ratingScaleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -11259,4 +11277,78 @@ model MonthCloseEvent {
 
   @@index([companyId, year, month])
   @@map("MonthCloseEvent")
+}
+
+/// Discipline record (2026-12-08): an incident HR logs against an employee.
+/// Counted in the appraisal's Attendance & Conduct part by severity; WITHDRAWN
+/// rows never count. letterId optionally links the warning / show-cause letter.
+model DisciplineIncident {
+  id              Int       @id @default(autoincrement())
+  companyId       Int
+  employeeId      Int
+  incidentDate    DateTime  @db.Date
+  /// LATE_HABIT | ABSENCE_WITHOUT_NOTICE | MISCONDUCT | SAFETY_BREACH | INSUBORDINATION | QUALITY_NEGLIGENCE | OTHER
+  incidentType    String    @db.NVarChar(30)
+  /// MINOR | MAJOR | SEVERE
+  severity        String    @db.NVarChar(10)
+  description     String    @db.NVarChar(1000)
+  /// NONE | VERBAL | WARNING | SHOW_CAUSE | SUSPENSION | OTHER
+  actionTaken     String    @default("NONE") @db.NVarChar(20)
+  letterId        Int?
+  /// OPEN | CLOSED | WITHDRAWN
+  status          String    @default("OPEN") @db.NVarChar(20)
+  closingNote     String?   @db.NVarChar(500)
+  createdByUserId Int?
+  deletedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([companyId, employeeId, incidentDate])
+  @@index([companyId, status])
+  @@map("DisciplineIncident")
+}
+
+/// 360 feedback (2026-12-08): the lead / HR asks a colleague to rate the
+/// employee's behaviour for one appraisal (goal set). The employee never sees
+/// who answered; the lead and HR do.
+model FeedbackRequest {
+  id                Int       @id @default(autoincrement())
+  companyId         Int
+  goalSetId         Int
+  /// The employee being rated (copied from the goal set for quick lookups).
+  employeeId        Int
+  raterEmployeeId   Int
+  /// PEER | JUNIOR | SENIOR | OTHER_DEPT
+  relation          String    @db.NVarChar(20)
+  /// PENDING | SUBMITTED | DECLINED | CANCELLED
+  status            String    @default("PENDING") @db.NVarChar(20)
+  dueDate           DateTime? @db.Date
+  comment           String?   @db.NVarChar(1000)
+  declineReason     String?   @db.NVarChar(500)
+  requestedByUserId Int?
+  submittedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  answers FeedbackAnswer[]
+
+  @@unique([goalSetId, raterEmployeeId])
+  @@index([companyId, raterEmployeeId, status])
+  @@index([companyId, employeeId])
+  @@map("FeedbackRequest")
+}
+
+model FeedbackAnswer {
+  id           Int     @id @default(autoincrement())
+  requestId    Int
+  questionCode String  @db.NVarChar(30)
+  questionText String  @db.NVarChar(300)
+  /// 1–5
+  rating       Int
+  comment      String? @db.NVarChar(500)
+
+  request FeedbackRequest @relation(fields: [requestId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([requestId])
+  @@map("FeedbackAnswer")
 }

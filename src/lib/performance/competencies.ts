@@ -58,7 +58,10 @@ export async function copyCycleCompetencies(goalSetId: number, cycleId: number) 
   const [cycle, existing] = await Promise.all([
     prisma.performanceCycle.findUnique({
       where: { id: cycleId },
-      select: { kpiWeightPct: true, competencyWeightPct: true, competencies: { orderBy: { sortOrder: 'asc' } } },
+      select: {
+        kpiWeightPct: true, competencyWeightPct: true, attendanceWeightPct: true, feedbackWeightPct: true,
+        competencies: { orderBy: { sortOrder: 'asc' } },
+      },
     }),
     prisma.goalSetCompetency.findMany({ where: { goalSetId }, select: { code: true } }),
   ]);
@@ -77,13 +80,18 @@ export async function copyCycleCompetencies(goalSetId: number, cycleId: number) 
       })),
     });
   }
-  // With no competencies on the cycle the blend is KPI-only, whatever was configured.
+  // With no competencies on the cycle the competency weight goes to the KPI
+  // part (KPI-only when the attendance and 360 parts are off, as before).
   const hasCompetencies = cycle.competencies.length > 0;
+  const kw = Number(cycle.kpiWeightPct);
+  const cw = Number(cycle.competencyWeightPct);
   await prisma.employeeGoalSet.update({
     where: { id: goalSetId },
     data: {
-      kpiWeightPct: hasCompetencies ? cycle.kpiWeightPct : 100,
-      competencyWeightPct: hasCompetencies ? cycle.competencyWeightPct : 0,
+      kpiWeightPct: hasCompetencies ? kw : kw + cw,
+      competencyWeightPct: hasCompetencies ? cw : 0,
+      attendanceWeightPct: cycle.attendanceWeightPct,
+      feedbackWeightPct: cycle.feedbackWeightPct,
     },
   });
 }

@@ -19,6 +19,7 @@ import { ASSESSMENT_STATUS_LABEL, ASSESSMENT_STATUS_TONE } from '@/lib/performan
 import { MEASUREMENT_TYPE_OPTIONS, type MeasurementType } from '@/lib/performance/measurement';
 import { empId } from '@/lib/employeeId';
 import AppraisalLearningPanel from '@/components/learning/AppraisalLearningPanel';
+import AppraisalEvidencePanel from '@/components/performance/AppraisalEvidencePanel';
 import { fetchCurrentUser } from '@/lib/currentUser';
 import CompetencyRatings, {
   competencyDraftComplete, competencyPayload, initialCompetencyDraft, type CompetencyDraft, type GoalSetCompetencyRow,
@@ -289,6 +290,7 @@ export default function TeamAssessmentPage() {
                 </div>
               </div>
             ))}
+            <AppraisalEvidencePanel goalSetId={opening.id} employeeId={opening.employeeId} />
             <AppraisalLearningPanel employeeId={opening.employeeId} />
             <CompetencyRatings
               rows={opening.competencies ?? []}

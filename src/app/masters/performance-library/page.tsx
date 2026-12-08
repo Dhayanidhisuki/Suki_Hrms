@@ -17,7 +17,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Factory, Laptop, Plus, Trash2, Wrench } from 'lucide-react';
 import RolePackEditor, { emptyPack, type EditorPack } from '@/components/performance/RolePackEditor';
 import {
-  Alert, Button, Checkbox, PageHeader, RowIconButton, SearchableSelect, SectionCard, Spinner, StatusBadge, useConfirm,
+  Alert, Button, Checkbox, InfoTip, PageHeader, RowIconButton, SearchableSelect, SectionCard, Spinner, StatusBadge, useConfirm,
 } from '@/components/ui';
 
 type Industry = 'MANUFACTURING' | 'IT';
@@ -40,8 +40,27 @@ interface Cycle { id: number; code: string; name: string; status: string }
 interface CycleSetup {
   id: number; status: string; chainType: string; selfAssessmentDeadlineDays: number; industryPreset: Industry | null;
   kpiWeightPct: string | number; competencyWeightPct: string | number;
+  attendanceWeightPct?: string | number; feedbackWeightPct?: string | number; feedbackMinResponses?: number;
+  attendanceRule?: AttRule; feedbackQuestions?: FbQuestion[];
+  defaults?: { attendanceRule: AttRule; feedbackQuestions: FbQuestion[] };
   competencies: Array<{ code: string; name: string; description: string | null; weightage: string | number }>;
 }
+
+interface AttRule {
+  lateFreePerMonth: number; latePoints: number; earlyFreePerMonth: number; earlyPoints: number;
+  absentPoints: number; hoursTargetPct: number; hoursPointsPerPct: number;
+  discipline: { MINOR: number; MAJOR: number; SEVERE: number };
+}
+interface FbQuestion { code: string; text: string }
+const RULE_FIELDS: Array<{ key: Exclude<keyof AttRule, 'discipline'>; label: string; help: string }> = [
+  { key: 'lateFreePerMonth', label: 'Free late days / month', help: 'Late days after shift grace not charged (1 a month = 3 a quarter)' },
+  { key: 'latePoints', label: 'Points per late day', help: 'Taken off for each late day beyond the free ones' },
+  { key: 'earlyFreePerMonth', label: 'Free early-going days / month', help: 'Early-out days not charged' },
+  { key: 'earlyPoints', label: 'Points per early day', help: 'Taken off for each early-out day beyond the free ones' },
+  { key: 'absentPoints', label: 'Points per absent / LOP day', help: 'Half day counts half. Approved leave, OD, holidays never count' },
+  { key: 'hoursTargetPct', label: 'Hours target % of shift', help: 'Worked hours ÷ shift hours on full worked days' },
+  { key: 'hoursPointsPerPct', label: 'Points per % below target', help: 'e.g. 90% against 95% target loses 5 × this' },
+];
 
 const CHAIN_LABEL: Record<string, string> = {
   SELF_MANAGER: 'Self → Manager',
@@ -60,6 +79,11 @@ export default function PerformanceLibraryPage() {
   const [industry, setIndustry] = useState<Industry | ''>('');
   const [kpiW, setKpiW] = useState('100');
   const [compW, setCompW] = useState('0');
+  const [attW, setAttW] = useState('0');
+  const [fbW, setFbW] = useState('0');
+  const [attRule, setAttRule] = useState<AttRule | null>(null);
+  const [fbMin, setFbMin] = useState('2');
+  const [fbQs, setFbQs] = useState<FbQuestion[]>([]);
   const [comps, setComps] = useState<Competency[]>([]);
   const [applyChain, setApplyChain] = useState(true);
   const [selected, setSelected] = useState<string[]>([]);
@@ -108,6 +132,11 @@ export default function PerformanceLibraryPage() {
       setIndustry(body.industryPreset ?? '');
       setKpiW(String(Number(body.kpiWeightPct)));
       setCompW(String(Number(body.competencyWeightPct)));
+      setAttW(String(Number(body.attendanceWeightPct ?? 0)));
+      setFbW(String(Number(body.feedbackWeightPct ?? 0)));
+      setAttRule(body.attendanceRule ?? null);
+      setFbMin(String(body.feedbackMinResponses ?? 2));
+      setFbQs(body.feedbackQuestions ?? []);
       setComps((body.competencies ?? []).map((c: CycleSetup['competencies'][number]) => ({ ...c, weightage: Number(c.weightage) })));
     })();
   }, [cycleId]);
@@ -118,12 +147,16 @@ export default function PerformanceLibraryPage() {
     setIndustry(ind);
     setKpiW(String(p.kpiWeightPct));
     setCompW(String(p.competencyWeightPct));
+    setAttW('0');
+    setFbW('0');
     setComps(p.competencies.map((c) => ({ ...c })));
     setNotice(`${p.label} defaults loaded — review and click Save cycle setup.`);
   };
 
   const compTotal = useMemo(() => comps.reduce((s, c) => s + (Number(c.weightage) || 0), 0), [comps]);
-  const blendTotal = (Number(kpiW) || 0) + (Number(compW) || 0);
+  const blendTotal = (Number(kpiW) || 0) + (Number(compW) || 0) + (Number(attW) || 0) + (Number(fbW) || 0);
+  /** Plan defaults (2026-12-08): KPI 60 · competency 15 · attendance & conduct 15 · 360 10. */
+  const useEvidenceBlend = () => { setKpiW('60'); setCompW('15'); setAttW('15'); setFbW('10'); };
   const readOnly = setup?.status === 'CLOSED';
 
   const saveSetup = async () => {
@@ -138,6 +171,11 @@ export default function PerformanceLibraryPage() {
           industryPreset: industry || null,
           kpiWeightPct: Number(kpiW),
           competencyWeightPct: Number(compW),
+          attendanceWeightPct: Number(attW) || 0,
+          feedbackWeightPct: Number(fbW) || 0,
+          ...(attRule ? { attendanceRule: attRule } : {}),
+          feedbackMinResponses: Number(fbMin) || 2,
+          ...(fbQs.length ? { feedbackQuestions: fbQs } : {}),
           competencies: comps,
           applyChain: applyChain && !!industry,
         }),
@@ -359,22 +397,77 @@ export default function PerformanceLibraryPage() {
               <>
                 {readOnly && <div className="mt-3"><Alert tone="warning">This cycle is closed and read-only.</Alert></div>}
                 <div className="mt-4 grid gap-3 sm:grid-cols-4">
-                  <label className="block text-xs">
-                    <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>KPI weight %</span>
-                    <input type="number" min={0} max={100} className="form-control" value={kpiW} disabled={readOnly}
-                      onChange={(e) => { setKpiW(e.target.value); setCompW(String(100 - (Number(e.target.value) || 0))); }} />
-                  </label>
-                  <label className="block text-xs">
-                    <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Competency weight %</span>
-                    <input type="number" min={0} max={100} className="form-control" value={compW} disabled={readOnly}
-                      onChange={(e) => { setCompW(e.target.value); setKpiW(String(100 - (Number(e.target.value) || 0))); }} />
-                  </label>
-                  <div className="text-xs sm:col-span-2">
-                    <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Current approval chain</span>
-                    <div className="py-2">{CHAIN_LABEL[setup.chainType] ?? setup.chainType} · self-assessment {setup.selfAssessmentDeadlineDays} days</div>
-                  </div>
+                  {([
+                    ['KPI weight %', kpiW, setKpiW, 'Targets set by the lead — actual vs target'],
+                    ['Competency weight %', compW, setCompW, 'The lead\'s 1–5 ratings on the competencies below'],
+                    ['Attendance & conduct %', attW, setAttW, 'Worked out by the system from Time Office (late, early going, absent / LOP, hours) and the Discipline Register'],
+                    ['360 feedback %', fbW, setFbW, 'Average rating from the colleagues the lead asks for feedback'],
+                  ] as const).map(([lbl, val, set, tip]) => (
+                    <label key={lbl} className="block text-xs">
+                      <span className="mb-1 flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>{lbl}<InfoTip text={tip} /></span>
+                      <input type="number" min={0} max={100} className="form-control" value={val} disabled={readOnly}
+                        onChange={(e) => set(e.target.value)} />
+                    </label>
+                  ))}
                 </div>
-                {blendTotal !== 100 && <div className="mt-2"><Alert tone="warning">KPI and competency weights must add up to 100 (now {blendTotal}).</Alert></div>}
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  <span>Approval chain: {CHAIN_LABEL[setup.chainType] ?? setup.chainType} · self-assessment {setup.selfAssessmentDeadlineDays} days</span>
+                  {!readOnly && <Button size="sm" variant="ghost" onClick={useEvidenceBlend}>Use 60 / 15 / 15 / 10</Button>}
+                </div>
+                {blendTotal !== 100 && <div className="mt-2"><Alert tone="warning">The four weights must add up to 100 (now {blendTotal}).</Alert></div>}
+
+                {(Number(attW) || 0) > 0 && attRule && (
+                  <div className="mt-4 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+                    <div className="mb-2 text-sm font-medium">Attendance &amp; conduct — points taken off 100</div>
+                    <div className="grid gap-3 sm:grid-cols-4">
+                      {RULE_FIELDS.map((rf) => (
+                        <label key={rf.key} className="block text-xs">
+                          <span className="mb-1 flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>{rf.label}<InfoTip text={rf.help} /></span>
+                          <input type="number" min={0} step="0.5" className="form-control" value={attRule[rf.key]} disabled={readOnly}
+                            onChange={(e) => setAttRule((r) => (r ? { ...r, [rf.key]: Number(e.target.value) } : r))} />
+                        </label>
+                      ))}
+                      {(['MINOR', 'MAJOR', 'SEVERE'] as const).map((sev) => (
+                        <label key={sev} className="block text-xs">
+                          <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Points per {sev.toLowerCase()} incident</span>
+                          <input type="number" min={0} className="form-control" value={attRule.discipline[sev]} disabled={readOnly}
+                            onChange={(e) => setAttRule((r) => (r ? { ...r, discipline: { ...r.discipline, [sev]: Number(e.target.value) } } : r))} />
+                        </label>
+                      ))}
+                    </div>
+                    {setup.defaults && !readOnly && (
+                      <Button className="mt-2" size="sm" variant="ghost" onClick={() => setAttRule(setup.defaults!.attendanceRule)}>Reset to defaults</Button>
+                    )}
+                  </div>
+                )}
+
+                {(Number(fbW) || 0) > 0 && (
+                  <div className="mt-4 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+                    <div className="mb-2 flex flex-wrap items-center gap-3 text-sm font-medium">
+                      360 feedback questions <span className="text-xs font-normal" style={{ color: 'var(--text-muted)' }}>each rated 1–5 by the colleague</span>
+                      <label className="ml-auto flex items-center gap-2 text-xs font-normal">
+                        Minimum responses
+                        <input type="number" min={1} max={10} className="form-control w-20" value={fbMin} disabled={readOnly} onChange={(e) => setFbMin(e.target.value)} />
+                        <InfoTip text="With fewer answered requests the 360 part is left out and the other weights share its share." />
+                      </label>
+                    </div>
+                    <div className="space-y-1.5">
+                      {fbQs.map((q, i) => (
+                        <div key={i} className="flex items-center gap-2">
+                          <input className="form-control" value={q.text} disabled={readOnly} placeholder="e.g. Helps new joiners"
+                            onChange={(e) => setFbQs((cur) => cur.map((x, j) => (j === i ? { code: x.code || e.target.value.toUpperCase().replace(/[^A-Z0-9]+/g, '_').slice(0, 30), text: e.target.value } : x)))} />
+                          {!readOnly && <RowIconButton kind="delete" onClick={() => setFbQs((cur) => cur.filter((_, j) => j !== i))} />}
+                        </div>
+                      ))}
+                    </div>
+                    {!readOnly && (
+                      <div className="mt-2 flex gap-2">
+                        <Button size="sm" variant="secondary" onClick={() => setFbQs((cur) => [...cur, { code: '', text: '' }])}>+ Add question</Button>
+                        {setup.defaults && <Button size="sm" variant="ghost" onClick={() => setFbQs(setup.defaults!.feedbackQuestions)}>Reset to defaults</Button>}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="mt-4 overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
                   <table className="w-full text-sm">

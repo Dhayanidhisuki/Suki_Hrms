@@ -15,6 +15,7 @@ import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 import { empId } from '@/lib/employeeId';
 import AppraisalLearningPanel from '@/components/learning/AppraisalLearningPanel';
+import AppraisalEvidencePanel from '@/components/performance/AppraisalEvidencePanel';
 
 interface GoalKpi {
   id: number;
@@ -30,7 +31,7 @@ interface GoalKpi {
 interface GoalKra { id: number; weightage: string; kraCode?: string | null; kraName?: string | null; kra: { code: string; name: string }; kpis: GoalKpi[] }
 interface RatingScale { id: number; code: string; label: string; grade: string; minScore: string; maxScore: string }
 interface CompetencyRow { id: number; name: string; weightage: string; selfRating: string | null; managerRating: string | null; reviewerRating: string | null }
-interface Projection { goalSetId: number; status: string; score: number | null; kpiScorePct: number | null; competencyScorePct: number | null; ratingScaleId: number | null }
+interface Projection { goalSetId: number; status: string; score: number | null; kpiScorePct: number | null; competencyScorePct: number | null; attendanceScorePct?: number | null; feedbackScorePct?: number | null; ratingScaleId: number | null }
 interface CalibrationBand { id: number; grade: string; label: string; guidelinePct: number | null; count: number; pct: number; offGuideline: boolean }
 interface Calibration { total: number; unrated: number; smallGroup: boolean; bands: CalibrationBand[]; projections: Projection[] }
 interface GoalSet {
@@ -46,6 +47,8 @@ interface GoalSet {
   competencies?: CompetencyRow[];
   kpiWeightPct?: string | null;
   competencyWeightPct?: string | null;
+  attendanceWeightPct?: string | null;
+  feedbackWeightPct?: string | null;
 }
 
 export default function HrFinalizationPage() {
@@ -199,6 +202,7 @@ export default function HrFinalizationPage() {
             </table>
           </div>
 
+          {opening.employee && <div className="mt-3"><AppraisalEvidencePanel goalSetId={opening.id} employeeId={opening.employee.id} /></div>}
           {opening.employee && <div className="mt-3"><AppraisalLearningPanel employeeId={opening.employee.id} /></div>}
 
           {(() => {
@@ -206,12 +210,16 @@ export default function HrFinalizationPage() {
             if (!p) return null;
             const kw = Number(opening.kpiWeightPct ?? 100);
             const cw = Number(opening.competencyWeightPct ?? 0);
+            const aw = Number(opening.attendanceWeightPct ?? 0);
+            const fw = Number(opening.feedbackWeightPct ?? 0);
             const band = bandOf(p.ratingScaleId);
             return (
-              <div className="mt-4 grid gap-3 sm:grid-cols-4">
+              <div className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
                 {[
                   { label: `KPI score (${kw}%)`, value: p.kpiScorePct != null ? `${p.kpiScorePct}%` : '—' },
                   { label: `Competency score (${cw}%)`, value: cw > 0 && p.competencyScorePct != null ? `${p.competencyScorePct}%` : 'not used' },
+                  ...(aw > 0 ? [{ label: `Attendance & conduct (${aw}%)`, value: p.attendanceScorePct != null ? `${p.attendanceScorePct}%` : 'no data — left out' }] : []),
+                  ...(fw > 0 ? [{ label: `360 feedback (${fw}%)`, value: p.feedbackScorePct != null ? `${p.feedbackScorePct}%` : 'too few answers — left out' }] : []),
                   { label: 'Final score', value: p.score != null ? `${p.score}%` : '—' },
                   { label: 'Grade (auto)', value: band ? `${band.grade} — ${band.label}` : 'no band' },
                 ].map((t) => (

@@ -2,8 +2,10 @@
  * GET /api/performance/cycles/[id]/setup — the cycle's industry preset, score
  *     blend and competency list.
  * PUT /api/performance/cycles/[id]/setup — save them (HR only).
- *     { industryPreset?, kpiWeightPct, competencyWeightPct, competencies: [{code,name,description?,weightage}],
- *       applyChain?: boolean }  — applyChain also sets the preset's approval chain
+ *     { industryPreset?, kpiWeightPct, competencyWeightPct, attendanceWeightPct?, feedbackWeightPct?,
+ *       attendanceRule?, feedbackMinResponses?, feedbackQuestions?: [{code,text}],
+ *       competencies: [{code,name,description?,weightage}], applyChain?: boolean }
+ *     The four weights add up to 100 (attendance / 360 default 0 = off).  — applyChain also sets the preset's approval chain
  *       and self-assessment days on the cycle.
  *
  * Changes only affect assessments started afterwards: start-assessment copies
@@ -16,6 +18,8 @@ import { getCompanyId } from '@/lib/companyScope';
 import { checkPerformanceHrPermission } from '@/lib/performance/access';
 import { INDUSTRY_PRESETS, isIndustry } from '@/lib/performance/industryLibrary';
 import { safeErrorMessage } from '@/lib/safeError';
+import { DEFAULT_ATTENDANCE_RULE, parseAttendanceRule } from '@/lib/performance/attendanceConduct';
+import { DEFAULT_FEEDBACK_QUESTIONS, parseFeedbackQuestions } from '@/lib/performance/feedback360';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -32,11 +36,18 @@ export async function GET(request: NextRequest, { params }: Ctx) {
       select: {
         id: true, code: true, name: true, status: true, chainType: true, selfAssessmentDeadlineDays: true,
         industryPreset: true, kpiWeightPct: true, competencyWeightPct: true,
+        attendanceWeightPct: true, feedbackWeightPct: true, attendanceRuleJson: true, feedbackMinResponses: true, feedbackQuestionsJson: true,
         competencies: { orderBy: { sortOrder: 'asc' } },
       },
     });
     if (!cycle) return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
-    return NextResponse.json(cycle);
+    const { attendanceRuleJson, feedbackQuestionsJson, ...rest } = cycle;
+    return NextResponse.json({
+      ...rest,
+      attendanceRule: parseAttendanceRule(attendanceRuleJson),
+      feedbackQuestions: parseFeedbackQuestions(feedbackQuestionsJson),
+      defaults: { attendanceRule: DEFAULT_ATTENDANCE_RULE, feedbackQuestions: DEFAULT_FEEDBACK_QUESTIONS },
+    });
   } catch (err) {
     console.error('[cycles/setup] GET failed', err);
     return NextResponse.json({ error: safeErrorMessage(err, 'Failed to load cycle setup') }, { status: 500 });
@@ -57,14 +68,27 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
 
     const body = (await request.json().catch(() => ({}))) as {
       industryPreset?: unknown; kpiWeightPct?: unknown; competencyWeightPct?: unknown; competencies?: unknown; applyChain?: unknown;
+      attendanceWeightPct?: unknown; feedbackWeightPct?: unknown; attendanceRule?: unknown; feedbackMinResponses?: unknown; feedbackQuestions?: unknown;
     };
     const industry = body.industryPreset == null || body.industryPreset === '' ? null : body.industryPreset;
     if (industry != null && !isIndustry(industry)) return NextResponse.json({ error: 'Unknown industry preset' }, { status: 400 });
 
     const kw = Number(body.kpiWeightPct);
     const cw = Number(body.competencyWeightPct);
-    if (!Number.isFinite(kw) || !Number.isFinite(cw) || kw < 0 || cw < 0 || Math.abs(kw + cw - 100) > 0.01) {
-      return NextResponse.json({ error: 'KPI weight and competency weight must add up to 100' }, { status: 400 });
+    const aw = body.attendanceWeightPct == null || body.attendanceWeightPct === '' ? 0 : Number(body.attendanceWeightPct);
+    const fw = body.feedbackWeightPct == null || body.feedbackWeightPct === '' ? 0 : Number(body.feedbackWeightPct);
+    if (![kw, cw, aw, fw].every((w) => Number.isFinite(w) && w >= 0) || Math.abs(kw + cw + aw + fw - 100) > 0.01) {
+      return NextResponse.json({ error: 'KPI, competency, attendance & conduct and 360 weights must add up to 100' }, { status: 400 });
+    }
+    if (kw <= 0) return NextResponse.json({ error: 'The KPI weight must be above 0' }, { status: 400 });
+    const minResponses = body.feedbackMinResponses == null ? 2 : Math.round(Number(body.feedbackMinResponses));
+    if (!Number.isFinite(minResponses) || minResponses < 1 || minResponses > 10) {
+      return NextResponse.json({ error: '360 minimum responses must be between 1 and 10' }, { status: 400 });
+    }
+    const rule = body.attendanceRule && typeof body.attendanceRule === 'object' ? parseAttendanceRule(body.attendanceRule as object) : null;
+    const questions = Array.isArray(body.feedbackQuestions) ? parseFeedbackQuestions(JSON.stringify(body.feedbackQuestions)) : null;
+    if (questions && new Set(questions.map((q) => q.code)).size !== questions.length) {
+      return NextResponse.json({ error: '360 question codes must be unique' }, { status: 400 });
     }
 
     const raw = Array.isArray(body.competencies) ? (body.competencies as CompetencyLine[]) : [];
@@ -97,6 +121,11 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
           industryPreset: industry,
           kpiWeightPct: kw,
           competencyWeightPct: cw,
+          attendanceWeightPct: aw,
+          feedbackWeightPct: fw,
+          feedbackMinResponses: minResponses,
+          ...(rule ? { attendanceRuleJson: JSON.stringify(rule) } : {}),
+          ...(questions ? { feedbackQuestionsJson: JSON.stringify(questions) } : {}),
           ...(body.applyChain === true && preset
             ? { chainType: preset.chainType, selfAssessmentDeadlineDays: preset.selfAssessmentDeadlineDays }
             : {}),
@@ -105,9 +134,15 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
     ]);
     const saved = await prisma.performanceCycle.findUnique({
       where: { id },
-      select: { id: true, industryPreset: true, kpiWeightPct: true, competencyWeightPct: true, chainType: true, selfAssessmentDeadlineDays: true, competencies: { orderBy: { sortOrder: 'asc' } } },
+      select: {
+        id: true, industryPreset: true, kpiWeightPct: true, competencyWeightPct: true, attendanceWeightPct: true, feedbackWeightPct: true,
+        feedbackMinResponses: true, attendanceRuleJson: true, feedbackQuestionsJson: true,
+        chainType: true, selfAssessmentDeadlineDays: true, competencies: { orderBy: { sortOrder: 'asc' } },
+      },
     });
-    return NextResponse.json(saved);
+    if (!saved) return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
+    const { attendanceRuleJson, feedbackQuestionsJson, ...rest } = saved;
+    return NextResponse.json({ ...rest, attendanceRule: parseAttendanceRule(attendanceRuleJson), feedbackQuestions: parseFeedbackQuestions(feedbackQuestionsJson) });
   } catch (err) {
     console.error('[cycles/setup] PUT failed', err);
     return NextResponse.json({ error: safeErrorMessage(err, 'Failed to save cycle setup') }, { status: 500 });

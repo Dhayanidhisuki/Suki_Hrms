@@ -485,7 +485,8 @@ export const navigation: NavModule[] = [
             { label: "Service Letter", href: "/employees/letters/service-letter" },
             { label: "Bonafide Certificate", href: "/employees/letters/bonafide-certificate" },
           ] },
-          { label: "Disciplinary", href: "/employees/letters/warning-letter", ready: true, tabs: [
+          { label: "Disciplinary", href: "/employees/discipline", ready: true, tabs: [
+            { label: "Discipline Register", href: "/employees/discipline" },
             { label: "Warning Letter", href: "/employees/letters/warning-letter" },
             { label: "Show Cause Notice", href: "/employees/letters/show-cause-notice" },
           ] },
@@ -679,6 +680,8 @@ export const navigation: NavModule[] = [
         items: [
           { label: "My Assessment", href: "/performance/my-assessment", ready: true, selfService: true },
           { label: "My Performance", href: "/performance/my-performance", ready: true, selfService: true },
+          // 360 feedback (2026-12-08): any employee a lead asks to rate a colleague.
+          { label: "Give Feedback", href: "/performance/give-feedback", ready: true, selfService: true },
           // selfService + managerOnly: a reporting manager is usually a plain Employee-role login, so
           // without selfService the ESS menu dropped this and managers had no way to rate their team.
           { label: "Team Assessment", short: "Team", href: "/performance/team-assessment", ready: true, managerQueue: true, managerOnly: true, selfService: true },

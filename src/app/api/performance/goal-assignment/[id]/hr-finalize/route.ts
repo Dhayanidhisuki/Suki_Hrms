@@ -11,7 +11,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveActor } from '@/lib/performance/access';
 import { ASSESSMENT_COMPLETED, ASSESSMENT_RETURNED, ASSESSMENT_STAGE_HR } from '@/lib/performance/assessmentWorkflow';
-import { computeFinalScore } from '@/lib/performance/finalize';
+import { computeFinalScore, finalScoreData } from '@/lib/performance/finalize';
 import { createAppraisalNeeds } from '@/lib/learning/automation';
 import { safeErrorMessage } from '@/lib/safeError';
 import { notifyGoalSetStatus } from '@/lib/performance/notify';
@@ -51,10 +51,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         status: ASSESSMENT_COMPLETED,
         hrFinalizedAt: new Date(),
         hrFinalizedByUserId: actor.userId,
-        overallAchievementPct: computed.overallAchievementPct,
-        overallScore: computed.overallScore,
-        kpiScorePct: computed.kpiScorePct,
-        competencyScorePct: computed.competencyScorePct,
+        ...finalScoreData(computed),
         ratingScaleId: body.ratingScaleId !== undefined ? body.ratingScaleId : computed.ratingScaleId,
         returnedToStage: null,
         returnedByStage: null,

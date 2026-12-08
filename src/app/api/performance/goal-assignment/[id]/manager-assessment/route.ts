@@ -16,7 +16,7 @@ import { isLevel1ManagerFor, resolveActor } from '@/lib/performance/access';
 import { ASSESSMENT_COMPLETED, ASSESSMENT_RETURNED, ASSESSMENT_STAGE_MANAGER, stageAfterManager } from '@/lib/performance/assessmentWorkflow';
 import { isMeasurementType, type AchievementCaps } from '@/lib/performance/measurement';
 import { scoreKpi } from '@/lib/performance/scoring';
-import { computeFinalScore } from '@/lib/performance/finalize';
+import { computeFinalScore, finalScoreData } from '@/lib/performance/finalize';
 import { createAppraisalNeeds } from '@/lib/learning/automation';
 import { safeErrorMessage } from '@/lib/safeError';
 import { notifyGoalSetStatus } from '@/lib/performance/notify';
@@ -119,13 +119,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         returnedByStage: null,
         returnRemark: null,
         ...(finalScore
-          ? {
-              overallAchievementPct: finalScore.overallAchievementPct,
-              overallScore: finalScore.overallScore,
-              ratingScaleId: finalScore.ratingScaleId,
-              kpiScorePct: finalScore.kpiScorePct,
-              competencyScorePct: finalScore.competencyScorePct,
-            }
+          ? finalScoreData(finalScore)
           : {}),
       },
     });
