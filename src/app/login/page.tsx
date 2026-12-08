@@ -322,7 +322,8 @@ export default function LoginPage() {
 }
 
 /**
- * Backdrop: the payroll circuit field (sample data only — this page is public).
+ * Backdrop: the circuit field with a live widget for every HRMS module
+ * (sample data only — this page is public).
  */
 function LoginBackdrop() {
   return (
