@@ -147,7 +147,7 @@ export default function LoginPage() {
       <OnDutyLocationSender />
 
       {/* ── The scenes, straight on the page background (no container) ── */}
-      <BrandStage />
+      <BrandStage busy={loading} />
 
       {/* ── Sign-in card: the only container on the page ───────────── */}
       <section data-circuit-avoid className="login-card-in login-card-ring relative z-10 flex max-h-[calc(100dvh-2rem)] w-full max-w-[440px] shrink-0 overflow-hidden rounded-[32px] shadow-[0_40px_100px_-24px_rgba(2,12,40,0.85),0_0_90px_-24px_rgba(59,130,246,0.5),inset_0_1px_0_rgba(255,255,255,0.14)]"
@@ -167,7 +167,7 @@ export default function LoginPage() {
           style={rise(0, LOGIN_LOGO_GRADIENT)}
           className="mb-6 h-11 w-auto self-start text-white login-rise"
         />
-        {/* Greeting, with Pluto (the assistant ball) beside it: it jumps when hovered and while signing in. */}
+        {/* Greeting. On small screens Pluto (the assistant ball) sits beside it. */}
         <div className="flex items-end justify-between gap-3">
           <div className="min-w-0">
             <GhostType
@@ -182,8 +182,9 @@ export default function LoginPage() {
               Enter your work email or Emp ID and your password to continue.
             </p>
           </div>
+          {/* Below 1024px the scenes are hidden, so Pluto sits here; from 1024px it stands in the scenes. */}
           <div
-            className="login-pop h-[76px] w-[72px] shrink-0"
+            className="login-pop h-[76px] w-[72px] shrink-0 lg:hidden"
             style={rise(4)}
             onMouseEnter={() => setPlutoHover(true)}
             onMouseLeave={() => setPlutoHover(false)}
@@ -363,11 +364,14 @@ export default function LoginPage() {
         .login-slide-in { animation: login-slide-in 750ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; animation-delay: calc(260ms + var(--i, 0) * 110ms); }
         @keyframes login-tag-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
         .login-tag-in { animation: login-tag-in 450ms ease-out backwards; }
+        /* Pluto's speech bubble grows out of the corner nearest Pluto. */
+        @keyframes login-say { 0% { opacity: 0; transform: translateX(8px) scale(0.7); } 60% { opacity: 1; transform: scale(1.04); } 100% { opacity: 1; transform: none; } }
+        .login-say { transform-origin: 100% 100%; animation: login-say 520ms cubic-bezier(0.2, 0.9, 0.3, 1.2) 350ms backwards; }
         /* Scene headlines: the accepted second line keeps the accent colour. */
         .login-headline .ghost-type-done { color: #7dd3fc; }
         @keyframes login-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
         .login-bar { transform-origin: left center; animation: login-bar linear forwards; }
-        @media (prefers-reduced-motion: reduce) { .login-card-in { animation: none; } .login-shine::before { display: none; } .login-unit-dot { animation: none; } .login-rise, .login-pop, .login-slide-in, .login-tag-in { animation: none; } .login-sweep { display: none; } .login-track { transition: none; } .login-bar { animation: none; } }
+        @media (prefers-reduced-motion: reduce) { .login-card-in { animation: none; } .login-shine::before { display: none; } .login-unit-dot { animation: none; } .login-rise, .login-pop, .login-slide-in, .login-tag-in, .login-say { animation: none; } .login-sweep { display: none; } .login-track { transition: none; } .login-bar { animation: none; } }
       `}</style>
     </div>
   );
@@ -412,6 +416,7 @@ const SLIDES = [
       ['Punch in with one tap,', 'from anywhere.'],
       ['Approvals that move,', 'in one inbox.'],
     ],
+    says: ['Hi, I’m Pluto. Watch a day at work!', 'One tap and you’re punched in.', 'Approvals wait in one inbox.'],
     sub: 'People punch in, HR approves, payroll runs and the salary lands — on one platform.',
   },
   {
@@ -423,6 +428,7 @@ const SLIDES = [
       ['Inputs to net pay,', 'no manual sums.'],
       ['PF, ESI and tax,', 'worked out by rule.'],
     ],
+    says: ['Payroll day? Watch this run.', 'No manual sums, the rules do the maths.', 'PF, ESI and tax are already in.'],
     sub: 'Attendance, leave, overtime, loans and statutory flow straight into payroll.',
   },
   {
@@ -434,26 +440,49 @@ const SLIDES = [
       ['From hiring to payday,', 'on one platform.'],
       ['Fourteen modules,', 'one login.'],
     ],
+    says: ['Everything HR lives right here.', 'From hiring to payday, I’m with you.', 'Sign in and ask me anything.'],
     sub: 'From hiring to payday — every module on one platform, for your whole team.',
   },
 ] as const;
+/**
+ * Which of a slide's `count` lines is showing; each gets `every` ms. The headline
+ * and Pluto's speech both use it, so they change together.
+ */
+function useTurns(count: number, every: number) {
+  const reduced = useReducedMotion();
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (reduced) return;
+    // The last line waits a little longer: by then the slide has moved on, so the
+    // first line never starts again on a slide that is sliding out. It only loops
+    // round when the slider is paused on this slide.
+    const last = n === count - 1;
+    const id = window.setTimeout(() => setN((n + 1) % count), last ? every + 1600 : every);
+    return () => window.clearTimeout(id);
+  }, [n, reduced, every, count]);
+  return n;
+}
+
+/** Pluto's speech bubble: one short line per headline, popping out from Pluto's side. */
+function PlutoSays({ lines, every }: { lines: readonly string[]; every: number }) {
+  const n = useTurns(lines.length, every);
+  return (
+    <p
+      key={n}
+      className="login-say relative mb-2 max-w-[168px] rounded-2xl rounded-br-[4px] border border-white/20 bg-white/[0.12] px-3 py-2 text-[12px] font-medium leading-[1.35] text-white shadow-[0_10px_30px_-12px_rgba(0,0,0,0.7)] backdrop-blur-md 2xl:max-w-[210px] 2xl:text-[13px]"
+    >
+      {lines[n]}
+    </p>
+  );
+}
+
 /**
  * A slide's headline: three lines in turn, each typed the way "Welcome back"
  * is (GhostType) — the first line types, the second is offered as ghost text
  * and accepted with a sweep. They share the slide's time equally.
  */
 function SlideHeading({ heads, every }: { heads: readonly (readonly [string, string])[]; every: number }) {
-  const reduced = useReducedMotion();
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    if (reduced) return;
-    // The last heading waits a little longer: by then the slide has moved on, so the
-    // first heading never starts typing again on a slide that is sliding out. It only
-    // loops round when the slider is paused on this slide.
-    const last = n === heads.length - 1;
-    const id = window.setTimeout(() => setN((n + 1) % heads.length), last ? every + 1600 : every);
-    return () => window.clearTimeout(id);
-  }, [n, reduced, every, heads.length]);
+  const n = useTurns(heads.length, every);
   const [text, accent] = heads[n];
   return (
     <GhostType
@@ -474,14 +503,17 @@ function SlideHeading({ heads, every }: { heads: readonly (readonly [string, str
 
 /** How long the track takes to glide; the slide that left stays mounted this long. */
 const SLIDE_MS = 900;
+/** Height of a scene's stepper + caption (IsoStage, roomy), plus a little air. */
+const STAGE_FOOT = 66;
 
 /**
  * The page's left side: three isometric scenes that slide sideways on their own,
  * drawn straight on the background — no card around them. Shown from 1024px wide;
  * below that the sign-in card stands alone.
  */
-function BrandStage() {
+function BrandStage({ busy }: { busy: boolean }) {
   const reduced = useReducedMotion();
+  const [plutoHover, setPlutoHover] = useState(false);
   const [index, setIndex] = useState(0);
   const [leaving, setLeaving] = useState<number | null>(null);
   const [dir, setDir] = useState(1);
@@ -578,6 +610,23 @@ function BrandStage() {
               </div>
             );
           })}
+        </div>
+
+        {/*
+          Pluto, the assistant ball, stands at the scene's front-right corner (always empty:
+          it is outside the room) and says a line for each headline. It stays put while the
+          scenes slide; it jumps when hovered and while signing in. STAGE_FOOT lifts it clear
+          of the scene's stepper and caption.
+        */}
+        <div className="login-pop absolute right-[5%] flex items-end gap-1.5" style={rise(6, { bottom: STAGE_FOOT })}>
+          <PlutoSays key={index} lines={SLIDES[index].says} every={SLIDES[index].ms / SLIDES[index].says.length} />
+          <div
+            className="h-[76px] w-[72px] shrink-0"
+            onMouseEnter={() => setPlutoHover(true)}
+            onMouseLeave={() => setPlutoHover(false)}
+          >
+            <AssistantRobot stay excited={plutoHover || busy} className="assistant-launcher__robot" />
+          </div>
         </div>
       </div>
 
