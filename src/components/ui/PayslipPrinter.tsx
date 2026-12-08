@@ -88,10 +88,12 @@ export interface PayslipPrinterProps {
   delay?: number;
   /** Milliseconds a finished slip stays before it tears off. */
   hold?: number;
+  /** For a dark surface: glass chips with white text and a lit edge on the printer. */
+  dark?: boolean;
   className?: string;
 }
 
-export default function PayslipPrinter({ month = 'DEC 2026', delay = 1.4, hold = 3200, className }: PayslipPrinterProps) {
+export default function PayslipPrinter({ month = 'DEC 2026', delay = 1.4, hold = 3200, dark = false, className }: PayslipPrinterProps) {
   const reduced = useReducedMotion();
   const [idx, setIdx] = useState(0);
   const [state, setState] = useState<Phase>('boot');
@@ -141,15 +143,17 @@ export default function PayslipPrinter({ month = 'DEC 2026', delay = 1.4, hold =
         @keyframes pp-flow { 0% { transform: translateX(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateX(var(--pp-dx)); opacity: 0; } }
         .pp-printing { animation: pp-shake 90ms linear infinite; }
         .pp-led-blink { animation: pp-led 360ms steps(2) infinite; }
+        @keyframes pp-chip-dark { 0%, 100% { border-color: rgba(255,255,255,0.16); box-shadow: none; } 35% { border-color: #67e8f9; box-shadow: 0 0 0 3px rgba(103,232,249,0.22), 0 0 18px -4px rgba(34,211,238,0.6); } }
         .pp-chip-on { animation: pp-chip 900ms ease-in-out both; }
+        .pp-chip-on-dark { animation: pp-chip-dark 900ms ease-in-out both; }
         .pp-flow { animation: pp-flow 700ms ease-in both; }
-        @media (prefers-reduced-motion: reduce) { .pp-printing, .pp-led-blink, .pp-chip-on, .pp-flow { animation: none; } .pp-flow { opacity: 0; } }
+        @media (prefers-reduced-motion: reduce) { .pp-printing, .pp-led-blink, .pp-chip-on, .pp-chip-on-dark, .pp-flow { animation: none; } .pp-flow { opacity: 0; } }
       `}</style>
 
       <div className="absolute inset-0" style={{ fontSize: 'clamp(7.5px, min(2.75cqh, 2.55cqw), 10.5px)' }}>
         {/* HRMS inputs either side of the paper. */}
-        <ChipColumn side="left" title="INPUTS" chips={left} active={printing} slipKey={idx} />
-        <ChipColumn side="right" title="DEDUCTIONS" chips={right} active={printing} slipKey={idx} />
+        <ChipColumn side="left" title="INPUTS" chips={left} active={printing} slipKey={idx} dark={dark} />
+        <ChipColumn side="right" title="DEDUCTIONS" chips={right} active={printing} slipKey={idx} dark={dark} />
 
         <div className="absolute inset-0 flex flex-col items-center justify-end">
           {/* Paper: feeds up out of the slot, leaning back a little. */}
@@ -206,7 +210,7 @@ export default function PayslipPrinter({ month = 'DEC 2026', delay = 1.4, hold =
               className="relative h-[4.6em] rounded-[1em]"
               style={{
                 background: 'linear-gradient(180deg, #34363d 0%, #23252b 22%, #17181c 100%)',
-                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.14), inset 0 -0.3em 0.6em rgba(0,0,0,0.45), 0 1.4em 1.8em -0.9em rgba(2,12,40,0.6)',
+                boxShadow: `inset 0 1px 0 rgba(255,255,255,0.14), inset 0 -0.3em 0.6em rgba(0,0,0,0.45), 0 1.4em 1.8em -0.9em rgba(2,12,40,0.6)${dark ? ', 0 0 0 1px rgba(125,211,252,0.3), 0 0 2.4em -0.5em rgba(56,189,248,0.55)' : ''}`,
               }}
             >
               <div className="absolute inset-x-[1.6em] top-[0.55em] h-[0.4em] rounded-full bg-[#050608]" style={{ boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.9), 0 1px 0 rgba(255,255,255,0.07)' }} />
@@ -222,7 +226,7 @@ export default function PayslipPrinter({ month = 'DEC 2026', delay = 1.4, hold =
               </div>
             </div>
             {/* Soft shadow on the "desk". */}
-            <div className="mx-auto -mt-[0.2em] h-[0.9em] w-[88%] rounded-[50%] bg-[#0b2a5c]/25 blur-[6px]" />
+            <div className={`mx-auto -mt-[0.2em] h-[0.9em] w-[88%] rounded-[50%] blur-[6px] ${dark ? 'bg-[#22d3ee]/25' : 'bg-[#0b2a5c]/25'}`} />
           </div>
         </div>
       </div>
@@ -261,31 +265,33 @@ interface Chip {
   value: string;
 }
 
-function ChipColumn({ side, title, chips, active, slipKey }: { side: 'left' | 'right'; title: string; chips: Chip[]; active: boolean; slipKey: number }) {
+function ChipColumn({ side, title, chips, active, slipKey, dark }: { side: 'left' | 'right'; title: string; chips: Chip[]; active: boolean; slipKey: number; dark: boolean }) {
   const left = side === 'left';
   return (
     <div
       className={`absolute top-[43%] flex -translate-y-1/2 flex-col gap-2 ${left ? 'left-0 items-start' : 'right-0 items-end'}`}
       style={{ width: 'calc((100cqw - 21em) / 2 - 0.9em)' }}
     >
-      <span className="px-0.5 font-mono text-[8px] font-bold tracking-[0.14em] text-[#1d6fbf]/80">{title}</span>
+      <span className={`px-0.5 font-mono text-[8px] font-bold tracking-[0.14em] ${dark ? 'text-white' : 'text-[#1d6fbf]/80'}`}>{title}</span>
       {chips.map((c, i) => (
         <div
           key={`${slipKey}-${c.label}`}
-          className={`relative w-full rounded-xl border border-white bg-white/85 px-1.5 py-1.5 shadow-[0_6px_16px_-12px_rgba(12,78,163,0.35)] ${active ? 'pp-chip-on' : ''}`}
+          className={`relative w-full rounded-xl border px-1.5 py-1.5 ${
+            dark ? `border-white/15 bg-white/[0.09] ${active ? 'pp-chip-on-dark' : ''}` : `border-white bg-white/85 shadow-[0_6px_16px_-12px_rgba(12,78,163,0.35)] ${active ? 'pp-chip-on' : ''}`
+          }`}
           style={{ animationDelay: `${i * 420}ms` }}
         >
-          <div className="truncate font-mono text-[8px] font-semibold leading-none tracking-[0.02em] text-[#6b7280]">{c.label}</div>
+          <div className={`truncate font-mono text-[8px] font-semibold leading-none tracking-[0.02em] ${dark ? 'text-white/75' : 'text-[#6b7280]'}`}>{c.label}</div>
           <div className="mt-1 flex items-center gap-1">
             <span className="grid h-4 w-4 shrink-0 place-items-center rounded-md text-white" style={{ background: left ? 'linear-gradient(135deg, #3b92f0, #1d6fbf)' : 'linear-gradient(135deg, #22d3ee, #0891b2)' }}>
               <ChipIcon name={c.icon} />
             </span>
-            <span className="truncate text-[11px] font-bold leading-tight tabular-nums text-[#1f2a37]">{c.value}</span>
+            <span className={`truncate text-[11px] font-bold leading-tight tabular-nums ${dark ? 'text-white' : 'text-[#1f2a37]'}`}>{c.value}</span>
           </div>
           {/* A dot runs from the chip into the payslip while it prints. */}
           {active && (
             <span
-              className={`pp-flow absolute top-1/2 h-1 w-1 rounded-full bg-[#0ea5e9] ${left ? '-right-1' : '-left-1'}`}
+              className={`pp-flow absolute top-1/2 h-1 w-1 rounded-full ${dark ? 'bg-[#67e8f9]' : 'bg-[#0ea5e9]'} ${left ? '-right-1' : '-left-1'}`}
               style={{ animationDelay: `${i * 420 + 200}ms`, ['--pp-dx' as string]: left ? '1.3em' : '-1.3em' }}
             />
           )}

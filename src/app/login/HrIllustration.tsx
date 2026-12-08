@@ -19,26 +19,35 @@ const SKIN_1 = '#f2c4a0';
 const SKIN_2 = '#c98e6b';
 const SKIN_3 = '#8d5a3b';
 
-export function HrIllustration({ className }: { className?: string }) {
+export function HrIllustration({ className, dark = false }: { className?: string; /** Drawn for a dark navy surface. */ dark?: boolean }) {
+  // On navy the dark suit, trousers, hair and device frames would vanish, so they lift a few steps.
+  const suit = dark ? '#2f7df0' : NAVY;
+  const leg = dark ? '#a9bbd9' : INK;
+  const shoe = dark ? '#e2e8f0' : NAVY;
+  const hair = dark ? '#51627f' : INK;
+  const brown = dark ? '#8a5632' : '#3b2416';
+  const frame = dark ? '#51607a' : INK;
+  const cast = dark ? '#000814' : NAVY;
+  const castOp = dark ? 0.45 : 0.12;
   return (
     <svg viewBox="0 0 580 390" className={className} role="img" aria-label="An HR team working with attendance, approvals and payroll">
       <defs>
         <radialGradient id="hr-blob" cx="50%" cy="45%" r="55%">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
-          <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+          <stop offset="0%" stopColor={dark ? '#2f7df0' : '#ffffff'} stopOpacity={dark ? 0.42 : 0.95} />
+          <stop offset="100%" stopColor={dark ? '#2f7df0' : '#ffffff'} stopOpacity="0" />
         </radialGradient>
         <linearGradient id="hr-head" x1="0" x2="1">
           <stop offset="0%" stopColor={SKY} />
           <stop offset="100%" stopColor={BLUE} />
         </linearGradient>
         <filter id="hr-shadow" x="-20%" y="-20%" width="140%" height="160%">
-          <feDropShadow dx="0" dy="8" stdDeviation="9" floodColor="#0c4ea3" floodOpacity="0.16" />
+          <feDropShadow dx="0" dy="8" stdDeviation="9" floodColor={dark ? '#000814' : '#0c4ea3'} floodOpacity={dark ? 0.5 : 0.16} />
         </filter>
       </defs>
 
       {/* Backdrop glow + floor */}
       <circle cx="290" cy="195" r="185" fill="url(#hr-blob)" />
-      <ellipse cx="290" cy="364" rx="265" ry="16" fill={BLUE} opacity="0.08" />
+      <ellipse cx="290" cy="364" rx="265" ry="16" fill={dark ? CYAN : BLUE} opacity={dark ? 0.16 : 0.08} />
 
       {/* Gears */}
       <g className="hr-gear">
@@ -105,52 +114,52 @@ export function HrIllustration({ className }: { className?: string }) {
       ))}
 
       {/* Presenter (left), pointing at the board */}
-      <ellipse cx="114" cy="360" rx="26" ry="4" fill={NAVY} opacity="0.12" />
-      <rect x="101" y="286" width="10" height="72" rx="5" fill={INK} />
-      <rect x="115" y="286" width="10" height="72" rx="5" fill={INK} />
-      <path d="M95 359h18v-5h-14a4 4 0 0 0-4 4z M113 359h18v-1a4 4 0 0 0-4-4h-14z" fill={NAVY} />
-      <rect x="94" y="204" width="38" height="92" rx="15" fill={NAVY} />
+      <ellipse cx="114" cy="360" rx="26" ry="4" fill={cast} opacity={castOp} />
+      <rect x="101" y="286" width="10" height="72" rx="5" fill={leg} />
+      <rect x="115" y="286" width="10" height="72" rx="5" fill={leg} />
+      <path d="M95 359h18v-5h-14a4 4 0 0 0-4 4z M113 359h18v-1a4 4 0 0 0-4-4h-14z" fill={shoe} />
+      <rect x="94" y="204" width="38" height="92" rx="15" fill={suit} />
       <path d="M106 205l7 20 7-20z" fill="#fff" />
-      <path d="M111 212l2 14 2-14z" fill={SKY} />
-      <line x1="99" y1="218" x2="93" y2="268" stroke={NAVY} strokeWidth="10" strokeLinecap="round" />
+      <path d="M111 212l2 14 2-14z" fill={dark ? NAVY : SKY} />
+      <line x1="99" y1="218" x2="93" y2="268" stroke={suit} strokeWidth="10" strokeLinecap="round" />
       <circle cx="93" cy="271" r="5" fill={SKIN_1} />
       <g className="hr-point">
-        <line x1="127" y1="216" x2="160" y2="176" stroke={NAVY} strokeWidth="10" strokeLinecap="round" />
+        <line x1="127" y1="216" x2="160" y2="176" stroke={suit} strokeWidth="10" strokeLinecap="round" />
         <circle cx="163" cy="172" r="5.5" fill={SKIN_1} />
       </g>
       <rect x="108" y="192" width="10" height="12" rx="4" fill={SKIN_1} />
       <circle cx="113" cy="182" r="16" fill={SKIN_1} />
-      <path d="M97 180a16 16 0 0 1 32-2c-6-6-16-7-24-2-3 2-6 3-8 4z" fill={INK} />
+      <path d="M97 180a16 16 0 0 1 32-2c-6-6-16-7-24-2-3 2-6 3-8 4z" fill={hair} />
 
       {/* Colleague with tablet (front right of board) */}
-      <ellipse cx="420" cy="360" rx="24" ry="4" fill={NAVY} opacity="0.12" />
+      <ellipse cx="420" cy="360" rx="24" ry="4" fill={cast} opacity={castOp} />
       <rect x="409" y="298" width="8" height="58" rx="4" fill={SKIN_2} />
       <rect x="423" y="298" width="8" height="58" rx="4" fill={SKIN_2} />
-      <path d="M404 358h16v-4h-12a4 4 0 0 0-4 4z M420 358h16a4 4 0 0 0-4-4h-12z" fill={INK} />
+      <path d="M404 358h16v-4h-12a4 4 0 0 0-4 4z M420 358h16a4 4 0 0 0-4-4h-12z" fill={dark ? shoe : INK} />
       <path d="M405 214h30l12 90h-54z" fill={INDIGO} />
       <rect x="414" y="200" width="12" height="14" rx="4" fill={SKIN_2} />
       <line x1="408" y1="222" x2="402" y2="270" stroke={INDIGO} strokeWidth="9" strokeLinecap="round" />
       <line x1="432" y1="222" x2="440" y2="252" stroke={INDIGO} strokeWidth="9" strokeLinecap="round" />
       <g transform="rotate(-12 446 252)">
-        <rect x="436" y="236" width="22" height="30" rx="4" fill={INK} />
+        <rect x="436" y="236" width="22" height="30" rx="4" fill={frame} />
         <rect x="439" y="240" width="16" height="20" rx="2" fill={CYAN} opacity="0.85" className="hr-screen" />
       </g>
       <circle cx="442" cy="254" r="4.5" fill={SKIN_2} />
-      <path d="M404 196c-2-18 8-30 20-28 12 1 18 12 16 26l-4 26c-2-10-4-20-4-26-6 0-14-2-20-8l-2 30c-4-6-6-12-6-20z" fill="#3b2416" />
+      <path d="M404 196c-2-18 8-30 20-28 12 1 18 12 16 26l-4 26c-2-10-4-20-4-26-6 0-14-2-20-8l-2 30c-4-6-6-12-6-20z" fill={brown} />
       <circle cx="420" cy="190" r="14" fill={SKIN_2} />
-      <path d="M406 188c0-10 7-16 15-16s14 6 13 14c-8 0-16-3-20-8-2 4-5 8-8 10z" fill="#3b2416" />
+      <path d="M406 188c0-10 7-16 15-16s14 6 13 14c-8 0-16-3-20-8-2 4-5 8-8 10z" fill={brown} />
 
       {/* Desk worker (far right) */}
-      <ellipse cx="510" cy="360" rx="62" ry="4" fill={NAVY} opacity="0.12" />
+      <ellipse cx="510" cy="360" rx="62" ry="4" fill={cast} opacity={castOp} />
       <rect x="452" y="266" width="9" height="56" rx="4.5" fill="#94a3b8" />
       <rect x="452" y="318" width="40" height="7" rx="3.5" fill="#94a3b8" />
       <line x1="472" y1="325" x2="472" y2="352" stroke="#94a3b8" strokeWidth="5" />
       <line x1="458" y1="354" x2="486" y2="354" stroke="#94a3b8" strokeWidth="4" strokeLinecap="round" />
-      <path d="M470 316h26v38" fill="none" stroke={INK} strokeWidth="10" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M470 316h26v38" fill="none" stroke={leg} strokeWidth="10" strokeLinecap="round" strokeLinejoin="round" />
       <rect x="462" y="266" width="30" height="54" rx="13" fill={TEAL} />
       <rect x="473" y="252" width="10" height="14" rx="4" fill={SKIN_3} />
       <circle cx="478" cy="244" r="13" fill={SKIN_3} />
-      <path d="M465 242a13 13 0 0 1 26-1c-5-4-13-5-19-1-2 1-5 2-7 2z" fill={INK} />
+      <path d="M465 242a13 13 0 0 1 26-1c-5-4-13-5-19-1-2 1-5 2-7 2z" fill={hair} />
       <g className="hr-type">
         <line x1="484" y1="282" x2="510" y2="296" stroke={TEAL} strokeWidth="9" strokeLinecap="round" />
         <circle cx="513" cy="297" r="4.5" fill={SKIN_3} />
@@ -160,13 +169,13 @@ export function HrIllustration({ className }: { className?: string }) {
       <line x1="500" y1="307" x2="500" y2="356" stroke="#9fb6d3" strokeWidth="5" />
       <line x1="568" y1="307" x2="568" y2="356" stroke="#9fb6d3" strokeWidth="5" />
       <rect x="506" y="294" width="34" height="5" rx="2.5" fill="#cbd5e1" />
-      <rect x="524" y="250" width="50" height="36" rx="5" fill={INK} />
+      <rect x="524" y="250" width="50" height="36" rx="5" fill={frame} />
       <rect x="528" y="254" width="42" height="26" rx="2" fill={SKY} />
       <rect x="532" y="259" width="22" height="3" rx="1.5" fill="#fff" opacity="0.8" />
       <rect x="532" y="265" width="30" height="3" rx="1.5" fill="#fff" opacity="0.55" />
       <rect x="532" y="271" width="16" height="3" rx="1.5" fill="#fff" opacity="0.55" />
       <rect className="hr-caret" x="550" y="270" width="2" height="5" fill="#fff" />
-      <rect x="546" y="286" width="6" height="10" fill={INK} />
+      <rect x="546" y="286" width="6" height="10" fill={frame} />
 
       {/* Floating cards */}
       <g className="hr-float">

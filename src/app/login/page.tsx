@@ -4,7 +4,7 @@
  *
  * Animated PayrollCircuitField backdrop (dot-matrix field with sample ₹ pay
  * and HR-input labels flowing into PAYROLL RUN, 2026-12-08) on deep navy with a wide
- * two-column card: brand panel (three auto-sliding designs — the isometric
+ * two-column card: dark navy brand panel (three auto-sliding designs — the isometric
  * office scene, the payslip printer and the module units deck) on the left,
  * sign-in form on the right; the Log In button carries a periodic shimmer.
  * Everything fits one viewport — no page scroll at 100% zoom.
@@ -369,7 +369,6 @@ function LoginBackdrop() {
 const SLIDES = [
   {
     key: 'office',
-    dark: true,
     tag: 'A DAY ON SUKI HRMS',
     ms: 13200,
     title: 'From punch to payslip,',
@@ -378,7 +377,6 @@ const SLIDES = [
   },
   {
     key: 'payslip',
-    dark: false,
     tag: `PAYROLL RUN · ${PAY_MONTH}`,
     ms: 10500,
     title: 'Every payslip,',
@@ -387,7 +385,6 @@ const SLIDES = [
   },
   {
     key: 'units',
-    dark: false,
     tag: `${MODULES.length} MODULES · ONE LOGIN`,
     ms: 10500,
     title: 'Seamless, intuitive &',
@@ -442,80 +439,38 @@ function BrandPanel() {
   const pop = moved ? 'login-slide-in' : 'login-pop';
   const sceneDelay = moved ? 0.7 : 1.6;
   const vars = (i: number) => ({ '--i': i, '--dir': dir }) as React.CSSProperties;
-  // The office slide paints the whole panel dark, so the logo, tag, footer and picker turn white on it.
-  const dark = SLIDES[index].dark;
 
   return (
     <aside
-      className="relative hidden min-h-0 flex-col gap-4 overflow-hidden border-r border-[#c9dcf3] p-8 md:flex lg:p-9"
-      style={{ background: 'linear-gradient(160deg, rgba(255,255,255,0.6) 0%, rgba(255,255,255,0.08) 100%)' }}
+      className="relative hidden min-h-0 flex-col gap-4 overflow-hidden border-r border-[#0b2a5c] p-8 md:flex lg:p-9"
+      style={{ background: 'radial-gradient(120% 75% at 50% 0%, #0d3684 0%, #071d4d 48%, #030c26 100%)' }}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => {
         setPaused(false);
         setRun((r) => r + 1);
       }}
     >
-      <div aria-hidden className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[#2090ff]/10 blur-2xl" />
-      <div aria-hidden className="absolute -bottom-28 -left-20 h-80 w-80 rounded-full bg-[#06b6d4]/10 blur-2xl" />
+      {/* The panel is one dark stage for all three slides: dot grid up top, a soft glow on the floor. */}
       <div
         aria-hidden
-        className="absolute inset-0 opacity-60"
+        className="absolute inset-0 opacity-70"
         style={{
-          backgroundImage: 'radial-gradient(rgba(29,111,191,0.16) 1px, transparent 1px)',
+          backgroundImage: 'radial-gradient(rgba(125,211,252,0.22) 1px, transparent 1px)',
           backgroundSize: '18px 18px',
-          maskImage: 'radial-gradient(ellipse 80% 60% at 70% 20%, #000 10%, transparent 70%)',
-          WebkitMaskImage: 'radial-gradient(ellipse 80% 60% at 70% 20%, #000 10%, transparent 70%)',
+          maskImage: 'radial-gradient(ellipse 85% 55% at 60% 12%, #000 10%, transparent 72%)',
+          WebkitMaskImage: 'radial-gradient(ellipse 85% 55% at 60% 12%, #000 10%, transparent 72%)',
         }}
       />
-
-      {/* The office slide's stage: the whole panel, dark. It rides with the track, so it leaves with its slide. */}
-      {SLIDES.map(
-        (slide, i) =>
-          slide.dark && (
-            <div
-              key={slide.key}
-              aria-hidden
-              className="login-track absolute inset-0"
-              style={{
-                transform: `translateX(${(i - index) * 100}%)`,
-                background: 'radial-gradient(120% 75% at 50% 0%, #0d3684 0%, #071d4d 48%, #030c26 100%)',
-              }}
-            >
-              <div
-                className="absolute inset-0 opacity-70"
-                style={{
-                  backgroundImage: 'radial-gradient(rgba(125,211,252,0.22) 1px, transparent 1px)',
-                  backgroundSize: '18px 18px',
-                  maskImage: 'radial-gradient(ellipse 85% 55% at 60% 12%, #000 10%, transparent 72%)',
-                  WebkitMaskImage: 'radial-gradient(ellipse 85% 55% at 60% 12%, #000 10%, transparent 72%)',
-                }}
-              />
-              <div className="absolute -bottom-24 left-1/2 h-56 w-[120%] -translate-x-1/2 rounded-full bg-[#22d3ee]/10 blur-3xl" />
-            </div>
-          ),
-      )}
+      <div aria-hidden className="absolute -bottom-24 left-1/2 h-56 w-[120%] -translate-x-1/2 rounded-full bg-[#22d3ee]/10 blur-3xl" />
 
       <div className="relative flex shrink-0 items-center justify-between gap-3">
-        {/* Two wordmarks, cross-faded: the light-surface one and the dark-surface one. */}
-        <div className="login-rise relative h-11 shrink-0" style={rise(0)}>
-          <SukiHrmsWordmark
-            accent="#2090FF"
-            gradient="light"
-            style={{ ...LOGIN_LOGO_GRADIENT, opacity: dark ? 0 : 1 }}
-            className="h-11 w-auto text-[#2090FF] transition-opacity duration-700"
-          />
-          <SukiHrmsWordmark
-            accent="#2090FF"
-            gradient
-            title=""
-            style={{ ...LOGIN_LOGO_GRADIENT, '--logo-grad-1': '#3b9bff', opacity: dark ? 1 : 0 } as React.CSSProperties}
-            className="absolute inset-0 h-11 w-auto text-white transition-opacity duration-700"
-          />
-        </div>
-        <span
-          className={`login-rise flex min-w-0 items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold tracking-[0.08em] transition-colors duration-700 ${dark ? 'border-white/25 bg-white/10 text-white' : 'border-[#c9dcf3] bg-white/70 text-[#1d6fbf]'}`}
-          style={rise(1)}
-        >
+        <SukiHrmsWordmark
+          accent="#2090FF"
+          gradient
+          style={rise(0, { ...LOGIN_LOGO_GRADIENT, '--logo-grad-1': '#3b9bff' } as React.CSSProperties)}
+          className="h-11 w-auto shrink-0 text-white login-rise"
+        />
+        <span className="login-rise flex min-w-0 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 font-mono text-[10px] font-semibold tracking-[0.08em] text-white" style={rise(1)}>
           <span className="login-unit-dot h-1.5 w-1.5 shrink-0 rounded-full bg-[#22d3ee]" />
           <span key={index} className={`truncate ${moved ? 'login-tag-in' : ''}`}>{SLIDES[index].tag}</span>
         </span>
@@ -531,14 +486,14 @@ function BrandPanel() {
                 {shown && (
                   <>
                     <div className={`${enter} shrink-0`} style={moved ? vars(0) : rise(1)}>
-                      <h2 className="text-[24px] font-bold leading-[1.12] tracking-[-0.025em] lg:text-[28px]" style={{ color: slide.dark ? '#ffffff' : INK }}>
+                      <h2 className="text-[24px] font-bold leading-[1.12] tracking-[-0.025em] lg:text-[28px]" style={{ color: '#ffffff' }}>
                         {slide.title}{' '}
-                        <span className="whitespace-nowrap bg-clip-text text-transparent" style={{ backgroundImage: slide.dark ? 'linear-gradient(90deg, #ffffff, #a5f3fc)' : 'linear-gradient(90deg, #1d6fbf, #0891b2)' }}>
+                        <span className="whitespace-nowrap bg-clip-text text-transparent" style={{ backgroundImage: 'linear-gradient(90deg, #ffffff, #a5f3fc)' }}>
                           {slide.accent}
                         </span>
                       </h2>
                       {/* The units slide gives the line's room to the picture unless the card is tall. */}
-                      <p className={`mt-2 max-w-[440px] text-[13px] leading-5 ${slide.key === 'units' ? 'hidden [@media(min-height:1000px)]:block' : ''}`} style={{ color: slide.dark ? 'rgba(255,255,255,0.82)' : MUTED }}>
+                      <p className={`mt-2 max-w-[440px] text-[13px] leading-5 ${slide.key === 'units' ? 'hidden [@media(min-height:1000px)]:block' : ''}`} style={{ color: 'rgba(255,255,255,0.82)' }}>
                         {slide.sub}
                       </p>
                     </div>
@@ -553,7 +508,7 @@ function BrandPanel() {
                     {slide.key === 'payslip' && (
                       /* HRMS inputs feed the printer, which prints sample payslips one by one. */
                       <div className={`${pop} flex min-h-0 flex-1`} style={vars(1)}>
-                        <PayslipPrinter className="min-h-0 flex-1" month={PAY_MONTH} delay={sceneDelay} hold={3600} />
+                        <PayslipPrinter dark className="min-h-0 flex-1" month={PAY_MONTH} delay={sceneDelay} hold={3600} />
                       </div>
                     )}
 
@@ -561,11 +516,11 @@ function BrandPanel() {
                       <>
                         {/* The picture takes the panel's full width; -mb pulls the units box up under its floor shadow. */}
                         <div className={`${pop} -mb-1 flex min-h-0 flex-1 items-center justify-center`} style={vars(1)}>
-                          <HrIllustration className="h-full w-full" />
+                          <HrIllustration dark className="h-full w-full" />
                         </div>
                         {/* Our HRMS, unit by unit: every module as a live widget, rotating. */}
                         <div
-                          className={`${enter} shrink-0 overflow-hidden rounded-2xl border border-[#0b2a5c] p-2 shadow-[0_14px_28px_-20px_rgba(2,12,40,0.85),inset_0_1px_0_rgba(255,255,255,0.06)]`}
+                          className={`${enter} shrink-0 overflow-hidden rounded-2xl border border-[#38bdf8]/30 p-2 shadow-[0_14px_28px_-20px_rgba(2,12,40,0.85),inset_0_1px_0_rgba(255,255,255,0.08)]`}
                           style={{ ...vars(2), background: 'linear-gradient(160deg, #04102e 0%, #061b45 100%)' }}
                         >
                           <div className="mb-1 flex items-center justify-between px-1 font-mono text-[10px] leading-4 tracking-[0.08em]">
@@ -590,7 +545,7 @@ function BrandPanel() {
       </div>
 
       <div className="login-rise relative flex shrink-0 items-center justify-between gap-3" style={rise(7)}>
-        <p className="flex items-center gap-1.5 text-[11px] transition-colors duration-700" style={{ color: dark ? 'rgba(255,255,255,0.78)' : FAINT }}>
+        <p className="flex items-center gap-1.5 text-[11px]" style={{ color: 'rgba(255,255,255,0.78)' }}>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" />
             <path d="m9 12 2 2 4-4" />
@@ -610,13 +565,13 @@ function BrandPanel() {
             >
               <span
                 className={`relative block h-1.5 overflow-hidden rounded-full transition-all duration-500 ${
-                  i === index ? `w-8 ${dark ? 'bg-white/25' : 'bg-[#1d6fbf]/20'}` : `w-1.5 ${dark ? 'bg-white/45 group-hover:bg-white/80' : 'bg-[#1d6fbf]/30 group-hover:bg-[#1d6fbf]/60'}`
+                  i === index ? 'w-8 bg-white/25' : 'w-1.5 bg-white/45 group-hover:bg-white/80'
                 }`}
               >
                 {i === index && (
                   <span
                     key={`${index}-${run}`}
-                    className={`absolute inset-0 rounded-full ${dark ? 'bg-white' : 'bg-[#1d6fbf]'} ${reduced ? '' : 'login-bar'}`}
+                    className={`absolute inset-0 rounded-full bg-white ${reduced ? '' : 'login-bar'}`}
                     style={{ animationDuration: `${wait}ms`, animationPlayState: paused ? 'paused' : 'running' }}
                   />
                 )}
