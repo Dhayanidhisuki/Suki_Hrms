@@ -492,7 +492,8 @@ function BrandPanel() {
                           {slide.accent}
                         </span>
                       </h2>
-                      <p className="mt-2 max-w-[440px] text-[13px] leading-5" style={{ color: MUTED }}>
+                      {/* The units slide gives the line's room to the picture unless the card is tall. */}
+                      <p className={`mt-2 max-w-[440px] text-[13px] leading-5 ${slide.key === 'units' ? 'hidden [@media(min-height:1000px)]:block' : ''}`} style={{ color: MUTED }}>
                         {slide.sub}
                       </p>
                     </div>
@@ -513,22 +514,23 @@ function BrandPanel() {
 
                     {slide.key === 'units' && (
                       <>
-                        <div className={`${pop} flex min-h-0 flex-1 items-center justify-center`} style={vars(1)}>
-                          <HrIllustration className="h-full max-h-[300px] w-full" />
+                        {/* The picture takes the panel's full width; -mb pulls the units box up under its floor shadow. */}
+                        <div className={`${pop} -mb-1 flex min-h-0 flex-1 items-center justify-center`} style={vars(1)}>
+                          <HrIllustration className="h-full w-full" />
                         </div>
                         {/* Our HRMS, unit by unit: every module as a live widget, rotating. */}
                         <div
-                          className={`${enter} shrink-0 overflow-hidden rounded-2xl border border-[#0b2a5c] p-2.5 shadow-[0_14px_28px_-20px_rgba(2,12,40,0.85),inset_0_1px_0_rgba(255,255,255,0.06)]`}
+                          className={`${enter} shrink-0 overflow-hidden rounded-2xl border border-[#0b2a5c] p-2 shadow-[0_14px_28px_-20px_rgba(2,12,40,0.85),inset_0_1px_0_rgba(255,255,255,0.06)]`}
                           style={{ ...vars(2), background: 'linear-gradient(160deg, #04102e 0%, #061b45 100%)' }}
                         >
-                          <div className="mb-1.5 flex items-center justify-between px-1 font-mono text-[10px] tracking-[0.08em]">
+                          <div className="mb-1 flex items-center justify-between px-1 font-mono text-[10px] leading-4 tracking-[0.08em]">
                             <span className="flex items-center gap-1.5 font-bold text-[#a5f3fc]">
                               <span className="login-unit-dot h-1.5 w-1.5 rounded-full bg-[#22d3ee]" />
                               SUKI HRMS · UNITS AT WORK
                             </span>
                             <span className="text-[#93b4e0]">{MODULES.length} MODULES</span>
                           </div>
-                          <div className="h-[84px] w-full cursor-pointer [@media(min-height:1000px)]:h-[170px]">
+                          <div className="h-[84px] w-full cursor-pointer">
                             <HrmsModuleDeck colors={['#3b82f6', '#22d3ee']} delay={sceneDelay} />
                           </div>
                         </div>
