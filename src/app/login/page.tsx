@@ -25,10 +25,14 @@ import { clearCurrentUser } from '@/lib/currentUser';
 import { clearRememberedFilters, markTabSignedIn } from '@/lib/sessionClient';
 import { cuePlutoEntrance } from '@/components/assistant/usePlutoEntrance';
 import PayrollCircuitField from '@/components/ui/PayrollCircuitField';
+import HrmsModuleDeck from '@/components/ui/HrmsModuleDeck';
+import { MODULES } from '@/components/ui/hrmsModuleWidgets';
 import GhostType from '@/components/ui/GhostType';
 import GlyphLottery from '@/components/ui/GlyphLottery';
 import { HrIllustration } from './HrIllustration';
 import OnDutyLocationSender from '@/components/tracking/OnDutyLocationSender';
+
+const HRMS_MODULE_COUNT = MODULES.length;
 
 const BLUE = '#1d6fbf';
 // White card over the dark circuit field (2026-12-08).
@@ -137,7 +141,7 @@ export default function LoginPage() {
       <OnDutyLocationSender />
 
       {/* ── Sign-in card ─────────────────────────────────────────── */}
-      <section data-circuit-avoid className="login-card-in login-card-ring relative z-10 grid max-h-[calc(100dvh-2rem)] w-full max-w-[440px] overflow-hidden rounded-[24px] shadow-[0_40px_100px_-24px_rgba(2,12,40,0.8),0_0_0_1px_rgba(255,255,255,0.1),0_0_90px_-20px_rgba(59,130,246,0.55)] md:h-[min(calc(100dvh-6rem),640px)] md:max-w-[1080px] md:grid-cols-[1.05fr_1fr] lg:w-[62vw]"
+      <section data-circuit-avoid className="login-card-in login-card-ring relative z-10 grid max-h-[calc(100dvh-2rem)] w-full max-w-[440px] overflow-hidden rounded-[24px] shadow-[0_40px_100px_-24px_rgba(2,12,40,0.8),0_0_0_1px_rgba(255,255,255,0.1),0_0_90px_-20px_rgba(59,130,246,0.55)] md:h-[min(calc(100dvh-6rem),640px)] md:[@media(min-height:1000px)]:h-[720px] md:max-w-[1080px] md:grid-cols-[1.05fr_1fr] lg:w-[62vw]"
         style={{ background: 'linear-gradient(135deg, #f7fbff 0%, #e8f2ff 45%, #d3e6ff 100%)' }}
       >
         <div aria-hidden className="login-sweep pointer-events-none absolute inset-0 z-30" />
@@ -313,17 +317,17 @@ export default function LoginPage() {
         .login-shine::before { animation: login-shine 4s ease-in-out 1.2s infinite; }
         .login-shine:hover::before { animation-duration: 1.4s; }
         [data-login-page] input:-webkit-autofill { -webkit-text-fill-color: ${INK}; caret-color: ${INK}; transition: background-color 99999s ease-out 0s; }
-        .login-tile { transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease; }
-        .login-tile:hover { transform: translateY(-2px); box-shadow: 0 14px 28px -16px rgba(12,78,163,0.45); border-color: rgba(29,111,191,0.18); }
-        @media (prefers-reduced-motion: reduce) { .login-card-in { animation: none; } .login-shine::before { display: none; } .login-tile:hover { transform: none; } .login-rise, .login-pop { animation: none; } .login-sweep { display: none; } }
+        @keyframes login-unit-dot { 0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(34,211,238,0.6); } 50% { opacity: 0.45; box-shadow: 0 0 0 4px rgba(34,211,238,0); } }
+        .login-unit-dot { animation: login-unit-dot 1.6s ease-in-out infinite; }
+        @media (prefers-reduced-motion: reduce) { .login-card-in { animation: none; } .login-shine::before { display: none; } .login-unit-dot { animation: none; } .login-rise, .login-pop { animation: none; } .login-sweep { display: none; } }
       `}</style>
     </div>
   );
 }
 
 /**
- * Backdrop: the circuit field with a live widget for every HRMS module
- * (sample data only — this page is public).
+ * Backdrop: the circuit field with module tags and SUKI HRMS lit in the
+ * cells (sample data only — this page is public).
  */
 function LoginBackdrop() {
   return (
@@ -346,15 +350,8 @@ function LoginBackdrop() {
   );
 }
 
-/** Left half of the card: logo, pitch, animated HR scene and the four core modules. */
+/** Left half of the card: logo, pitch, animated HR scene and the module units deck. */
 function BrandPanel() {
-  const modules = [
-    { icon: 'users', name: 'Employees', hint: 'Profiles, documents & lifecycle', tint: 'linear-gradient(135deg, #3b92f0, #1d6fbf)' },
-    { icon: 'clock', name: 'Workforce', hint: 'Attendance, shifts & leave', tint: 'linear-gradient(135deg, #22d3ee, #0891b2)' },
-    { icon: 'wallet', name: 'Payroll', hint: 'Salary runs & statutory', tint: 'linear-gradient(135deg, #818cf8, #4f46e5)' },
-    { icon: 'check', name: 'Approvals', hint: 'One inbox for every request', tint: 'linear-gradient(135deg, #34d399, #059669)' },
-  ] as const;
-
   return (
     <aside
       className="relative hidden min-h-0 flex-col gap-4 overflow-hidden border-r border-[#c9dcf3] p-8 md:flex lg:p-9"
@@ -387,7 +384,7 @@ function BrandPanel() {
             cloud-based HR.
           </span>
         </h2>
-        <p className="mt-2 max-w-[440px] text-sm leading-6" style={{ color: MUTED }}>
+        <p className="mt-2 max-w-[440px] text-sm leading-6 [@media(min-height:860px)_and_(max-height:999px)]:hidden" style={{ color: MUTED }}>
           Attendance, leave, payroll and approvals — one workspace for your whole team.
         </p>
       </div>
@@ -396,18 +393,22 @@ function BrandPanel() {
         <HrIllustration className="h-full max-h-[300px] w-full" />
       </div>
 
-      <div className="relative grid shrink-0 grid-cols-2 gap-2">
-        {modules.map((m, i) => (
-          <div key={m.name} title={m.hint} className="login-tile login-rise flex items-center gap-2 rounded-xl border border-white bg-white/80 px-2.5 py-2 shadow-[0_6px_18px_-12px_rgba(12,78,163,0.35)] backdrop-blur-sm" style={rise(3 + i)}>
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]" style={{ background: m.tint }}>
-              <ModuleIcon name={m.icon} />
-            </span>
-            <span className="min-w-0 leading-tight">
-              <span className="block truncate text-[12px] font-semibold" style={{ color: INK }}>{m.name}</span>
-              <span className="block truncate text-[10.5px]" style={{ color: MUTED }}>{m.hint}</span>
-            </span>
-          </div>
-        ))}
+      {/* Our HRMS, unit by unit: every module as a live widget, rotating. */}
+      <div
+        className="login-rise relative shrink-0 overflow-hidden rounded-2xl border border-[#0b2a5c] p-2.5 shadow-[0_18px_40px_-22px_rgba(2,12,40,0.85),inset_0_1px_0_rgba(255,255,255,0.06)]"
+        style={rise(3, { background: 'linear-gradient(160deg, #04102e 0%, #061b45 100%)' })}
+      >
+        <div className="mb-1.5 flex items-center justify-between px-1 font-mono text-[10px] tracking-[0.08em]">
+          <span className="flex items-center gap-1.5 font-bold text-[#a5f3fc]">
+            <span className="login-unit-dot h-1.5 w-1.5 rounded-full bg-[#22d3ee]" />
+            SUKI HRMS · UNITS AT WORK
+          </span>
+          <span className="text-[#93b4e0]">{HRMS_MODULE_COUNT} MODULES</span>
+        </div>
+        {/* One row of units; two on tall screens. */}
+        <div className="h-[84px] w-full cursor-pointer [@media(min-height:860px)]:h-[170px]">
+          <HrmsModuleDeck colors={['#3b82f6', '#22d3ee']} delay={1.2} />
+        </div>
       </div>
 
       <p className="login-rise relative shrink-0 flex items-center gap-1.5 text-[11px]" style={rise(7, { color: FAINT })}>
@@ -419,12 +420,4 @@ function BrandPanel() {
       </p>
     </aside>
   );
-}
-
-function ModuleIcon({ name }: { name: 'clock' | 'wallet' | 'check' | 'users' }) {
-  const common = { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
-  if (name === 'clock') return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;
-  if (name === 'wallet') return <svg {...common}><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M16 12h2" /><path d="M3 10h18" /></svg>;
-  if (name === 'check') return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg>;
-  return <svg {...common}><circle cx="9" cy="8" r="3" /><path d="M3 20a6 6 0 0 1 12 0" /><path d="M16 5a3 3 0 0 1 0 6" /><path d="M18 20a6 6 0 0 0-3-5.2" /></svg>;
 }
