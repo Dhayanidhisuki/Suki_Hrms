@@ -4,8 +4,8 @@
  *
  * Animated PayrollCircuitField backdrop (dot-matrix field with sample ₹ pay
  * and HR-input labels flowing into PAYROLL RUN, 2026-12-08) on deep navy with a wide
- * two-column card: dark navy brand panel (three auto-sliding designs — the isometric
- * office scene, the payslip printer and the module units deck) on the left,
+ * two-column card: dark navy brand panel (three auto-sliding isometric scenes —
+ * the office day, one payroll run and the module campus) on the left,
  * sign-in form on the right; the Log In button carries a periodic shimmer.
  * Everything fits one viewport — no page scroll at 100% zoom.
  * "Remember me" (2026-11-30) only keeps the Email / Emp ID filled in on this
@@ -24,13 +24,14 @@ import { useToast } from '@/components/ui';
 import { clearCurrentUser } from '@/lib/currentUser';
 import { clearRememberedFilters, markTabSignedIn } from '@/lib/sessionClient';
 import { cuePlutoEntrance } from '@/components/assistant/usePlutoEntrance';
+import AssistantRobot from '@/components/assistant/AssistantRobot';
+import '@/components/assistant/pluto.css';
 import PayrollCircuitField from '@/components/ui/PayrollCircuitField';
-import PayslipPrinter from '@/components/ui/PayslipPrinter';
+import HrmsPayrollScene from '@/components/ui/HrmsPayrollScene';
+import HrmsModulesScene from '@/components/ui/HrmsModulesScene';
 import HrmsOfficeScene from '@/components/ui/HrmsOfficeScene';
-import HrmsModuleDeck from '@/components/ui/HrmsModuleDeck';
 import { MODULES } from '@/components/ui/hrmsModuleWidgets';
 import { useReducedMotion } from '@/components/ui/useReducedMotion';
-import { HrIllustration } from './HrIllustration';
 import GhostType from '@/components/ui/GhostType';
 import GlyphLottery from '@/components/ui/GlyphLottery';
 import OnDutyLocationSender from '@/components/tracking/OnDutyLocationSender';
@@ -65,6 +66,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [plutoHover, setPlutoHover] = useState(false);
   const [expired, setExpired] = useState(false);
   const [remember, setRemember] = useState(false);
 
@@ -159,17 +161,30 @@ export default function LoginPage() {
           style={rise(0, LOGIN_LOGO_GRADIENT)}
           className="mb-5 h-11 w-auto self-start text-[#2090FF] md:hidden login-rise"
         />
-        <GhostType
-          as="h1"
-          text="Welcome"
-          completion=" back"
-          accentColor="#2090FF"
-          className="login-rise min-h-[1.2em] text-[30px] font-bold leading-tight tracking-[-0.02em]"
-          style={rise(1, { color: INK })}
-        />
-        <p className="login-rise mt-2 text-sm" style={rise(3, { color: MUTED })}>
-          Enter your work email or Emp ID and your password to continue.
-        </p>
+        {/* Greeting, with Pluto (the assistant ball) beside it: it jumps when hovered and while signing in. */}
+        <div className="flex items-end justify-between gap-3">
+          <div className="min-w-0">
+            <GhostType
+              as="h1"
+              text="Welcome"
+              completion=" back"
+              accentColor="#2090FF"
+              className="login-rise min-h-[1.2em] text-[30px] font-bold leading-tight tracking-[-0.02em]"
+              style={rise(1, { color: INK })}
+            />
+            <p className="login-rise mt-2 text-sm" style={rise(3, { color: MUTED })}>
+              Enter your work email or Emp ID and your password to continue.
+            </p>
+          </div>
+          <div
+            className="login-pop h-[76px] w-[72px] shrink-0"
+            style={rise(4)}
+            onMouseEnter={() => setPlutoHover(true)}
+            onMouseLeave={() => setPlutoHover(false)}
+          >
+            <AssistantRobot stay excited={plutoHover || loading} className="assistant-launcher__robot" />
+          </div>
+        </div>
         {expired && (
           <p role="status" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-800">
             Your session ended — you were inactive for 30 minutes or signed out elsewhere. Please sign in again.
@@ -378,7 +393,7 @@ const SLIDES = [
   {
     key: 'payslip',
     tag: `PAYROLL RUN · ${PAY_MONTH}`,
-    ms: 10500,
+    ms: 12600,
     title: 'Every payslip,',
     accent: 'right the first time.',
     sub: 'Attendance, leave, overtime, loans and statutory flow straight into payroll.',
@@ -386,10 +401,10 @@ const SLIDES = [
   {
     key: 'units',
     tag: `${MODULES.length} MODULES · ONE LOGIN`,
-    ms: 10500,
+    ms: 14600,
     title: 'Seamless, intuitive &',
     accent: 'cloud-based HR.',
-    sub: 'Attendance, leave, payroll, learning and approvals — one workspace for your whole team.',
+    sub: 'From hiring to payday — every module on one platform, for your whole team.',
   },
 ] as const;
 /** How long the track takes to glide; the slide that left stays mounted this long. */
@@ -492,8 +507,7 @@ function BrandPanel() {
                           {slide.accent}
                         </span>
                       </h2>
-                      {/* The units slide gives the line's room to the picture unless the card is tall. */}
-                      <p className={`mt-2 max-w-[440px] text-[13px] leading-5 ${slide.key === 'units' ? 'hidden [@media(min-height:1000px)]:block' : ''}`} style={{ color: 'rgba(255,255,255,0.82)' }}>
+                      <p className="mt-2 max-w-[440px] text-[13px] leading-5" style={{ color: 'rgba(255,255,255,0.82)' }}>
                         {slide.sub}
                       </p>
                     </div>
@@ -506,35 +520,17 @@ function BrandPanel() {
                     )}
 
                     {slide.key === 'payslip' && (
-                      /* HRMS inputs feed the printer, which prints sample payslips one by one. */
+                      /* One payslip, start to finish: inputs in, deductions out, slip printed, net pay credited. */
                       <div className={`${pop} flex min-h-0 flex-1`} style={vars(1)}>
-                        <PayslipPrinter dark className="min-h-0 flex-1" month={PAY_MONTH} delay={sceneDelay} hold={3600} />
+                        <HrmsPayrollScene bare className="min-h-0 flex-1" month={PAY_MONTH} delay={sceneDelay} />
                       </div>
                     )}
 
                     {slide.key === 'units' && (
-                      <>
-                        {/* The picture takes the panel's full width; -mb pulls the units box up under its floor shadow. */}
-                        <div className={`${pop} -mb-1 flex min-h-0 flex-1 items-center justify-center`} style={vars(1)}>
-                          <HrIllustration dark className="h-full w-full" />
-                        </div>
-                        {/* Our HRMS, unit by unit: every module as a live widget, rotating. */}
-                        <div
-                          className={`${enter} shrink-0 overflow-hidden rounded-2xl border border-[#38bdf8]/30 p-2 shadow-[0_14px_28px_-20px_rgba(2,12,40,0.85),inset_0_1px_0_rgba(255,255,255,0.08)]`}
-                          style={{ ...vars(2), background: 'linear-gradient(160deg, #04102e 0%, #061b45 100%)' }}
-                        >
-                          <div className="mb-1 flex items-center justify-between px-1 font-mono text-[10px] leading-4 tracking-[0.08em]">
-                            <span className="flex items-center gap-1.5 font-bold text-[#a5f3fc]">
-                              <span className="login-unit-dot h-1.5 w-1.5 rounded-full bg-[#22d3ee]" />
-                              SUKI HRMS · UNITS AT WORK
-                            </span>
-                            <span className="text-[#93b4e0]">{MODULES.length} MODULES</span>
-                          </div>
-                          <div className="h-[84px] w-full cursor-pointer">
-                            <HrmsModuleDeck colors={['#3b82f6', '#22d3ee']} delay={sceneDelay} />
-                          </div>
-                        </div>
-                      </>
+                      /* The HRMS core in the cloud, and a tour of the module stations around it. */
+                      <div className={`${pop} flex min-h-0 flex-1`} style={vars(1)}>
+                        <HrmsModulesScene bare className="min-h-0 flex-1" total={MODULES.length} delay={sceneDelay} />
+                      </div>
                     )}
                   </>
                 )}

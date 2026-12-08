@@ -21,85 +21,7 @@
 
 import { useEffect, useId, useState } from 'react';
 import { useReducedMotion } from './useReducedMotion';
-
-// ── Projection ──────────────────────────────────────────────────────────
-const CX = 17.32;
-const CY = 10;
-const CZ = 20;
-const OX = 162.6;
-const OY = 84;
-const WALL_H = 2.6;
-
-type Pt = [number, number];
-const P = (x: number, y: number, z = 0): Pt => [OX + (x - y) * CX, OY + (x + y) * CY - z * CZ];
-const pts = (...p: Pt[]) => p.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join(' ');
-/** [top, left face (toward +y), right face (toward +x)] */
-type Shade = [string, string, string];
-
-function Box({ x, y, z = 0, w, d, h, c }: { x: number; y: number; z?: number; w: number; d: number; h: number; c: Shade }) {
-  return (
-    <g>
-      <polygon points={pts(P(x, y + d, z + h), P(x + w, y + d, z + h), P(x + w, y + d, z), P(x, y + d, z))} fill={c[1]} />
-      <polygon points={pts(P(x + w, y, z + h), P(x + w, y + d, z + h), P(x + w, y + d, z), P(x + w, y, z))} fill={c[2]} />
-      <polygon points={pts(P(x, y, z + h), P(x + w, y, z + h), P(x + w, y + d, z + h), P(x, y + d, z + h))} fill={c[0]} />
-    </g>
-  );
-}
-
-/** A plane standing along the x axis (faces front-left); local units are px, y down. */
-const planeX = (x: number, y: number, z: number) => `matrix(0.866 0.5 0 1 ${P(x, y, z)[0].toFixed(1)} ${P(x, y, z)[1].toFixed(1)})`;
-/** A plane standing along the y axis (faces front-right); local x runs toward smaller y. */
-const planeY = (x: number, y: number, z: number) => `matrix(0.866 -0.5 0 1 ${P(x, y, z)[0].toFixed(1)} ${P(x, y, z)[1].toFixed(1)})`;
-/** The floor; local units are a tenth of a grid unit. */
-const FLOOR = `matrix(1.732 1 -1.732 1 ${OX} ${OY})`;
-
-const BLUE: Shade = ['#93c5fd', '#3b82f6', '#2563eb'];
-const TEAL: Shade = ['#5eead4', '#14b8a6', '#0d9488'];
-const VIOLET: Shade = ['#c4b5fd', '#8b5cf6', '#7c3aed'];
-const AMBER: Shade = ['#fcd34d', '#f59e0b', '#d97706'];
-const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-
-function Person({ x, y, shirt, seated, hair = '#1f2937', className, children }: { x: number; y: number; shirt: Shade; seated?: boolean; hair?: string; className?: string; children?: React.ReactNode }) {
-  const leg = seated ? 0.42 : 0.8;
-  const [hx, hy] = P(x + 0.2, y + 0.14, leg + 0.62 + 0.24);
-  const [fx, fy] = P(x + 0.2, y + 0.14, 0);
-  return (
-    <g>
-      <ellipse cx={fx} cy={fy + 1} rx={8} ry={3.6} fill="rgba(0,0,0,0.38)" />
-      <g className={className}>
-        <Box x={x} y={y} w={0.4} d={0.28} h={leg} c={['#334155', '#273449', '#1c2637']} />
-        <Box x={x - 0.03} y={y - 0.01} z={leg} w={0.46} d={0.3} h={0.62} c={shirt} />
-        <circle cx={hx} cy={hy} r={5} fill="#f2c6a0" />
-        <path d={`M${hx - 5} ${hy - 0.5} a5 5 0 0 1 10 0 q-5 -3.4 -10 0z`} fill={hair} />
-        {children}
-      </g>
-    </g>
-  );
-}
-
-function Bubble({ x, y, text, show, tone = '#22d3ee' }: { x: number; y: number; text: string; show: boolean; tone?: string }) {
-  const w = text.length * 4.5 + 12;
-  return (
-    <g className="os-bubble" style={{ opacity: show ? 1 : 0, transform: show ? 'translateY(0)' : 'translateY(5px)' }}>
-      <rect x={x - w / 2} y={y - 7} width={w} height={14} rx={7} fill="#04102e" stroke={tone} strokeWidth={0.9} />
-      <text x={x} y={y + 2.6} textAnchor="middle" fontFamily={MONO} fontSize={7.2} fontWeight={700} fill="#e0f2fe">
-        {text}
-      </text>
-    </g>
-  );
-}
-
-function Plant({ x, y }: { x: number; y: number }) {
-  const [cx, cy] = P(x + 0.2, y + 0.2, 0.75);
-  return (
-    <g>
-      <Box x={x} y={y} w={0.4} d={0.4} h={0.36} c={['#cbd5e1', '#94a3b8', '#64748b']} />
-      <circle cx={cx - 4} cy={cy + 2} r={5} fill="#15803d" />
-      <circle cx={cx + 4} cy={cy + 1} r={5} fill="#16a34a" />
-      <circle cx={cx} cy={cy - 4} r={5.5} fill="#22c55e" />
-    </g>
-  );
-}
+import { AMBER, BLUE, Box, Bubble, FLOOR, IsoFloor, IsoStage, IsoWalls, MONO, P, Person, Plant, TEAL, VIOLET, WALL_H, num, planeX, planeY, pts, type Pt } from './isoKit';
 
 // ── Sample people (not real data) ────────────────────────────────────────
 const PEOPLE = [
@@ -107,7 +29,6 @@ const PEOPLE = [
   { id: '100112', name: 'S. Priya', time: '08:57', gross: 46000, ded: 4000 },
   { id: '100305', name: 'M. Ravi', time: '09:05', gross: 19600, ded: 2143 },
 ];
-const num = (v: number) => v.toLocaleString('en-IN');
 const STEP_MS = [2600, 2400, 2900, 3400];
 const STEPS = ['PUNCH IN', 'APPROVE', 'PAYROLL', 'SALARY PAID'];
 const PATH = 'M27 53 L27 29 L70 29 L70 38 L56 38 L56 69 L88 69';
@@ -181,57 +102,15 @@ export default function HrmsOfficeScene({ month = 'DEC 2026', delay = 1.4, bare 
   const [hx, hy] = P(7.0, 1.89, 1.28); // HR's head
 
   return (
-    <div
-      className={`relative flex flex-col ${bare ? '' : 'overflow-hidden rounded-2xl border border-[#0b2a5c] shadow-[0_18px_40px_-22px_rgba(2,12,40,0.85),inset_0_1px_0_rgba(255,255,255,0.06)]'} ${className ?? ''}`}
-      style={bare ? undefined : { background: 'radial-gradient(120% 90% at 50% 0%, #0b2f73 0%, #061a45 55%, #030c26 100%)' }}
-    >
-      <style>{`
-        @keyframes os-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.2px); } }
-        @keyframes os-jump { 0%, 100% { transform: translateY(0); } 25% { transform: translateY(-6px); } 50% { transform: translateY(0); } 70% { transform: translateY(-3px); } }
-        @keyframes os-tap { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(-2.6px, -1px); } }
-        @keyframes os-type { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
-        @keyframes os-shake { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(0.6px); } }
-        @keyframes os-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
-        @keyframes os-ring { 0% { transform: scale(0.7); opacity: 0.95; } 100% { transform: scale(2.4); opacity: 0; } }
-        @keyframes os-bar { 0%, 100% { transform: scaleY(0.55); } 50% { transform: scaleY(1); } }
-        @keyframes os-coin { 0% { transform: translate(-50px, -52px) scale(0.5); opacity: 0; } 15% { opacity: 1; } 75% { transform: translate(0, 0) scale(1); opacity: 1; } 100% { transform: translate(0, -5px) scale(1); opacity: 0; } }
-        .os-bob { animation: os-bob 2.6s ease-in-out infinite; }
-        .os-bob-b { animation: os-bob 3.1s ease-in-out -1.2s infinite; }
-        .os-jump { animation: os-jump 1.1s ease-out 2; }
-        .os-tap { animation: os-tap 0.5s ease-in-out 4; }
-        .os-type { animation: os-type 0.28s ease-in-out infinite; }
-        .os-shake { animation: os-shake 90ms linear infinite; }
-        .os-blink { animation: os-blink 0.36s steps(2) infinite; }
-        .os-ring { animation: os-ring 1.3s ease-out infinite; transform-box: fill-box; transform-origin: center; }
-        .os-bar { animation: os-bar 2.2s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
-        .os-coin { animation: os-coin 1.5s ease-in 1 both; }
-        .os-bubble { transition: opacity 320ms ease, transform 320ms ease; }
-        .os-glow { filter: drop-shadow(0 0 2.5px rgba(34,211,238,0.9)); }
-        @media (prefers-reduced-motion: reduce) { .os-bob, .os-bob-b, .os-jump, .os-tap, .os-type, .os-shake, .os-blink, .os-ring, .os-bar, .os-coin { animation: none; } .os-coin { opacity: 0; } }
-      `}</style>
-
-      <svg aria-hidden viewBox="0 22 360 254" preserveAspectRatio="xMidYMid meet" className={`min-h-0 flex-1 ${bare ? '-mx-5' : 'w-full'}`}>
+    <IsoStage bare={bare} className={className} steps={STEPS} step={step} lit={live || reduced} caption={caption} captionKey={`${emp}-${step}-${live}`}>
         <defs>
           <clipPath id={`${clipId}-paper`}>
             <rect x={-6} y={-130} width={80} height={130} />
           </clipPath>
         </defs>
 
-        {/* Floor slab, grid and glowing edge. */}
-        <Box x={0} y={0} z={-0.4} w={10} d={8} h={0.4} c={['#0d2c66', '#081d47', '#06163a']} />
-        <g transform={FLOOR}>
-          {Array.from({ length: 9 }, (_, i) => (
-            <line key={`gx${i}`} x1={(i + 1) * 10} y1={0} x2={(i + 1) * 10} y2={80} stroke="rgba(125,211,252,0.07)" strokeWidth={0.3} />
-          ))}
-          {Array.from({ length: 7 }, (_, i) => (
-            <line key={`gy${i}`} x1={0} y1={(i + 1) * 10} x2={100} y2={(i + 1) * 10} stroke="rgba(125,211,252,0.07)" strokeWidth={0.3} />
-          ))}
-        </g>
-        <polygon className="os-glow" points={pts(P(0, 8), P(10, 8), P(10, 0))} fill="none" stroke="rgba(56,189,248,0.75)" strokeWidth={1} />
-
-        {/* Back walls. */}
-        <Box x={0} y={-0.12} w={10} d={0.12} h={WALL_H} c={['#2563eb', '#113a80', '#0b2a63']} />
-        <Box x={-0.12} y={0} w={0.12} d={8} h={WALL_H} c={['#2563eb', '#113a80', '#0c2d69']} />
+        <IsoFloor />
+        <IsoWalls />
 
         {/* Left wall: attendance board and the sign. */}
         <g transform={`matrix(1.732 -1 0 2 ${P(0, 8, WALL_H)[0].toFixed(1)} ${P(0, 8, WALL_H)[1].toFixed(1)})`}>
@@ -365,34 +244,6 @@ export default function HrmsOfficeScene({ month = 'DEC 2026', delay = 1.4, bare 
         <Bubble x={hx + 2} y={hy - 15} text="APPROVED ✓" show={on(1)} />
         <Bubble x={mx - 24} y={my + 60} text={`PAYSLIP ${person.id}`} show={on(2)} />
         <Bubble x={px + 48} y={py + 12} text={`₹${num(net)} CREDITED`} show={on(3)} tone="#fbbf24" />
-      </svg>
-
-      {/* Stepper and what just happened. */}
-      <div className={`shrink-0 border-t pt-2 ${bare ? 'border-white/15 pb-1' : 'border-white/[0.07] px-3 pb-2.5'}`}>
-        <div className="flex items-center font-mono text-[8.5px] font-bold tracking-[0.06em]">
-          {STEPS.map((s, i) => {
-            const active = (live || reduced) && step === i;
-            const done = (live || reduced) && step > i;
-            return (
-              <div key={s} className="flex min-w-0 flex-1 items-center gap-1 last:flex-none">
-                <span
-                  className="grid h-4 w-4 shrink-0 place-items-center rounded-full border text-[8px] transition-colors duration-300"
-                  style={{ borderColor: active || done ? '#67e8f9' : 'rgba(255,255,255,0.4)', background: active ? '#22d3ee' : 'transparent', color: active ? '#04102e' : done ? '#a5f3fc' : 'rgba(255,255,255,0.7)' }}
-                >
-                  {done ? '✓' : i + 1}
-                </span>
-                <span className="truncate transition-colors duration-300" style={{ color: active ? '#ffffff' : done ? '#a5f3fc' : 'rgba(255,255,255,0.7)' }}>
-                  {s}
-                </span>
-                {i < STEPS.length - 1 && <span className="mx-1 h-px min-w-1 flex-1" style={{ background: done ? '#22d3ee' : '#1f4288' }} />}
-              </div>
-            );
-          })}
-        </div>
-        <p key={`${emp}-${step}-${live}`} className="mt-1.5 truncate text-[11.5px] font-medium text-white">
-          {caption}
-        </p>
-      </div>
-    </div>
+    </IsoStage>
   );
 }

@@ -94,9 +94,11 @@ interface AssistantRobotProps {
   quiet?: boolean;
   /** Being bounced or rolled (plutoMotion.ts): no reactions, hiding or spins of its own. */
   moving?: boolean;
+  /** Placed in a page, not on the launcher (login): reacts and jumps as usual but never rolls away to hide. */
+  stay?: boolean;
 }
 
-export default function AssistantRobot({ className, excited, reading = false, busy = false, quiet = false, moving = false }: AssistantRobotProps) {
+export default function AssistantRobot({ className, excited, reading = false, busy = false, quiet = false, moving = false, stay = false }: AssistantRobotProps) {
   const box = useRef<HTMLDivElement>(null);
   const anim = useRef<AnimationItem | null>(null);
   const still = useRef(false);
@@ -108,6 +110,7 @@ export default function AssistantRobot({ className, excited, reading = false, bu
   const readingNow = useRef(reading);
   const quietNow = useRef(quiet);
   const movingNow = useRef(moving);
+  const stayNow = useRef(stay);
 
   useEffect(() => {
     let cancelled = false;
@@ -152,7 +155,7 @@ export default function AssistantRobot({ className, excited, reading = false, bu
           setEmojis(null); // back to idle — no-op unless a reaction just ended
           setSpin(null);
           idleCount.current += 1;
-          if (idleCount.current === HIDE_AT) setHidden(true);
+          if (idleCount.current === HIDE_AT && !stayNow.current) setHidden(true);
           if (idleCount.current === SHOW_AT) setHidden(false);
           item.playSegments(IDLE, true);
           return;
