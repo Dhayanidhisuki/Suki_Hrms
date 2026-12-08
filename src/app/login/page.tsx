@@ -4,9 +4,9 @@
  *
  * Animated PayrollCircuitField backdrop (dot-matrix field with sample ₹ pay
  * and HR-input labels flowing into PAYROLL RUN, 2026-12-08) on deep navy with a wide
- * two-column card: brand panel (headline, animated HR scene from
- * ./HrIllustration, module chips) on the left, sign-in form on the right; the
- * Log In button carries a periodic shimmer.
+ * two-column card: brand panel (three auto-sliding designs — the isometric
+ * office scene, the payslip printer and the module units deck) on the left,
+ * sign-in form on the right; the Log In button carries a periodic shimmer.
  * Everything fits one viewport — no page scroll at 100% zoom.
  * "Remember me" (2026-11-30) only keeps the Email / Emp ID filled in on this
  * device (localStorage); it never keeps anyone signed in — a session still ends
@@ -25,14 +25,18 @@ import { clearCurrentUser } from '@/lib/currentUser';
 import { clearRememberedFilters, markTabSignedIn } from '@/lib/sessionClient';
 import { cuePlutoEntrance } from '@/components/assistant/usePlutoEntrance';
 import PayrollCircuitField from '@/components/ui/PayrollCircuitField';
+import PayslipPrinter from '@/components/ui/PayslipPrinter';
+import HrmsOfficeScene from '@/components/ui/HrmsOfficeScene';
 import HrmsModuleDeck from '@/components/ui/HrmsModuleDeck';
 import { MODULES } from '@/components/ui/hrmsModuleWidgets';
+import { useReducedMotion } from '@/components/ui/useReducedMotion';
+import { HrIllustration } from './HrIllustration';
 import GhostType from '@/components/ui/GhostType';
 import GlyphLottery from '@/components/ui/GlyphLottery';
-import { HrIllustration } from './HrIllustration';
 import OnDutyLocationSender from '@/components/tracking/OnDutyLocationSender';
 
-const HRMS_MODULE_COUNT = MODULES.length;
+/** Pay month printed on the sample payslips, e.g. "DEC 2026". */
+const PAY_MONTH = new Date().toLocaleString('en-IN', { month: 'short', year: 'numeric' }).toUpperCase();
 
 const BLUE = '#1d6fbf';
 // White card over the dark circuit field (2026-12-08).
@@ -319,7 +323,15 @@ export default function LoginPage() {
         [data-login-page] input:-webkit-autofill { -webkit-text-fill-color: ${INK}; caret-color: ${INK}; transition: background-color 99999s ease-out 0s; }
         @keyframes login-unit-dot { 0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(34,211,238,0.6); } 50% { opacity: 0.45; box-shadow: 0 0 0 4px rgba(34,211,238,0); } }
         .login-unit-dot { animation: login-unit-dot 1.6s ease-in-out infinite; }
-        @media (prefers-reduced-motion: reduce) { .login-card-in { animation: none; } .login-shine::before { display: none; } .login-unit-dot { animation: none; } .login-rise, .login-pop { animation: none; } .login-sweep { display: none; } }
+        /* Brand slides: the track glides sideways; each slide's contents come in from the travel side. */
+        .login-track { transition: transform 900ms cubic-bezier(0.65, 0, 0.2, 1); }
+        @keyframes login-slide-in { from { opacity: 0; transform: translateX(calc(var(--dir, 1) * 46px)); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+        .login-slide-in { animation: login-slide-in 750ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; animation-delay: calc(260ms + var(--i, 0) * 110ms); }
+        @keyframes login-tag-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+        .login-tag-in { animation: login-tag-in 450ms ease-out backwards; }
+        @keyframes login-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+        .login-bar { transform-origin: left center; animation: login-bar linear forwards; }
+        @media (prefers-reduced-motion: reduce) { .login-card-in { animation: none; } .login-shine::before { display: none; } .login-unit-dot { animation: none; } .login-rise, .login-pop, .login-slide-in, .login-tag-in { animation: none; } .login-sweep { display: none; } .login-track { transition: none; } .login-bar { animation: none; } }
       `}</style>
     </div>
   );
@@ -350,12 +362,93 @@ function LoginBackdrop() {
   );
 }
 
-/** Left half of the card: logo, pitch, animated HR scene and the module units deck. */
+/**
+ * The three designs the brand panel slides through. Each one says what the
+ * HRMS does in its own way; the visuals are sample data only.
+ */
+const SLIDES = [
+  {
+    key: 'office',
+    tag: 'A DAY ON SUKI HRMS',
+    ms: 13200,
+    title: 'From punch to payslip,',
+    accent: 'in one run.',
+    sub: 'People punch in, HR approves, payroll runs and the salary lands — on one platform.',
+  },
+  {
+    key: 'payslip',
+    tag: `PAYROLL RUN · ${PAY_MONTH}`,
+    ms: 10500,
+    title: 'Every payslip,',
+    accent: 'right the first time.',
+    sub: 'Attendance, leave, overtime, loans and statutory flow straight into payroll.',
+  },
+  {
+    key: 'units',
+    tag: `${MODULES.length} MODULES · ONE LOGIN`,
+    ms: 10500,
+    title: 'Seamless, intuitive &',
+    accent: 'cloud-based HR.',
+    sub: 'Attendance, leave, payroll, learning and approvals — one workspace for your whole team.',
+  },
+] as const;
+/** How long the track takes to glide; the slide that left stays mounted this long. */
+const SLIDE_MS = 900;
+
+/** Left half of the card: logo, then three designs that slide sideways on their own. */
 function BrandPanel() {
+  const reduced = useReducedMotion();
+  const [index, setIndex] = useState(0);
+  const [leaving, setLeaving] = useState<number | null>(null);
+  const [dir, setDir] = useState(1);
+  const [moved, setMoved] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [run, setRun] = useState(0);
+
+  const go = (next: number, d = 1) => {
+    if (next === index) return;
+    setLeaving(index);
+    setDir(d);
+    setMoved(true);
+    setIndex(next);
+    setRun((r) => r + 1);
+  };
+
+  // Auto-advance; the first slide waits for the card's entrance too.
+  const wait = SLIDES[index].ms + (moved ? 0 : 1600);
+  useEffect(() => {
+    if (reduced || paused) return;
+    const id = window.setTimeout(() => {
+      setLeaving(index);
+      setDir(1);
+      setMoved(true);
+      setIndex((index + 1) % SLIDES.length);
+    }, wait);
+    return () => window.clearTimeout(id);
+  }, [index, paused, reduced, wait, run]);
+
+  // Unmount the slide that left once it is off-screen, so only one scene animates.
+  useEffect(() => {
+    if (leaving === null) return;
+    const id = window.setTimeout(() => setLeaving(null), reduced ? 0 : SLIDE_MS + 60);
+    return () => window.clearTimeout(id);
+  }, [leaving, reduced]);
+
+  // First paint follows the card's entrance; later slides come in with the glide.
+  const enter = moved ? 'login-slide-in' : 'login-rise';
+  const pop = moved ? 'login-slide-in' : 'login-pop';
+  const sceneDelay = moved ? 0.7 : 1.6;
+  const vars = (i: number) => ({ '--i': i, '--dir': dir }) as React.CSSProperties;
+
   return (
     <aside
       className="relative hidden min-h-0 flex-col gap-4 overflow-hidden border-r border-[#c9dcf3] p-8 md:flex lg:p-9"
       style={{ background: 'linear-gradient(160deg, rgba(255,255,255,0.6) 0%, rgba(255,255,255,0.08) 100%)' }}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => {
+        setPaused(false);
+        setRun((r) => r + 1);
+      }}
     >
       <div aria-hidden className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[#2090ff]/10 blur-2xl" />
       <div aria-hidden className="absolute -bottom-28 -left-20 h-80 w-80 rounded-full bg-[#06b6d4]/10 blur-2xl" />
@@ -370,54 +463,117 @@ function BrandPanel() {
         }}
       />
 
-      <SukiHrmsWordmark
-        accent="#2090FF"
-        gradient="light"
-        style={rise(0, LOGIN_LOGO_GRADIENT)}
-        className="relative h-11 w-auto shrink-0 self-start text-[#2090FF] login-rise"
-      />
+      <div className="relative flex shrink-0 items-center justify-between gap-3">
+        <SukiHrmsWordmark
+          accent="#2090FF"
+          gradient="light"
+          style={rise(0, LOGIN_LOGO_GRADIENT)}
+          className="h-11 w-auto shrink-0 text-[#2090FF] login-rise"
+        />
+        <span className="login-rise flex min-w-0 items-center gap-1.5 rounded-full border border-[#c9dcf3] bg-white/70 px-2.5 py-1 font-mono text-[10px] font-semibold tracking-[0.08em] text-[#1d6fbf]" style={rise(1)}>
+          <span className="login-unit-dot h-1.5 w-1.5 shrink-0 rounded-full bg-[#22d3ee]" />
+          <span key={index} className={`truncate ${moved ? 'login-tag-in' : ''}`}>{SLIDES[index].tag}</span>
+        </span>
+      </div>
 
-      <div className="login-rise relative shrink-0" style={rise(1)}>
-        <h2 className="text-[24px] font-bold leading-[1.12] tracking-[-0.025em] lg:text-[28px]" style={{ color: INK }}>
-          Seamless, intuitive &amp;{' '}
-          <span className="whitespace-nowrap bg-clip-text text-transparent" style={{ backgroundImage: 'linear-gradient(90deg, #1d6fbf, #0891b2)' }}>
-            cloud-based HR.
-          </span>
-        </h2>
-        <p className="mt-2 max-w-[440px] text-sm leading-6 [@media(min-height:860px)_and_(max-height:999px)]:hidden" style={{ color: MUTED }}>
-          Attendance, leave, payroll and approvals — one workspace for your whole team.
+      {/* The slides. The viewport runs edge to edge so a slide leaves at the panel's edge, not at its padding. */}
+      <div className="relative -mx-8 min-h-0 flex-1 overflow-hidden lg:-mx-9">
+        <div className="login-track flex h-full" style={{ transform: `translateX(-${index * 100}%)` }}>
+          {SLIDES.map((slide, i) => {
+            const shown = i === index || i === leaving;
+            return (
+              <div key={slide.key} aria-hidden={i !== index} className="flex h-full w-full shrink-0 flex-col gap-4 px-8 pb-3 lg:px-9">
+                {shown && (
+                  <>
+                    <div className={`${enter} shrink-0`} style={moved ? vars(0) : rise(1)}>
+                      <h2 className="text-[24px] font-bold leading-[1.12] tracking-[-0.025em] lg:text-[28px]" style={{ color: INK }}>
+                        {slide.title}{' '}
+                        <span className="whitespace-nowrap bg-clip-text text-transparent" style={{ backgroundImage: 'linear-gradient(90deg, #1d6fbf, #0891b2)' }}>
+                          {slide.accent}
+                        </span>
+                      </h2>
+                      <p className="mt-2 max-w-[440px] text-[13px] leading-5" style={{ color: MUTED }}>
+                        {slide.sub}
+                      </p>
+                    </div>
+
+                    {slide.key === 'office' && (
+                      /* People using the HRMS: punch in, HR approves, payroll prints, salary credited. */
+                      <div className={`${pop} flex min-h-0 flex-1`} style={vars(1)}>
+                        <HrmsOfficeScene className="min-h-0 flex-1" month={PAY_MONTH} delay={sceneDelay} />
+                      </div>
+                    )}
+
+                    {slide.key === 'payslip' && (
+                      /* HRMS inputs feed the printer, which prints sample payslips one by one. */
+                      <div className={`${pop} flex min-h-0 flex-1`} style={vars(1)}>
+                        <PayslipPrinter className="min-h-0 flex-1" month={PAY_MONTH} delay={sceneDelay} hold={3600} />
+                      </div>
+                    )}
+
+                    {slide.key === 'units' && (
+                      <>
+                        <div className={`${pop} flex min-h-0 flex-1 items-center justify-center`} style={vars(1)}>
+                          <HrIllustration className="h-full max-h-[300px] w-full" />
+                        </div>
+                        {/* Our HRMS, unit by unit: every module as a live widget, rotating. */}
+                        <div
+                          className={`${enter} shrink-0 overflow-hidden rounded-2xl border border-[#0b2a5c] p-2.5 shadow-[0_14px_28px_-20px_rgba(2,12,40,0.85),inset_0_1px_0_rgba(255,255,255,0.06)]`}
+                          style={{ ...vars(2), background: 'linear-gradient(160deg, #04102e 0%, #061b45 100%)' }}
+                        >
+                          <div className="mb-1.5 flex items-center justify-between px-1 font-mono text-[10px] tracking-[0.08em]">
+                            <span className="flex items-center gap-1.5 font-bold text-[#a5f3fc]">
+                              <span className="login-unit-dot h-1.5 w-1.5 rounded-full bg-[#22d3ee]" />
+                              SUKI HRMS · UNITS AT WORK
+                            </span>
+                            <span className="text-[#93b4e0]">{MODULES.length} MODULES</span>
+                          </div>
+                          <div className="h-[84px] w-full cursor-pointer [@media(min-height:1000px)]:h-[170px]">
+                            <HrmsModuleDeck colors={['#3b82f6', '#22d3ee']} delay={sceneDelay} />
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="login-rise relative flex shrink-0 items-center justify-between gap-3" style={rise(7)}>
+        <p className="flex items-center gap-1.5 text-[11px]" style={{ color: FAINT }}>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" />
+            <path d="m9 12 2 2 4-4" />
+          </svg>
+          © {new Date().getFullYear()} Suki HRMS · Secure sign-in
         </p>
-      </div>
-
-      <div className="login-pop relative flex min-h-0 flex-1 items-center justify-center" style={rise(2)}>
-        <HrIllustration className="h-full max-h-[300px] w-full" />
-      </div>
-
-      {/* Our HRMS, unit by unit: every module as a live widget, rotating. */}
-      <div
-        className="login-rise relative shrink-0 overflow-hidden rounded-2xl border border-[#0b2a5c] p-2.5 shadow-[0_18px_40px_-22px_rgba(2,12,40,0.85),inset_0_1px_0_rgba(255,255,255,0.06)]"
-        style={rise(3, { background: 'linear-gradient(160deg, #04102e 0%, #061b45 100%)' })}
-      >
-        <div className="mb-1.5 flex items-center justify-between px-1 font-mono text-[10px] tracking-[0.08em]">
-          <span className="flex items-center gap-1.5 font-bold text-[#a5f3fc]">
-            <span className="login-unit-dot h-1.5 w-1.5 rounded-full bg-[#22d3ee]" />
-            SUKI HRMS · UNITS AT WORK
-          </span>
-          <span className="text-[#93b4e0]">{HRMS_MODULE_COUNT} MODULES</span>
+        {/* Slide picker: the current one is a bar that fills until the next slide. */}
+        <div className="flex items-center gap-1.5">
+          {SLIDES.map((slide, i) => (
+            <button
+              key={slide.key}
+              type="button"
+              aria-label={`Show slide ${i + 1} of ${SLIDES.length}`}
+              aria-current={i === index}
+              onClick={() => go(i, i > index ? 1 : -1)}
+              className="group grid h-5 cursor-pointer place-items-center"
+            >
+              <span className={`relative block h-1.5 overflow-hidden rounded-full transition-all duration-500 ${i === index ? 'w-8 bg-[#1d6fbf]/20' : 'w-1.5 bg-[#1d6fbf]/30 group-hover:bg-[#1d6fbf]/60'}`}>
+                {i === index && (
+                  <span
+                    key={`${index}-${run}`}
+                    className={`absolute inset-0 rounded-full bg-[#1d6fbf] ${reduced ? '' : 'login-bar'}`}
+                    style={{ animationDuration: `${wait}ms`, animationPlayState: paused ? 'paused' : 'running' }}
+                  />
+                )}
+              </span>
+            </button>
+          ))}
         </div>
-        {/* One row of units; two on tall screens. */}
-        <div className="h-[84px] w-full cursor-pointer [@media(min-height:860px)]:h-[170px]">
-          <HrmsModuleDeck colors={['#3b82f6', '#22d3ee']} delay={1.2} />
-        </div>
       </div>
-
-      <p className="login-rise relative shrink-0 flex items-center gap-1.5 text-[11px]" style={rise(7, { color: FAINT })}>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" />
-          <path d="m9 12 2 2 4-4" />
-        </svg>
-        © {new Date().getFullYear()} Suki HRMS · Secure sign-in
-      </p>
     </aside>
   );
 }
