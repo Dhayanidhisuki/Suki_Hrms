@@ -118,10 +118,12 @@ export interface HrmsOfficeSceneProps {
   month?: string;
   /** Seconds before the first step plays (e.g. to follow the card's entrance). */
   delay?: number;
+  /** No card of its own: for a surface that is already dark, where the scene should run to the edges. */
+  bare?: boolean;
   className?: string;
 }
 
-export default function HrmsOfficeScene({ month = 'DEC 2026', delay = 1.4, className }: HrmsOfficeSceneProps) {
+export default function HrmsOfficeScene({ month = 'DEC 2026', delay = 1.4, bare = false, className }: HrmsOfficeSceneProps) {
   const reduced = useReducedMotion();
   const clipId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const [started, setStarted] = useState(false);
@@ -179,7 +181,10 @@ export default function HrmsOfficeScene({ month = 'DEC 2026', delay = 1.4, class
   const [hx, hy] = P(7.0, 1.89, 1.28); // HR's head
 
   return (
-    <div className={`relative flex flex-col overflow-hidden rounded-2xl border border-[#0b2a5c] shadow-[0_18px_40px_-22px_rgba(2,12,40,0.85),inset_0_1px_0_rgba(255,255,255,0.06)] ${className ?? ''}`} style={{ background: 'radial-gradient(120% 90% at 50% 0%, #0b2f73 0%, #061a45 55%, #030c26 100%)' }}>
+    <div
+      className={`relative flex flex-col ${bare ? '' : 'overflow-hidden rounded-2xl border border-[#0b2a5c] shadow-[0_18px_40px_-22px_rgba(2,12,40,0.85),inset_0_1px_0_rgba(255,255,255,0.06)]'} ${className ?? ''}`}
+      style={bare ? undefined : { background: 'radial-gradient(120% 90% at 50% 0%, #0b2f73 0%, #061a45 55%, #030c26 100%)' }}
+    >
       <style>{`
         @keyframes os-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.2px); } }
         @keyframes os-jump { 0%, 100% { transform: translateY(0); } 25% { transform: translateY(-6px); } 50% { transform: translateY(0); } 70% { transform: translateY(-3px); } }
@@ -205,7 +210,7 @@ export default function HrmsOfficeScene({ month = 'DEC 2026', delay = 1.4, class
         @media (prefers-reduced-motion: reduce) { .os-bob, .os-bob-b, .os-jump, .os-tap, .os-type, .os-shake, .os-blink, .os-ring, .os-bar, .os-coin { animation: none; } .os-coin { opacity: 0; } }
       `}</style>
 
-      <svg aria-hidden viewBox="0 0 360 276" preserveAspectRatio="xMidYMid meet" className="min-h-0 w-full flex-1">
+      <svg aria-hidden viewBox="0 22 360 254" preserveAspectRatio="xMidYMid meet" className={`min-h-0 flex-1 ${bare ? '-mx-5' : 'w-full'}`}>
         <defs>
           <clipPath id={`${clipId}-paper`}>
             <rect x={-6} y={-130} width={80} height={130} />
@@ -363,7 +368,7 @@ export default function HrmsOfficeScene({ month = 'DEC 2026', delay = 1.4, class
       </svg>
 
       {/* Stepper and what just happened. */}
-      <div className="shrink-0 border-t border-white/[0.07] px-3 pb-2.5 pt-2">
+      <div className={`shrink-0 border-t pt-2 ${bare ? 'border-white/15 pb-1' : 'border-white/[0.07] px-3 pb-2.5'}`}>
         <div className="flex items-center font-mono text-[8.5px] font-bold tracking-[0.06em]">
           {STEPS.map((s, i) => {
             const active = (live || reduced) && step === i;
@@ -372,11 +377,11 @@ export default function HrmsOfficeScene({ month = 'DEC 2026', delay = 1.4, class
               <div key={s} className="flex min-w-0 flex-1 items-center gap-1 last:flex-none">
                 <span
                   className="grid h-4 w-4 shrink-0 place-items-center rounded-full border text-[8px] transition-colors duration-300"
-                  style={{ borderColor: active || done ? '#67e8f9' : '#28519a', background: active ? '#22d3ee' : 'transparent', color: active ? '#04102e' : done ? '#67e8f9' : '#7f9fd3' }}
+                  style={{ borderColor: active || done ? '#67e8f9' : 'rgba(255,255,255,0.4)', background: active ? '#22d3ee' : 'transparent', color: active ? '#04102e' : done ? '#a5f3fc' : 'rgba(255,255,255,0.7)' }}
                 >
                   {done ? '✓' : i + 1}
                 </span>
-                <span className="truncate transition-colors duration-300" style={{ color: active ? '#e0f2fe' : done ? '#67e8f9' : '#7f9fd3' }}>
+                <span className="truncate transition-colors duration-300" style={{ color: active ? '#ffffff' : done ? '#a5f3fc' : 'rgba(255,255,255,0.7)' }}>
                   {s}
                 </span>
                 {i < STEPS.length - 1 && <span className="mx-1 h-px min-w-1 flex-1" style={{ background: done ? '#22d3ee' : '#1f4288' }} />}
@@ -384,7 +389,7 @@ export default function HrmsOfficeScene({ month = 'DEC 2026', delay = 1.4, class
             );
           })}
         </div>
-        <p key={`${emp}-${step}-${live}`} className="mt-1.5 truncate text-[11.5px] font-medium text-white/90">
+        <p key={`${emp}-${step}-${live}`} className="mt-1.5 truncate text-[11.5px] font-medium text-white">
           {caption}
         </p>
       </div>

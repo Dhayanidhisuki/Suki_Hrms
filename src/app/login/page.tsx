@@ -369,6 +369,7 @@ function LoginBackdrop() {
 const SLIDES = [
   {
     key: 'office',
+    dark: true,
     tag: 'A DAY ON SUKI HRMS',
     ms: 13200,
     title: 'From punch to payslip,',
@@ -377,6 +378,7 @@ const SLIDES = [
   },
   {
     key: 'payslip',
+    dark: false,
     tag: `PAYROLL RUN · ${PAY_MONTH}`,
     ms: 10500,
     title: 'Every payslip,',
@@ -385,6 +387,7 @@ const SLIDES = [
   },
   {
     key: 'units',
+    dark: false,
     tag: `${MODULES.length} MODULES · ONE LOGIN`,
     ms: 10500,
     title: 'Seamless, intuitive &',
@@ -439,6 +442,8 @@ function BrandPanel() {
   const pop = moved ? 'login-slide-in' : 'login-pop';
   const sceneDelay = moved ? 0.7 : 1.6;
   const vars = (i: number) => ({ '--i': i, '--dir': dir }) as React.CSSProperties;
+  // The office slide paints the whole panel dark, so the logo, tag, footer and picker turn white on it.
+  const dark = SLIDES[index].dark;
 
   return (
     <aside
@@ -463,14 +468,54 @@ function BrandPanel() {
         }}
       />
 
+      {/* The office slide's stage: the whole panel, dark. It rides with the track, so it leaves with its slide. */}
+      {SLIDES.map(
+        (slide, i) =>
+          slide.dark && (
+            <div
+              key={slide.key}
+              aria-hidden
+              className="login-track absolute inset-0"
+              style={{
+                transform: `translateX(${(i - index) * 100}%)`,
+                background: 'radial-gradient(120% 75% at 50% 0%, #0d3684 0%, #071d4d 48%, #030c26 100%)',
+              }}
+            >
+              <div
+                className="absolute inset-0 opacity-70"
+                style={{
+                  backgroundImage: 'radial-gradient(rgba(125,211,252,0.22) 1px, transparent 1px)',
+                  backgroundSize: '18px 18px',
+                  maskImage: 'radial-gradient(ellipse 85% 55% at 60% 12%, #000 10%, transparent 72%)',
+                  WebkitMaskImage: 'radial-gradient(ellipse 85% 55% at 60% 12%, #000 10%, transparent 72%)',
+                }}
+              />
+              <div className="absolute -bottom-24 left-1/2 h-56 w-[120%] -translate-x-1/2 rounded-full bg-[#22d3ee]/10 blur-3xl" />
+            </div>
+          ),
+      )}
+
       <div className="relative flex shrink-0 items-center justify-between gap-3">
-        <SukiHrmsWordmark
-          accent="#2090FF"
-          gradient="light"
-          style={rise(0, LOGIN_LOGO_GRADIENT)}
-          className="h-11 w-auto shrink-0 text-[#2090FF] login-rise"
-        />
-        <span className="login-rise flex min-w-0 items-center gap-1.5 rounded-full border border-[#c9dcf3] bg-white/70 px-2.5 py-1 font-mono text-[10px] font-semibold tracking-[0.08em] text-[#1d6fbf]" style={rise(1)}>
+        {/* Two wordmarks, cross-faded: the light-surface one and the dark-surface one. */}
+        <div className="login-rise relative h-11 shrink-0" style={rise(0)}>
+          <SukiHrmsWordmark
+            accent="#2090FF"
+            gradient="light"
+            style={{ ...LOGIN_LOGO_GRADIENT, opacity: dark ? 0 : 1 }}
+            className="h-11 w-auto text-[#2090FF] transition-opacity duration-700"
+          />
+          <SukiHrmsWordmark
+            accent="#2090FF"
+            gradient
+            title=""
+            style={{ ...LOGIN_LOGO_GRADIENT, '--logo-grad-1': '#3b9bff', opacity: dark ? 1 : 0 } as React.CSSProperties}
+            className="absolute inset-0 h-11 w-auto text-white transition-opacity duration-700"
+          />
+        </div>
+        <span
+          className={`login-rise flex min-w-0 items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold tracking-[0.08em] transition-colors duration-700 ${dark ? 'border-white/25 bg-white/10 text-white' : 'border-[#c9dcf3] bg-white/70 text-[#1d6fbf]'}`}
+          style={rise(1)}
+        >
           <span className="login-unit-dot h-1.5 w-1.5 shrink-0 rounded-full bg-[#22d3ee]" />
           <span key={index} className={`truncate ${moved ? 'login-tag-in' : ''}`}>{SLIDES[index].tag}</span>
         </span>
@@ -486,14 +531,14 @@ function BrandPanel() {
                 {shown && (
                   <>
                     <div className={`${enter} shrink-0`} style={moved ? vars(0) : rise(1)}>
-                      <h2 className="text-[24px] font-bold leading-[1.12] tracking-[-0.025em] lg:text-[28px]" style={{ color: INK }}>
+                      <h2 className="text-[24px] font-bold leading-[1.12] tracking-[-0.025em] lg:text-[28px]" style={{ color: slide.dark ? '#ffffff' : INK }}>
                         {slide.title}{' '}
-                        <span className="whitespace-nowrap bg-clip-text text-transparent" style={{ backgroundImage: 'linear-gradient(90deg, #1d6fbf, #0891b2)' }}>
+                        <span className="whitespace-nowrap bg-clip-text text-transparent" style={{ backgroundImage: slide.dark ? 'linear-gradient(90deg, #ffffff, #a5f3fc)' : 'linear-gradient(90deg, #1d6fbf, #0891b2)' }}>
                           {slide.accent}
                         </span>
                       </h2>
                       {/* The units slide gives the line's room to the picture unless the card is tall. */}
-                      <p className={`mt-2 max-w-[440px] text-[13px] leading-5 ${slide.key === 'units' ? 'hidden [@media(min-height:1000px)]:block' : ''}`} style={{ color: MUTED }}>
+                      <p className={`mt-2 max-w-[440px] text-[13px] leading-5 ${slide.key === 'units' ? 'hidden [@media(min-height:1000px)]:block' : ''}`} style={{ color: slide.dark ? 'rgba(255,255,255,0.82)' : MUTED }}>
                         {slide.sub}
                       </p>
                     </div>
@@ -501,7 +546,7 @@ function BrandPanel() {
                     {slide.key === 'office' && (
                       /* People using the HRMS: punch in, HR approves, payroll prints, salary credited. */
                       <div className={`${pop} flex min-h-0 flex-1`} style={vars(1)}>
-                        <HrmsOfficeScene className="min-h-0 flex-1" month={PAY_MONTH} delay={sceneDelay} />
+                        <HrmsOfficeScene bare className="min-h-0 flex-1" month={PAY_MONTH} delay={sceneDelay} />
                       </div>
                     )}
 
@@ -545,7 +590,7 @@ function BrandPanel() {
       </div>
 
       <div className="login-rise relative flex shrink-0 items-center justify-between gap-3" style={rise(7)}>
-        <p className="flex items-center gap-1.5 text-[11px]" style={{ color: FAINT }}>
+        <p className="flex items-center gap-1.5 text-[11px] transition-colors duration-700" style={{ color: dark ? 'rgba(255,255,255,0.78)' : FAINT }}>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" />
             <path d="m9 12 2 2 4-4" />
@@ -563,11 +608,15 @@ function BrandPanel() {
               onClick={() => go(i, i > index ? 1 : -1)}
               className="group grid h-5 cursor-pointer place-items-center"
             >
-              <span className={`relative block h-1.5 overflow-hidden rounded-full transition-all duration-500 ${i === index ? 'w-8 bg-[#1d6fbf]/20' : 'w-1.5 bg-[#1d6fbf]/30 group-hover:bg-[#1d6fbf]/60'}`}>
+              <span
+                className={`relative block h-1.5 overflow-hidden rounded-full transition-all duration-500 ${
+                  i === index ? `w-8 ${dark ? 'bg-white/25' : 'bg-[#1d6fbf]/20'}` : `w-1.5 ${dark ? 'bg-white/45 group-hover:bg-white/80' : 'bg-[#1d6fbf]/30 group-hover:bg-[#1d6fbf]/60'}`
+                }`}
+              >
                 {i === index && (
                   <span
                     key={`${index}-${run}`}
-                    className={`absolute inset-0 rounded-full bg-[#1d6fbf] ${reduced ? '' : 'login-bar'}`}
+                    className={`absolute inset-0 rounded-full ${dark ? 'bg-white' : 'bg-[#1d6fbf]'} ${reduced ? '' : 'login-bar'}`}
                     style={{ animationDuration: `${wait}ms`, animationPlayState: paused ? 'paused' : 'running' }}
                   />
                 )}
