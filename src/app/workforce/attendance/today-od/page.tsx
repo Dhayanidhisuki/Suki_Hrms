@@ -13,6 +13,7 @@ import { DataTable, KPICard, KPIGrid, PageHeader, useToast, type Column } from '
 import DateInput from '@/components/ui/DateInput';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import type { LiveOdRow } from '@/components/attendance/LiveOdLine';
+import { LiveOdProof } from '@/components/attendance/LiveOdProof';
 import { LIVE_OD_ENDED_LABEL, LIVE_OD_STATE_LABEL, liveOdState, liveOdStripStyle, liveOdTimeStyle, odDuration, odHm } from '@/lib/liveOdDisplay';
 
 function todayIst(): string {
@@ -99,6 +100,11 @@ export default function TodayOdPage() {
             )}
           </div>
         ),
+    },
+    {
+      key: 'proof',
+      label: 'Location proof',
+      render: (r) => <LiveOdProof p={{ place: r.siteName ?? r.location, startGeo: r.startGeo, startDistanceM: r.startDistanceM, startLat: r.startLat, startLng: r.startLng, endGeo: r.endGeo, endDistanceM: r.endDistanceM, endLat: r.endLat, endLng: r.endLng, ended: !r.onNow }} />,
     },
     { key: 'duration', label: 'Time on OD', render: (r) => (r.odInAt ? odDuration(r.odOutAt, r.odInAt) : '—') },
     {

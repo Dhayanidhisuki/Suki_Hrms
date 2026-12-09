@@ -20,6 +20,16 @@ export type LiveOdRow = {
   location: string;
   purpose: string;
   isOthers: boolean;
+  // Location proof (Today's OD API) — see LiveOdProof.
+  siteName?: string | null;
+  startLat?: number | null;
+  startLng?: number | null;
+  endLat?: number | null;
+  endLng?: number | null;
+  startGeo?: string | null;
+  startDistanceM?: number | null;
+  endGeo?: string | null;
+  endDistanceM?: number | null;
 };
 
 /** Live ODs of one date, keyed by employee. */

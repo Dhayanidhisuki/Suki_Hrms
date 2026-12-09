@@ -26,6 +26,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { prisma } from './prisma';
 import { notifyEssRequest } from './ess/notifyRequest';
+import { geoLabel, geoNeedsAttention } from './liveOdGeo';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -122,7 +123,10 @@ export async function notifyLiveOd(odId: number, event: 'started' | 'ended'): Pr
   try {
     const od = await prisma.onDutyRequest.findUnique({
       where: { id: odId },
-      select: { id: true, employeeId: true, fromDate: true, odOutAt: true, odInAt: true, odEndedBy: true, purpose: true, location: true },
+      select: {
+        id: true, employeeId: true, fromDate: true, odOutAt: true, odInAt: true, odEndedBy: true, purpose: true, location: true,
+        startGeo: true, startDistanceM: true, endGeo: true, endDistanceM: true, site: { select: { name: true } },
+      },
     });
     if (!od) return;
     const day = od.fromDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -130,13 +134,16 @@ export async function notifyLiveOd(odId: number, event: 'started' | 'ended'): Pr
       event === 'started'
         ? `${day} · OD out ${wallHm(od.odOutAt)} (OD started)`
         : `${day} · OD out ${wallHm(od.odOutAt)} – OD in ${wallHm(od.odInAt)}${od.odEndedBy === 'punch_out' ? ' (punched out on OD)' : ' (OD ended)'}`;
+    const geoVerdict = event === 'started' ? od.startGeo : od.endGeo;
+    const geoNote = geoNeedsAttention(geoVerdict) ? ` · ⚠ ${geoLabel(geoVerdict, event === 'started' ? od.startDistanceM : od.endDistanceM, od.site?.name ?? od.location)}` : '';
     await notifyEssRequest({
       kind: 'ON_DUTY',
       action: 'SUBMITTED',
       employeeId: od.employeeId,
       requestId: od.id,
       period,
-      reason: `${od.purpose} — ${od.location}`,
+      // An approver should hear about a location that does not add up right away.
+      reason: `${od.purpose} — ${od.location}${geoNote}`,
       linkPath: `/approvals/workforce/on-duty?open=${od.id}`,
     });
   } catch (err) {

@@ -21,6 +21,7 @@ import { WaitingManagerSection } from '@/components/approvals/WaitingManager';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import { empId } from '@/lib/employeeId';
 import { liveOdState, liveOdTimeStyle, odHm } from '@/lib/liveOdDisplay';
+import { FiledFrom, LiveOdProof } from '@/components/attendance/LiveOdProof';
 import { RevokeButton, HistoryScopeSwitch, type HistoryScope } from '@/components/approvals/RevokeButton';
 
 interface OnDutyRow {
@@ -38,6 +39,15 @@ interface OnDutyRow {
   durationType?: string | null;
   odOutAt?: string | null;
   odInAt?: string | null;
+  /** Where the phone was: filed from (ordinary OD) or at OD out / OD in (live OD), and the verdict. */
+  latitude?: number | null;
+  longitude?: number | null;
+  endLatitude?: number | null;
+  endLongitude?: number | null;
+  startGeo?: string | null;
+  startDistanceM?: number | null;
+  endGeo?: string | null;
+  endDistanceM?: number | null;
   employee: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
 }
 
@@ -65,6 +75,13 @@ const locationCell = (r: OnDutyRow) =>
     <span>
       {r.location} <span style={{ color: 'var(--text-muted)' }}>(any location)</span>
     </span>
+  );
+/** Live OD: where the phone was at OD out / OD in. Ordinary OD: where the form was filed. */
+const proofCell = (r: OnDutyRow) =>
+  r.durationType === 'live' ? (
+    <LiveOdProof p={{ place: r.site?.name ?? r.location, startGeo: r.startGeo, startDistanceM: r.startDistanceM, startLat: r.latitude, startLng: r.longitude, endGeo: r.endGeo, endDistanceM: r.endDistanceM, endLat: r.endLatitude, endLng: r.endLongitude, ended: r.odInAt != null }} />
+  ) : (
+    <FiledFrom lat={r.latitude} lng={r.longitude} />
   );
 const ONDUTY_FILTERS: FilterDef<OnDutyRow>[] = [
   { key: 'month', label: 'Months', get: (r) => monthKey(r.fromDate), format: formatMonthKey, sort: 'desc' },
@@ -135,6 +152,7 @@ function OnDutyQueueSection({ title, scope, description, highlightKey }: { title
     { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     { key: 'toDate', label: 'To', render: (r) => (r.durationType === 'live' ? <LiveOdTimes r={r} /> : new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' })) },
     { key: 'location', label: 'Location', render: (r) => locationCell(r) },
+    { key: 'proof', label: 'Location proof', render: (r) => proofCell(r) },
     { key: 'purpose', label: 'Purpose' },
     { key: 'customerProject', label: 'Customer/Project', render: (r) => r.customerProject ?? '—' },
   ];
@@ -245,6 +263,7 @@ function OnDutyHistorySection({ highlightKey }: { highlightKey?: number }) {
     { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     { key: 'toDate', label: 'To', render: (r) => (r.durationType === 'live' ? <LiveOdTimes r={r} /> : new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' })) },
     { key: 'location', label: 'Location', render: (r) => locationCell(r) },
+    { key: 'proof', label: 'Location proof', render: (r) => proofCell(r) },
     {
       key: 'status',
       label: 'Status',

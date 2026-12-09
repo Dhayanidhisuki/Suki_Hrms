@@ -46,6 +46,8 @@ export async function GET(request: NextRequest) {
       id: true, employeeId: true, fromDate: true, odOutAt: true, odInAt: true, odEndedBy: true,
       status: true, location: true, purpose: true, siteId: true,
       latitude: true, longitude: true, endLatitude: true, endLongitude: true,
+      startGeo: true, startDistanceM: true, endGeo: true, endDistanceM: true,
+      site: { select: { name: true } },
       employee: { select: { employeeCode: true, firstName: true, lastName: true } },
     },
     orderBy: [{ fromDate: 'asc' }, { odOutAt: 'asc' }],
@@ -67,6 +69,8 @@ export async function GET(request: NextRequest) {
     purpose: r.purpose,
     isOthers: r.siteId == null,
     startLat: r.latitude, startLng: r.longitude, endLat: r.endLatitude, endLng: r.endLongitude,
+    siteName: r.site?.name ?? null,
+    startGeo: r.startGeo, startDistanceM: r.startDistanceM, endGeo: r.endGeo, endDistanceM: r.endDistanceM,
   }));
   return NextResponse.json({ data });
 }
