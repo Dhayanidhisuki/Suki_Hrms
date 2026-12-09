@@ -11,7 +11,8 @@
  * POST /api/ess/live-od  { action: 'end', latitude?, longitude? }
  *      — ends the OD that is on now (OD in = now).
  */
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
@@ -19,7 +20,11 @@ import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { chainStart } from '@/lib/approvalChainEngine';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 import { checkRangeNotFrozen } from '@/lib/attendanceFreeze';
-import { istWallClock, loadEffectiveIn, utcMidnight } from '@/lib/attendancePunch';
+import { istWallClock, isHrmsPunchEnabledForCompany, loadEffectiveIn, utcMidnight } from '@/lib/attendancePunch';
+import { FINGERPRINT_CHECK, validatePunchInput, verifyPunchProof, type PunchBody, type PunchProof } from '@/lib/punchProof';
+import { checkStoredPunchPhoto } from '@/lib/faceMatch';
+import { findOpenDay } from '@/lib/lateCheckout';
+import { resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
 import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { LIVE_OD, notifyLiveOd } from '@/lib/liveOnDuty';
@@ -40,6 +45,9 @@ const startSchema = z.object({
   latitude: z.number().min(-90).max(90).optional().nullable(),
   longitude: z.number().min(-180).max(180).optional().nullable(),
   accuracy: z.number().min(0).max(100000).optional().nullable(),
+  // Only when Start OD stands in for the check-in (policy.startCountsAsCheckIn): the same proof a web punch-in needs.
+  photo: z.string().optional().nullable(),
+  fingerprint: z.unknown().optional(),
 });
 const endSchema = z.object({
   action: z.literal('end'),
@@ -85,10 +93,13 @@ export async function GET(request: NextRequest) {
     }),
   ]);
   const open = todays.find((o) => o.odInAt == null && o.odEndedBy == null) ?? null;
+  const policy = await getOnDutyPolicy(scope.companyId);
+  const startChecksIn = !checkedIn && policy.startCountsAsCheckIn && (await isHrmsPunchEnabledForCompany(scope.companyId));
   return NextResponse.json({
     data: {
       checkedInAt: checkedIn?.inTime ?? null,
       checkedInSource: checkedIn?.source ?? null,
+      startChecksIn,
       open,
       today: todays,
     },
@@ -149,7 +160,10 @@ export async function POST(request: NextRequest) {
   if (openNow) return NextResponse.json({ error: 'You are already on OD. End it before starting another.' }, { status: 409 });
 
   const checkedIn = await loadEffectiveIn(employeeId, today);
-  if (!checkedIn) return NextResponse.json({ error: 'Check in first, then start OD.' }, { status: 400 });
+  const startPolicy = await getOnDutyPolicy(scope.companyId);
+  // No check-in yet: Start OD can stand in for it when the company allows (field staff who go straight to a customer).
+  const asCheckIn = !checkedIn && startPolicy.startCountsAsCheckIn && (await isHrmsPunchEnabledForCompany(scope.companyId));
+  if (!checkedIn && !asCheckIn) return NextResponse.json({ error: 'Check in first, then start OD.' }, { status: 400 });
 
   const freezeErr = await checkRangeNotFrozen(employeeId, today, today);
   if (freezeErr) return freezeErr;
@@ -191,28 +205,70 @@ export async function POST(request: NextRequest) {
     }, { status: 400 });
   }
 
+  // Start OD as the check-in: the same person-proof (face / fingerprint) and an earlier open day check as a web punch-in.
+  let checkInProof: Extract<PunchProof, { ok: true }> | null = null;
+  if (asCheckIn) {
+    const punchBody: PunchBody = { photo: parsed.data.photo, latitude: parsed.data.latitude, longitude: parsed.data.longitude, fingerprint: parsed.data.fingerprint };
+    const proofErr = validatePunchInput(punchBody);
+    if (proofErr) return NextResponse.json({ error: `${proofErr} Start OD also checks you in.`, code: 'CHECK_IN_PROOF' }, { status: 400 });
+    const openDay = await findOpenDay(employeeId, today);
+    if (openDay && !openDay.todayIn) {
+      return NextResponse.json({ error: `You didn't check out on ${openDay.date.toISOString().slice(0, 10)}. Check out for that day first.` }, { status: 409 });
+    }
+    const proof = await verifyPunchProof(employeeId, punchBody);
+    if (!proof.ok) return NextResponse.json({ error: proof.error }, { status: proof.status });
+    checkInProof = proof;
+  }
+
   const chain = await chainStart(companyId, 'ON_DUTY', employeeId);
   const hasGps = parsed.data.latitude != null && parsed.data.longitude != null;
-  const record = await prisma.onDutyRequest.create({
-    data: {
-      ...(chain ? { status: chain.status, approvalStage: chain.stage } : {}),
-      employeeId,
-      fromDate: today,
-      toDate: today,
-      location,
-      purpose: parsed.data.purpose,
-      durationType: LIVE_OD,
-      siteId,
-      odOutAt: wall,
-      latitude: hasGps ? parsed.data.latitude! : null,
-      longitude: hasGps ? parsed.data.longitude! : null,
-      locationCapturedAt: hasGps ? new Date() : null,
-      startAccuracyM: parsed.data.accuracy ?? null,
-      startGeo: geo?.verdict ?? null,
-      startDistanceM: geo?.distanceM ?? null,
-    },
-    select: OD_SELECT,
-  });
+  const odData = {
+    ...(chain ? { status: chain.status, approvalStage: chain.stage } : {}),
+    employeeId,
+    fromDate: today,
+    toDate: today,
+    location,
+    purpose: parsed.data.purpose,
+    durationType: LIVE_OD,
+    siteId,
+    odOutAt: wall,
+    latitude: hasGps ? parsed.data.latitude! : null,
+    longitude: hasGps ? parsed.data.longitude! : null,
+    locationCapturedAt: hasGps ? new Date() : null,
+    startAccuracyM: parsed.data.accuracy ?? null,
+    startGeo: geo?.verdict ?? null,
+    startDistanceM: geo?.distanceM ?? null,
+  };
+  let record;
+  if (!checkInProof) {
+    record = await prisma.onDutyRequest.create({ data: odData, select: OD_SELECT });
+  } else {
+    // OD and check-in are one step: both saved, or neither.
+    try {
+      record = await prisma.$transaction(async (tx) => {
+        const created = await tx.onDutyRequest.create({ data: odData, select: OD_SELECT });
+        await tx.attendanceSourceDay.create({
+          data: {
+            employeeId, date: today, source: 'hrms', inTime: wall,
+            inLatitude: parsed.data.latitude!, inLongitude: parsed.data.longitude!,
+            inPhoto: checkInProof!.photo,
+            ...(checkInProof!.via === 'fingerprint' ? { inPhotoCheck: FINGERPRINT_CHECK } : {}),
+            lastSeenAt: new Date(),
+          },
+        });
+        return created;
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        return NextResponse.json({ error: 'You already have an HRMS punch today. Refresh the page and try again.' }, { status: 409 });
+      }
+      throw err;
+    }
+    const shiftConfig = await resolveEmployeeShiftConfig(employeeId);
+    await reconcileAttendanceDay(prisma, employeeId, today, { companyId, userId, shiftConfig });
+    await refreshSummaryForDate(employeeId, today);
+    if (checkInProof.via === 'face') after(() => checkStoredPunchPhoto(employeeId, today, 'in').catch(() => {}));
+  }
   void notifyLiveOd(record.id, 'started');
   return NextResponse.json({ data: record, geo: geo ? { ...geo, label: geoLabel(geo.verdict, geo.distanceM, site?.name) } : null }, { status: 201 });
 }

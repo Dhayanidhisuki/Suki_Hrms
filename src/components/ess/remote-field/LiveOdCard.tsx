@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Briefcase, Fingerprint, MapPin, Undo2 } from 'lucide-react';
-import { Button, SectionCard, useToast } from '@/components/ui';
+import { Button, CameraCapture, SectionCard, useToast } from '@/components/ui';
 import { LIVE_OD_ENDED_LABEL, LIVE_OD_STATE_LABEL, liveOdState, liveOdTimeStyle, odDuration, odHm } from '@/lib/liveOdDisplay';
 
 type LiveOd = {
@@ -21,7 +21,7 @@ type LiveOd = {
   siteId: number | null;
   site: { id: number; code: string; name: string; radiusMeters: number | null } | null;
 };
-type LiveState = { checkedInAt: string | null; checkedInSource: string | null; open: LiveOd | null; today: LiveOd[] };
+type LiveState = { checkedInAt: string | null; checkedInSource: string | null; /** Not checked in, but this company lets Start OD check them in. */ startChecksIn?: boolean; open: LiveOd | null; today: LiveOd[] };
 type Site = { id: number; code: string; name: string; city: string | null };
 
 const OTHERS = 'others';
@@ -52,6 +52,7 @@ export function LiveOdCard({ sites, onChanged }: { sites: Site[]; onChanged?: ()
   const [purpose, setPurpose] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [, tick] = useState(0);
 
   const load = useCallback(async () => {
@@ -75,11 +76,19 @@ export function LiveOdCard({ sites, onChanged }: { sites: Site[]; onChanged?: ()
 
   const pickedSite = siteChoice && siteChoice !== OTHERS ? sites.find((s) => String(s.id) === siteChoice) : null;
 
+  // Start OD is also the check-in when the employee has none and the company allows it: face check first.
+  const needsCheckInPhoto = !state?.checkedInAt && Boolean(state?.startChecksIn);
+
   const start = async () => {
     setError(null);
     if (!siteChoice) return setError('Pick where you are going.');
     if (siteChoice === OTHERS && !place.trim()) return setError('Enter the place you are going to.');
     if (!purpose.trim()) return setError('Enter the purpose.');
+    if (needsCheckInPhoto) return setCameraOpen(true);
+    await submitStart();
+  };
+
+  const submitStart = async (photo?: string) => {
     setBusy(true);
     try {
       const gps = await captureLocation();
@@ -94,6 +103,7 @@ export function LiveOdCard({ sites, onChanged }: { sites: Site[]; onChanged?: ()
           latitude: gps?.latitude ?? null,
           longitude: gps?.longitude ?? null,
           accuracy: gps?.accuracy ?? null,
+          ...(photo ? { photo } : {}),
         }),
       });
       const json = await res.json();
@@ -130,6 +140,21 @@ export function LiveOdCard({ sites, onChanged }: { sites: Site[]; onChanged?: ()
   };
 
   if (!state) return null;
+  if (cameraOpen) {
+    return (
+      <SectionCard title="Check in and start OD" description="A face check, as for a normal punch-in. Starting OD also checks you in.">
+        {busy ? (
+          <p className="py-6 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>Starting OD…</p>
+        ) : (
+          <CameraCapture
+            title="Check-in Verification"
+            onCapture={async (photo) => { await submitStart(photo); setCameraOpen(false); }}
+            onCancel={() => setCameraOpen(false)}
+          />
+        )}
+      </SectionCard>
+    );
+  }
   const open = state.open;
   const finished = state.today.filter((o) => o.id !== open?.id);
 
@@ -140,7 +165,9 @@ export function LiveOdCard({ sites, onChanged }: { sites: Site[]; onChanged?: ()
           <Fingerprint size={16} aria-hidden="true" />
           {state.checkedInAt
             ? <>Checked in {odHm(state.checkedInAt)}{state.checkedInSource && SOURCE_LABEL[state.checkedInSource] ? ` (${SOURCE_LABEL[state.checkedInSource]})` : ''}</>
-            : 'Not checked in yet today — check in first, then you can start OD.'}
+            : state.startChecksIn
+              ? 'Not checked in yet today — Start OD will also check you in (face check).'
+              : 'Not checked in yet today — check in first, then you can start OD.'}
         </div>
 
         {open ? (
@@ -169,7 +196,7 @@ export function LiveOdCard({ sites, onChanged }: { sites: Site[]; onChanged?: ()
               End OD (back at site)
             </Button>
           </div>
-        ) : state.checkedInAt ? (
+        ) : state.checkedInAt || state.startChecksIn ? (
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="space-y-1">
               <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Where are you going?</span>
@@ -198,7 +225,7 @@ export function LiveOdCard({ sites, onChanged }: { sites: Site[]; onChanged?: ()
                   ? 'Punch out from anywhere while on OD.'
                   : pickedSite
                     ? `Punch out within ${pickedSite.name}'s range while on OD.`
-                    : 'Your approver is told as soon as you start.'}
+                    : needsCheckInPhoto ? 'Your face is checked, and you are checked in for the day.' : 'Your approver is told as soon as you start.'}
               </span>
             </div>
           </div>

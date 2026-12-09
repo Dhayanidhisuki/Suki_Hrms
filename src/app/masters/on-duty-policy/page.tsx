@@ -15,6 +15,7 @@ function onDutyWords(v: Record<string, string | number | boolean | null>): strin
   if (v.geoMode === 'BLOCK') out.push(`Start OD is refused when the phone is farther than the site's radius plus ${tol} m from the site picked.`);
   else if (v.geoMode === 'FLAG') out.push(`The phone's location is compared with the site picked (radius plus ${tol} m) and approvers see the result. Nothing is refused.`);
   else out.push('The location is not compared with the site.');
+  out.push(v.startCountsAsCheckIn === true ? 'An employee with no check-in can start OD: it checks them in too, with the same face check as a punch-in.' : 'Start OD needs a check-in first.');
   out.push(v.requireLocation === true ? 'Start OD needs the phone location. End OD never does.' : 'Start OD works without the phone location.');
   if (v.geoMode && v.geoMode !== 'OFF') out.push(`A reading weaker than ${num(v.maxAccuracyM) ?? '—'} m is marked weak GPS.`);
   return out;
@@ -50,6 +51,14 @@ export default function OnDutyPolicyPage() {
               { name: 'requireLocation', label: 'Start OD needs the phone location', type: 'checkbox', defaultValue: false, helpText: 'Off: the OD starts even when location is denied, and approvers see "Location not captured".' },
               { name: 'toleranceM', label: 'Extra distance allowed (metres)', type: 'number', required: true, min: 0, max: 5000, defaultValue: 100, helpText: 'Added to each site\'s radius (200 m when the site has none), to allow for phone GPS error.' },
               { name: 'maxAccuracyM', label: 'Weak GPS above (metres)', type: 'number', required: true, min: 10, max: 5000, defaultValue: 200, helpText: 'A reading with an error above this is marked weak GPS.' },
+            ] as FieldDef[],
+          },
+          {
+            title: 'Check-in',
+            description: 'For field staff who go straight to a customer. Needs HRMS attendance punch enabled for the company.',
+            icon: <MapPin />,
+            fields: [
+              { name: 'startCountsAsCheckIn', label: 'Start OD can check the employee in', type: 'checkbox', defaultValue: false, helpText: 'Off: the employee must check in first. On: with no check-in, Start OD asks for the face check and records the check-in at the OD out time.' },
             ] as FieldDef[],
           },
         ]}
