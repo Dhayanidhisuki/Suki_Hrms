@@ -729,6 +729,14 @@ export const compOffPolicySchema = z.object({
   path: ['encashmentRatePerDay'],
 });
 
+export const onDutyPolicySchema = z.object({
+  geoMode: z.enum(['OFF', 'FLAG', 'BLOCK']).default('OFF'),
+  requireLocation: z.boolean().default(false),
+  toleranceM: z.coerce.number().int().min(0).max(5000).default(100),
+  maxAccuracyM: z.coerce.number().int().min(10).max(5000).default(200),
+  startCountsAsCheckIn: z.boolean().default(false),
+});
+
 export const mispunchPolicySchema = z.object({
   maxBackdateDays: z.coerce.number().int().min(0).default(60),
   maxRequestsPerMonth: z.coerce.number().int().min(0).default(3),

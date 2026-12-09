@@ -221,6 +221,7 @@ export const API_WRITES: Record<string, string[]> = {
   '/api/masters/mispunch-policy': ['/masters/mispunch-policy'],
   '/api/masters/month-close': ['/masters/month-close'],
   '/api/masters/offer-templates': ['/masters/offer-templates'],
+  '/api/masters/on-duty-policy': ['/masters/on-duty-policy'],
   '/api/masters/online-course-settings': ['/masters/learning/online-course-settings'],
   '/api/masters/ot-incentive-slabs': ['/masters/ot-incentive-slabs'],
   '/api/masters/ot-plans': ['/masters/ot-plans'],

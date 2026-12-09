@@ -246,6 +246,7 @@ export const navigation: NavModule[] = [
             { label: "Late & Early (LOM)", short: "Late & Early (LOM)", href: "/masters/lom-config" },
             { label: "Permission", href: "/masters/permission-policy" },
             { label: "Missed Punch", href: "/masters/mispunch-policy" },
+            { label: "On-Duty", href: "/masters/on-duty-policy" },
           ] },
         ],
       },

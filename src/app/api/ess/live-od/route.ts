@@ -23,6 +23,8 @@ import { istWallClock, loadEffectiveIn, utcMidnight } from '@/lib/attendancePunc
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
 import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { LIVE_OD, notifyLiveOd } from '@/lib/liveOnDuty';
+import { geoLabel, judgeLiveOdPoint } from '@/lib/liveOdGeo';
+import { getOnDutyPolicy } from '@/lib/onDutyPolicy';
 
 const OD_SELECT = {
   id: true, fromDate: true, odOutAt: true, odInAt: true, odEndedBy: true, status: true,
@@ -37,11 +39,13 @@ const startSchema = z.object({
   purpose: z.string().trim().min(1, 'Enter the purpose').max(500),
   latitude: z.number().min(-90).max(90).optional().nullable(),
   longitude: z.number().min(-180).max(180).optional().nullable(),
+  accuracy: z.number().min(0).max(100000).optional().nullable(),
 });
 const endSchema = z.object({
   action: z.literal('end'),
   latitude: z.number().min(-90).max(90).optional().nullable(),
   longitude: z.number().min(-180).max(180).optional().nullable(),
+  accuracy: z.number().min(0).max(100000).optional().nullable(),
 });
 
 async function reDeriveDay(employeeId: number, date: Date, companyId: number, userId: number | null) {
@@ -105,25 +109,33 @@ export async function POST(request: NextRequest) {
 
   const openNow = await prisma.onDutyRequest.findFirst({
     where: { employeeId, durationType: LIVE_OD, fromDate: today, odOutAt: { not: null }, odInAt: null, odEndedBy: null },
-    select: { id: true },
+    select: { id: true, site: { select: { name: true, latitude: true, longitude: true, radiusMeters: true } } },
   });
 
   if (body?.action === 'end') {
     const parsed = endSchema.safeParse(body);
     if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
     if (!openNow) return NextResponse.json({ error: 'You are not on OD right now.' }, { status: 409 });
+    // End OD is never refused for its location (the employee must always be able to come off OD);
+    // the verdict is recorded for the approvers.
+    const endPolicy = await getOnDutyPolicy(scope.companyId);
+    const endHasGps = parsed.data.latitude != null && parsed.data.longitude != null;
+    const endPoint = endHasGps ? { latitude: parsed.data.latitude!, longitude: parsed.data.longitude!, accuracy: parsed.data.accuracy ?? null } : null;
+    const endGeo = endPolicy.geoMode === 'OFF' ? null : judgeLiveOdPoint({ site: openNow.site, point: endPoint, toleranceM: endPolicy.toleranceM, maxAccuracyM: endPolicy.maxAccuracyM });
     const res = await prisma.onDutyRequest.updateMany({
       where: { id: openNow.id, odInAt: null },
       data: {
         odInAt: wall, odEndedBy: 'employee',
         endLatitude: parsed.data.latitude ?? null, endLongitude: parsed.data.longitude ?? null,
+        endAccuracyM: parsed.data.accuracy ?? null,
+        endGeo: endGeo?.verdict ?? null, endDistanceM: endGeo?.distanceM ?? null,
       },
     });
     if (res.count === 0) return NextResponse.json({ error: 'This OD has already ended. Refresh the page.' }, { status: 409 });
     await reDeriveDay(employeeId, today, scope.companyId, userId);
     void notifyLiveOd(openNow.id, 'ended');
     const data = await prisma.onDutyRequest.findUnique({ where: { id: openNow.id }, select: OD_SELECT });
-    return NextResponse.json({ data });
+    return NextResponse.json({ data, geo: endGeo ? { ...endGeo, label: geoLabel(endGeo.verdict, endGeo.distanceM, openNow.site?.name) } : null });
   }
 
   // ── start ──
@@ -144,17 +156,40 @@ export async function POST(request: NextRequest) {
 
   const companyId = (await prisma.employee.findUnique({ where: { id: employeeId }, select: { companyId: true } }))?.companyId ?? scope.companyId;
   let siteId: number | null = null;
+  let site: { id: number; name: string; latitude: unknown; longitude: unknown; radiusMeters: number | null } | null = null;
   let location = parsed.data.location?.trim() || '';
   if (parsed.data.siteId != null) {
-    const site = await prisma.site.findFirst({
+    const found = await prisma.site.findFirst({
       where: { id: parsed.data.siteId, companyId, isActive: true, deletedAt: null },
-      select: { id: true, name: true },
+      select: { id: true, name: true, latitude: true, longitude: true, radiusMeters: true },
     });
-    if (!site) return NextResponse.json({ error: 'Site not found' }, { status: 400 });
-    siteId = site.id;
-    location = site.name;
+    if (!found) return NextResponse.json({ error: 'Site not found' }, { status: 400 });
+    site = found;
+    siteId = found.id;
+    location = found.name;
   }
   if (!location) return NextResponse.json({ error: 'Enter where you are going' }, { status: 400 });
+
+  // Location proof (Masters > Attendance Rules > On-Duty).
+  const policy = await getOnDutyPolicy(companyId);
+  const gotGps = parsed.data.latitude != null && parsed.data.longitude != null;
+  if (policy.requireLocation && !gotGps) {
+    return NextResponse.json({ error: 'Allow location access and try again — Start OD needs your phone location.', code: 'LOCATION_REQUIRED' }, { status: 400 });
+  }
+  const geo = policy.geoMode === 'OFF'
+    ? null
+    : judgeLiveOdPoint({
+        site,
+        point: gotGps ? { latitude: parsed.data.latitude!, longitude: parsed.data.longitude!, accuracy: parsed.data.accuracy ?? null } : null,
+        toleranceM: policy.toleranceM,
+        maxAccuracyM: policy.maxAccuracyM,
+      });
+  if (policy.geoMode === 'BLOCK' && geo?.verdict === 'outside') {
+    return NextResponse.json({
+      error: `You are ${geo.distanceM! >= 1000 ? `${(geo.distanceM! / 1000).toFixed(1)} km` : `${geo.distanceM} m`} from ${site?.name} — Start OD is allowed within ${geo.allowedM} m. Pick the right site, or Others.`,
+      code: 'OUTSIDE_SITE',
+    }, { status: 400 });
+  }
 
   const chain = await chainStart(companyId, 'ON_DUTY', employeeId);
   const hasGps = parsed.data.latitude != null && parsed.data.longitude != null;
@@ -172,9 +207,12 @@ export async function POST(request: NextRequest) {
       latitude: hasGps ? parsed.data.latitude! : null,
       longitude: hasGps ? parsed.data.longitude! : null,
       locationCapturedAt: hasGps ? new Date() : null,
+      startAccuracyM: parsed.data.accuracy ?? null,
+      startGeo: geo?.verdict ?? null,
+      startDistanceM: geo?.distanceM ?? null,
     },
     select: OD_SELECT,
   });
   void notifyLiveOd(record.id, 'started');
-  return NextResponse.json({ data: record }, { status: 201 });
+  return NextResponse.json({ data: record, geo: geo ? { ...geo, label: geoLabel(geo.verdict, geo.distanceM, site?.name) } : null }, { status: 201 });
 }

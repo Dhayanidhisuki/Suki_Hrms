@@ -8695,6 +8695,28 @@ model OfferTemplate {
   @@map("OfferTemplate")
 }
 
+// Per-company On-Duty rules (Masters > Attendance Rules > On-Duty). No row = the
+// behaviour before this policy existed: no location check, no location required.
+model OnDutyPolicy {
+  id        Int      @id @default(autoincrement())
+  companyId Int      @unique
+  // OFF = no check; FLAG = judge the OD location and show approvers; BLOCK = also
+  // refuse Start OD from outside the chosen site (radius + toleranceM).
+  geoMode   String   @default("OFF") @db.NVarChar(10)
+  // Start OD needs the phone's location (End OD never does, so nobody is stuck on OD).
+  requireLocation Boolean @default(false)
+  toleranceM      Int     @default(100)
+  // A reading worse than this many metres is flagged poor_accuracy.
+  maxAccuracyM    Int     @default(200)
+  // Start OD stands in for the check-in when the employee has none yet.
+  startCountsAsCheckIn Boolean @default(false)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("OnDutyPolicy")
+}
+
 model OnDutyRequest {
   id              Int      @id @default(autoincrement())
   employeeId      Int
@@ -8730,6 +8752,16 @@ model OnDutyRequest {
   odEndedBy    String?   @db.NVarChar(20)
   endLatitude  Float?
   endLongitude Float?
+  // Location proof for a live OD (migration 20261209150000): the phone's GPS accuracy
+  // in metres, the distance to the chosen site, and the verdict at OD out / OD in —
+  // ok | outside | no_location | no_site_coords | others | poor_accuracy
+  // (src/lib/liveOdGeo.ts). Null = not judged (policy off, or an older OD).
+  startAccuracyM Float?
+  endAccuracyM   Float?
+  startDistanceM Int?
+  endDistanceM   Int?
+  startGeo       String? @db.NVarChar(16)
+  endGeo         String? @db.NVarChar(16)
 
   // pending_manager | pending_hr | approved | rejected
   status                 String    @default("pending_manager") @db.NVarChar(20)

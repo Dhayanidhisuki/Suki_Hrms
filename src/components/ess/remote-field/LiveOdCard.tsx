@@ -27,13 +27,14 @@ type Site = { id: number; code: string; name: string; city: string | null };
 const OTHERS = 'others';
 const SOURCE_LABEL: Record<string, string> = { biometric: 'Biometric', app: 'App', hrms: 'Web', daily: 'Attendance' };
 
-function captureLocation(): Promise<{ latitude: number; longitude: number } | null> {
+function captureLocation(): Promise<{ latitude: number; longitude: number; accuracy: number } | null> {
   return new Promise((resolve) => {
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return resolve(null);
     navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+      (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }),
       () => resolve(null),
-      { timeout: 8000, maximumAge: 60000 },
+      // A fresh high-accuracy fix: the reading is compared with the site, so a minute-old one is not good enough.
+      { timeout: 10000, maximumAge: 15000, enableHighAccuracy: true },
     );
   });
 }
@@ -92,11 +93,12 @@ export function LiveOdCard({ sites, onChanged }: { sites: Site[]; onChanged?: ()
           purpose: purpose.trim(),
           latitude: gps?.latitude ?? null,
           longitude: gps?.longitude ?? null,
+          accuracy: gps?.accuracy ?? null,
         }),
       });
       const json = await res.json();
       if (!res.ok) return setError(json.error ?? 'Could not start OD.');
-      toast.success('OD started. Your approver has been told.');
+      toast.success(`OD started${json.geo?.label ? ` — ${json.geo.label}` : ''}. Your approver has been told.`);
       setSiteChoice('');
       setPlace('');
       setPurpose('');
@@ -115,11 +117,11 @@ export function LiveOdCard({ sites, onChanged }: { sites: Site[]; onChanged?: ()
       const res = await fetch('/api/ess/live-od', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'end', latitude: gps?.latitude ?? null, longitude: gps?.longitude ?? null }),
+        body: JSON.stringify({ action: 'end', latitude: gps?.latitude ?? null, longitude: gps?.longitude ?? null, accuracy: gps?.accuracy ?? null }),
       });
       const json = await res.json();
       if (!res.ok) return setError(json.error ?? 'Could not end OD.');
-      toast.success('OD ended. Punch out at your site as usual.');
+      toast.success(`OD ended${json.geo?.label ? ` — ${json.geo.label}` : ''}. Punch out at your site as usual.`);
       await load();
       onChanged?.();
     } finally {
