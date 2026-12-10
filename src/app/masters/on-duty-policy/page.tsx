@@ -16,7 +16,7 @@ function onDutyWords(v: Record<string, string | number | boolean | null>): strin
   else if (v.geoMode === 'FLAG') out.push(`The phone's location is compared with the site picked (radius plus ${tol} m) and approvers see the result. Nothing is refused.`);
   else out.push('The location is not compared with the site.');
   out.push(v.startCountsAsCheckIn === true ? 'An employee with no check-in can start OD: it checks them in too, with the same face check as a punch-in.' : 'Start OD needs a check-in first.');
-  out.push(v.requireLocation === true ? 'Start OD needs the phone location. End OD never does.' : 'Start OD works without the phone location.');
+  out.push(v.requireLocation === true || v.geoMode === 'BLOCK' ? 'Start OD needs the phone location. End OD never does.' : 'Start OD works without the phone location.');
   if (v.geoMode && v.geoMode !== 'OFF') out.push(`A reading weaker than ${num(v.maxAccuracyM) ?? '—'} m is marked weak GPS.`);
   return out;
 }
@@ -46,9 +46,9 @@ export default function OnDutyPolicyPage() {
                   { value: 'FLAG', label: 'Check and show approvers' },
                   { value: 'BLOCK', label: 'Check and refuse Start OD outside the site' },
                 ],
-                helpText: 'Blocking only applies to an OD to a site. "Others" has no site to compare.',
+                helpText: 'Refusing also makes the phone location compulsory for Start OD. "Others" has no site to compare, so only the location is needed.',
               },
-              { name: 'requireLocation', label: 'Start OD needs the phone location', type: 'checkbox', defaultValue: false, helpText: 'Off: the OD starts even when location is denied, and approvers see "Location not captured".' },
+              { name: 'requireLocation', label: 'Start OD needs the phone location', type: 'checkbox', defaultValue: false, helpText: 'Off: the OD starts even when location is denied, and the employee is warned. Always needed when Start OD is refused outside the site.' },
               { name: 'toleranceM', label: 'Extra distance allowed (metres)', type: 'number', required: true, min: 0, max: 5000, defaultValue: 100, helpText: 'Added to each site\'s radius (200 m when the site has none), to allow for phone GPS error.' },
               { name: 'maxAccuracyM', label: 'Weak GPS above (metres)', type: 'number', required: true, min: 10, max: 5000, defaultValue: 200, helpText: 'A reading with an error above this is marked weak GPS.' },
             ] as FieldDef[],

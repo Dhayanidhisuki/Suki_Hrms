@@ -28,7 +28,7 @@ import { resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
 import { refreshSummaryForDate } from '@/lib/biometricConversion';
 import { LIVE_OD, notifyLiveOd } from '@/lib/liveOnDuty';
-import { geoLabel, judgeLiveOdPoint } from '@/lib/liveOdGeo';
+import { geoLabel, judgeLiveOdPoint, startNeedsLocation } from '@/lib/liveOdGeo';
 import { getOnDutyPolicy } from '@/lib/onDutyPolicy';
 
 const OD_SELECT = {
@@ -100,6 +100,7 @@ export async function GET(request: NextRequest) {
       checkedInAt: checkedIn?.inTime ?? null,
       checkedInSource: checkedIn?.source ?? null,
       startChecksIn,
+      locationRequired: startNeedsLocation(policy),
       open,
       today: todays,
     },
@@ -187,7 +188,7 @@ export async function POST(request: NextRequest) {
   // Location proof (Masters > Attendance Rules > On-Duty).
   const policy = await getOnDutyPolicy(companyId);
   const gotGps = parsed.data.latitude != null && parsed.data.longitude != null;
-  if (policy.requireLocation && !gotGps) {
+  if (startNeedsLocation(policy) && !gotGps) {
     return NextResponse.json({ error: 'Allow location access and try again — Start OD needs your phone location.', code: 'LOCATION_REQUIRED' }, { status: 400 });
   }
   const geo = policy.geoMode === 'OFF'

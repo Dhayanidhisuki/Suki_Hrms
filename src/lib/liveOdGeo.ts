@@ -40,6 +40,11 @@ export function judgeLiveOdPoint(args: { site: GeoSite; point: GeoPoint; toleran
   return { verdict: 'ok', distanceM, allowedM };
 }
 
+/** Start OD needs the phone's location: the company asks for it, or it refuses an OD outside the site (which a missing location would get around). */
+export function startNeedsLocation(policy: { geoMode: GeoMode; requireLocation: boolean }): boolean {
+  return policy.requireLocation || policy.geoMode === 'BLOCK';
+}
+
 /** Short words for approvers and employees. `siteName` is the site picked, if any. */
 export function geoLabel(verdict: string | null | undefined, distanceM: number | null | undefined, siteName?: string | null): string {
   const away = distanceM != null ? (distanceM >= 1000 ? `${(distanceM / 1000).toFixed(1)} km` : `${distanceM} m`) : '';

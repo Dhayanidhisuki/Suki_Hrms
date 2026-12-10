@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { geoLabel, geoNeedsAttention, judgeLiveOdPoint } from './liveOdGeo';
+import { geoLabel, geoNeedsAttention, judgeLiveOdPoint, startNeedsLocation } from './liveOdGeo';
 
 // Suki Software Solutions - Hosur, as in Masters > Sites.
 const site = { latitude: '12.749727', longitude: '77.793618', radiusMeters: 200 };
@@ -50,5 +50,16 @@ describe('labels', () => {
   it('flags what an approver should look at', () => {
     expect(['outside', 'no_location', 'poor_accuracy'].every(geoNeedsAttention)).toBe(true);
     expect(['ok', 'others', 'no_site_coords', null].some(geoNeedsAttention)).toBe(false);
+  });
+});
+
+describe('startNeedsLocation', () => {
+  it('needed when the company asks for it, and always in BLOCK', () => {
+    expect(startNeedsLocation({ geoMode: 'BLOCK', requireLocation: false })).toBe(true);
+    expect(startNeedsLocation({ geoMode: 'OFF', requireLocation: true })).toBe(true);
+  });
+  it('optional otherwise', () => {
+    expect(startNeedsLocation({ geoMode: 'OFF', requireLocation: false })).toBe(false);
+    expect(startNeedsLocation({ geoMode: 'FLAG', requireLocation: false })).toBe(false);
   });
 });

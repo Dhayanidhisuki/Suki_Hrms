@@ -21,18 +21,31 @@ type LiveOd = {
   siteId: number | null;
   site: { id: number; code: string; name: string; radiusMeters: number | null } | null;
 };
-type LiveState = { checkedInAt: string | null; checkedInSource: string | null; /** Not checked in, but this company lets Start OD check them in. */ startChecksIn?: boolean; open: LiveOd | null; today: LiveOd[] };
+type LiveState = { checkedInAt: string | null; checkedInSource: string | null; /** Not checked in, but this company lets Start OD check them in. */ startChecksIn?: boolean; /** Start OD is refused without the phone's location. */ locationRequired?: boolean; open: LiveOd | null; today: LiveOd[] };
 type Site = { id: number; code: string; name: string; city: string | null };
 
 const OTHERS = 'others';
 const SOURCE_LABEL: Record<string, string> = { biometric: 'Biometric', app: 'App', hrms: 'Web', daily: 'Attendance' };
 
-function captureLocation(): Promise<{ latitude: number; longitude: number; accuracy: number } | null> {
+type Fix = { latitude: number; longitude: number; accuracy: number };
+/** The phone's position, or why there is none (shown to the employee). */
+type LocationResult = { fix: Fix; problem: null } | { fix: null; problem: string };
+
+function captureLocation(): Promise<LocationResult> {
   return new Promise((resolve) => {
-    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return resolve(null);
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      return resolve({ fix: null, problem: 'This browser cannot give your location.' });
+    }
     navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }),
-      () => resolve(null),
+      (pos) => resolve({ fix: { latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }, problem: null }),
+      (err) => resolve({
+        fix: null,
+        problem: err.code === err.PERMISSION_DENIED
+          ? 'Location is blocked. Allow location for this site in your browser or phone settings.'
+          : err.code === err.TIMEOUT
+            ? 'Your location took too long to find. Turn on GPS or move to an open area.'
+            : 'Your location could not be found. Turn on GPS or location services.',
+      }),
       // A fresh high-accuracy fix: the reading is compared with the site, so a minute-old one is not good enough.
       { timeout: 10000, maximumAge: 15000, enableHighAccuracy: true },
     );
@@ -84,14 +97,22 @@ export function LiveOdCard({ sites, onChanged }: { sites: Site[]; onChanged?: ()
     if (!siteChoice) return setError('Pick where you are going.');
     if (siteChoice === OTHERS && !place.trim()) return setError('Enter the place you are going to.');
     if (!purpose.trim()) return setError('Enter the purpose.');
-    if (needsCheckInPhoto) return setCameraOpen(true);
+    if (needsCheckInPhoto) {
+      // A check-in always needs the location: say so before the face check, not after it.
+      setBusy(true);
+      const { problem } = await captureLocation();
+      setBusy(false);
+      if (problem) return setError(`${problem} Then start OD again.`);
+      return setCameraOpen(true);
+    }
     await submitStart();
   };
 
   const submitStart = async (photo?: string) => {
     setBusy(true);
     try {
-      const gps = await captureLocation();
+      const { fix: gps, problem } = await captureLocation();
+      if (problem && (state?.locationRequired || photo)) return setError(`${problem} Then start OD again.`);
       const res = await fetch('/api/ess/live-od', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -109,6 +130,7 @@ export function LiveOdCard({ sites, onChanged }: { sites: Site[]; onChanged?: ()
       const json = await res.json();
       if (!res.ok) return setError(json.error ?? 'Could not start OD.');
       toast.success(`OD started${json.geo?.label ? ` — ${json.geo.label}` : ''}. Your approver has been told.`);
+      if (problem) toast.warning(`OD was saved without your location. ${problem}`);
       setSiteChoice('');
       setPlace('');
       setPurpose('');
@@ -123,7 +145,7 @@ export function LiveOdCard({ sites, onChanged }: { sites: Site[]; onChanged?: ()
     setError(null);
     setBusy(true);
     try {
-      const gps = await captureLocation();
+      const { fix: gps, problem } = await captureLocation();
       const res = await fetch('/api/ess/live-od', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -132,6 +154,7 @@ export function LiveOdCard({ sites, onChanged }: { sites: Site[]; onChanged?: ()
       const json = await res.json();
       if (!res.ok) return setError(json.error ?? 'Could not end OD.');
       toast.success(`OD ended${json.geo?.label ? ` — ${json.geo.label}` : ''}. Punch out at your site as usual.`);
+      if (problem) toast.warning(`OD end was saved without your location. ${problem}`);
       await load();
       onChanged?.();
     } finally {
