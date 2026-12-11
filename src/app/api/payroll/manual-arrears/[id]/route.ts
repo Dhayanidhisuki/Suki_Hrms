@@ -7,6 +7,11 @@
  * its payroll run — the ad-hoc PayrollLineComponent plus the line's totals and
  * net, the reverse of src/lib/manualArrearApply.ts — and only while the run is
  * not APPROVED / LOCKED and the employee's line is not PROCESSED.
+ *
+ * Editing a PENDING or APPROVED arrear's amount, earning/deduction, type or
+ * period sends it back to the first approver (Masters > Approval Chain) as
+ * PENDING; earlier approvals stop counting and the editor may not approve it.
+ * A description-only edit keeps its approval.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -16,6 +21,8 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { checkPayrollRunEditable } from '@/lib/payrollGuard';
+import { chainStart } from '@/lib/approvalChainEngine';
+import { ARREAR_FLOW, appendHistory, notifyApprovers } from '@/lib/manualArrearApproval';
 
 const patchSchema = z.object({
   arrearType: z.enum(['ALLOWANCE', 'DEDUCTION_REVERSAL', 'ATTENDANCE', 'INCENTIVE', 'MANUAL']).optional(),
@@ -116,7 +123,35 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
   const runId = arrear.status === 'APPLIED' ? arrear.appliedPayrollRunId : null;
   if (runId == null) {
-    return NextResponse.json(await prisma.manualArrear.update({ where: { id: arrear.id }, data }));
+    const needsApproval =
+      (data.amount !== undefined && data.amount !== Number(arrear.amount)) ||
+      (data.amountType !== undefined && data.amountType !== arrear.amountType) ||
+      (data.arrearType !== undefined && data.arrearType !== arrear.arrearType) ||
+      (data.arrearYear !== undefined && data.arrearYear !== arrear.arrearYear) ||
+      (data.arrearMonth !== undefined && data.arrearMonth !== arrear.arrearMonth);
+    if (!needsApproval) {
+      return NextResponse.json(await prisma.manualArrear.update({ where: { id: arrear.id }, data }));
+    }
+    const userId = Number(request.headers.get('x-user-id')) || null;
+    const start = await chainStart(companyId, ARREAR_FLOW, arrear.employeeId);
+    // Only if nobody approved / rejected / applied it in between.
+    const changed = await prisma.manualArrear.updateMany({
+      where: { id: arrear.id, status: arrear.status, approvalStage: arrear.approvalStage },
+      data: {
+        ...data,
+        status: 'PENDING',
+        approvalStage: start?.stage ?? null,
+        approvedByUserId: null,
+        approvedAt: null,
+        approvalHistory: appendHistory(arrear.approvalHistory, 'edited', userId),
+      },
+    });
+    if (changed.count !== 1) {
+      return NextResponse.json({ error: 'This arrear was just changed by someone else — refresh.' }, { status: 409 });
+    }
+    const updated = await prisma.manualArrear.findUniqueOrThrow({ where: { id: arrear.id } });
+    await notifyApprovers(companyId, updated);
+    return NextResponse.json({ ...updated, sentForApproval: true });
   }
 
   const editableErr = await checkPayrollRunEditable(runId);

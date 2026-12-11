@@ -238,7 +238,11 @@ export default function ManualArrearsPage() {
     });
     const j = await res.json().catch(() => ({}));
     if (res.ok) {
-      toast.success(editRow.status === 'APPLIED' ? 'Arrear updated in the payroll run' : 'Arrear updated');
+      toast.success(
+        j.sentForApproval
+          ? 'Arrear updated and sent back for approval'
+          : editRow.status === 'APPLIED' ? 'Arrear updated in the payroll run' : 'Arrear updated',
+      );
       setEditRow(null);
       fetchData();
     } else toast.error(j.error ?? 'Failed to update');

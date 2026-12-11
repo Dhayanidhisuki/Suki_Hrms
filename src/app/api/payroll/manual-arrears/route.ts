@@ -13,7 +13,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 import { chainStart, loadChain } from '@/lib/approvalChainEngine';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
-import { ARREAR_FLOW, appendHistory, notifyApprovers, parseHistory, pendingState, stageLabels, userNames } from '@/lib/manualArrearApproval';
+import { ARREAR_FLOW, appendHistory, notifyApprovers, parseHistory, pendingState, sinceLastEdit, stageLabels, userNames } from '@/lib/manualArrearApproval';
 
 const createSchema = z.object({
   employeeId: z.coerce.number().int().positive(),
@@ -54,8 +54,9 @@ export async function GET(request: NextRequest) {
 
   const data = [];
   for (const { approvalHistory, ...r } of rows) {
-    const history = parseHistory(approvalHistory);
-    const state = r.status === 'PENDING' ? await pendingState(request, scope.companyId, r, chain) : null;
+    // Approvals given before the last edit no longer count, so they aren't shown.
+    const history = sinceLastEdit(parseHistory(approvalHistory));
+    const state = r.status === 'PENDING' ? await pendingState(request, scope.companyId, { ...r, approvalHistory }, chain) : null;
     if (viewErr && !state?.canAct) continue;
     const rejectedBy = history.filter((h) => h.action === 'rejected').at(-1);
     const approvers = history.filter((h) => h.action === 'approved').map((h) => nameOf(h.userId)).filter(Boolean);

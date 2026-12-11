@@ -3,7 +3,8 @@
  *
  * Masters > Approval Chain > Manual Arrears (ARREARS) names the approvers. With
  * none set, anyone holding payroll.processing.manage decides. Either way the
- * person who added the arrear never decides it, nor does the employee it is for.
+ * person who added the arrear never decides it, nor does the employee it is for
+ * — nor whoever last edited it (an edit sends it back to the first approver).
  */
 
 import type { NextRequest } from 'next/server';
@@ -17,7 +18,7 @@ export const ARREAR_PERMISSION = hrPermissionFor(ARREAR_FLOW) ?? 'payroll.proces
 const PAGE = '/payroll/processing/manual-arrears';
 
 export interface ArrearHistoryEntry {
-  action: 'added' | 'approved' | 'rejected';
+  action: 'added' | 'approved' | 'rejected' | 'edited';
   userId: number | null;
   at: string;
 }
@@ -32,6 +33,17 @@ export function parseHistory(raw: string | null | undefined): ArrearHistoryEntry
   }
 }
 
+/** The entries after the last edit — the decisions that still count. */
+export function sinceLastEdit(history: ArrearHistoryEntry[]): ArrearHistoryEntry[] {
+  const at = history.map((h) => h.action).lastIndexOf('edited');
+  return at === -1 ? history : history.slice(at + 1);
+}
+
+/** Who last edited the arrear, if anyone. */
+export function lastEditor(raw: string | null | undefined): number | null {
+  return parseHistory(raw).filter((h) => h.action === 'edited').at(-1)?.userId ?? null;
+}
+
 export const appendHistory = (raw: string | null | undefined, action: ArrearHistoryEntry['action'], userId: number | null) =>
   JSON.stringify([...parseHistory(raw), { action, userId, at: new Date().toISOString() }]);
 
@@ -39,6 +51,7 @@ interface PendingArrear {
   employeeId: number;
   approvalStage: number | null;
   createdByUserId: number | null;
+  approvalHistory?: string | null;
 }
 
 /** The stage a pending arrear is at now. null = no approvers are set on the master. */
@@ -62,6 +75,7 @@ const contextFor = (request: NextRequest, arrear: PendingArrear): ActorContext =
 });
 
 const isAdder = (arrear: PendingArrear, userId: number) => arrear.createdByUserId != null && arrear.createdByUserId === userId;
+const isEditor = (arrear: PendingArrear, userId: number) => lastEditor(arrear.approvalHistory) === userId;
 
 /**
  * A Company Admin (or super admin) may decide an arrear they added themselves —
@@ -72,7 +86,7 @@ const isAdminRequest = (request: NextRequest) =>
   request.headers.get('x-is-superadmin') === 'true' || request.headers.get('x-role-code') === 'company-admin';
 
 const blockedAsAdder = (request: NextRequest, arrear: PendingArrear, userId: number) =>
-  isAdder(arrear, userId) && !isAdminRequest(request);
+  (isAdder(arrear, userId) || isEditor(arrear, userId)) && !isAdminRequest(request);
 
 /** Whether the caller may approve / reject this pending arrear right now, and who it is waiting for. */
 export async function pendingState(request: NextRequest, companyId: number, arrear: PendingArrear, chain: ChainStage[]) {
@@ -99,7 +113,8 @@ export async function decideManualArrear(
 
   const ctx = contextFor(request, arrear);
   if (blockedAsAdder(request, arrear, ctx.userId)) {
-    return { ok: false, status: 403, error: `You added this arrear — another approver has to ${action} it.` };
+    const did = isEditor(arrear, ctx.userId) ? 'edited' : 'added';
+    return { ok: false, status: 403, error: `You ${did} this arrear — another approver has to ${action} it.` };
   }
 
   const chain = await loadChain(companyId, ARREAR_FLOW);
@@ -247,8 +262,9 @@ export async function notifyApprovers(
   try {
     const at = stage !== undefined ? stage : await currentStage(companyId, arrear, await loadChain(companyId, ARREAR_FLOW));
     const subject = await subjectOf(arrear.employeeId);
+    const editor = lastEditor(arrear.approvalHistory);
     const ids = [...new Set(await approverUserIds(companyId, at, arrear.employeeId))].filter(
-      (id) => id !== arrear.createdByUserId && id !== subject?.userId
+      (id) => id !== arrear.createdByUserId && id !== editor && id !== subject?.userId
     );
     await send(companyId, ids, 'MANUAL_ARREAR_PENDING', 'Manual arrear waiting for your approval', `${rupees(arrear.amount)} for ${employeeLabel(subject)}`);
   } catch (err) {
