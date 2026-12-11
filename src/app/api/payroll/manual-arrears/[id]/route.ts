@@ -2,16 +2,16 @@
  * PATCH  /api/payroll/manual-arrears/[id] — edit an arrear.
  * DELETE /api/payroll/manual-arrears/[id] — delete an arrear.
  *
- * PENDING / APPROVED / REJECTED arrears are plain record changes (a REJECTED
- * one can be deleted, not edited). An APPLIED arrear is also corrected inside
- * its payroll run — the ad-hoc PayrollLineComponent plus the line's totals and
- * net, the reverse of src/lib/manualArrearApply.ts — and only while the run is
- * not APPROVED / LOCKED and the employee's line is not PROCESSED.
+ * Editing an arrear's amount, earning/deduction, type or period sends it back
+ * to the first approver (Masters > Approval Chain) as PENDING: earlier
+ * approvals stop counting and the editor may not approve it. An APPLIED arrear
+ * is also taken back out of its payroll run (ad-hoc component removed, line
+ * totals and net reversed — the reverse of src/lib/manualArrearApply.ts), to be
+ * applied again once re-approved. A description-only edit keeps its approval.
+ * A REJECTED arrear can be deleted, not edited.
  *
- * Editing a PENDING or APPROVED arrear's amount, earning/deduction, type or
- * period sends it back to the first approver (Masters > Approval Chain) as
- * PENDING; earlier approvals stop counting and the editor may not approve it.
- * A description-only edit keeps its approval.
+ * Anything touching an APPLIED arrear is refused once its run is APPROVED /
+ * LOCKED or the employee's line there is PROCESSED.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -121,71 +121,59 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     ...(input.description !== undefined && { description: input.description }),
   };
 
+  const needsApproval =
+    (data.amount !== undefined && data.amount !== Number(arrear.amount)) ||
+    (data.amountType !== undefined && data.amountType !== arrear.amountType) ||
+    (data.arrearType !== undefined && data.arrearType !== arrear.arrearType) ||
+    (data.arrearYear !== undefined && data.arrearYear !== arrear.arrearYear) ||
+    (data.arrearMonth !== undefined && data.arrearMonth !== arrear.arrearMonth);
+
   const runId = arrear.status === 'APPLIED' ? arrear.appliedPayrollRunId : null;
-  if (runId == null) {
-    const needsApproval =
-      (data.amount !== undefined && data.amount !== Number(arrear.amount)) ||
-      (data.amountType !== undefined && data.amountType !== arrear.amountType) ||
-      (data.arrearType !== undefined && data.arrearType !== arrear.arrearType) ||
-      (data.arrearYear !== undefined && data.arrearYear !== arrear.arrearYear) ||
-      (data.arrearMonth !== undefined && data.arrearMonth !== arrear.arrearMonth);
-    if (!needsApproval) {
-      return NextResponse.json(await prisma.manualArrear.update({ where: { id: arrear.id }, data }));
-    }
-    const userId = Number(request.headers.get('x-user-id')) || null;
-    const start = await chainStart(companyId, ARREAR_FLOW, arrear.employeeId);
-    // Only if nobody approved / rejected / applied it in between.
-    const changed = await prisma.manualArrear.updateMany({
-      where: { id: arrear.id, status: arrear.status, approvalStage: arrear.approvalStage },
-      data: {
-        ...data,
-        status: 'PENDING',
-        approvalStage: start?.stage ?? null,
-        approvedByUserId: null,
-        approvedAt: null,
-        approvalHistory: appendHistory(arrear.approvalHistory, 'edited', userId),
-      },
-    });
-    if (changed.count !== 1) {
-      return NextResponse.json({ error: 'This arrear was just changed by someone else — refresh.' }, { status: 409 });
-    }
-    const updated = await prisma.manualArrear.findUniqueOrThrow({ where: { id: arrear.id } });
-    await notifyApprovers(companyId, updated);
-    return NextResponse.json({ ...updated, sentForApproval: true });
+  if (runId != null) {
+    const editableErr = await checkPayrollRunEditable(runId);
+    if (editableErr) return editableErr;
   }
 
-  const editableErr = await checkPayrollRunEditable(runId);
-  if (editableErr) return editableErr;
+  if (!needsApproval) {
+    return NextResponse.json(await prisma.manualArrear.update({ where: { id: arrear.id }, data }));
+  }
 
-  const oldType = arrear.amountType as AmountType;
-  const oldAmount = Number(arrear.amount);
-  const newType = input.amountType ?? oldType;
-  const newAmount = input.amount ?? oldAmount;
+  const userId = Number(request.headers.get('x-user-id')) || null;
+  const start = await chainStart(companyId, ARREAR_FLOW, arrear.employeeId);
+  const resetData = {
+    ...data,
+    status: 'PENDING',
+    approvalStage: start?.stage ?? null,
+    approvedByUserId: null,
+    approvedAt: null,
+    appliedPayrollRunId: null,
+    appliedAt: null,
+    approvalHistory: appendHistory(arrear.approvalHistory, 'edited', userId),
+  };
 
   try {
-    const updated = await prisma.$transaction(async (tx) => {
-      if (newType !== oldType || newAmount !== oldAmount) {
-        const { lineId, rowId } = await findAppliedEntry(tx, companyId, runId, arrear.employeeId, oldType, arrear.amount);
-        const comp =
-          (await tx.salaryComponent.findUnique({ where: { companyId_code: { companyId, code: CODE[newType] } } })) ??
-          (await tx.salaryComponent.create({
-            data: {
-              companyId,
-              code: CODE[newType],
-              name: newType === 'EARNING' ? 'Manual Arrear (Earning)' : 'Manual Arrear (Deduction)',
-              type: newType === 'EARNING' ? 'earning' : 'deduction',
-            },
-          }));
-        await changeLine(tx, lineId, lineDelta(oldType, oldAmount, -1));
-        await changeLine(tx, lineId, lineDelta(newType, newAmount, 1));
-        await tx.payrollLineComponent.update({ where: { id: rowId }, data: { salaryComponentId: comp.id, amount: newAmount } });
+    await prisma.$transaction(async (tx) => {
+      if (runId != null) {
+        // Take the old amount back out of the payroll run (reverse of manualArrearApply).
+        const type = arrear.amountType as AmountType;
+        const { lineId, rowId } = await findAppliedEntry(tx, companyId, runId, arrear.employeeId, type, arrear.amount);
+        await changeLine(tx, lineId, lineDelta(type, Number(arrear.amount), -1));
+        await tx.payrollLineComponent.delete({ where: { id: rowId } });
       }
-      return tx.manualArrear.update({ where: { id: arrear.id }, data });
+      // Only if nobody approved / rejected / applied it in between.
+      const changed = await tx.manualArrear.updateMany({
+        where: { id: arrear.id, status: arrear.status, approvalStage: arrear.approvalStage },
+        data: resetData,
+      });
+      if (changed.count !== 1) throw new Refused('This arrear was just changed by someone else — refresh.');
     });
-    return NextResponse.json(updated);
   } catch (err) {
     return refusedResponse(err);
   }
+
+  const updated = await prisma.manualArrear.findUniqueOrThrow({ where: { id: arrear.id } });
+  await notifyApprovers(companyId, updated);
+  return NextResponse.json({ ...updated, sentForApproval: true, removedFromPayroll: runId != null });
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

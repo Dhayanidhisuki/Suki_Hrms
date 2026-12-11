@@ -233,13 +233,31 @@ export default function ManualArrearsPage() {
 
   const handleEdit = async (values: Record<string, string | number | boolean>) => {
     if (!editRow) return;
+    // Same test as the server: anything but the description needs approval again.
+    const valueChanged =
+      Number(values.amount) !== Number(editRow.amount) ||
+      values.amountType !== editRow.amountType ||
+      values.arrearType !== editRow.arrearType ||
+      Number(values.arrearYear) !== editRow.arrearYear ||
+      Number(values.arrearMonth) !== editRow.arrearMonth;
+    if (valueChanged && editRow.status === 'APPLIED') {
+      const run = runs.find((r) => r.id === editRow.appliedPayrollRunId);
+      const ok = await confirm({
+        title: 'Take out of payroll?',
+        message: `This arrear is in the ${run ? monthLabel(run.year, run.month) : ''} payroll run. Saving the change takes it out of that run and sends it back for approval — it has to be applied again after approval.`,
+        confirmLabel: 'Save and send for approval',
+      });
+      if (!ok) return;
+    }
     const res = await fetch(`/api/payroll/manual-arrears/${editRow.id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values),
     });
     const j = await res.json().catch(() => ({}));
     if (res.ok) {
       toast.success(
-        j.sentForApproval
+        j.removedFromPayroll
+          ? 'Arrear taken out of payroll and sent back for approval'
+          : j.sentForApproval
           ? 'Arrear updated and sent back for approval'
           : editRow.status === 'APPLIED' ? 'Arrear updated in the payroll run' : 'Arrear updated',
       );
