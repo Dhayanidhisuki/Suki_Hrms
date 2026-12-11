@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { DataTable, FormModal, PageHeader, Button, StatusBadge, StatusFilterTabs, useToast, type Column, type FieldDef, RowIconButton } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, Button, StatusBadge, StatusFilterTabs, useToast, useConfirm, type Column, type FieldDef, RowIconButton } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -31,6 +31,7 @@ interface Row {
   rejectedBy: string | null;
   waitingFor: string | null;
   canAct: boolean;
+  appliedPayrollRunId: number | null;
   employee: { id: number; oldEmployeeCode: string | null; firstName: string; lastName: string };
   [key: string]: unknown;
 }
@@ -114,8 +115,14 @@ const restFields: FieldDef[] = [
   { name: 'description', label: 'Description', type: 'textarea' },
 ];
 
+// A payroll run in these states is paid out / frozen; an arrear applied to it
+// can no longer change. Mirrors checkPayrollRunEditable on the server (which
+// also refuses once the employee's own payroll line is PROCESSED).
+const CLOSED_RUN_STATUSES = new Set(['APPROVED', 'LOCKED']);
+
 export default function ManualArrearsPage() {
   const toast = useToast();
+  const { confirm } = useConfirm();
   const [rows, setRows] = useState<Row[]>([]);
   const [runs, setRuns] = useState<RunOption[]>([]);
   const [canManage, setCanManage] = useState(false);
@@ -124,6 +131,7 @@ export default function ManualArrearsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [rejectId, setRejectId] = useState<number | null>(null);
   const [applyId, setApplyId] = useState<number | null>(null);
+  const [editRow, setEditRow] = useState<Row | null>(null);
 
   const tabs = useStatusTabs(rows, getArrearStatus, { statuses: ARREAR_STATUSES, initial: 'pending' });
   const dir = useEmployeeDirectory();
@@ -204,6 +212,55 @@ export default function ManualArrearsPage() {
     if (res.ok) { setRejectId(null); toast.success(j.message ?? 'Rejected'); fetchData(); } else toast.error(j.error ?? 'Failed to reject');
   };
 
+  const runStatusById = useMemo(() => new Map(runs.map((r) => [r.id, r.status])), [runs]);
+  /** Applied to a run that is still open — or not applied yet. */
+  const payrollOpen = (row: Row) => {
+    if (row.status !== 'APPLIED') return true;
+    const runStatus = row.appliedPayrollRunId == null ? undefined : runStatusById.get(row.appliedPayrollRunId);
+    return runStatus !== undefined && !CLOSED_RUN_STATUSES.has(runStatus);
+  };
+  const canEdit = (row: Row) => canManage && row.status !== 'REJECTED' && payrollOpen(row);
+  const canDelete = (row: Row) => canManage && payrollOpen(row);
+
+  const editInitial = useMemo(() => editRow && ({
+    arrearType: editRow.arrearType,
+    amountType: editRow.amountType,
+    amount: Number(editRow.amount),
+    arrearYear: editRow.arrearYear,
+    arrearMonth: editRow.arrearMonth,
+    description: editRow.description ?? '',
+  }), [editRow]);
+
+  const handleEdit = async (values: Record<string, string | number | boolean>) => {
+    if (!editRow) return;
+    const res = await fetch(`/api/payroll/manual-arrears/${editRow.id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (res.ok) {
+      toast.success(editRow.status === 'APPLIED' ? 'Arrear updated in the payroll run' : 'Arrear updated');
+      setEditRow(null);
+      fetchData();
+    } else toast.error(j.error ?? 'Failed to update');
+  };
+
+  const handleDelete = async (row: Row) => {
+    const applied = row.status === 'APPLIED';
+    const ok = await confirm({
+      title: 'Delete arrear?',
+      message: `This removes ${row.name as string}'s arrear of ${row.amount}${applied ? ' and takes it out of the payroll run' : ''}. This cannot be undone.`,
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    const res = await fetch(`/api/payroll/manual-arrears/${row.id}`, { method: 'DELETE' });
+    const j = await res.json().catch(() => ({}));
+    if (res.ok) {
+      toast.success(applied ? 'Arrear deleted and removed from the payroll run' : 'Arrear deleted');
+      fetchData();
+    } else toast.error(j.error ?? 'Failed to delete');
+  };
+
   const editableRuns = runs.filter((r) => r.status === 'DRAFT' || r.status === 'CALCULATED');
 
   const applyFields: FieldDef[] = [
@@ -239,7 +296,12 @@ export default function ManualArrearsPage() {
           filters={f.controls}
           emptyMessage={tabs.value ? `No ${tabs.value} manual arrears` : 'No manual arrears'}
           renderRowActions={(row) => (
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
+              {canEdit(row) && <RowIconButton kind="edit" label="Edit arrear" onClick={() => setEditRow(row)} />}
+              {canDelete(row) && <RowIconButton kind="delete" label="Delete arrear" onClick={() => handleDelete(row)} />}
+              {row.status === 'APPLIED' && canManage && !payrollOpen(row) && (
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Payroll locked</span>
+              )}
               {row.status === 'PENDING' && row.canAct && (
                 <>
                   <RowIconButton kind="approve" onClick={() => handleApprove(row.id)} />
@@ -255,6 +317,15 @@ export default function ManualArrearsPage() {
         </>
       )}
       <FormModal isOpen={modalOpen} onClose={() => setModalOpen(false)} title="Add Manual Arrear" fields={fields} onSubmit={handleSubmit} />
+      <FormModal
+        isOpen={editRow !== null}
+        onClose={() => setEditRow(null)}
+        title={editRow ? `Edit Arrear — ${editRow.name as string}` : 'Edit Arrear'}
+        fields={restFields}
+        initialValues={editInitial ?? undefined}
+        onSubmit={handleEdit}
+        submitLabel="Save"
+      />
       <FormModal
         isOpen={rejectId !== null}
         onClose={() => setRejectId(null)}
