@@ -51,6 +51,20 @@ function employerCost(components: RevisionComponent[], ctx: PfContext) {
   return { actual: round2(actual), pfEmployer, esiEmployer };
 }
 
+/**
+ * Which named salary row an earning belongs to, by its code or its name; null
+ * when none fits (the letter then gives it a row of its own).
+ */
+export function salaryRowKey(code: string, name: string): 'basic' | 'hra' | 'conveyance' | 'special' | 'other' | null {
+  const c = code.toUpperCase();
+  if (c === 'BASIC' || /^basic/i.test(name)) return 'basic';
+  if (c === 'HRA' || /\bhra\b|house rent/i.test(name)) return 'hra';
+  if (c.includes('CONV') || /\bconv/i.test(name)) return 'conveyance';
+  if (/^(SPL|SPECIAL)(?![A-Z])/.test(c) || /\bsp(l|ecial)\b/i.test(name)) return 'special';
+  if (/other/i.test(name)) return 'other';
+  return null;
+}
+
 /** Address parts → "No. 17/184, Main Road, Thiruvallur, Tamil Nadu - 602001" (blank parts and stray commas dropped). */
 export const oneLineAddress = (parts: (string | null | undefined)[]) =>
   parts
@@ -214,28 +228,38 @@ export async function employeeLetterSources(
     const monthly = round2(cost.actual + ctcOnlyTotal + cost.pfEmployer + cost.esiEmployer);
     const basic = Number(components.find((r) => r.salaryComponent.code === 'BASIC')?.amount ?? 0);
     const bonus = bonusRate ? round2(basic * 12 * (Number(bonusRate.ratePercent) / 100)) : 0;
-    return { monthly, annual: round2(annualOf(monthly) + bonus), pfEmployer: cost.pfEmployer };
+    return { monthly, annual: round2(annualOf(monthly) + bonus), pfEmployer: cost.pfEmployer, esiEmployer: cost.esiEmployer, bonus };
   };
 
   const now = annualCtcOf(current.components);
-  const earning = (test: (code: string, name: string) => boolean) =>
-    current.components
-      .filter((r) => r.salaryComponent.type === 'earning' && test(r.salaryComponent.code, r.salaryComponent.name))
-      .reduce((s, r) => s + Number(r.amount), 0);
-  const ctcOnlyOf = (test: RegExp) => ctcOnly.filter((r) => test.test(`${r.code} ${r.name}`));
-  const health = ctcOnlyOf(/health|medical/i);
-  const term = ctcOnlyOf(/term/i);
+  // Each earning lands in exactly one row: a named row when its code or name
+  // says which ("CONVEYANCE" / "Conv.Allow", "SPL_ALLOW" / "Spl.Allowance"),
+  // otherwise a row of its own — so the rows always add up to the Total CTC.
+  const buckets: Record<string, number> = { basic: 0, hra: 0, conveyance: 0, special: 0, other: 0 };
+  const extraEarnings: string[][] = [];
+  for (const r of current.components) {
+    if (r.salaryComponent.type !== 'earning') continue;
+    const amount = Number(r.amount);
+    const key = salaryRowKey(r.salaryComponent.code, r.salaryComponent.name);
+    if (key) buckets[key] += amount;
+    else if (amount) extraEarnings.push([r.salaryComponent.name, money(round2(amount)), money(annualOf(amount))]);
+  }
+  const health = ctcOnly.filter((r) => /health|medical/i.test(`${r.code} ${r.name}`));
+  const term = ctcOnly.filter((r) => !health.includes(r) && /term/i.test(`${r.code} ${r.name}`));
+  const extraCosts: string[][] = ctcOnly
+    .filter((r) => !health.includes(r) && !term.includes(r) && r.amount)
+    .map((r) => [r.name, money(round2(r.amount)), money(annualOf(r.amount))]);
+  if (now.esiEmployer) extraCosts.push(['ESI (employer contribution)', money(now.esiEmployer), money(annualOf(now.esiEmployer))]);
+  if (now.bonus > 0) extraCosts.push(['Bonus', '-', money(now.bonus)]);
 
   const pair = (key: string, monthly: number) => {
     out[`salary.${key}Monthly`] = monthly ? money(round2(monthly)) : '-';
     out[`salary.${key}Yearly`] = monthly ? money(annualOf(monthly)) : '-';
   };
   out['salary.currency'] = 'Rs. ';
-  pair('basic', earning((code, name) => code === 'BASIC' || /^basic/i.test(name)));
-  pair('hra', earning((_, name) => /\bhra\b|house rent/i.test(name)));
-  pair('special', earning((_, name) => /special/i.test(name)));
-  pair('conveyance', earning((_, name) => /conveyance/i.test(name)));
-  pair('other', earning((_, name) => /other/i.test(name)));
+  for (const [key, monthly] of Object.entries(buckets)) pair(key, monthly);
+  out['salary.extraEarningRows'] = JSON.stringify(extraEarnings);
+  out['salary.extraCostRows'] = JSON.stringify(extraCosts);
   pair('employerPf', now.pfEmployer);
   pair('healthInsurance', health.reduce((s, r) => s + r.amount, 0));
   pair('termInsurance', term.reduce((s, r) => s + r.amount, 0));

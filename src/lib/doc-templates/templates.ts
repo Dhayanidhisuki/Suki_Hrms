@@ -40,6 +40,15 @@ const SALARY_ROWS: [string, string][] = [
   ['Other allowance', 'other'], ['PF (employer contribution)', 'employerPf'], ['Health insurance', 'healthInsurance'], ['Term insurance', 'termInsurance'],
 ];
 
+function extraRows(json: string | undefined): string[][] {
+  try {
+    const rows = JSON.parse(json || '[]') as unknown;
+    return Array.isArray(rows) ? rows.filter(Array.isArray).map((r) => (r as unknown[]).map((c) => String(c ?? ''))) : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * The salary breakup rows: the offer's (candidate) or the salary master's
  * current revision (employee), with the CTC total as the last row.
@@ -60,6 +69,10 @@ export function salaryRowsFrom(values: Record<string, string>): string[][] {
     const m = values[`salary.${key}Monthly`];
     const y = values[`salary.${key}Yearly`];
     if (m && m !== '-') rows.push([label, m, y ?? '']);
+    // Earnings no named row fits follow the allowances; other employer costs
+    // (ESI, other CTC items, bonus) follow the insurance rows.
+    if (key === 'other') rows.push(...extraRows(values['salary.extraEarningRows']));
+    if (key === 'termInsurance') rows.push(...extraRows(values['salary.extraCostRows']));
   }
   if (rows.length && (values['salary.monthlyCtc'] || values['salary.annualCtc'])) {
     rows.push(['Total CTC', values['salary.monthlyCtc'] ?? '', values['salary.annualCtc'] ?? '']);
