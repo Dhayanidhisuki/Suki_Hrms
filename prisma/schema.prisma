@@ -1360,6 +1360,7 @@ model Employee {
   benefitRequests            BenefitRequest[]
   manualArrears              ManualArrear[]
   announcementReads          AnnouncementRead[]
+  announcementAcknowledgements AnnouncementAcknowledgement[]
   onDutyRequests             OnDutyRequest[]
   wfhRequests                WfhRequest[]
   deductionExclusions        EmployeeDeductionExclusion[]
@@ -7448,11 +7449,62 @@ model Announcement {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
-  reads AnnouncementRead[]
+  // Acknowledgement (2026-12-12): NONE | REQUESTED (banner + reminders) |
+  // REQUIRED (full-screen at login until the employee agrees). A published
+  // announcement is frozen, so each one is its own version of the text.
+  ackMode          String    @default("NONE") @db.NVarChar(12)
+  /// The line the employee ticks, e.g. "I have read and agree to the Leave Policy 2027".
+  ackText          String?   @db.NVarChar(1000)
+  ackDueAt         DateTime?
+  /// Other languages: { "ta": { "title", "body", "ackText" }, "hi": {…} }.
+  translationsJson String?   @db.NVarChar(Max)
+  /// Recorded voice notes per language: { "en": { "path", "fileName", "mimeType" }, "ta": {…} }.
+  voiceNotesJson   String?   @db.NVarChar(Max)
+
+  reads            AnnouncementRead[]
+  acknowledgements AnnouncementAcknowledgement[]
 
   @@index([companyId, status, publishedAt])
   @@index([status, scheduledAt])
   @@map("Announcement")
+}
+
+/// One employee's acceptance of an announcement (2026-12-12). Never edited or
+/// deleted: it is the proof of what was agreed, when, how and in which language.
+model AnnouncementAcknowledgement {
+  id             Int       @id @default(autoincrement())
+  companyId      Int
+  announcementId Int
+  employeeId     Int
+  /// sha256 of the title, text, translations, agreement line, attachment and voice notes agreed to.
+  contentHash    String    @db.NVarChar(64)
+  /// The agreement line exactly as shown, in the language used.
+  ackText        String    @db.NVarChar(1000)
+  language       String    @default("en") @db.NVarChar(10)
+  openedAt       DateTime?
+  acknowledgedAt DateTime  @default(now())
+  secondsSpent   Int?
+  listenedInFull Boolean   @default(false)
+  /// TTS (device read-aloud) | VOICE_NOTE (HR recording) | null when not listened.
+  listenSource   String?   @db.NVarChar(12)
+  /// DESKTOP | MOBILE | ASSISTED (recorded by HR for the employee).
+  channel        String    @db.NVarChar(12)
+  userAgent      String?   @db.NVarChar(500)
+  ipAddress      String?   @db.NVarChar(64)
+  /// The login that pressed I agree (the employee's own, or HR's when assisted).
+  userId         Int?
+  /// Assisted: who explained it and who witnessed it.
+  assistedByName String?   @db.NVarChar(150)
+  witnessName    String?   @db.NVarChar(150)
+  remarks        String?   @db.NVarChar(500)
+
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([announcementId, employeeId])
+  @@index([employeeId])
+  @@index([companyId, acknowledgedAt])
+  @@map("AnnouncementAcknowledgement")
 }
 
 model AnnouncementRead {

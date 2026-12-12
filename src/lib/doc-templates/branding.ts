@@ -212,6 +212,23 @@ export async function getDocBrand(companyId: number): Promise<DocBrand> {
 }
 
 /**
+ * The company's logo for showing on screen (e.g. the acknowledgement envelope):
+ * the same files a document's logo comes from — document branding, then mail
+ * branding, then the Company record — but regardless of the "Print the logo"
+ * switch, which only decides whether PDFs print it over a letterhead design.
+ */
+export async function companyLogoImage(companyId: number): Promise<ImageBytes | null> {
+  const [company, mail, row] = await Promise.all([
+    loadCompanyForDoc(companyId),
+    loadMailBrandingPart(companyId),
+    prisma.documentBranding.findUnique({ where: { companyId }, select: { logoFilePath: true } }).catch(() => null),
+  ]);
+  return (await readImage(row?.logoFilePath))
+    ?? (mail?.showLogo !== false ? await readImage(mail?.logoFilePath) : null)
+    ?? (await readImage(company?.logoFilePath));
+}
+
+/**
  * A built-in reference prefix with the company's own first segment:
  * ("KAPLHR/Appt", "SUKI/HR") → "SUKI/HR/Appt". An empty company prefix keeps
  * the built-in one, so companies that never set it see no change.

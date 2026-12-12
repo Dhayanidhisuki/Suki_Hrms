@@ -11,6 +11,10 @@
  * no Employee row of its own; refusing them the company's own circulars would
  * be absurd. Such a login reads the list with `canMarkRead: false` — there is
  * no employee to attribute a read receipt to.
+ *
+ * Acknowledgement (2026-12-12): each row carries ackMode / ackText / ackDueAt,
+ * the languages it can be read in (with translations and voice-note links)
+ * and the employee's own acceptance; `pendingAck` counts the ones waiting.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -18,6 +22,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { parseScopeValues, type AnnouncementAudienceScopeType } from '@/lib/employee/scope';
+import { availableLanguages, contentIn, defaultAckText, parseTranslations, parseVoiceNotes } from '@/lib/platform/announcement/acknowledgement';
 
 export async function GET(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -57,6 +62,15 @@ export async function GET(request: NextRequest) {
       // record simply comes back with no receipts rather than needing a
       // second query shape.
       reads: { where: { employeeId: ownEmployeeId ?? -1 }, select: { readAt: true } },
+      ackMode: true,
+      ackText: true,
+      ackDueAt: true,
+      translationsJson: true,
+      voiceNotesJson: true,
+      acknowledgements: {
+        where: { employeeId: ownEmployeeId ?? -1 },
+        select: { id: true, acknowledgedAt: true, language: true, listenedInFull: true },
+      },
     },
   });
 
@@ -105,6 +119,22 @@ export async function GET(request: NextRequest) {
       readAt: r.reads[0]?.readAt ?? null,
       attachmentUrl: r.attachmentPath ? `/api/uploads/${r.attachmentPath}` : null,
       attachmentMimeType: r.attachmentMimeType,
+      ackMode: r.ackMode,
+      ackText: r.ackText?.trim() || defaultAckText(r.title),
+      ackDueAt: r.ackDueAt,
+      languages: availableLanguages(r).map((code) => {
+        const shown = contentIn(r, code);
+        const voice = parseVoiceNotes(r.voiceNotesJson)[code];
+        return {
+          code,
+          title: shown.title,
+          body: shown.body,
+          ackText: shown.ackText,
+          translated: code === 'en' || !!parseTranslations(r.translationsJson)[code],
+          voiceNoteUrl: voice ? `/api/workforce/my-announcements/${r.id}/voice-note?lang=${code}` : null,
+        };
+      }),
+      acknowledgement: r.acknowledgements[0] ?? null,
     }));
 
   // IMPORTANT items sort above NORMAL ones; within a band the newest wins
@@ -114,6 +144,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     data,
     unreadCount: ownEmployeeId ? data.filter((a) => a.readAt === null).length : 0,
+    pendingAck: ownEmployeeId ? data.filter((a) => a.ackMode !== 'NONE' && !a.acknowledgement).length : 0,
     canMarkRead: ownEmployeeId !== null,
   });
 }

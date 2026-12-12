@@ -13,6 +13,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { audit } from '@/lib/platform/audit/service';
 import { announcementCreateSchema } from '@/lib/validations/platform-announcement';
 import { announcementAudienceEmployeeWhere } from '@/lib/employee/scope';
+import { parseTranslations } from '@/lib/platform/announcement/acknowledgement';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'platform.announcement.view');
@@ -57,7 +58,12 @@ export async function GET(request: NextRequest) {
         attachmentFileName: true,
         attachmentPath: true,
         attachmentMimeType: true,
-        _count: { select: { reads: true } },
+        ackMode: true,
+        ackText: true,
+        ackDueAt: true,
+        translationsJson: true,
+        voiceNotesJson: true,
+        _count: { select: { reads: true, acknowledgements: true } },
       },
     }),
     prisma.announcement.count({ where }),
@@ -72,11 +78,17 @@ export async function GET(request: NextRequest) {
       const audienceSize = await prisma.employee.count({
         where: { companyId: scope.companyId, deletedAt: null, isActive: true, ...(scopeWhere ?? {}) },
       });
-      return { ...a, audienceScopeType, audienceScopeValues, readCount: _count.reads, audienceSize };
+      return { ...a, audienceScopeType, audienceScopeValues, readCount: _count.reads, ackCount: _count.acknowledgements, audienceSize };
     })
   );
 
   return NextResponse.json({ data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
+}
+
+/** Stored form of the translations: only languages with text, else null. */
+function translationsJson(t: unknown): string | null {
+  const clean = parseTranslations((t ?? {}) as object);
+  return Object.keys(clean).length ? JSON.stringify(clean) : null;
 }
 
 export async function POST(request: NextRequest) {
@@ -107,6 +119,10 @@ export async function POST(request: NextRequest) {
       scheduledAt: parsed.data.scheduledAt ? new Date(parsed.data.scheduledAt) : null,
       audienceScopeType: parsed.data.audienceScopeType ?? null,
       audienceScopeValues: parsed.data.audienceScopeValues?.length ? parsed.data.audienceScopeValues.join(',') : null,
+      ackMode: parsed.data.ackMode,
+      ackText: parsed.data.ackText || null,
+      ackDueAt: parsed.data.ackDueAt ? new Date(parsed.data.ackDueAt) : null,
+      translationsJson: translationsJson(parsed.data.translations),
       createdByUserId: userId,
     },
   });

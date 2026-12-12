@@ -4,25 +4,24 @@
  * KUN MoM 23/June/2025: policy updates and internal circulars on the employee
  * portal. Opening an item records a read receipt, which is what lets HR show
  * who has actually seen a policy update.
+ *
+ * Acknowledgement (2026-12-12): items that ask for agreement show "Acknowledge
+ * by …" / "Acknowledged …", a banner counts the ones waiting, and opening one
+ * shows the acknowledgement letter (read aloud, languages, I agree).
  */
 
 'use client';
 
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Alert, EmptyState, PageHeader, SectionCard, Spinner, useToast } from '@/components/ui';
-import { Pin } from 'lucide-react';
+import { Alert, Button, EmptyState, PageHeader, SectionCard, Spinner, StatusBadge, useToast } from '@/components/ui';
+import { CheckCircle2, PenLine, Pin } from 'lucide-react';
+import { AcknowledgementLetter, isAckPending, type AckAnnouncement, type AckRecord } from '@/components/ess/AcknowledgementLetter';
 import { AnnouncementBadge, CategoryIcon } from '@/components/ess/AnnouncementBadge';
 import motion from './announcements.module.css';
 import { AnnouncementViewModal } from '@/components/ess/AnnouncementPopup';
 
-interface Announcement {
-  id: number;
-  title: string;
-  body: string;
-  category: string;
-  priority: string;
-  publishedAt: string | null;
+interface Announcement extends AckAnnouncement {
   expiresAt: string | null;
   readAt: string | null;
   attachmentUrl: string | null;
@@ -115,6 +114,12 @@ function AnnouncementsList() {
   }, [linkedId, loading]);
 
   const openItem = items.find((a) => a.id === openId) ?? null;
+  const pendingAcks = canMarkRead ? items.filter(isAckPending) : [];
+
+  // Agreeing updates the row in place; the letter stays open on its "Acknowledged" panel.
+  const acknowledged = useCallback((id: number, ack: AckRecord) => {
+    setItems((prev) => prev.map((a) => (a.id === id ? { ...a, acknowledgement: ack, readAt: a.readAt ?? ack.acknowledgedAt } : a)));
+  }, []);
 
   return (
     <div className="space-y-6">
@@ -128,6 +133,21 @@ function AnnouncementsList() {
           ) : undefined
         }
       />
+
+      {!loading && pendingAcks.length > 0 && (
+        <Alert tone="warning">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="flex-1">
+              {pendingAcks.length === 1
+                ? `"${pendingAcks[0].title}" needs your acknowledgement.`
+                : `${pendingAcks.length} announcements need your acknowledgement.`}
+            </span>
+            <Button size="sm" variant="primary" leftIcon={<PenLine size={14} />} onClick={() => open(pendingAcks[0])}>
+              Review now
+            </Button>
+          </div>
+        </Alert>
+      )}
 
       {!loading && !canMarkRead && (
         <Alert tone="info">
@@ -187,6 +207,16 @@ function AnnouncementsList() {
                       IMPORTANT
                     </AnnouncementBadge>
                   )}
+                  {canMarkRead && isAckPending(a) && (
+                    <StatusBadge tone={a.ackDueAt && new Date(a.ackDueAt) < new Date() ? 'danger' : 'warning'} dot>
+                      {a.ackDueAt ? `Acknowledge by ${fullDate(a.ackDueAt)}` : 'Acknowledge'}
+                    </StatusBadge>
+                  )}
+                  {a.acknowledgement && (
+                    <StatusBadge tone="success">
+                      <CheckCircle2 size={11} strokeWidth={2.5} /> Acknowledged {fullDate(a.acknowledgement.acknowledgedAt)}
+                    </StatusBadge>
+                  )}
                   <span className="ml-auto text-xs" style={{ color: 'var(--text-muted)' }}>
                     {fullDate(a.publishedAt)}
                   </span>
@@ -197,7 +227,17 @@ function AnnouncementsList() {
         </div>
       )}
 
-      {openItem && <AnnouncementViewModal item={openItem} onClose={() => setOpenId(null)} />}
+      {openItem && (openItem.ackMode && openItem.ackMode !== 'NONE' ? (
+        <AcknowledgementLetter
+          key={openItem.id}
+          item={openItem}
+          canAcknowledge={canMarkRead}
+          onAcknowledged={(ack) => acknowledged(openItem.id, ack)}
+          onClose={() => setOpenId(null)}
+        />
+      ) : (
+        <AnnouncementViewModal item={openItem} onClose={() => setOpenId(null)} />
+      ))}
     </div>
   );
 }

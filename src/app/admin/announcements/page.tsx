@@ -5,6 +5,10 @@
  * (or cloned into a fresh draft), because staff have already been told what
  * they said. The read count next to a published item is what makes a policy
  * circular auditable — the "Reads" action drills into who has/hasn't.
+ *
+ * Acknowledgement (2026-12-12): an announcement can ask employees to agree
+ * (Requested / Required), with an agreement line, due date, Tamil / Hindi
+ * text and voice notes; the "Agreed" count opens the acknowledgement tracker.
  */
 
 'use client';
@@ -35,6 +39,9 @@ import FilePicker from '@/components/ui/FilePicker';
 import { empId } from '@/lib/employeeId';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import DateInput from '@/components/ui/DateInput';
+import { AckSettings, EMPTY_ACK, ackFormFrom, ackPayload, defaultAckLine, parseVoiceNotes, type AckFormState, type AckLang, type VoiceNoteInfo } from '@/components/announcements/AckSettings';
+import { AckTracker } from '@/components/announcements/AckTracker';
+import { AcknowledgementLetter, type AckLanguageView } from '@/components/ess/AcknowledgementLetter';
 
 interface Announcement {
   id: number;
@@ -54,7 +61,15 @@ interface Announcement {
   attachmentFileName: string | null;
   attachmentPath: string | null;
   attachmentMimeType: string | null;
+  ackMode: string;
+  ackText: string | null;
+  ackDueAt: string | null;
+  translationsJson: string | null;
+  voiceNotesJson: string | null;
+  ackCount: number;
 }
+
+const ACK_MODE_LABEL: Record<string, string> = { REQUIRED: 'Must agree', REQUESTED: 'Agree requested' };
 
 interface ApiResponse {
   data: Announcement[];
@@ -145,6 +160,12 @@ export default function AdminAnnouncementsPage() {
     };
   }, [pendingFileUrl]);
 
+  // Acknowledgement settings of the form being edited, its voice notes, the employee preview and the tracker.
+  const [ack, setAck] = useState<AckFormState>(EMPTY_ACK);
+  const [voiceNotes, setVoiceNotes] = useState<Partial<Record<AckLang, VoiceNoteInfo>>>({});
+  const [previewing, setPreviewing] = useState(false);
+  const [trackerFor, setTrackerFor] = useState<Announcement | null>(null);
+
   const [readsFor, setReadsFor] = useState<Announcement | null>(null);
   const [readsDetail, setReadsDetail] = useState<AnnouncementDetail | null>(null);
   const [readsLoading, setReadsLoading] = useState(false);
@@ -199,6 +220,8 @@ export default function AdminAnnouncementsPage() {
 
   const resetForm = () => {
     setForm({ ...EMPTY_FORM });
+    setAck(EMPTY_ACK);
+    setVoiceNotes({});
     setAudienceOptions([]);
     setAttachment(null);
     setPendingFile(null);
@@ -265,6 +288,7 @@ export default function AdminAnnouncementsPage() {
         scheduledAt: form.scheduledAt ? new Date(form.scheduledAt).toISOString() : null,
         audienceScopeType: form.audienceScopeType || null,
         audienceScopeValues: form.audienceScopeType ? form.audienceScopeValues : [],
+        ...ackPayload(ack),
       };
       const res = await fetch(
         editingId ? `/api/platform/announcement/${editingId}` : '/api/platform/announcement',
@@ -394,6 +418,8 @@ export default function AdminAnnouncementsPage() {
       audienceScopeType: a.audienceScopeType ?? '',
       audienceScopeValues: a.audienceScopeValues ? a.audienceScopeValues.split(',').filter(Boolean) : [],
     });
+    setAck(ackFormFrom(a));
+    setVoiceNotes(parseVoiceNotes(a.voiceNotesJson));
     setAttachment(
       a.attachmentFileName && a.attachmentPath
         ? { fileName: a.attachmentFileName, mimeType: a.attachmentMimeType ?? '', path: a.attachmentPath }
@@ -413,6 +439,9 @@ export default function AdminAnnouncementsPage() {
         <span className="inline-flex items-center gap-2 font-medium">
           {a.title}
           {a.attachmentFileName && <Paperclip size={12} style={{ color: 'var(--text-muted)' }} />}
+          {a.ackMode && a.ackMode !== 'NONE' && (
+            <StatusBadge tone={a.ackMode === 'REQUIRED' ? 'warning' : 'info'}>{ACK_MODE_LABEL[a.ackMode]}</StatusBadge>
+          )}
           {a.priority === 'IMPORTANT' && (
             <AnnouncementBadge strong icon={<Pin size={11} strokeWidth={2.5} />}>
               IMPORTANT
@@ -461,6 +490,18 @@ export default function AdminAnnouncementsPage() {
           </Button>
         ),
     },
+    {
+      key: 'agreed',
+      label: 'Agreed',
+      render: (a) =>
+        a.status === 'DRAFT' || !a.ackMode || a.ackMode === 'NONE' ? (
+          '—'
+        ) : (
+          <Button size="xs" variant="ghost" onClick={() => setTrackerFor(a)} className="hover:underline" style={{ color: a.ackCount >= a.audienceSize ? 'var(--color-success)' : 'var(--primary)' }}>
+            {a.ackCount} of {a.audienceSize}
+          </Button>
+        ),
+    },
   ];
 
   return (
@@ -501,7 +542,10 @@ export default function AdminAnnouncementsPage() {
                   value={form.category}
                   options={CATEGORIES.map((c) => ({ label: c, value: c }))}
                   onChange={(v) => {
-                    if (v !== '') setForm({ ...form, category: String(v) });
+                    if (v === '') return;
+                    setForm({ ...form, category: String(v) });
+                    // A new policy asks for agreement by default; HR can turn it off.
+                    if (v === 'POLICY' && !editingId && ack.ackMode === 'NONE') setAck({ ...ack, ackMode: 'REQUIRED' });
                   }}
                 />
               </div>
@@ -528,6 +572,16 @@ export default function AdminAnnouncementsPage() {
                 />
               </div>
             </div>
+
+            <AckSettings
+              value={ack}
+              onChange={setAck}
+              title={form.title}
+              draftId={editingId}
+              voiceNotes={voiceNotes}
+              onVoiceNotesChange={(next) => { setVoiceNotes(next); void fetchData(); }}
+              onPreview={() => setPreviewing(true)}
+            />
 
             <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
               <span className={labelClass} style={{ color: 'var(--text-secondary)' }}>
@@ -741,6 +795,36 @@ export default function AdminAnnouncementsPage() {
         )}
       />
 
+      <AckTracker
+        item={trackerFor}
+        onClose={() => setTrackerFor(null)}
+        onChanged={() => void fetchData()}
+      />
+
+      {previewing && (
+        <AcknowledgementLetter
+          item={{
+            id: editingId ?? 0,
+            title: form.title || 'Untitled announcement',
+            body: form.body || '—',
+            category: form.category,
+            priority: form.priority,
+            publishedAt: new Date().toISOString(),
+            attachmentUrl: attachment ? `/api/uploads/${attachment.path}` : null,
+            attachmentMimeType: attachment?.mimeType ?? null,
+            ackMode: ack.ackMode,
+            ackDueAt: ackPayload(ack).ackDueAt,
+            languages: previewLanguages(form.title, form.body, ack, voiceNotes, editingId),
+            acknowledgement: null,
+          }}
+          sealed
+          canAcknowledge={false}
+          onAcknowledged={() => {}}
+          onClose={() => setPreviewing(false)}
+          laterLabel="Close preview"
+        />
+      )}
+
       <OverlayModal
         open={readsFor !== null}
         title={`Read receipts — ${readsFor?.title ?? ''}`}
@@ -783,4 +867,24 @@ export default function AdminAnnouncementsPage() {
       </OverlayModal>
     </div>
   );
+}
+
+/** The letter's languages for HR's "Preview as employee", built from the unsaved form. */
+function previewLanguages(
+  title: string,
+  body: string,
+  ack: AckFormState,
+  voiceNotes: Partial<Record<AckLang, VoiceNoteInfo>>,
+  draftId: number | null,
+): AckLanguageView[] {
+  const line = ack.ackText.trim() || defaultAckLine(title);
+  const voice = (code: AckLang) => (draftId && voiceNotes[code] ? `/api/platform/announcement/${draftId}/voice-note?lang=${code}` : null);
+  const out: AckLanguageView[] = [{ code: 'en', title: title || 'Untitled announcement', body: body || '—', ackText: line, translated: true, voiceNoteUrl: voice('en') }];
+  for (const code of ['ta', 'hi'] as const) {
+    const t = ack.translations[code];
+    const has = !!(t.title.trim() || t.body.trim() || t.ackText.trim());
+    if (!has && !voiceNotes[code]) continue;
+    out.push({ code, title: t.title.trim() || title, body: t.body.trim() || body, ackText: t.ackText.trim() || line, translated: has, voiceNoteUrl: voice(code) });
+  }
+  return out;
 }

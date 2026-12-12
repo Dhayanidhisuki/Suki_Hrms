@@ -1,5 +1,6 @@
 /**
  * GET    /api/platform/announcement/[id] — one announcement + its read receipts
+ *        and, when it asks for acknowledgement, who agreed (with how) and who hasn't
  * PUT    /api/platform/announcement/[id] — edit (DRAFT only)
  * DELETE /api/platform/announcement/[id] — archive a published item, soft-delete a draft
  */
@@ -11,6 +12,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { audit } from '@/lib/platform/audit/service';
 import { announcementUpdateSchema } from '@/lib/validations/platform-announcement';
 import { announcementAudienceEmployeeWhere } from '@/lib/employee/scope';
+import { parseTranslations } from '@/lib/platform/announcement/acknowledgement';
 
 /** Company-scoped lookup — a bare id from the URL is never trusted. */
 async function findInCompany(id: number, companyId: number) {
@@ -51,8 +53,28 @@ export async function GET(
     .filter((e) => !readIds.has(e.id))
     .map((e) => ({ employeeId: e.id, employeeCode: e.employeeCode, oldEmployeeCode: e.oldEmployeeCode, name: [e.firstName, e.lastName].filter(Boolean).join(' ') }));
 
+  // Acknowledgements: every acceptance with how it was given, and who still owes one.
+  const acks = row.ackMode === 'NONE' ? [] : await prisma.announcementAcknowledgement.findMany({
+    where: { announcementId: id },
+    orderBy: { acknowledgedAt: 'desc' },
+    select: {
+      id: true, acknowledgedAt: true, language: true, listenedInFull: true, listenSource: true, channel: true,
+      secondsSpent: true, ipAddress: true, assistedByName: true, witnessName: true,
+      employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
+    },
+  });
+  const ackIds = new Set(acks.map((a) => a.employee.id));
+  const notAcknowledged = row.ackMode === 'NONE' ? [] : audience
+    .filter((e) => !ackIds.has(e.id))
+    .map((e) => ({ employeeId: e.id, employeeCode: e.employeeCode, oldEmployeeCode: e.oldEmployeeCode, name: [e.firstName, e.lastName].filter(Boolean).join(' ') }));
+
   return NextResponse.json({
     ...row,
+    acknowledgements: acks.map(({ employee: e, ...a }) => ({
+      ...a,
+      employeeId: e.id, employeeCode: e.employeeCode, oldEmployeeCode: e.oldEmployeeCode, name: [e.firstName, e.lastName].filter(Boolean).join(' '),
+    })),
+    notAcknowledged,
     reads: reads.map((r) => ({
       employeeId: r.employee.id,
       readAt: r.readAt,
@@ -94,7 +116,7 @@ export async function PUT(
     );
   }
 
-  const { expiresAt, scheduledAt, audienceScopeValues, ...rest } = parsed.data;
+  const { expiresAt, scheduledAt, audienceScopeValues, ackDueAt, ackText, translations, ...rest } = parsed.data;
   const updated = await prisma.announcement.update({
     where: { id },
     data: {
@@ -103,6 +125,11 @@ export async function PUT(
       ...(scheduledAt !== undefined ? { scheduledAt: scheduledAt ? new Date(scheduledAt) : null } : {}),
       ...(audienceScopeValues !== undefined
         ? { audienceScopeValues: audienceScopeValues.length ? audienceScopeValues.join(',') : null }
+        : {}),
+      ...(ackText !== undefined ? { ackText: ackText || null } : {}),
+      ...(ackDueAt !== undefined ? { ackDueAt: ackDueAt ? new Date(ackDueAt) : null } : {}),
+      ...(translations !== undefined
+        ? { translationsJson: (() => { const t = parseTranslations(translations); return Object.keys(t).length ? JSON.stringify(t) : null; })() }
         : {}),
     },
   });

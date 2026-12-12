@@ -7,7 +7,7 @@
  */
 
 import { PDFDocument, type PDFPage } from 'pdf-lib';
-import { INK, MUTED, M, PAGE, RULE, bodyBottom, bodyTop, drawLetterhead, paintBackground, pdfSafe, prepareChrome, textWidth } from '@/lib/letter-template';
+import { INK, MUTED, M, PAGE, RULE, bodyBottom, bodyTop, drawLetterhead, paintBackground, pdfSafe, prepareChrome, textWidth, wrapToWidth } from '@/lib/letter-template';
 import { stampDeterministicMetadata } from '@/lib/pdf-metadata';
 
 export interface PdfTableColumn { label: string; /** Share of the row width (they are scaled to fit). */ width: number; align?: 'left' | 'right' }
@@ -16,6 +16,8 @@ export interface PdfSection {
   title: string;
   /** A line of text under the title (e.g. a score breakdown). */
   note?: string;
+  /** Running text under the title, wrapped to the page width and paged over. */
+  paragraphs?: string[];
   columns?: PdfTableColumn[];
   rows?: string[][];
   /** Shown when there are columns but no rows. */
@@ -84,6 +86,14 @@ export async function generateSectionedPdf(input: SectionedPdfInput): Promise<Ui
     if (s.note) {
       page.drawText(fit(font, s.note, SIZE, width), { x: M.left, y, size: SIZE, font, color: MUTED });
       y -= ROW_H;
+    }
+    for (const para of s.paragraphs ?? []) {
+      for (const line of wrapToWidth(font, para, 9.5, width)) {
+        if (y - 13 < bottom) newPage();
+        page.drawText(line, { x: M.left, y, size: 9.5, font, color: INK });
+        y -= 13;
+      }
+      y -= 5;
     }
     if (!s.columns?.length) { y -= 4; continue; }
 

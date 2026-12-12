@@ -24,6 +24,7 @@ import {
   type ProjectAssignmentRow,
 } from '@/components/masters/ProjectAssignmentsPanel';
 import EmployeeDocumentsTab from '@/components/employees/EmployeeDocumentsTab';
+import EmployeeAcknowledgements from '@/components/employees/EmployeeAcknowledgements';
 import EmployeeKraTab from '@/components/employees/EmployeeKraTab';
 import EmployeeAssignedTraining from '@/components/employees/EmployeeAssignedTraining';
 import EmployeeAvatarUpload from '@/components/employees/EmployeeAvatarUpload';
@@ -1702,10 +1703,13 @@ export default function EmployeeProfilePage() {
         </div>
       )}
       {shownTab === 'documents' && header && (
-        <EmployeeDocumentsTab
-          employeeId={employeeId}
-          employeeLabel={`${empId(header)} — ${header.firstName} ${header.lastName}`}
-        />
+        <div className="space-y-4">
+          <EmployeeDocumentsTab
+            employeeId={employeeId}
+            employeeLabel={`${empId(header)} — ${header.firstName} ${header.lastName}`}
+          />
+          <EmployeeAcknowledgements employeeId={employeeId} />
+        </div>
       )}
       {shownTab === 'kra' && <EmployeeKraTab employeeId={employeeId} />}
       {shownTab === 'activity' && <EmployeeActivityTab employeeId={employeeId} />}

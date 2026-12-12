@@ -22,6 +22,14 @@ export const ANNOUNCEMENT_CATEGORIES = [
 ] as const;
 export const ANNOUNCEMENT_PRIORITIES = ['NORMAL', 'IMPORTANT'] as const;
 export const ANNOUNCEMENT_AUDIENCE_SCOPES = ['DEPARTMENT', 'SUB_DEPARTMENT', 'DESIGNATION', 'EMPLOYEE_TYPE', 'UNIT'] as const;
+/** NONE | REQUESTED (banner + reminders) | REQUIRED (full screen at login until agreed). */
+export const ANNOUNCEMENT_ACK_MODES = ['NONE', 'REQUESTED', 'REQUIRED'] as const;
+
+const translation = z.object({
+  title: z.string().trim().max(200).optional(),
+  body: z.string().trim().max(20000).optional(),
+  ackText: z.string().trim().max(1000).optional(),
+});
 
 const announcementBaseObject = z.object({
   title: z.string().trim().min(3).max(200),
@@ -39,6 +47,14 @@ const announcementBaseObject = z.object({
   // Master `code` values the scope targets; required (non-empty) whenever
   // audienceScopeType is set.
   audienceScopeValues: z.array(z.string().trim().min(1)).optional(),
+  // Acknowledgement (2026-12-12).
+  ackMode: z.enum(ANNOUNCEMENT_ACK_MODES).default('NONE'),
+  // The line the employee ticks; blank = "I have read and understood <title> and agree to follow it."
+  ackText: z.string().trim().max(1000).nullable().optional(),
+  // ISO date-time; null clears it.
+  ackDueAt: z.string().datetime().nullable().optional(),
+  // Other languages, keyed by code (ta, hi).
+  translations: z.object({ ta: translation.optional(), hi: translation.optional() }).optional(),
 });
 
 const audienceRefine = (data: { audienceScopeType?: string | null; audienceScopeValues?: string[] }) =>

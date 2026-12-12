@@ -37,6 +37,10 @@ export async function POST(
       expiresAt: source.expiresAt,
       audienceScopeType: source.audienceScopeType,
       audienceScopeValues: source.audienceScopeValues,
+      ackMode: source.ackMode,
+      ackText: source.ackText,
+      translationsJson: source.translationsJson,
+      voiceNotesJson: source.voiceNotesJson,
       createdByUserId: userId,
     },
   });

@@ -17,17 +17,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { FilePreviewModal } from "@/components/ui";
+import { AcknowledgementLetter, isAckPending, type AckAnnouncement } from "./AcknowledgementLetter";
 
-interface UnreadAnnouncement {
-  id: number;
-  title: string;
-  body: string;
-  category: string;
-  priority: string;
-  publishedAt: string | null;
+interface UnreadAnnouncement extends AckAnnouncement {
   expiresAt: string | null;
-  attachmentUrl?: string | null;
-  attachmentMimeType?: string | null;
+  readAt?: string | null;
 }
 
 interface CategoryTheme {
@@ -303,6 +297,11 @@ export function AnnouncementViewModal({ item, onClose }: { item: UnreadAnnouncem
 
 /**
  * AnnouncementPopup — unread-announcement card shown on the ESS dashboard.
+ *
+ * Acknowledgement (2026-12-12): an announcement that asks for agreement opens
+ * as the sealed-envelope letter instead of the card. REQUIRED ones come first
+ * and return on every page load until agreed (they cannot be closed);
+ * REQUESTED ones appear once, with "Later", and then wait on the ESS list.
  * Fetches the employee's announcements, surfaces the unread ones one card at
  * a time, and posts a read receipt when the employee confirms. Nothing
  * renders when there is nothing unread, so the dashboard is untouched for a
@@ -327,9 +326,10 @@ export function AnnouncementPopup() {
         const res = await fetch("/api/workforce/my-announcements");
         if (!res.ok) return;
         const json = await res.json();
-        const unread = (json.data ?? []).filter(
-          (a: UnreadAnnouncement & { readAt: string | null }) => a.readAt === null
-        );
+        const items: UnreadAnnouncement[] = json.data ?? [];
+        const required = items.filter((a) => a.ackMode === "REQUIRED" && isAckPending(a));
+        const rest = items.filter((a) => a.readAt === null && !required.includes(a));
+        const unread = [...required, ...rest];
         if (json.canMarkRead !== false && unread.length > 0) setQueue(unread);
       } catch {
         // A silent miss is fine — the announcements page still shows the list.
@@ -353,6 +353,21 @@ export function AnnouncementPopup() {
   if (!current) return null;
 
   const isLast = index === queue.length - 1;
+
+  // Stays mounted after "I agree" (the letter keeps its own saved state) until Continue.
+  if (isAckPending(current)) {
+    return (
+      <AcknowledgementLetter
+        key={current.id}
+        item={current}
+        sealed
+        blocking
+        position={queue.length > 1 ? `${index + 1} of ${queue.length}` : undefined}
+        onAcknowledged={() => {}}
+        onClose={() => void confirm()}
+      />
+    );
+  }
 
   if (previewing) return <AttachmentPreview item={current} onClose={() => setPreviewing(false)} />;
 
