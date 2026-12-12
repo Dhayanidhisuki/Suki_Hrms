@@ -10,14 +10,16 @@
  *   applyTrainingResult a finished training's score → level by the Score Bands master
  *                      (else the training's "to" level). A skill that needs practical
  *                      sign-off gets a PENDING sign-off instead of the level.
- *   raiseSkillLevel    only ever up; stamps levelAchievedAt (expiry counts from it) and
- *                      closes the matching training needs.
+ *   raiseSkillLevel    only ever up; stamps levelAchievedAt (expiry counts from it),
+ *                      closes the matching training needs and, when the certificate setup
+ *                      says so, issues a skill level certificate.
  *   expireSkillLevels  hourly: a level older than Skill.validityMonths drops one level
  *                      (DROP_LEVEL) or is flagged (FLAG).
  */
 
 import type { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { issueSkillLevelCertificate } from '@/lib/learning/certificateConfig';
 import type { PlatformActor } from '@/lib/platform/contracts';
 import { callerEmployeeId, isLearningHrSide, resolveTnaIfGapClosed } from './shared';
 import { bandsFor, levelForScore, type LearningAction } from './skillRules';
@@ -95,6 +97,10 @@ export async function raiseSkillLevel(companyId: number, employeeId: number, ski
     create: { companyId, employeeId, skillId, currentLevelId: target.id, levelAchievedAt: now },
   });
   await resolveTnaIfGapClosed(companyId, employeeId, 'SKILL', skillId).catch(() => 0);
+  await issueSkillLevelCertificate(companyId, employeeId, skillId, target.id).catch((err) => {
+    console.warn('[skillFlow] skill level certificate not issued', err);
+    return null;
+  });
   return true;
 }
 

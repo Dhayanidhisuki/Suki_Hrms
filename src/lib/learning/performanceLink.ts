@@ -65,3 +65,66 @@ export function onTimeCompletionPct(items: Array<{ dueDate: Date | null; complet
 export async function performanceLinks(companyId: number) {
   return prisma.learningPerformanceLink.findMany({ where: { companyId }, select: { sourceType: true, sourceCode: true, skillId: true, levelId: true } }).catch(() => []);
 }
+
+/** One piece of mandatory training the employee is behind on. */
+export interface OverdueTraining { kind: 'COURSE' | 'CLASSROOM'; title: string; dueDate: string; status: string }
+
+const ymdOf = (d: Date) => d.toISOString().slice(0, 10);
+
+/**
+ * Pure (tested): mandatory training past its date and not done, as of `today`.
+ *   course     mandatory online course, enrolment not COMPLETED / CANCELLED, due date passed
+ *   classroom  MANDATORY nomination (not REJECTED / CANCELLED) whose session date has passed
+ *              without being completed, or completed while the employee was not present —
+ *              the OVERDUE / NOT_COMPLETED rule of the Training Compliance report.
+ */
+export function overdueItems(
+  courses: Array<{ title: string; isMandatory: boolean; status: string; dueDate: Date | null }>,
+  nominations: Array<{ title: string; status: string; scheduleStatus: string; scheduledDate: Date | null; attendance: string | null }>,
+  today: Date,
+): OverdueTraining[] {
+  const t = ymdOf(today);
+  const out: OverdueTraining[] = [];
+  for (const c of courses) {
+    if (!c.isMandatory || !c.dueDate || ['COMPLETED', 'CANCELLED'].includes(c.status)) continue;
+    if (ymdOf(c.dueDate) < t) out.push({ kind: 'COURSE', title: c.title, dueDate: ymdOf(c.dueDate), status: 'Overdue' });
+  }
+  for (const n of nominations) {
+    if (['REJECTED', 'CANCELLED'].includes(n.status) || !n.scheduledDate) continue;
+    if (n.scheduleStatus === 'COMPLETED') {
+      if (n.attendance !== 'PRESENT' && n.attendance !== 'LATE') out.push({ kind: 'CLASSROOM', title: n.title, dueDate: ymdOf(n.scheduledDate), status: 'Not attended' });
+    } else if (ymdOf(n.scheduledDate) < t) {
+      out.push({ kind: 'CLASSROOM', title: n.title, dueDate: ymdOf(n.scheduledDate), status: 'Overdue' });
+    }
+  }
+  return out.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+}
+
+/** Mandatory training the employee is behind on today (checked when an appraisal is finalised). */
+export async function overdueMandatoryTraining(companyId: number, employeeId: number, today = new Date()): Promise<OverdueTraining[]> {
+  const [enrollments, nominations] = await Promise.all([
+    prisma.courseEnrollment.findMany({
+      where: { companyId, employeeId, course: { isMandatory: true }, status: { notIn: ['COMPLETED', 'CANCELLED'] }, dueDate: { not: null } },
+      select: { status: true, dueDate: true, course: { select: { title: true, isMandatory: true } } },
+    }),
+    prisma.trainingNomination.findMany({
+      where: { companyId, employeeId, deletedAt: null, reason: 'MANDATORY', status: { notIn: ['REJECTED', 'CANCELLED'] } },
+      select: {
+        status: true,
+        attendance: { select: { status: true } },
+        trainingSchedule: { select: { title: true, status: true, scheduledDate: true, trainingProgram: { select: { name: true } } } },
+      },
+    }),
+  ]);
+  return overdueItems(
+    enrollments.map((e) => ({ title: e.course.title, isMandatory: e.course.isMandatory, status: e.status, dueDate: e.dueDate })),
+    nominations.map((n) => ({
+      title: n.trainingSchedule.trainingProgram?.name ?? n.trainingSchedule.title ?? 'Classroom training',
+      status: n.status,
+      scheduleStatus: n.trainingSchedule.status,
+      scheduledDate: n.trainingSchedule.scheduledDate,
+      attendance: n.attendance?.status ?? null,
+    })),
+    today,
+  );
+}

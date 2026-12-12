@@ -26,10 +26,12 @@ export async function fillDocumentTemplate(
     meta?: { anchor?: Date | null; title?: string };
     /** Only fill when the template has a field for this source (e.g. the row table) — else the built-in layout is the better document. */
     requireSource?: string;
+    /** The version that was active on this date (a re-downloaded certificate keeps the design it was issued with). */
+    asOf?: Date | null;
   } = {}
 ): Promise<Uint8Array | null> {
   try {
-    const row = await resolveDocumentTemplate(companyId, docType);
+    const row = await resolveDocumentTemplate(companyId, docType, opts.asOf ?? new Date());
     if (!row) return null;
     const { fields } = await templateFieldsOf(row);
     // Needs something to fill besides the logo, or the built-in layout is the better document.

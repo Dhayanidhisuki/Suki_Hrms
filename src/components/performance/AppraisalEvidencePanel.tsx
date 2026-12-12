@@ -1,17 +1,18 @@
 'use client';
 
 /**
- * Appraisal evidence (2026-12-08) — the two system-worked score parts beside
+ * Appraisal evidence (2026-12-08; Learning 2026-12-12) — the system-worked score parts beside
  * the lead's rating form: Attendance & Conduct (Time Office + Discipline
  * Register, with the days and incidents behind each figure) and 360 feedback
  * (averages per question, comments; the lead / HR also see and manage who
  * was asked). Data: GET /api/performance/goal-assignment/[id]/evidence.
  * Shown on Team Assessment, HR Finalisation and (read-only, no rater names)
- * My Assessment. Hidden when the cycle gives both parts weight 0.
+ * My Assessment. The Learning part shows courses on time, test scores and skills met
+ * from the Learning module. Hidden when the cycle gives all three parts weight 0.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarClock, ChevronDown, ChevronRight, Users } from 'lucide-react';
+import { CalendarClock, ChevronDown, ChevronRight, GraduationCap, Users } from 'lucide-react';
 import { Button, InfoTip, MultiSelect, Spinner, StatusBadge, useConfirm, useToast, type BadgeTone } from '@/components/ui';
 import { fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields';
 import { empId } from '@/lib/employeeId';
@@ -25,7 +26,12 @@ interface Facts {
   incidents: Array<{ id: number; date: string; type: string; severity: string; description: string; actionTaken: string; status: string }>;
 }
 interface Evidence {
-  weights: { kpi: number; competency: number; attendance: number; feedback: number };
+  weights: { kpi: number; competency: number; attendance: number; feedback: number; learning?: number };
+  learning?: {
+    score: number | null; frozen: boolean;
+    lines: Array<{ key: string; label: string; detail: string; score: number | null; weight: number }>;
+    facts: { from: string; to: string; coursesCompleted: number; certificatesInPeriod: number };
+  } | null;
   attendance: { score: number | null; lines: Line[]; facts: Facts; frozen: boolean } | null;
   feedback: {
     weightPct: number; minResponses: number; asked: number; responses: number; score: number | null;
@@ -79,8 +85,9 @@ export default function AppraisalEvidencePanel({ goalSetId, employeeId }: { goal
 
   if (error) return <p className="text-sm" style={{ color: 'var(--text-muted)' }}>{error}</p>;
   if (!data) return <div className="flex justify-center py-3"><Spinner /></div>;
-  const { weights, attendance, feedback } = data;
-  if (weights.attendance <= 0 && weights.feedback <= 0) return null;
+  const { weights, attendance, feedback, learning } = data;
+  const learningW = weights.learning ?? 0;
+  if (weights.attendance <= 0 && weights.feedback <= 0 && learningW <= 0) return null;
 
   const ask = async () => {
     if (!picked.length) return;
@@ -184,6 +191,43 @@ export default function AppraisalEvidencePanel({ goalSetId, employeeId }: { goal
                     </FragmentRow>
                   );
                 })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {learningW > 0 && (
+        <div className="rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b p-2.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+            <div className="flex items-center gap-2 font-medium">
+              <GraduationCap className="h-4 w-4" aria-hidden style={{ color: 'var(--primary)' }} />
+              Learning
+              <InfoTip text="Worked out by the system from the Learning module for the appraisal period: courses finished on time, test scores and skills at the level the job needs. A piece with nothing to measure is left out. It is part of the final score — the lead does not enter it." />
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {learning?.facts && <span style={{ color: 'var(--text-muted)' }}>{formatDate(learning.facts.from)} – {formatDate(learning.facts.to)}{learning.frozen ? ' · frozen at final score' : ''}</span>}
+              <StatusBadge tone="neutral">Weight {learningW}%</StatusBadge>
+              <StatusBadge tone={tone(learning?.score ?? null)}>Score {learning?.score == null ? '—' : learning.score}</StatusBadge>
+            </div>
+          </div>
+          {!learning || learning.score == null ? (
+            <p className="p-2.5 text-sm" style={{ color: 'var(--text-muted)' }}>Nothing to measure from Learning in the appraisal period yet — this part is left out of the score.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <tbody>
+                {learning.lines.map((l) => (
+                  <tr key={l.key} className="border-t first:border-t-0" style={{ borderColor: 'var(--border-main)' }}>
+                    <td className="px-2.5 py-1.5 font-medium">{l.label}</td>
+                    <td className="px-2.5 py-1.5" style={{ color: 'var(--text-muted)' }}>{l.detail}{l.score != null ? ` · share ${l.weight}` : ' · left out'}</td>
+                    <td className="w-20 px-2.5 py-1.5 text-right font-medium tabular-nums">{l.score == null ? '—' : l.score}</td>
+                  </tr>
+                ))}
+                <tr className="border-t" style={{ borderColor: 'var(--border-main)' }}>
+                  <td colSpan={3} className="px-2.5 py-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                    {learning.facts.coursesCompleted} course(s) completed and {learning.facts.certificatesInPeriod} certificate(s) issued in the period.
+                  </td>
+                </tr>
               </tbody>
             </table>
           )}

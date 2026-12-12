@@ -51,7 +51,10 @@ export async function certificateExpiry(companyId: number, validityMonths: numbe
   return expiry;
 }
 
-/** The template chosen for the course / program, else the company default, else none (built-in classic). */
+/**
+ * The template chosen for the course / program, else the company default, else none (built-in classic).
+ * `assigned`: the course / program has its own template — it then wins over Document Templates' design.
+ */
 export async function certificateTemplateFor(companyId: number, target: { type: 'COURSE' | 'PROGRAM'; id: number } | null) {
   try {
     if (target) {
@@ -60,11 +63,51 @@ export async function certificateTemplateFor(companyId: number, target: { type: 
       });
       if (chosen) {
         const template = await prisma.certificateTemplate.findFirst({ where: { id: chosen.templateId, companyId, deletedAt: null } });
-        if (template) return template;
+        if (template) return { ...template, assigned: true };
       }
     }
-    return await prisma.certificateTemplate.findFirst({ where: { companyId, isDefault: true, deletedAt: null } });
+    const fallback = await prisma.certificateTemplate.findFirst({ where: { companyId, isDefault: true, deletedAt: null } });
+    return fallback ? { ...fallback, assigned: false } : null;
   } catch {
     return null; // template tables not applied yet
   }
+}
+
+/**
+ * A certificate for reaching a skill level (CertificateSetting.skillLevelCertificate on).
+ * Valid as long as the level itself (the skill's validityMonths, else the setup default).
+ * Best-effort: returns the certificate id, or null when switched off or not issued.
+ */
+export async function issueSkillLevelCertificate(
+  companyId: number, employeeId: number, skillId: number, levelId: number, opts: { issuedByUserId?: number | null; now?: Date } = {},
+): Promise<number | null> {
+  const setting = await certificateSetting(companyId);
+  if (!setting?.skillLevelCertificate) return null;
+  const [skill, level] = await Promise.all([
+    prisma.skill.findFirst({ where: { id: skillId, companyId }, select: { name: true, validityMonths: true } }),
+    prisma.skillLevel.findFirst({ where: { id: levelId, companyId }, select: { levelNumber: true, name: true } }),
+  ]);
+  if (!skill || !level) return null;
+  // One certificate per employee, skill and level — reaching it again (a refresher) does not issue another.
+  const already = await prisma.trainingCertificate.findFirst({ where: { companyId, employeeId, skillId, skillLevelId: levelId, deletedAt: null }, select: { id: true } });
+  if (already) return null;
+  const now = opts.now ?? new Date();
+  const issueDate = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  const certificateNumber = await nextCertificateNumber(companyId, now);
+  const expiryDate = await certificateExpiry(companyId, skill.validityMonths, issueDate);
+  const cert = await prisma.trainingCertificate.create({
+    data: { companyId, employeeId, certificateNumber, issueDate, expiryDate, skillId, skillLevelId: levelId, issuedByUserId: opts.issuedByUserId ?? null },
+  });
+  await prisma.trainingHistory.create({
+    data: {
+      companyId, employeeId, programName: skillLevelTitle(skill.name, level), scheduledDate: issueDate, method: 'SKILL LEVEL',
+      result: 'COMPLETED', certificateNumber, certifiedDate: issueDate, status: 'COMPLETED',
+    },
+  });
+  return cert.id;
+}
+
+/** "Welding – L3 Skilled": what a skill level certificate is for. */
+export function skillLevelTitle(skill: string, level: { levelNumber: number; name: string }): string {
+  return `${skill} – L${level.levelNumber} ${level.name}`.trim();
 }

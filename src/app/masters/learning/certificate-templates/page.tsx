@@ -19,7 +19,7 @@ interface Template {
 }
 interface Setting {
   signatoryName: string | null; signatoryTitle: string | null; showLogo: boolean; showSeal: boolean;
-  numberFormat: string | null; defaultValidityMonths: number | null; hasSignature: boolean;
+  numberFormat: string | null; defaultValidityMonths: number | null; hasSignature: boolean; skillLevelCertificate?: boolean;
 }
 interface Data {
   templates: Template[];
@@ -53,7 +53,7 @@ export default function CertificateTemplatesPage() {
   const [upload, setUpload] = useState<{ name: string; file: File | null; isDefault: boolean }>({ name: '', file: null, isDefault: false });
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState<Template | null>(null);
-  const [setup, setSetup] = useState({ signatoryName: '', signatoryTitle: '', numberFormat: '', defaultValidityMonths: '', showLogo: true, showSeal: true });
+  const [setup, setSetup] = useState({ signatoryName: '', signatoryTitle: '', numberFormat: '', defaultValidityMonths: '', showLogo: true, showSeal: true, skillLevelCertificate: false });
   const [signature, setSignature] = useState<File | null>(null);
   const [removeSignature, setRemoveSignature] = useState(false);
   const [savingSetup, setSavingSetup] = useState(false);
@@ -71,7 +71,7 @@ export default function CertificateTemplatesPage() {
       const s = body.setting as Setting | null;
       setSetup({
         signatoryName: s?.signatoryName ?? '', signatoryTitle: s?.signatoryTitle ?? '', numberFormat: s?.numberFormat ?? '',
-        defaultValidityMonths: s?.defaultValidityMonths ? String(s.defaultValidityMonths) : '', showLogo: s?.showLogo ?? true, showSeal: s?.showSeal ?? true,
+        defaultValidityMonths: s?.defaultValidityMonths ? String(s.defaultValidityMonths) : '', showLogo: s?.showLogo ?? true, showSeal: s?.showSeal ?? true, skillLevelCertificate: s?.skillLevelCertificate ?? false,
       });
     })();
     return () => { mounted = false; };
@@ -194,7 +194,7 @@ export default function CertificateTemplatesPage() {
       <PageHeader
         eyebrow="Masters · Learning"
         title="Certificate Templates"
-        description="How learning certificates look and are numbered, for online courses and classroom training."
+        description="How learning certificates look and are numbered, for online courses, classroom training and skill levels. A design made active in Masters → Document Templates → Training Certificate prints every certificate except a course or program given its own template here."
         actions={tab === 'templates' ? (
           <>
             <PreviewButton source="/api/certificate-templates/0/preview" title="Built-in classic design" fileName="certificate-preview.pdf" />
@@ -254,6 +254,13 @@ export default function CertificateTemplatesPage() {
               <Checkbox checked={setup.showLogo} onChange={(v) => setSetup((s) => ({ ...s, showLogo: v }))} label="Company logo" />
               <Checkbox checked={setup.showSeal} onChange={(v) => setSetup((s) => ({ ...s, showSeal: v }))} label="Company seal" />
               <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>Logo, seal and colour come from Document Branding.</span>
+            </div>
+            <div className="space-y-2 text-sm md:col-span-2">
+              <span className="block font-medium">Skill levels</span>
+              <Checkbox checked={setup.skillLevelCertificate} onChange={(v) => setSetup((s) => ({ ...s, skillLevelCertificate: v }))} label="Issue a certificate when an employee reaches a higher skill level" />
+              <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>
+                One certificate per skill and level (e.g. Welding – L3), valid as long as the level (the skill&apos;s validity, else the validity above). Reaching the same level again does not issue another.
+              </span>
             </div>
           </div>
           <div className="mt-4">

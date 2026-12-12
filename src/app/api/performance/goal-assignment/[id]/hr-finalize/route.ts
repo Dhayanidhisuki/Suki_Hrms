@@ -4,6 +4,10 @@
  * HR confirms the computed score/rating (or overrides the rating band —
  * never the underlying score, which stays traceable to the KPI maths) and
  * closes the cycle for this employee.
+ *
+ * Mandatory training overdue (cycle's learning rule): BLOCK → 409; WARN → 409
+ * unless the body sends acknowledgeOverdueTraining: true. The 409 carries
+ * overdueTraining: [{kind,title,dueDate,status}] and finalizeCheck.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -12,6 +16,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { resolveActor } from '@/lib/performance/access';
 import { ASSESSMENT_COMPLETED, ASSESSMENT_RETURNED, ASSESSMENT_STAGE_HR } from '@/lib/performance/assessmentWorkflow';
 import { computeFinalScore, finalScoreData } from '@/lib/performance/finalize';
+import { overdueTrainingCheck } from '@/lib/performance/learningScore';
 import { createAppraisalNeeds } from '@/lib/learning/automation';
 import { safeErrorMessage } from '@/lib/safeError';
 import { notifyGoalSetStatus } from '@/lib/performance/notify';
@@ -27,7 +32,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     if (!actor.isHr) return NextResponse.json({ error: 'Forbidden — HR only' }, { status: 403 });
     const id = Number((await params).id);
 
-    const body = (await request.json().catch(() => ({}))) as { ratingScaleId?: number | null };
+    const body = (await request.json().catch(() => ({}))) as { ratingScaleId?: number | null; acknowledgeOverdueTraining?: boolean };
 
     const set = await prisma.employeeGoalSet.findFirst({ where: { id, companyId: scope.companyId } });
     if (!set) return NextResponse.json({ error: 'Goal set not found' }, { status: 404 });
@@ -44,6 +49,8 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       const scale = await prisma.ratingScale.findFirst({ where: { id: body.ratingScaleId, companyId: scope.companyId, isActive: true } });
       if (!scale) return NextResponse.json({ error: 'Rating scale band not found' }, { status: 400 });
     }
+    const training = await overdueTrainingCheck(scope.companyId, id, body.acknowledgeOverdueTraining === true);
+    if (training) return NextResponse.json(training, { status: 409 });
 
     const updated = await prisma.employeeGoalSet.update({
       where: { id },

@@ -109,6 +109,13 @@ export const DOC_TEMPLATE_TYPES: DocTemplateTypeDef[] = [
     guide: LETTER_GUIDE,
   })),
   {
+    code: 'TRAINING_CERTIFICATE',
+    label: 'Training Certificate',
+    group: 'PASSES_REPORTS',
+    guide:
+      'Upload your certificate design (A4 landscape PDF) with {{placeholders}} where each value prints: {{Employee Name}}, {{Emp ID}}, {{Course Name}} (the course, program, certification or "Skill – Level"), {{Training Mode}}, {{Completion Date}}, {{Duration}}, {{Certificate No}}, {{Issue Date}}, {{Valid Until}}, {{Skill}}, {{Skill Level}}, {{Signatory Name}}, {{Signatory Title}}. Once active it prints every learning certificate — online courses, classroom programs and skill levels — except a course or program given its own template under Masters → Learning → Certificates. Certificates issued before the upload keep their earlier design.',
+  },
+  {
     code: 'VISITOR_PASS',
     label: 'Visitor Pass',
     group: 'PASSES_REPORTS',

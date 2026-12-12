@@ -2,11 +2,12 @@
 
 /**
  * Training Reports (BRD §41) — generic report viewer. Pick a report type,
- * optional date range, then render the columns/rows returned by
- * /api/training-reports and export to CSV.
+ * optional date range (and, for reports about people, a department or one
+ * employee), then render the columns/rows returned by /api/training-reports
+ * and export to CSV, Excel or PDF.
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, PeriodFilter, PreviewButton, SearchableSelect, SectionCard, StatusPillTabs } from '@/components/ui';
 import { useReportPeriod } from '@/hooks/useReportPeriod';
@@ -16,36 +17,42 @@ import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx, xlsxBlob } from '@/lib/exportXlsx';
 import { ReportChartCard, ReportLineChart, ReportBulletChart, ReportDonutChart } from '@/components/ui/ReportCharts';
 import { ReportRankedList, ReportShareBar } from '@/components/ui/ReportRanked';
-import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { generateReportTablePdf } from '@/lib/reportTablePdf';
+import { downloadFile } from '@/lib/export-utils';
 
 type Cell = string | number | null;
 interface ReportData { type: string; columns: string[]; rows: Cell[][] }
 
+/** `people`: the report lists employees, so the Department and Employee filters apply. `dated`: the period applies. */
 const REPORTS = [
-  { value: 'schedule-list', label: 'Schedule List' },
-  { value: 'employee-history', label: 'Employee Training History' },
-  { value: 'department-wise', label: 'Department-wise Nominations' },
-  { value: 'hours', label: 'Training Hours (Monthly)' },
-  { value: 'cost', label: 'Training Cost' },
+  { value: 'schedule-list', label: 'Schedule List', dated: true },
+  { value: 'employee-history', label: 'Employee Training History', people: true, dated: true },
+  { value: 'course-completion', label: 'Course Completion', people: true, dated: true },
+  { value: 'skill-levels', label: 'Skill Levels', people: true },
+  { value: 'department-wise', label: 'Department-wise Nominations', people: true },
+  { value: 'hours', label: 'Training Hours (Monthly)', dated: true },
+  { value: 'cost', label: 'Training Cost', dated: true },
   { value: 'budget', label: 'Budget Utilization' },
-  { value: 'effectiveness', label: 'Effectiveness' },
-  { value: 'certification', label: 'Certification Register' },
-  { value: 'assessment-results', label: 'Assessment Results' },
-  { value: 'attendance', label: 'Attendance Register' },
+  { value: 'effectiveness', label: 'Effectiveness', people: true, dated: true },
+  { value: 'certification', label: 'Certification Register', people: true, dated: true },
+  { value: 'assessment-results', label: 'Assessment Results', people: true, dated: true },
+  { value: 'attendance', label: 'Attendance Register', people: true, dated: true },
   { value: 'planned-vs-actual', label: 'Planned vs Actual' },
   { value: 'annual', label: 'Annual Training Report' },
   { value: 'monthly', label: 'Monthly Training Report' },
-  { value: 'tna', label: 'TNA Report' },
-  { value: 'pending', label: 'Pending Training' },
-  { value: 'overdue', label: 'Overdue Training' },
-  { value: 'upcoming', label: 'Upcoming Training' },
-  { value: 'trainer-performance', label: 'Trainer Performance' },
-  { value: 'roi', label: 'Training ROI' },
-  { value: 'feedback', label: 'Feedback Report' },
-];
+  { value: 'tna', label: 'TNA Report', people: true, dated: true },
+  { value: 'pending', label: 'Pending Training', people: true },
+  { value: 'overdue', label: 'Overdue Training', people: true },
+  { value: 'upcoming', label: 'Upcoming Training', people: true },
+  { value: 'trainer-performance', label: 'Trainer Performance', dated: true },
+  { value: 'roi', label: 'Training ROI', dated: true },
+  { value: 'feedback', label: 'Feedback Report', people: true, dated: true },
+] as Array<{ value: string; label: string; people?: boolean; dated?: boolean }>;
 
 /** Text columns worth a dropdown when a report has them (first four present are shown). */
-const FILTER_COLUMNS = ['Department', 'Program', 'Method', 'Trainer', 'Type', 'Status', 'Result', 'Stage', 'Priority', 'Source', 'Competency', 'Nomination Status', 'Schedule Status', 'Line Status', 'Mandatory', 'Assessment', 'Year'];
+const FILTER_COLUMNS = ['Department', 'Program', 'Skill', 'Course', 'Overdue', 'Method', 'Trainer', 'Type', 'Status', 'Result', 'Stage', 'Priority', 'Source', 'Competency', 'Nomination Status', 'Schedule Status', 'Line Status', 'Mandatory', 'Assessment', 'Year'];
 /** The first of these a report has is totalled in the fourth KPI card. */
 const TOTAL_COLUMNS = ['Training Hours', 'Person-Hours', 'Estimated Cost', 'Est. Cost', 'Utilized', 'Nominations', 'Attendees', 'Participants', 'Sessions Completed', 'Sessions'];
 const MONEY_COLUMNS = new Set(['Estimated Cost', 'Est. Cost', 'Utilized']);
@@ -60,20 +67,48 @@ export default function TrainingReportsPage() {
   const [report, setReport] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [departmentId, setDepartmentId] = usePersistedState('departmentId', '');
+  const [employeeId, setEmployeeId] = usePersistedState('employeeId', '');
+  const [departments, setDepartments] = useState<Array<{ id: number; name: string }>>([]);
+  const dir = useEmployeeDirectory();
+  const def = REPORTS.find((r) => r.value === type) ?? REPORTS[0];
+
+  useEffect(() => {
+    void (async () => {
+      const res = await fetch('/api/masters/departments?limit=500');
+      if (res.ok) setDepartments((await res.json()).data ?? []);
+    })();
+  }, []);
+
+  // Employees for the picker — in the chosen department when one is picked.
+  const employeeOptions = useMemo(() => {
+    const dept = departmentId ? Number(departmentId) : null;
+    return [...dir.byId.values()]
+      .filter((e) => !dept || e.departmentId === dept)
+      .sort((a, b) => Number(b.isActive) - Number(a.isActive) || a.name.localeCompare(b.name))
+      .map((e) => ({ value: String(e.id), label: `${e.name} (${empId(e)})${e.isActive ? '' : ' — left'}` }));
+  }, [dir.byId, departmentId]);
 
   const run = async () => {
     setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams({ type });
-      if (dateScope === 'period') {
+      if (dateScope === 'period' && def.dated) {
         params.set('from', from);
         params.set('to', to);
+      }
+      if (def.people) {
+        if (departmentId) params.set('departmentId', departmentId);
+        if (employeeId) params.set('employeeId', employeeId);
       }
       const res = await fetch(`/api/training-reports?${params}`);
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed');
       setReport(await res.json());
-      setRanFor(dateScope === 'period' ? periodText : 'All dates');
+      const who = def.people
+        ? [departmentId ? departments.find((d) => String(d.id) === departmentId)?.name : null, employeeId ? employeeOptions.find((o) => o.value === employeeId)?.label : null].filter(Boolean).join(' · ')
+        : '';
+      setRanFor([def.dated ? (dateScope === 'period' ? periodText : 'All dates') : 'As of today', who].filter(Boolean).join(' · '));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
       setReport(null);
@@ -135,6 +170,14 @@ export default function TrainingReportsPage() {
       if (data.length > 6) return <ReportRankedList data={data} labelKey="name" valueKey="value" unit="evaluation" />;
       return <ReportDonutChart data={data} centerSubtext="evaluations" />;
     }
+    if (report.type === 'skill-levels' || report.type === 'course-completion') {
+      const si = idx('Status');
+      if (si < 0) return null;
+      const counts = new Map<string, number>();
+      for (const r of report.rows) counts.set(String(r[si] ?? '—'), (counts.get(String(r[si] ?? '—')) ?? 0) + 1);
+      const data = Array.from(counts.entries()).map(([name, value]) => ({ name, value }));
+      return <ReportShareBar data={data} labelKey="name" valueKey="value" />;
+    }
     return null;
   }, [report]);
 
@@ -173,12 +216,31 @@ export default function TrainingReportsPage() {
   }));
   const exportRows = () => tableData.map((row) => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'id')));
 
+  /** The rows shown (after the table's own filters) as a PDF — columns sized to their longest text. */
+  const exportPdf = async () => {
+    if (!report) return;
+    const numeric = (c: string) => tableData.every((r) => r[c] == null || typeof r[c] === 'number');
+    const columns = report.columns.map((c) => {
+      const longest = Math.max(c.length, ...tableData.slice(0, 500).map((r) => String(r[c] ?? '').length));
+      return { label: c, width: Math.min(Math.max(longest * 4.2 + 8, 40), 200), align: numeric(c) ? ('right' as const) : ('left' as const), value: (r: RowObj) => String(r[c] ?? '—') };
+    });
+    const bytes = await generateReportTablePdf({
+      title: def.label,
+      subtitle: ranFor,
+      columns,
+      rows: tableData,
+      footer: [{ label: 'Rows', value: String(tableData.length) }],
+      emptyMessage: 'No rows for this report.',
+    });
+    downloadFile(new Blob([bytes as BlobPart], { type: 'application/pdf' }), `${type}${dateScope === 'period' && def.dated ? `-${fileTag}` : ''}.pdf`, 'application/pdf');
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="Learning"
         title="Training Reports"
-        description="Pick a report type and a period (Monthly, Weekly or Day — or all dates), then export the result."
+        description="Pick a report type and a period (Monthly, Weekly or Day — or all dates). Reports about people can be narrowed to a department or one employee."
       />
 
       {report && (
@@ -209,9 +271,31 @@ export default function TrainingReportsPage() {
             <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Period</label>
             <div className="flex flex-wrap items-center gap-2">
               <StatusPillTabs items={DATE_SCOPES} value={dateScope} onChange={(v) => setDateScope(v as 'period' | 'all')} idPrefix="report-date-scope" />
-              <PeriodFilter value={period} onChange={setPeriod} disabled={dateScope === 'all'} />
+              <PeriodFilter value={period} onChange={setPeriod} disabled={dateScope === 'all' || !def.dated} />
             </div>
           </div>
+          {def.people && (
+            <>
+              <div className="flex w-56 flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Department</label>
+                <SearchableSelect
+                  value={departmentId}
+                  options={[{ value: '', label: 'All departments' }, ...departments.map((d) => ({ value: String(d.id), label: d.name }))]}
+                  onChange={(v) => { setDepartmentId(String(v ?? '')); setEmployeeId(''); }}
+                  placeholder="All departments"
+                />
+              </div>
+              <div className="flex w-72 flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Employee</label>
+                <SearchableSelect
+                  value={employeeId}
+                  options={[{ value: '', label: 'All employees' }, ...employeeOptions]}
+                  onChange={(v) => setEmployeeId(String(v ?? ''))}
+                  placeholder={dir.loading ? 'Loading employees…' : 'All employees'}
+                />
+              </div>
+            </>
+          )}
           <Button variant="primary" onClick={run} loading={loading}>
             {loading ? 'Running…' : 'Run Report'}
           </Button>
@@ -233,11 +317,8 @@ export default function TrainingReportsPage() {
               >
                 Export Excel
               </Button>
-              <Button
-                onClick={() => window.print()}
-                title="Print or save as PDF via the browser print dialog"
-              >
-                Print / PDF
+              <Button onClick={() => void exportPdf()} disabled={!tableData.length} title="Download the rows shown as a PDF">
+                Export PDF
               </Button>
             </>
           )}

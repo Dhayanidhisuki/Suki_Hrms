@@ -6877,6 +6877,10 @@ model PerformanceCycle {
   attendanceWeightPct  Decimal @default(0) @db.Decimal(5, 2)
   feedbackWeightPct    Decimal @default(0) @db.Decimal(5, 2)
   attendanceRuleJson   String? @db.NVarChar(Max)
+  // Learning part (src/lib/performance/learningScore.ts): courses on time, test scores,
+  // skills met; learningRuleJson also holds the overdue-mandatory-training finalise check.
+  learningWeightPct    Decimal @default(0) @db.Decimal(5, 2)
+  learningRuleJson     String? @db.NVarChar(Max)
   /// 360 part counts only with at least this many answered requests.
   feedbackMinResponses Int     @default(2)
   /// 360 questions for this cycle: [{ code, text }]. Null = the default five (feedback360.ts).
@@ -7116,6 +7120,9 @@ model EmployeeGoalSet {
   attendanceScorePct     Decimal? @db.Decimal(7, 2)
   feedbackScorePct       Decimal? @db.Decimal(7, 2)
   attendanceSnapshotJson String?  @db.NVarChar(Max)
+  learningWeightPct      Decimal? @db.Decimal(5, 2)
+  learningScorePct       Decimal? @db.Decimal(7, 2)
+  learningSnapshotJson   String?  @db.NVarChar(Max)
 
   cycle       PerformanceCycle  @relation(fields: [cycleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   ratingScale RatingScale?      @relation(fields: [ratingScaleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -9951,6 +9958,9 @@ model TrainingCertificate {
   employeeId          Int
   trainingScheduleId  Int?
   trainingProgramId   Int?
+  /// Set on a certificate issued for reaching a skill level (CertificateSetting.skillLevelCertificate).
+  skillId             Int?
+  skillLevelId        Int?
   certificateNumber   String    @db.NVarChar(50)
   issueDate           DateTime? @db.Date
   expiryDate          DateTime? @db.Date
@@ -10932,6 +10942,8 @@ model CertificateSetting {
   showSeal              Boolean  @default(true)
   numberFormat          String?  @db.NVarChar(40) // tokens {YYYY} and {SEQ4}
   defaultValidityMonths Int?
+  /// Issue a certificate whenever an employee reaches a higher skill level.
+  skillLevelCertificate Boolean  @default(false)
   updatedAt             DateTime @updatedAt
 
   @@map("CertificateSetting")

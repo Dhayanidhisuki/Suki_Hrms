@@ -247,3 +247,21 @@ export function sampleIncentiveRows(): PerformanceIncentiveRow[] {
   });
   return [row(1, 'E001', 'Anand Kumar R', 4833.33), row(2, 'E026', 'Azhaguvel K', 5000), row(3, 'E070', 'Abinesh J', 4166.67)];
 }
+
+/** A sample training certificate (Document Templates → Training Certificate preview). */
+export function sampleTrainingCertificate(c: SampleCompany = SAMPLE_COMPANY) {
+  const issued = new Date(Date.UTC(2026, 8, 30));
+  return {
+    companyId: c.companyId,
+    companyName: c.companyName,
+    certificateNumber: 'CERT0007',
+    employeeName: 'Anand Kumar R',
+    employeeCode: 'E001',
+    title: 'Fire Safety and Evacuation',
+    mode: 'CLASSROOM' as const,
+    completedOn: issued,
+    hours: 8,
+    issueDate: issued,
+    expiryDate: new Date(Date.UTC(2027, 8, 30)),
+  };
+}

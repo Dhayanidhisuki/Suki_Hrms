@@ -13,7 +13,7 @@
 export type PlaceholderSource = {
   code: string;
   label: string;
-  group: 'Company' | 'Person' | 'Letter' | 'Recruitment' | 'Salary' | 'Payslip' | 'F&F' | 'No Due' | 'Pass' | 'Bank letter' | 'Incentive' | 'Other';
+  group: 'Company' | 'Person' | 'Letter' | 'Recruitment' | 'Salary' | 'Payslip' | 'F&F' | 'No Due' | 'Pass' | 'Bank letter' | 'Incentive' | 'Certificate' | 'Other';
   /** Normalised placeholder labels that map here automatically. */
   aliases: string[];
 };
@@ -32,6 +32,19 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   // From Document Branding (else Mail Branding) — Masters → Communication → Document Templates.
   { code: 'company.cin', label: 'Company CIN', group: 'Company', aliases: ['company cin', 'cin', 'cin no', 'cin number'] },
   { code: 'company.website', label: 'Company website', group: 'Company', aliases: ['company website', 'website', 'web site'] },
+
+  // Learning certificates (Training Certificate) — src/lib/learning/certificatePdf.ts fills these.
+  { code: 'cert.title', label: 'Certificate: course / program / skill level', group: 'Certificate', aliases: ['course name', 'course', 'course title', 'program', 'program name', 'training', 'training name', 'certified for'] },
+  { code: 'cert.mode', label: 'Certificate: training mode', group: 'Certificate', aliases: ['training mode', 'mode', 'training type'] },
+  { code: 'cert.completedOn', label: 'Certificate: completion date', group: 'Certificate', aliases: ['completion date', 'completed on'] },
+  { code: 'cert.hours', label: 'Certificate: duration', group: 'Certificate', aliases: ['duration', 'hours', 'training hours'] },
+  { code: 'cert.number', label: 'Certificate no', group: 'Certificate', aliases: ['certificate no', 'certificate number', 'cert no', 'certificate id'] },
+  { code: 'cert.issueDate', label: 'Certificate: issue date', group: 'Certificate', aliases: ['issue date', 'issued on', 'date of issue'] },
+  { code: 'cert.expiryDate', label: 'Certificate: valid until', group: 'Certificate', aliases: ['valid until', 'valid till', 'expiry date', 'expires on'] },
+  { code: 'cert.skill', label: 'Certificate: skill', group: 'Certificate', aliases: ['skill', 'skill name'] },
+  { code: 'cert.level', label: 'Certificate: skill level', group: 'Certificate', aliases: ['skill level', 'level', 'level name'] },
+  { code: 'cert.signatoryName', label: 'Certificate: signatory name', group: 'Certificate', aliases: ['signatory name', 'signatory', 'authorised signatory'] },
+  { code: 'cert.signatoryTitle', label: 'Certificate: signatory title', group: 'Certificate', aliases: ['signatory title', 'signatory designation'] },
 
   { code: 'person.name', label: 'Employee / candidate name', group: 'Person', aliases: ['employee name', 'name', 'full name', 'candidate name', 'applicant name', 'person name'] },
   { code: 'person.code', label: 'Employee code', group: 'Person', aliases: ['employee code', 'emp code', 'employee id', 'emp id', 'employee no', 'emp no'] },
@@ -298,6 +311,7 @@ const DOC_GROUPS: Record<string, Group[]> = {
   GATE_PASS: ['Company', 'Pass'],
   INCENTIVE_REGISTER: ['Company', 'Incentive'],
   CTC_BREAKUP: ['Company', 'Person', 'Salary', 'Letter'],
+  TRAINING_CERTIFICATE: ['Company', 'Person', 'Certificate'],
   ...Object.fromEntries(LETTER_DOCS.map((d) => [d, ['Company', 'Person', 'Letter', 'Recruitment', 'Salary'] as Group[]])),
 };
 /** Words that mean a different field on a particular document (checked before the general aliases). */

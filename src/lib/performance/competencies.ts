@@ -59,7 +59,7 @@ export async function copyCycleCompetencies(goalSetId: number, cycleId: number) 
     prisma.performanceCycle.findUnique({
       where: { id: cycleId },
       select: {
-        kpiWeightPct: true, competencyWeightPct: true, attendanceWeightPct: true, feedbackWeightPct: true,
+        kpiWeightPct: true, competencyWeightPct: true, attendanceWeightPct: true, feedbackWeightPct: true, learningWeightPct: true,
         competencies: { orderBy: { sortOrder: 'asc' } },
       },
     }),
@@ -92,6 +92,7 @@ export async function copyCycleCompetencies(goalSetId: number, cycleId: number) 
       competencyWeightPct: hasCompetencies ? cw : 0,
       attendanceWeightPct: cycle.attendanceWeightPct,
       feedbackWeightPct: cycle.feedbackWeightPct,
+      learningWeightPct: cycle.learningWeightPct,
     },
   });
 }

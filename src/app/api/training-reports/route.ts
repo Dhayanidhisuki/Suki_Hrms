@@ -6,15 +6,22 @@
  *
  *   Types: schedule-list | employee-history | department-wise | hours |
  *          cost | budget | effectiveness | certification |
- *          assessment-results | attendance | planned-vs-actual
+ *          assessment-results | attendance | planned-vs-actual | annual |
+ *          monthly | tna | pending | overdue | upcoming | trainer-performance |
+ *          roi | feedback | skill-levels | course-completion
+ *
+ *   Every report about people starts with Emp ID, Employee and Department
+ *   and honours ?departmentId= and ?employeeId=.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { learningAuth } from '@/lib/learning/shared';
 import { managerAverage } from '@/lib/learning/sessionOutcome';
-import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { istWallClock } from '@/lib/attendancePunch';
+import { reportPeople, personPasses, type PeopleFilter } from '@/lib/learning/reportPeople';
+import { skillRowsFor } from '@/lib/learning/skillGaps';
 
 /**
  * Financial year for the plan / budget reports. Budgets and plans are stored
@@ -34,31 +41,45 @@ function financialYear(raw: string | null) {
   };
 }
 
-/** Employee names for report rows — "Name (Emp ID)" so two people with the same name stay apart. */
-async function employeeNames(ids: number[]) {
-  const emps = await prisma.employee.findMany({
-    where: { id: { in: [...new Set(ids)] } },
-    select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true },
-  });
-  const map = new Map(emps.map((e) => [e.id, `${[e.firstName, e.lastName].filter(Boolean).join(' ')} (${empId(e)})`]));
-  return (id: number) => map.get(id) ?? `#${id}`;
-}
-
 type Cell = string | number | null;
 
+/** The three columns every report about people starts with. */
+const PERSON_COLUMNS = [EMP_ID_LABEL, 'Employee', 'Department'];
+
+/**
+ * Rows for a report about people: drops those outside the department /
+ * employee filter and puts Emp ID, Employee and Department in front.
+ */
+async function personRows<T>(companyId: number, data: T[], idOf: (t: T) => number, rest: (t: T) => Cell[], f: PeopleFilter): Promise<Cell[][]> {
+  const people = await reportPeople(companyId, data.map(idOf));
+  return data
+    .filter((d) => personPasses(people.get(idOf(d)), idOf(d), f))
+    .map((d) => {
+      const p = people.get(idOf(d));
+      return [p?.empId ?? '', p?.name ?? `#${idOf(d)}`, p?.department ?? '', ...rest(d)];
+    });
+}
+
+const day = (d: Date | null | undefined) => d?.toISOString().slice(0, 10) ?? null;
+
+function addMonths(d: Date, months: number) {
+  const out = new Date(d);
+  out.setUTCMonth(out.getUTCMonth() + months);
+  return out;
+}
+
 /** Manager evaluations of online courses, in the effectiveness report's columns. */
-async function onlineEffectivenessRows(companyId: number): Promise<Cell[][]> {
+async function onlineEffectivenessRows(companyId: number, f: PeopleFilter, updatedAt: object): Promise<Cell[][]> {
   try {
-    const data = await prisma.courseEffectiveness.findMany({ where: { companyId }, orderBy: { updatedAt: 'desc' } });
+    const data = await prisma.courseEffectiveness.findMany({ where: { companyId, ...(f.employeeId ? { employeeId: f.employeeId } : {}), ...updatedAt }, orderBy: { updatedAt: 'desc' } });
     if (!data.length) return [];
-    const name = await employeeNames(data.map((d) => d.employeeId));
     const courses = await prisma.course.findMany({ where: { companyId }, select: { id: true, title: true } });
     const titles = new Map(courses.map((c) => [c.id, c.title]));
-    return data.map((e) => {
+    return personRows(companyId, data, (e) => e.employeeId, (e) => {
       const avg = managerAverage(e);
       const rating = avg == null ? null : avg >= 4.5 ? 'EXCELLENT' : avg >= 3.5 ? 'GOOD' : avg >= 2.5 ? 'AVERAGE' : 'POOR';
-      return [`ONL-${e.id}`, name(e.employeeId), `Online: ${titles.get(e.courseId) ?? `#${e.courseId}`}`, `ROUND ${e.cycle}`, null, null, null, rating, e.updatedAt.toISOString().slice(0, 10)];
-    });
+      return [`ONL-${e.id}`, `Online: ${titles.get(e.courseId) ?? `#${e.courseId}`}`, `ROUND ${e.cycle}`, null, null, null, rating, day(e.updatedAt)];
+    }, f);
   } catch (err) {
     console.warn('[training-reports] online evaluations not read', err);
     return [];
@@ -74,7 +95,12 @@ export async function GET(request: NextRequest) {
   const type = sp.get('type') ?? 'schedule-list';
   const from = sp.get('from') ? new Date(sp.get('from')!) : null;
   const to = sp.get('to') ? new Date(sp.get('to')! + 'T23:59:59') : null;
-  const departmentId = sp.get('departmentId') ? parseInt(sp.get('departmentId')!) : null;
+  const intParam = (k: string) => (/^\d+$/.test(sp.get(k) ?? '') ? Number(sp.get(k)) : null);
+  const departmentId = intParam('departmentId');
+  const employeeId = intParam('employeeId');
+  const people: PeopleFilter = { departmentId, employeeId };
+  /** Narrows a query to the one employee asked for (the department is checked per row). */
+  const empWhere = employeeId ? { employeeId } : {};
 
   const dateRange = (field = 'scheduledDate') =>
     from || to ? { [field]: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {};
@@ -96,22 +122,17 @@ export async function GET(request: NextRequest) {
 
     case 'employee-history': {
       const data = await prisma.trainingHistory.findMany({
-        where: { companyId, deletedAt: null, ...(from || to ? { scheduledDate: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}) },
+        where: { companyId, deletedAt: null, ...empWhere, ...dateRange() },
         orderBy: { scheduledDate: 'desc' },
       });
-      const emps = await prisma.employee.findMany({ where: { id: { in: data.map((d) => d.employeeId) } }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } });
-      const empMap = new Map(emps.map((e) => [e.id, e]));
-      columns = [EMP_ID_LABEL, 'Employee', 'Program', 'Date', 'Method', 'Attendance %', 'Result'];
-      rows = data.map((h) => {
-        const e = empMap.get(h.employeeId);
-        return [empId(e), e ? [e.firstName, e.lastName].filter(Boolean).join(' ') : `#${h.employeeId}`, h.programName, h.scheduledDate?.toISOString().slice(0, 10) ?? null, h.method, h.attendancePercent != null ? Number(h.attendancePercent) : null, h.result];
-      });
+      columns = [...PERSON_COLUMNS, 'Program', 'Date', 'Method', 'Attendance %', 'Result'];
+      rows = await personRows(companyId, data, (h) => h.employeeId, (h) => [h.programName, day(h.scheduledDate), h.method, h.attendancePercent != null ? Number(h.attendancePercent) : null, h.result], people);
       break;
     }
 
     case 'department-wise': {
       const noms = await prisma.trainingNomination.findMany({
-        where: { companyId, deletedAt: null, ...(departmentId ? {} : {}) },
+        where: { companyId, deletedAt: null, ...empWhere },
         select: { employeeId: true, status: true },
       });
       const emps = await prisma.employee.findMany({
@@ -177,61 +198,67 @@ export async function GET(request: NextRequest) {
 
     case 'effectiveness': {
       const data = await prisma.trainingEffectiveness.findMany({
-        where: { companyId, deletedAt: null },
+        where: { companyId, deletedAt: null, ...empWhere, ...dateRange('createdAt') },
         orderBy: { createdAt: 'desc' },
       });
-      const name = await employeeNames(data.map((d) => d.employeeId));
       const effScheds = await prisma.trainingSchedule.findMany({ where: { id: { in: data.map((d) => d.trainingScheduleId) } }, select: { id: true, title: true } });
       const effSched = new Map(effScheds.map((x) => [x.id, x.title ?? `#${x.id}`]));
-      columns = ['ID', 'Employee', 'Schedule', 'Stage', 'Pre', 'Post', 'Improvement', 'Rating', 'Evaluated'];
-      rows = data.map((e) => [e.id, name(e.employeeId), effSched.get(e.trainingScheduleId) ?? `#${e.trainingScheduleId}`, e.evaluationStage, e.preScore, e.postScore, e.scoreImprovement, e.effectivenessRating, e.evaluationDate?.toISOString().slice(0, 10) ?? null]);
+      columns = [...PERSON_COLUMNS, 'ID', 'Schedule', 'Stage', 'Pre', 'Post', 'Improvement', 'Rating', 'Evaluated'];
+      rows = await personRows(companyId, data, (e) => e.employeeId, (e) => [e.id, effSched.get(e.trainingScheduleId) ?? `#${e.trainingScheduleId}`, e.evaluationStage, e.preScore, e.postScore, e.scoreImprovement, e.effectivenessRating, day(e.evaluationDate)], people);
       // Online courses are evaluated separately (manager ratings only).
-      rows.push(...(await onlineEffectivenessRows(companyId)));
+      rows.push(...(await onlineEffectivenessRows(companyId, people, dateRange('updatedAt'))));
       break;
     }
 
     case 'certification': {
-      const data = await prisma.trainingCertificate.findMany({ where: { companyId, deletedAt: null }, orderBy: { issueDate: 'desc' } });
-      const emps = await prisma.employee.findMany({ where: { id: { in: data.map((d) => d.employeeId) } }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } });
-      const empMap = new Map(emps.map((e) => [e.id, e]));
+      const data = await prisma.trainingCertificate.findMany({ where: { companyId, deletedAt: null, ...empWhere, ...dateRange('issueDate') }, orderBy: { issueDate: 'desc' } });
       const today = istWallClock(new Date()).toISOString().slice(0, 10);
-      columns = ['Certificate #', 'Employee', 'Issued', 'Expires', 'Status'];
-      rows = data.map((c) => {
-        const e = empMap.get(c.employeeId);
-        return [c.certificateNumber, e ? [e.firstName, e.lastName].filter(Boolean).join(' ') : `#${c.employeeId}`, c.issueDate?.toISOString().slice(0, 10) ?? null, c.expiryDate?.toISOString().slice(0, 10) ?? null, c.expiryDate && c.expiryDate.toISOString().slice(0, 10) < today ? 'EXPIRED' : 'VALID'];
+      // What each was for: the training history row written with it (course, program or "Skill – Level").
+      const forRows = await prisma.trainingHistory.findMany({
+        where: { companyId, deletedAt: null, certificateNumber: { in: data.map((c) => c.certificateNumber) } },
+        select: { certificateNumber: true, programName: true },
       });
+      const forOf = new Map(forRows.map((h) => [h.certificateNumber, h.programName.replace(/^E-learning:\s*/, '')]));
+      columns = [...PERSON_COLUMNS, 'Certificate #', 'For', 'Type', 'Issued', 'Expires', 'Status'];
+      rows = await personRows(companyId, data, (c) => c.employeeId, (c) => [
+        c.certificateNumber, forOf.get(c.certificateNumber) ?? '—', c.skillId ? 'Skill level' : c.trainingScheduleId || c.trainingProgramId ? 'Classroom' : 'Course / certification',
+        day(c.issueDate), day(c.expiryDate), c.expiryDate && c.expiryDate.toISOString().slice(0, 10) < today ? 'EXPIRED' : 'VALID',
+      ], people);
       break;
     }
 
     case 'assessment-results': {
       const data = await prisma.assessmentAttempt.findMany({
-        where: { companyId, deletedAt: null, submittedAt: { not: null } },
+        where: { companyId, deletedAt: null, ...empWhere, ...(from || to ? dateRange('submittedAt') : { submittedAt: { not: null } }) },
         orderBy: { submittedAt: 'desc' },
       });
       const assessments = await prisma.assessment.findMany({ where: { id: { in: data.map((d) => d.assessmentId) } }, select: { id: true, title: true, assessmentType: true } });
       const aMap = new Map(assessments.map((a) => [a.id, a]));
-      const name = await employeeNames(data.map((d) => d.employeeId));
-      columns = ['Assessment', 'Type', 'Employee', 'Attempt', 'Score', 'Result', 'Time (s)', 'Submitted'];
-      rows = data.map((a) => {
+      columns = [...PERSON_COLUMNS, 'Assessment', 'Type', 'Attempt', 'Score', 'Result', 'Time (s)', 'Submitted'];
+      rows = await personRows(companyId, data, (a) => a.employeeId, (a) => {
         const asmt = aMap.get(a.assessmentId);
-        return [asmt?.title ?? `#${a.assessmentId}`, asmt?.assessmentType ?? '', name(a.employeeId), a.attemptNumber, a.scorePercent, a.result, a.timeTakenSeconds, a.submittedAt?.toISOString().slice(0, 10) ?? null];
-      });
+        return [asmt?.title ?? `#${a.assessmentId}`, asmt?.assessmentType ?? '', a.attemptNumber, a.scorePercent, a.result, a.timeTakenSeconds, day(a.submittedAt)];
+      }, people);
       break;
     }
 
     case 'attendance': {
-      const data = await prisma.trainingAttendance.findMany({
-        where: { companyId, deletedAt: null },
+      const all = await prisma.trainingAttendance.findMany({
+        where: { companyId, deletedAt: null, ...empWhere },
         orderBy: { createdAt: 'desc' },
       });
-      const scheds = await prisma.trainingSchedule.findMany({ where: { id: { in: data.map((d) => d.trainingScheduleId) } }, select: { id: true, title: true, scheduledDate: true } });
+      const scheds = await prisma.trainingSchedule.findMany({ where: { id: { in: all.map((d) => d.trainingScheduleId) } }, select: { id: true, title: true, scheduledDate: true } });
       const sMap = new Map(scheds.map((s) => [s.id, s]));
-      const name = await employeeNames(data.map((d) => d.employeeId));
-      columns = ['Schedule', 'Date', 'Employee', 'Status', 'Attendance %'];
-      rows = data.map((a) => {
-        const s = sMap.get(a.trainingScheduleId);
-        return [s?.title ?? `#${a.trainingScheduleId}`, s?.scheduledDate?.toISOString().slice(0, 10) ?? null, name(a.employeeId), a.status, a.attendancePercent != null ? Number(a.attendancePercent) : null];
+      // In the period by the session's date.
+      const data = all.filter((a) => {
+        const d = sMap.get(a.trainingScheduleId)?.scheduledDate;
+        return !(from || to) || (!!d && (!from || d >= from) && (!to || d <= to));
       });
+      columns = [...PERSON_COLUMNS, 'Schedule', 'Date', 'Status', 'Attendance %'];
+      rows = await personRows(companyId, data, (a) => a.employeeId, (a) => {
+        const s = sMap.get(a.trainingScheduleId);
+        return [s?.title ?? `#${a.trainingScheduleId}`, day(s?.scheduledDate), a.status, a.attendancePercent != null ? Number(a.attendancePercent) : null];
+      }, people);
       break;
     }
 
@@ -308,18 +335,13 @@ export async function GET(request: NextRequest) {
 
     case 'tna': {
       const data = await prisma.trainingNeedRequest.findMany({
-        where: { companyId, deletedAt: null },
+        where: { companyId, deletedAt: null, ...empWhere, ...dateRange('createdAt') },
         orderBy: { createdAt: 'desc' },
       });
-      const emps = await prisma.employee.findMany({ where: { id: { in: data.map((d) => d.employeeId) } }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } });
       const comps = await prisma.competency.findMany({ where: { id: { in: data.map((d) => d.competencyId).filter((x): x is number => x != null) } }, select: { id: true, name: true } });
-      const empMap = new Map(emps.map((e) => [e.id, e]));
       const compMap = new Map(comps.map((c) => [c.id, c.name]));
-      columns = ['ID', 'Employee', 'Competency', 'Source', 'Priority', 'Status', 'Stage', 'Created'];
-      rows = data.map((t) => {
-        const e = empMap.get(t.employeeId);
-        return [t.id, e ? [e.firstName, e.lastName].filter(Boolean).join(' ') : `#${t.employeeId}`, t.competencyId ? compMap.get(t.competencyId) ?? `#${t.competencyId}` : '—', t.source, t.priority, t.status, t.currentStageOrder, t.createdAt?.toISOString().slice(0, 10) ?? null];
-      });
+      columns = [...PERSON_COLUMNS, 'ID', 'Competency', 'Source', 'Priority', 'Status', 'Stage', 'Created'];
+      rows = await personRows(companyId, data, (t) => t.employeeId, (t) => [t.id, t.competencyId ? compMap.get(t.competencyId) ?? `#${t.competencyId}` : '—', t.source, t.priority, t.status, t.currentStageOrder, day(t.createdAt)], people);
       break;
     }
 
@@ -329,12 +351,10 @@ export async function GET(request: NextRequest) {
       // Today on the Indian calendar (the UTC date is a day behind before 05:30 IST).
       const today = istWallClock(new Date()).toISOString().slice(0, 10);
       const noms = await prisma.trainingNomination.findMany({
-        where: { companyId, deletedAt: null },
+        where: { companyId, deletedAt: null, ...empWhere },
         include: { trainingSchedule: { select: { id: true, title: true, scheduledDate: true, status: true, trainingProgram: { select: { name: true } } } } },
       });
-      const emps = await prisma.employee.findMany({ where: { id: { in: noms.map((n) => n.employeeId) } }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } });
-      const empMap = new Map(emps.map((e) => [e.id, e]));
-      columns = ['Employee', 'Program', 'Schedule', 'Date', 'Nomination Status', 'Schedule Status'];
+      columns = [...PERSON_COLUMNS, 'Program', 'Schedule', 'Date', 'Nomination Status', 'Schedule Status'];
       const filtered = noms.filter((n) => {
         const d = n.trainingSchedule?.scheduledDate?.toISOString().slice(0, 10) ?? '';
         const done = n.trainingSchedule?.status === 'COMPLETED';
@@ -344,10 +364,7 @@ export async function GET(request: NextRequest) {
         if (type === 'overdue') return !done && d !== '' && d < today;
         return !done && d >= today; // upcoming
       });
-      rows = filtered.map((n) => {
-        const e = empMap.get(n.employeeId);
-        return [e ? [e.firstName, e.lastName].filter(Boolean).join(' ') : `#${n.employeeId}`, n.trainingSchedule?.trainingProgram?.name ?? '—', n.trainingSchedule?.title ?? `#${n.trainingScheduleId}`, n.trainingSchedule?.scheduledDate?.toISOString().slice(0, 10) ?? null, n.status, n.trainingSchedule?.status ?? '—'];
-      });
+      rows = await personRows(companyId, filtered, (n) => n.employeeId, (n) => [n.trainingSchedule?.trainingProgram?.name ?? '—', n.trainingSchedule?.title ?? `#${n.trainingScheduleId}`, day(n.trainingSchedule?.scheduledDate), n.status, n.trainingSchedule?.status ?? '—'], people);
       break;
     }
 
@@ -386,12 +403,51 @@ export async function GET(request: NextRequest) {
     }
 
     case 'feedback': {
-      const data = await prisma.trainingFeedback.findMany({ where: { companyId, deletedAt: null }, orderBy: { createdAt: 'desc' } });
+      const data = await prisma.trainingFeedback.findMany({ where: { companyId, deletedAt: null, ...empWhere, ...dateRange('createdAt') }, orderBy: { createdAt: 'desc' } });
       const scheds = await prisma.trainingSchedule.findMany({ where: { id: { in: data.map((d) => d.trainingScheduleId) } }, select: { id: true, title: true } });
       const sMap = new Map(scheds.map((s) => [s.id, s.title ?? `#${s.id}`]));
-      columns = ['Schedule', 'Employee', 'Trainer', 'Content', 'Material', 'Duration', 'Relevance', 'Outcome', 'Venue', 'Overall'];
-      const name = await employeeNames(data.map((d) => d.employeeId));
-      rows = data.map((f) => [sMap.get(f.trainingScheduleId) ?? `#${f.trainingScheduleId}`, name(f.employeeId), f.trainerRating, f.contentRating, f.materialRating, f.durationRating, f.relevanceRating, f.learningOutcomeRating, f.venueRating, f.overallRating]);
+      columns = [...PERSON_COLUMNS, 'Schedule', 'Trainer', 'Content', 'Material', 'Duration', 'Relevance', 'Outcome', 'Venue', 'Overall'];
+      rows = await personRows(companyId, data, (f) => f.employeeId, (f) => [sMap.get(f.trainingScheduleId) ?? `#${f.trainingScheduleId}`, f.trainerRating, f.contentRating, f.materialRating, f.durationRating, f.relevanceRating, f.learningOutcomeRating, f.venueRating, f.overallRating], people);
+      break;
+    }
+
+    case 'skill-levels': {
+      // Current vs required level for every skill an employee's job needs (active employees).
+      const data = await skillRowsFor(companyId, employeeId ? [employeeId] : undefined);
+      const today = istWallClock(new Date()).toISOString().slice(0, 10);
+      columns = [...PERSON_COLUMNS, 'Skill', 'Category', 'Required', 'Current', 'Gap', 'Reached On', 'Expires On', 'Status'];
+      rows = await personRows(companyId, data, (r) => r.employeeId, (r) => {
+        const expires = r.levelAchievedAt && r.validityMonths ? addMonths(r.levelAchievedAt, r.validityMonths) : null;
+        const expired = !!r.expiredAt || (!!expires && day(expires)! < today);
+        const status = r.currentLevel === 0 ? 'NOT RATED' : expired ? 'EXPIRED' : r.gap > 0 ? 'SHORT' : 'MET';
+        return [r.skillName, r.category ?? '', `L${r.requiredLevel} ${r.requiredName}`, r.currentLevel ? `L${r.currentLevel} ${r.currentName ?? ''}`.trim() : '—', Math.max(r.gap, 0), day(r.levelAchievedAt), day(expires), status];
+      }, people);
+      break;
+    }
+
+    case 'course-completion': {
+      // Online course enrolments — one row per employee and course, by due or completion date in the period.
+      const today = new Date(istWallClock(new Date()).toISOString().slice(0, 10));
+      const data = await prisma.courseEnrollment.findMany({
+        where: {
+          companyId, status: { not: 'CANCELLED' }, ...empWhere,
+          ...(from || to ? { OR: [dateRange('dueDate'), dateRange('completedAt'), { dueDate: null, completedAt: null }] } : {}),
+        },
+        orderBy: [{ courseId: 'asc' }, { employeeId: 'asc' }],
+        take: 10000,
+        select: {
+          id: true, employeeId: true, status: true, progressPct: true, dueDate: true, completedAt: true, cycle: true,
+          course: { select: { title: true, isMandatory: true } },
+          progress: { select: { score: true } },
+        },
+      });
+      columns = [...PERSON_COLUMNS, 'Course', 'Mandatory', 'Status', 'Progress %', 'Due', 'Overdue', 'Score', 'Completed On'];
+      rows = await personRows(companyId, data, (e) => e.employeeId, (e) => {
+        const scores = e.progress.map((p) => p.score).filter((x) => x != null).map(Number);
+        const score = scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : null;
+        const overdue = !!e.dueDate && e.status !== 'COMPLETED' && e.dueDate < today;
+        return [e.cycle > 1 ? `${e.course.title} (round ${e.cycle})` : e.course.title, e.course.isMandatory ? 'Yes' : 'No', e.status, Math.floor(Number(e.progressPct)), day(e.dueDate), overdue ? 'Yes' : 'No', score, day(e.completedAt)];
+      }, people);
       break;
     }
 

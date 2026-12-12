@@ -14,9 +14,10 @@ import OnlineEvaluations from '@/components/learning/OnlineEvaluations';
 import { useTableFilters } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
+import { empId } from '@/lib/employeeId';
 
 interface Member {
-  employee: { id: number; employeeCode: string; firstName: string; lastName: string };
+  employee: { id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string };
   skillsTotal: number; skillsShort: number; shortSkills: string[];
   coursesInProgress: number; coursesOverdue: number; coursesDone: number; classroomDone: number;
   openNeeds: number; learningKpi: number | null;
@@ -57,8 +58,8 @@ export default function TeamLearningPage() {
   }, [f.filtered]);
 
   const columns: Column<Member>[] = [
-    { key: 'name', label: 'Employee', sortable: true, sortValue: (m) => `${name(m)} ${m.employee.employeeCode}`, render: (m) => (
-      <div><div className="font-medium">{name(m)}</div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>{m.employee.employeeCode}</div></div>
+    { key: 'name', label: 'Employee', sortable: true, sortValue: (m) => `${name(m)} ${empId(m.employee)}`, render: (m) => (
+      <div><div className="font-medium">{name(m)}</div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>{empId(m.employee)}</div></div>
     ) },
     { key: 'skills', label: 'Skills below job level', sortable: true, sortValue: (m) => m.skillsShort, render: (m) => m.skillsTotal === 0 ? '—' : (
       <div>
@@ -98,7 +99,7 @@ export default function TeamLearningPage() {
           </KPIGrid>
           {open && (
             <SectionCard
-              title={<span>{name(open)} <span className="text-sm font-normal" style={{ color: 'var(--text-muted)' }}>{open.employee.employeeCode}</span></span>}
+              title={<span>{name(open)} <span className="text-sm font-normal" style={{ color: 'var(--text-muted)' }}>{empId(open.employee)}</span></span>}
               description="Last 12 months"
               actions={<button type="button" className="text-sm font-medium" style={{ color: 'var(--primary)' }} onClick={() => setOpen(null)}>Close</button>}
             >

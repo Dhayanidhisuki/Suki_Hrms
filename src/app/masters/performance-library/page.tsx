@@ -42,7 +42,8 @@ interface CycleSetup {
   kpiWeightPct: string | number; competencyWeightPct: string | number;
   attendanceWeightPct?: string | number; feedbackWeightPct?: string | number; feedbackMinResponses?: number;
   attendanceRule?: AttRule; feedbackQuestions?: FbQuestion[];
-  defaults?: { attendanceRule: AttRule; feedbackQuestions: FbQuestion[] };
+  learningWeightPct?: string | number; learningRule?: LearnRule;
+  defaults?: { attendanceRule: AttRule; feedbackQuestions: FbQuestion[]; learningRule?: LearnRule };
   competencies: Array<{ code: string; name: string; description: string | null; weightage: string | number }>;
 }
 
@@ -52,6 +53,13 @@ interface AttRule {
   discipline: { MINOR: number; MAJOR: number; SEVERE: number };
 }
 interface FbQuestion { code: string; text: string }
+interface LearnRule { onTimeWeight: number; testWeight: number; skillsWeight: number; finalizeCheck: 'OFF' | 'WARN' | 'BLOCK' }
+const DEFAULT_LEARN_RULE: LearnRule = { onTimeWeight: 50, testWeight: 30, skillsWeight: 20, finalizeCheck: 'WARN' };
+const FINALIZE_CHECK_LABEL: Record<LearnRule['finalizeCheck'], string> = {
+  OFF: 'Off — finalise as usual',
+  WARN: 'Warn — HR confirms to finalise anyway',
+  BLOCK: 'Block — finalise only after the training is done',
+};
 const RULE_FIELDS: Array<{ key: Exclude<keyof AttRule, 'discipline'>; label: string; help: string }> = [
   { key: 'lateFreePerMonth', label: 'Free late days / month', help: 'Late days after shift grace not charged (1 a month = 3 a quarter)' },
   { key: 'latePoints', label: 'Points per late day', help: 'Taken off for each late day beyond the free ones' },
@@ -82,6 +90,8 @@ export default function PerformanceLibraryPage() {
   const [attW, setAttW] = useState('0');
   const [fbW, setFbW] = useState('0');
   const [attRule, setAttRule] = useState<AttRule | null>(null);
+  const [learnW, setLearnW] = useState('0');
+  const [learnRule, setLearnRule] = useState<LearnRule>(DEFAULT_LEARN_RULE);
   const [fbMin, setFbMin] = useState('2');
   const [fbQs, setFbQs] = useState<FbQuestion[]>([]);
   const [comps, setComps] = useState<Competency[]>([]);
@@ -135,6 +145,8 @@ export default function PerformanceLibraryPage() {
       setAttW(String(Number(body.attendanceWeightPct ?? 0)));
       setFbW(String(Number(body.feedbackWeightPct ?? 0)));
       setAttRule(body.attendanceRule ?? null);
+      setLearnW(String(Number(body.learningWeightPct ?? 0)));
+      setLearnRule(body.learningRule ?? DEFAULT_LEARN_RULE);
       setFbMin(String(body.feedbackMinResponses ?? 2));
       setFbQs(body.feedbackQuestions ?? []);
       setComps((body.competencies ?? []).map((c: CycleSetup['competencies'][number]) => ({ ...c, weightage: Number(c.weightage) })));
@@ -149,14 +161,17 @@ export default function PerformanceLibraryPage() {
     setCompW(String(p.competencyWeightPct));
     setAttW('0');
     setFbW('0');
+    setLearnW('0');
     setComps(p.competencies.map((c) => ({ ...c })));
     setNotice(`${p.label} defaults loaded — review and click Save cycle setup.`);
   };
 
   const compTotal = useMemo(() => comps.reduce((s, c) => s + (Number(c.weightage) || 0), 0), [comps]);
-  const blendTotal = (Number(kpiW) || 0) + (Number(compW) || 0) + (Number(attW) || 0) + (Number(fbW) || 0);
+  const blendTotal = (Number(kpiW) || 0) + (Number(compW) || 0) + (Number(attW) || 0) + (Number(fbW) || 0) + (Number(learnW) || 0);
   /** Plan defaults (2026-12-08): KPI 60 · competency 15 · attendance & conduct 15 · 360 10. */
-  const useEvidenceBlend = () => { setKpiW('60'); setCompW('15'); setAttW('15'); setFbW('10'); };
+  const useEvidenceBlend = () => { setKpiW('60'); setCompW('15'); setAttW('15'); setFbW('10'); setLearnW('0'); };
+  /** With learning (2026-12-12): KPI 55 · competency 15 · attendance & conduct 10 · 360 10 · learning 10. */
+  const useLearningBlend = () => { setKpiW('55'); setCompW('15'); setAttW('10'); setFbW('10'); setLearnW('10'); };
   const readOnly = setup?.status === 'CLOSED';
 
   const saveSetup = async () => {
@@ -173,6 +188,8 @@ export default function PerformanceLibraryPage() {
           competencyWeightPct: Number(compW),
           attendanceWeightPct: Number(attW) || 0,
           feedbackWeightPct: Number(fbW) || 0,
+          learningWeightPct: Number(learnW) || 0,
+          learningRule: learnRule,
           ...(attRule ? { attendanceRule: attRule } : {}),
           feedbackMinResponses: Number(fbMin) || 2,
           ...(fbQs.length ? { feedbackQuestions: fbQs } : {}),
@@ -396,12 +413,13 @@ export default function PerformanceLibraryPage() {
             {setup && (
               <>
                 {readOnly && <div className="mt-3"><Alert tone="warning">This cycle is closed and read-only.</Alert></div>}
-                <div className="mt-4 grid gap-3 sm:grid-cols-4">
+                <div className="mt-4 grid gap-3 sm:grid-cols-5">
                   {([
                     ['KPI weight %', kpiW, setKpiW, 'Targets set by the lead — actual vs target'],
                     ['Competency weight %', compW, setCompW, 'The lead\'s 1–5 ratings on the competencies below'],
                     ['Attendance & conduct %', attW, setAttW, 'Worked out by the system from Time Office (late, early going, absent / LOP, hours) and the Discipline Register'],
                     ['360 feedback %', fbW, setFbW, 'Average rating from the colleagues the lead asks for feedback'],
+                    ['Learning %', learnW, setLearnW, 'Worked out by the system from the Learning module: courses finished on time, test scores, and skills at the level the job needs'],
                   ] as const).map(([lbl, val, set, tip]) => (
                     <label key={lbl} className="block text-xs">
                       <span className="mb-1 flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>{lbl}<InfoTip text={tip} /></span>
@@ -413,8 +431,43 @@ export default function PerformanceLibraryPage() {
                 <div className="mt-2 flex flex-wrap items-center gap-3 text-xs" style={{ color: 'var(--text-muted)' }}>
                   <span>Approval chain: {CHAIN_LABEL[setup.chainType] ?? setup.chainType} · self-assessment {setup.selfAssessmentDeadlineDays} days</span>
                   {!readOnly && <Button size="sm" variant="ghost" onClick={useEvidenceBlend}>Use 60 / 15 / 15 / 10</Button>}
+                  {!readOnly && <Button size="sm" variant="ghost" onClick={useLearningBlend}>Use 55 / 15 / 10 / 10 / 10 with learning</Button>}
                 </div>
-                {blendTotal !== 100 && <div className="mt-2"><Alert tone="warning">The four weights must add up to 100 (now {blendTotal}).</Alert></div>}
+                {blendTotal !== 100 && <div className="mt-2"><Alert tone="warning">The five weights must add up to 100 (now {blendTotal}).</Alert></div>}
+
+                <div className="mt-4 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+                  <div className="mb-2 text-sm font-medium">Learning {(Number(learnW) || 0) > 0 ? '— how the learning score is made' : '— finalisation check'}</div>
+                  {(Number(learnW) || 0) > 0 && (
+                    <>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        {([
+                          ['onTimeWeight', 'Courses on time (share)', 'Of the online courses due in the cycle, the % finished by their due date'],
+                          ['testWeight', 'Test scores (share)', 'Average of the cycle\'s classroom assessments (best attempt) and course final tests'],
+                          ['skillsWeight', 'Skills met (share)', '% of the skills the job needs that are at the required level and not expired'],
+                        ] as const).map(([key, lbl, tip]) => (
+                          <label key={key} className="block text-xs">
+                            <span className="mb-1 flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>{lbl}<InfoTip text={tip} /></span>
+                            <input type="number" min={0} max={100} className="form-control" value={learnRule[key]} disabled={readOnly}
+                              onChange={(e) => setLearnRule((r) => ({ ...r, [key]: Number(e.target.value) }))} />
+                          </label>
+                        ))}
+                      </div>
+                      <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>A piece with nothing to measure in the cycle is left out and the others share its share.</p>
+                    </>
+                  )}
+                  <label className="mt-3 block text-xs sm:w-96">
+                    <span className="mb-1 flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
+                      Mandatory training overdue at finalisation
+                      <InfoTip text="Mandatory online courses past their due date and mandatory classroom nominations whose session date has passed without completion." />
+                    </span>
+                    <SearchableSelect
+                      value={learnRule.finalizeCheck}
+                      disabled={readOnly}
+                      options={(Object.keys(FINALIZE_CHECK_LABEL) as Array<LearnRule['finalizeCheck']>).map((k) => ({ value: k, label: FINALIZE_CHECK_LABEL[k] }))}
+                      onChange={(v) => { if (v) setLearnRule((r) => ({ ...r, finalizeCheck: String(v) as LearnRule['finalizeCheck'] })); }}
+                    />
+                  </label>
+                </div>
 
                 {(Number(attW) || 0) > 0 && attRule && (
                   <div className="mt-4 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>

@@ -20,6 +20,8 @@ import { MEASUREMENT_TYPE_OPTIONS, type MeasurementType } from '@/lib/performanc
 import { empId } from '@/lib/employeeId';
 import AppraisalLearningPanel from '@/components/learning/AppraisalLearningPanel';
 import AppraisalEvidencePanel from '@/components/performance/AppraisalEvidencePanel';
+import AppraisalPdfButton from '@/components/performance/AppraisalPdfButton';
+import { confirmOverdueTraining, isOverdueTraining } from '@/components/performance/OverdueTraining';
 import { fetchCurrentUser } from '@/lib/currentUser';
 import CompetencyRatings, {
   competencyDraftComplete, competencyPayload, initialCompetencyDraft, type CompetencyDraft, type GoalSetCompetencyRow,
@@ -51,7 +53,7 @@ interface GoalSet {
   returnedToStage: string | null;
   returnRemark: string | null;
   selfAssessmentDueAt?: string | null;
-  cycle: { id: number; code: string; name: string };
+  cycle: { id: number; code: string; name: string; startDate?: string; endDate?: string };
   employee: { id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string } | null;
   kras: GoalKra[];
   competencies?: GoalSetCompetencyRow[];
@@ -145,7 +147,7 @@ export default function TeamAssessmentPage() {
     setError(null);
   };
 
-  const submit = async (row: GoalSet, doSubmit: boolean) => {
+  const submit = async (row: GoalSet, doSubmit: boolean, acknowledgeOverdueTraining = false) => {
     const stage = stageFor(row);
     if (!stage) return;
     setBusy(true);
@@ -160,9 +162,15 @@ export default function TeamAssessmentPage() {
       const res = await fetch(`/api/performance/goal-assignment/${row.id}/${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kpis, competencies: competencyPayload(compDraft), submit: doSubmit }),
+        body: JSON.stringify({ kpis, competencies: competencyPayload(compDraft), submit: doSubmit, ...(acknowledgeOverdueTraining ? { acknowledgeOverdueTraining: true } : {}) }),
       });
       const payload = await res.json().catch(() => ({}));
+      // Self → Manager chain: the appraisal completes on this submit, so the overdue-training check applies.
+      if (res.status === 409 && isOverdueTraining(payload)) {
+        setBusy(false);
+        if (await confirmOverdueTraining(confirm, payload)) await submit(row, doSubmit, true);
+        return;
+      }
       if (!res.ok) throw new Error(payload.error ?? 'Request failed');
       setNotice(doSubmit ? 'Assessment submitted.' : 'Draft saved.');
       setOpening(null);
@@ -236,7 +244,7 @@ export default function TeamAssessmentPage() {
         <SectionCard
           title={opening.employee ? `${empId(opening.employee)} —${opening.employee.firstName} ${opening.employee.lastName}` : 'Assessment'}
           description={`${opening.cycle.code} — ${opening.cycle.name}`}
-          actions={<Button variant="ghost" onClick={() => setOpening(null)}>Back to list</Button>}
+          actions={<div className="flex items-center gap-2"><AppraisalPdfButton goalSetId={opening.id} /><Button variant="ghost" onClick={() => setOpening(null)}>Back to list</Button></div>}
         >
           {opening.status === 'ASSESSMENT_RETURNED' && opening.returnRemark && (
             <Alert tone="warning">Returned: &ldquo;{opening.returnRemark}&rdquo;</Alert>
@@ -291,7 +299,7 @@ export default function TeamAssessmentPage() {
               </div>
             ))}
             <AppraisalEvidencePanel goalSetId={opening.id} employeeId={opening.employeeId} />
-            <AppraisalLearningPanel employeeId={opening.employeeId} />
+            <AppraisalLearningPanel employeeId={opening.employeeId} from={opening.cycle.startDate} to={opening.cycle.endDate} />
             <CompetencyRatings
               rows={opening.competencies ?? []}
               stage={stageFor(opening) === 'REVIEWER_ASSESSMENT' ? 'reviewer' : 'manager'}

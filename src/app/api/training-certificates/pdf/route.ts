@@ -12,7 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { isLearningHrSide, learningAuth, selfAndTeamEmployeeIds } from '@/lib/learning/shared';
 import { generateCertificatePdf } from '@/lib/learning/certificatePdf';
-import { certificateSetting, certificateTemplateFor } from '@/lib/learning/certificateConfig';
+import { certificateSetting, certificateTemplateFor, skillLevelTitle } from '@/lib/learning/certificateConfig';
 import { certificationsOf } from '@/lib/learning/certificateLink';
 import { safeErrorMessage } from '@/lib/safeError';
 
@@ -67,9 +67,14 @@ export async function GET(request: NextRequest) {
     ]);
     if (!employee) return NextResponse.json({ error: 'The employee on this certificate was not found' }, { status: 422 });
 
-    // A certificate issued for a Certification Master entry carries that name.
+    // A certificate issued for a Certification Master entry carries that name; a skill level one "Skill – Level".
     const certification = (await certificationsOf(companyId, [cert.id])).get(cert.id);
-    const title = certification?.name || history?.programName.replace(/^E-learning:\s*/, '') || enrollment?.course.title || program?.name || schedule?.title;
+    const [skill, level] = await Promise.all([
+      cert.skillId ? prisma.skill.findFirst({ where: { id: cert.skillId, companyId }, select: { name: true } }) : null,
+      cert.skillLevelId ? prisma.skillLevel.findFirst({ where: { id: cert.skillLevelId, companyId }, select: { levelNumber: true, name: true } }) : null,
+    ]);
+    const levelTitle = skill && level ? skillLevelTitle(skill.name, level) : null;
+    const title = certification?.name || levelTitle || history?.programName.replace(/^E-learning:\s*/, '') || enrollment?.course.title || program?.name || schedule?.title;
     if (!title) {
       return NextResponse.json({ error: 'This certificate has no course, training program or certification — add one to it first' }, { status: 422 });
     }
@@ -95,11 +100,14 @@ export async function GET(request: NextRequest) {
       employeeName: [employee.firstName, employee.lastName].filter(Boolean).join(' '),
       employeeCode: employee.employeeCode,
       title,
-      mode: online ? 'ONLINE' : cert.trainingScheduleId || history ? 'CLASSROOM' : null,
+      mode: levelTitle ? null : online ? 'ONLINE' : cert.trainingScheduleId || history ? 'CLASSROOM' : null,
       completedOn: history?.scheduledDate ?? schedule?.scheduledDate ?? null,
       hours: history?.duration != null ? Number(history.duration) : null,
       issueDate: cert.issueDate,
       expiryDate: cert.expiryDate,
+      skill: skill?.name ?? null,
+      level: level ? `L${level.levelNumber} ${level.name}` : null,
+      useDocumentTemplate: !template?.assigned,
     });
 
     const fileName = `Certificate-${cert.certificateNumber.replace(/[^A-Za-z0-9_-]+/g, '-')}.pdf`;

@@ -9,13 +9,15 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Button, DataTable, EmptyState, FormModal, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, EmptyState, FormModal, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, type Column, useConfirm } from '@/components/ui';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 import { empId } from '@/lib/employeeId';
 import AppraisalLearningPanel from '@/components/learning/AppraisalLearningPanel';
 import AppraisalEvidencePanel from '@/components/performance/AppraisalEvidencePanel';
+import AppraisalPdfButton from '@/components/performance/AppraisalPdfButton';
+import { confirmOverdueTraining, isOverdueTraining } from '@/components/performance/OverdueTraining';
 
 interface GoalKpi {
   id: number;
@@ -31,7 +33,7 @@ interface GoalKpi {
 interface GoalKra { id: number; weightage: string; kraCode?: string | null; kraName?: string | null; kra: { code: string; name: string }; kpis: GoalKpi[] }
 interface RatingScale { id: number; code: string; label: string; grade: string; minScore: string; maxScore: string }
 interface CompetencyRow { id: number; name: string; weightage: string; selfRating: string | null; managerRating: string | null; reviewerRating: string | null }
-interface Projection { goalSetId: number; status: string; score: number | null; kpiScorePct: number | null; competencyScorePct: number | null; attendanceScorePct?: number | null; feedbackScorePct?: number | null; ratingScaleId: number | null }
+interface Projection { goalSetId: number; status: string; score: number | null; kpiScorePct: number | null; competencyScorePct: number | null; attendanceScorePct?: number | null; feedbackScorePct?: number | null; learningScorePct?: number | null; ratingScaleId: number | null }
 interface CalibrationBand { id: number; grade: string; label: string; guidelinePct: number | null; count: number; pct: number; offGuideline: boolean }
 interface Calibration { total: number; unrated: number; smallGroup: boolean; bands: CalibrationBand[]; projections: Projection[] }
 interface GoalSet {
@@ -41,7 +43,7 @@ interface GoalSet {
   overallScore: string | null;
   ratingScaleId: number | null;
   ratingScale: RatingScale | null;
-  cycle: { id: number; code: string; name: string };
+  cycle: { id: number; code: string; name: string; startDate?: string; endDate?: string };
   employee: { id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string } | null;
   kras: GoalKra[];
   competencies?: CompetencyRow[];
@@ -49,6 +51,7 @@ interface GoalSet {
   competencyWeightPct?: string | null;
   attendanceWeightPct?: string | null;
   feedbackWeightPct?: string | null;
+  learningWeightPct?: string | null;
 }
 
 export default function HrFinalizationPage() {
@@ -60,6 +63,7 @@ export default function HrFinalizationPage() {
   const [opening, setOpening] = useState<GoalSet | null>(null);
   const [overrideScaleId, setOverrideScaleId] = useState('');
   const [busy, setBusy] = useState(false);
+  const { confirm } = useConfirm();
   const [returning, setReturning] = useState(false);
   const [calibration, setCalibration] = useState<Calibration | null>(null);
 
@@ -107,7 +111,7 @@ export default function HrFinalizationPage() {
     setError(null);
   };
 
-  const finalize = async () => {
+  const finalize = async (acknowledgeOverdueTraining = false) => {
     if (!opening) return;
     setBusy(true);
     setError(null);
@@ -115,9 +119,17 @@ export default function HrFinalizationPage() {
       const res = await fetch(`/api/performance/goal-assignment/${opening.id}/hr-finalize`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(overrideScaleId ? { ratingScaleId: Number(overrideScaleId) } : {}),
+        body: JSON.stringify({
+          ...(overrideScaleId ? { ratingScaleId: Number(overrideScaleId) } : {}),
+          ...(acknowledgeOverdueTraining ? { acknowledgeOverdueTraining: true } : {}),
+        }),
       });
       const payload = await res.json().catch(() => ({}));
+      if (res.status === 409 && isOverdueTraining(payload)) {
+        setBusy(false);
+        if (await confirmOverdueTraining(confirm, payload)) await finalize(true);
+        return;
+      }
       if (!res.ok) throw new Error(payload.error ?? 'Failed to finalise');
       setNotice('Assessment finalised.');
       setOpening(null);
@@ -175,7 +187,7 @@ export default function HrFinalizationPage() {
         <SectionCard
           title={opening.employee ? `${empId(opening.employee)} —${opening.employee.firstName} ${opening.employee.lastName}` : 'Assessment'}
           description={`${opening.cycle.code} — ${opening.cycle.name}`}
-          actions={<Button variant="ghost" onClick={() => setOpening(null)}>Back to list</Button>}
+          actions={<div className="flex items-center gap-2"><AppraisalPdfButton goalSetId={opening.id} /><Button variant="ghost" onClick={() => setOpening(null)}>Back to list</Button></div>}
         >
           <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
             <table className="w-full text-sm">
@@ -203,7 +215,7 @@ export default function HrFinalizationPage() {
           </div>
 
           {opening.employee && <div className="mt-3"><AppraisalEvidencePanel goalSetId={opening.id} employeeId={opening.employee.id} /></div>}
-          {opening.employee && <div className="mt-3"><AppraisalLearningPanel employeeId={opening.employee.id} /></div>}
+          {opening.employee && <div className="mt-3"><AppraisalLearningPanel employeeId={opening.employee.id} from={opening.cycle.startDate} to={opening.cycle.endDate} /></div>}
 
           {(() => {
             const p = projectionOf(opening.id);
@@ -212,6 +224,7 @@ export default function HrFinalizationPage() {
             const cw = Number(opening.competencyWeightPct ?? 0);
             const aw = Number(opening.attendanceWeightPct ?? 0);
             const fw = Number(opening.feedbackWeightPct ?? 0);
+            const lw = Number(opening.learningWeightPct ?? 0);
             const band = bandOf(p.ratingScaleId);
             return (
               <div className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -220,6 +233,7 @@ export default function HrFinalizationPage() {
                   { label: `Competency score (${cw}%)`, value: cw > 0 && p.competencyScorePct != null ? `${p.competencyScorePct}%` : 'not used' },
                   ...(aw > 0 ? [{ label: `Attendance & conduct (${aw}%)`, value: p.attendanceScorePct != null ? `${p.attendanceScorePct}%` : 'no data — left out' }] : []),
                   ...(fw > 0 ? [{ label: `360 feedback (${fw}%)`, value: p.feedbackScorePct != null ? `${p.feedbackScorePct}%` : 'too few answers — left out' }] : []),
+                  ...(lw > 0 ? [{ label: `Learning (${lw}%)`, value: p.learningScorePct != null ? `${p.learningScorePct}%` : 'nothing to measure — left out' }] : []),
                   { label: 'Final score', value: p.score != null ? `${p.score}%` : '—' },
                   { label: 'Grade (auto)', value: band ? `${band.grade} — ${band.label}` : 'no band' },
                 ].map((t) => (

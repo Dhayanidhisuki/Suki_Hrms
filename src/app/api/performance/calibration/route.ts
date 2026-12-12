@@ -42,13 +42,13 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
-    const projections: Array<{ goalSetId: number; status: string; score: number | null; kpiScorePct: number | null; competencyScorePct: number | null; attendanceScorePct: number | null; feedbackScorePct: number | null; ratingScaleId: number | null }> = [];
+    const projections: Array<{ goalSetId: number; status: string; score: number | null; kpiScorePct: number | null; competencyScorePct: number | null; attendanceScorePct: number | null; feedbackScorePct: number | null; learningScorePct: number | null; ratingScaleId: number | null }> = [];
     for (const s of sets) {
       if (s.status === 'COMPLETED') {
-        projections.push({ goalSetId: s.id, status: s.status, score: s.overallScore != null ? Number(s.overallScore) : null, kpiScorePct: null, competencyScorePct: null, attendanceScorePct: null, feedbackScorePct: null, ratingScaleId: s.ratingScaleId });
+        projections.push({ goalSetId: s.id, status: s.status, score: s.overallScore != null ? Number(s.overallScore) : null, kpiScorePct: null, competencyScorePct: null, attendanceScorePct: null, feedbackScorePct: null, learningScorePct: null, ratingScaleId: s.ratingScaleId });
       } else {
         const f = await computeFinalScore(scope.companyId, s.id);
-        projections.push({ goalSetId: s.id, status: s.status, score: f.overallScore, kpiScorePct: f.kpiScorePct, competencyScorePct: f.competencyScorePct, attendanceScorePct: f.attendanceScorePct, feedbackScorePct: f.feedbackScorePct, ratingScaleId: f.ratingScaleId });
+        projections.push({ goalSetId: s.id, status: s.status, score: f.overallScore, kpiScorePct: f.kpiScorePct, competencyScorePct: f.competencyScorePct, attendanceScorePct: f.attendanceScorePct, feedbackScorePct: f.feedbackScorePct, learningScorePct: f.learningScorePct, ratingScaleId: f.ratingScaleId });
       }
     }
 

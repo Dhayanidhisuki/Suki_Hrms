@@ -8,7 +8,7 @@
 import { loadCompanyProfile } from '@/lib/company-profile';
 import type { FormSettings } from './form-settings';
 import {
-  sampleBankLetter, sampleCtcBreakup, sampleFnf, sampleIncentiveRows, sampleNoDue, samplePass, samplePayslip, type SampleCompany,
+  sampleBankLetter, sampleCtcBreakup, sampleFnf, sampleIncentiveRows, sampleNoDue, samplePass, samplePayslip, sampleTrainingCertificate, type SampleCompany,
 } from './form-samples';
 
 export async function renderFormPreview(companyId: number, docType: string, settings: FormSettings): Promise<Uint8Array | null> {
@@ -52,6 +52,12 @@ export async function renderFormPreview(companyId: number, docType: string, sett
     case 'INCENTIVE_REGISTER': {
       const { generatePerformanceIncentivePdf } = await import('@/lib/performanceIncentivePdf');
       return generatePerformanceIncentivePdf(sampleIncentiveRows(), { companyName: c.companyName, year: 2026, month: 9, scope: 'overall', companyId }, { settings });
+    }
+    case 'TRAINING_CERTIFICATE': {
+      const { generateCertificatePdf } = await import('@/lib/learning/certificatePdf');
+      const { certificateSetting, certificateTemplateFor } = await import('@/lib/learning/certificateConfig');
+      const [template, setup] = await Promise.all([certificateTemplateFor(companyId, null), certificateSetting(companyId)]);
+      return generateCertificatePdf({ ...sampleTrainingCertificate(c), template, setup, useDocumentTemplate: true, formSettings: settings });
     }
     default:
       return null;

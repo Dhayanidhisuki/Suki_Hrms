@@ -710,6 +710,7 @@ export const navigation: NavModule[] = [
             { label: "Training Dashboard", short: "Dashboard", href: "/learning/dashboard" },
             { label: "Certificates", href: "/learning/certificates" },
             { label: "Training Reports", short: "Reports", href: "/learning/reports" },
+            { label: "Learning Card", href: "/learning/reports/learning-card" },
             { label: "Skill Coverage", href: "/learning/skill-coverage" },
             { label: "Audit Trail", href: "/learning/audit" },
           ] },
@@ -1100,6 +1101,7 @@ export const navigation: NavModule[] = [
         label: "Performance",
         items: [
           { label: "Goal Assignment Coverage", short: "Goal Coverage", href: "/reports/performance/goal-coverage", ready: true, description: "Who has goals for a cycle, who has accepted, and who has none yet." },
+          { label: "Appraisal Results", short: "Appraisal Results", href: "/reports/performance/appraisal-results", ready: true, description: "Scores by part, final score and rating for a cycle, with each employee's learning: courses, certificates, skill gaps." },
         ],
       },
       {

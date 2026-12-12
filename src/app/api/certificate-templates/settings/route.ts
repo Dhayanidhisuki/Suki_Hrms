@@ -1,6 +1,6 @@
 /**
  * PUT (multipart) — certificate setup: signatoryName, signatoryTitle,
- * showLogo, showSeal, numberFormat, defaultValidityMonths, and the signature
+ * showLogo, showSeal, numberFormat, defaultValidityMonths, skillLevelCertificate, and the signature
  * image (`signature` file, or removeSignature=true).
  */
 
@@ -52,6 +52,7 @@ export async function PUT(request: NextRequest) {
       signatoryTitle: value('signatoryTitle', 100),
       showLogo: form.get('showLogo') !== 'false',
       showSeal: form.get('showSeal') !== 'false',
+      skillLevelCertificate: form.get('skillLevelCertificate') === 'true',
       numberFormat,
       defaultValidityMonths: months ? Number(months) : null,
       ...(signaturePath !== undefined ? { signaturePath } : {}),

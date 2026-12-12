@@ -6,6 +6,7 @@
 
 'use client';
 
+import AppraisalPdfButton from '@/components/performance/AppraisalPdfButton';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, EmptyState, PageHeader, SectionCard, Spinner, StatusBadge } from '@/components/ui';
 
@@ -24,6 +25,7 @@ interface GoalKpi {
   kpi: { code: string; name: string };
 }
 interface GoalKra { id: number; weightage: string; kraCode?: string | null; kraName?: string | null; kra: { code: string; name: string }; kpis: GoalKpi[] }
+const pct = (v: string | number | null | undefined) => (v != null ? `${Number(v).toFixed(1)}%` : '—');
 interface RatingScale { label: string; grade: string }
 interface GoalSet {
   id: number;
@@ -34,6 +36,12 @@ interface GoalSet {
   competencyScorePct?: string | null;
   kpiWeightPct?: string | null;
   competencyWeightPct?: string | null;
+  attendanceWeightPct?: string | null;
+  attendanceScorePct?: string | null;
+  feedbackWeightPct?: string | null;
+  feedbackScorePct?: string | null;
+  learningWeightPct?: string | null;
+  learningScorePct?: string | null;
   competencies?: Array<{ id: number; name: string; weightage: string; selfRating: string | null; managerRating: string | null; reviewerRating: string | null }>;
   ratingScale: RatingScale | null;
   cycle: { id: number; code: string; name: string; startDate: string; endDate: string };
@@ -96,15 +104,21 @@ export default function MyPerformancePage() {
                   <StatusBadge tone="info">Final {Number(set.overallScore ?? set.overallAchievementPct).toFixed(1)}%</StatusBadge>
                 )}
                 {set.ratingScale && <StatusBadge tone="success" dot>{set.ratingScale.grade} — {set.ratingScale.label}</StatusBadge>}
+                <AppraisalPdfButton goalSetId={set.id} fileName={`appraisal-${set.cycle.code}.pdf`} label="PDF" />
               </div>
             }
           >
-            {Number(set.competencyWeightPct ?? 0) > 0 && (
-              <div className="mb-3 grid gap-3 sm:grid-cols-3">
+            {[set.competencyWeightPct, set.attendanceWeightPct, set.feedbackWeightPct, set.learningWeightPct].some((w) => Number(w ?? 0) > 0) && (
+              <div className="mb-3 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
                 {[
-                  { label: `KPIs (${Number(set.kpiWeightPct ?? 100)}% of score)`, value: set.kpiScorePct != null ? `${Number(set.kpiScorePct).toFixed(1)}%` : '—' },
-                  { label: `Competencies (${Number(set.competencyWeightPct)}% of score)`, value: set.competencyScorePct != null ? `${Number(set.competencyScorePct).toFixed(1)}%` : '—' },
-                  { label: 'Final score', value: set.overallScore != null ? `${Number(set.overallScore).toFixed(1)}%` : '—' },
+                  { label: `KPIs (${Number(set.kpiWeightPct ?? 100)}% of score)`, value: pct(set.kpiScorePct) },
+                  ...([
+                    ['Competencies', set.competencyWeightPct, set.competencyScorePct],
+                    ['Attendance & conduct', set.attendanceWeightPct, set.attendanceScorePct],
+                    ['360 feedback', set.feedbackWeightPct, set.feedbackScorePct],
+                    ['Learning', set.learningWeightPct, set.learningScorePct],
+                  ] as const).filter(([, w]) => Number(w ?? 0) > 0).map(([lbl, w, v]) => ({ label: `${lbl} (${Number(w)}% of score)`, value: v != null ? pct(v) : 'left out' })),
+                  { label: 'Final score', value: pct(set.overallScore) },
                 ].map((t) => (
                   <div key={t.label} className="rounded-lg border p-2.5" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{t.label}</div>

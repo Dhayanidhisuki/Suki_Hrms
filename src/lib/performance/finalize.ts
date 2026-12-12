@@ -9,6 +9,7 @@
  *                        (final rating = reviewer, else manager, else self)
  *   attendanceScorePct = Attendance & Conduct part (Time Office + discipline, attendanceConduct.ts)
  *   feedbackScorePct   = 360 part (average peer rating / 5 × 100, feedback360.ts)
+ *   learningScorePct   = Learning part (courses on time, test scores, skills met — learningScore.ts)
  *   overallScore       = Σ part × weight / Σ weight over the parts that have a score
  *                        (a part with weight 0 or no data drops out; the KPI part is required)
  *
@@ -20,6 +21,7 @@ import { prisma } from '@/lib/prisma';
 import { rollupGoalSet, resolveRating } from './scoring';
 import { attendanceForGoalSet } from './attendanceConduct';
 import { feedbackScoreForGoalSet } from './feedback360';
+import { learningForGoalSet } from './learningScore';
 
 export interface FinalScore {
   overallAchievementPct: number | null;
@@ -29,8 +31,11 @@ export interface FinalScore {
   competencyScorePct: number | null;
   attendanceScorePct: number | null;
   feedbackScorePct: number | null;
+  learningScorePct: number | null;
   /** Attendance facts + deduction lines frozen with the score (JSON), null when the part is off. */
   attendanceSnapshotJson: string | null;
+  /** Learning facts + piece scores frozen with the score (JSON), null when the part is off. */
+  learningSnapshotJson: string | null;
 }
 
 /** The EmployeeGoalSet columns a final score is saved into. */
@@ -43,7 +48,9 @@ export function finalScoreData(f: FinalScore) {
     competencyScorePct: f.competencyScorePct,
     attendanceScorePct: f.attendanceScorePct,
     feedbackScorePct: f.feedbackScorePct,
+    learningScorePct: f.learningScorePct,
     attendanceSnapshotJson: f.attendanceSnapshotJson,
+    learningSnapshotJson: f.learningSnapshotJson,
   };
 }
 
@@ -87,8 +94,8 @@ export async function computeFinalScore(companyId: number, goalSetId: number): P
     prisma.employeeGoalSet.findUnique({
       where: { id: goalSetId },
       select: {
-        kpiWeightPct: true, competencyWeightPct: true, attendanceWeightPct: true, feedbackWeightPct: true,
-        cycle: { select: { kpiWeightPct: true, competencyWeightPct: true, attendanceWeightPct: true, feedbackWeightPct: true } },
+        kpiWeightPct: true, competencyWeightPct: true, attendanceWeightPct: true, feedbackWeightPct: true, learningWeightPct: true,
+        cycle: { select: { kpiWeightPct: true, competencyWeightPct: true, attendanceWeightPct: true, feedbackWeightPct: true, learningWeightPct: true } },
       },
     }),
     prisma.employeeGoalKra.findMany({
@@ -103,7 +110,7 @@ export async function computeFinalScore(companyId: number, goalSetId: number): P
   const kpiScore = rollupGoalSet(kras.map((k) => ({ weightage: Number(k.weightage), kpis: k.kpis.map((p) => ({ weightedScore: p.weightedScore != null ? Number(p.weightedScore) : null })) })));
   const empty: FinalScore = {
     overallAchievementPct: null, overallScore: null, ratingScaleId: null, kpiScorePct: null, competencyScorePct: null,
-    attendanceScorePct: null, feedbackScorePct: null, attendanceSnapshotJson: null,
+    attendanceScorePct: null, feedbackScorePct: null, learningScorePct: null, attendanceSnapshotJson: null, learningSnapshotJson: null,
   };
   if (kpiScore == null) return empty;
 
@@ -119,17 +126,21 @@ export async function computeFinalScore(companyId: number, goalSetId: number): P
   const cw = Number(set?.competencyWeightPct ?? set?.cycle.competencyWeightPct ?? 0);
   const aw = Number(set?.attendanceWeightPct ?? set?.cycle.attendanceWeightPct ?? 0);
   const fw = Number(set?.feedbackWeightPct ?? set?.cycle.feedbackWeightPct ?? 0);
-  const [att, fb] = await Promise.all([
+  const lw = Number(set?.learningWeightPct ?? set?.cycle.learningWeightPct ?? 0);
+  const [att, fb, learn] = await Promise.all([
     aw > 0 ? attendanceForGoalSet(companyId, goalSetId) : Promise.resolve(null),
     fw > 0 ? feedbackScoreForGoalSet(companyId, goalSetId) : Promise.resolve(null),
+    lw > 0 ? learningForGoalSet(companyId, goalSetId) : Promise.resolve(null),
   ]);
   const attScore = att?.score ?? null;
   const fbScore = fb?.score ?? null;
+  const learnScore = learn?.score ?? null;
   const overall = blendParts([
     { score: kpiScore, weightPct: kw },
     { score: compScore, weightPct: cw },
     { score: attScore, weightPct: aw },
     { score: fbScore, weightPct: fw },
+    { score: learnScore, weightPct: lw },
   ]);
 
   const scales = await prisma.ratingScale.findMany({
@@ -149,6 +160,8 @@ export async function computeFinalScore(companyId: number, goalSetId: number): P
     competencyScorePct: compScore,
     attendanceScorePct: attScore,
     feedbackScorePct: fbScore,
+    learningScorePct: learnScore,
     attendanceSnapshotJson: att ? JSON.stringify({ facts: att.facts, lines: att.lines, rule: att.rule }) : null,
+    learningSnapshotJson: learn ? JSON.stringify({ facts: learn.facts, lines: learn.lines, rule: learn.rule }) : null,
   };
 }

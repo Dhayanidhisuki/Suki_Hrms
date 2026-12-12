@@ -16,6 +16,7 @@ import { isLevel1ManagerFor, resolveActor } from '@/lib/performance/access';
 import { ASSESSMENT_COMPLETED, ASSESSMENT_RETURNED, ASSESSMENT_STAGE_MANAGER, stageAfterManager } from '@/lib/performance/assessmentWorkflow';
 import { isMeasurementType, type AchievementCaps } from '@/lib/performance/measurement';
 import { scoreKpi } from '@/lib/performance/scoring';
+import { overdueTrainingCheck } from '@/lib/performance/learningScore';
 import { computeFinalScore, finalScoreData } from '@/lib/performance/finalize';
 import { createAppraisalNeeds } from '@/lib/learning/automation';
 import { safeErrorMessage } from '@/lib/safeError';
@@ -39,7 +40,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     if (!actor) return NextResponse.json({ error: 'Unauthorized — authentication required' }, { status: 401 });
     const id = Number((await params).id);
 
-    const body = (await request.json().catch(() => ({}))) as { kpis?: KpiInput[]; competencies?: unknown; submit?: boolean };
+    const body = (await request.json().catch(() => ({}))) as { kpis?: KpiInput[]; competencies?: unknown; submit?: boolean; acknowledgeOverdueTraining?: boolean };
     const kpiInputs = Array.isArray(body.kpis) ? body.kpis : [];
     const submit = body.submit === true;
 
@@ -107,6 +108,11 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     }
 
     const nextStatus = stageAfterManager(set.chainType ?? 'SELF_MANAGER_HR');
+    // The appraisal completes here on the Self → Manager chain: same overdue-training check as HR finalisation.
+    if (nextStatus === ASSESSMENT_COMPLETED) {
+      const training = await overdueTrainingCheck(scope.companyId, id, body.acknowledgeOverdueTraining === true);
+      if (training) return NextResponse.json({ ...training, saved: true, submitted: false }, { status: 409 });
+    }
     const finalScore = nextStatus === ASSESSMENT_COMPLETED ? await computeFinalScore(scope.companyId, id) : null;
 
     const updated = await prisma.employeeGoalSet.update({

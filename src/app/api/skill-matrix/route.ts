@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { issueSkillLevelCertificate } from '@/lib/learning/certificateConfig';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { skillMatrixUpdateSchema } from '@/lib/validations/learning';
@@ -381,7 +382,7 @@ export async function POST(request: NextRequest) {
 
   // A rated skill level starts its validity (Skill.validityMonths) when it changes.
   const priorSkill = itemType === 'SKILL'
-    ? await prisma.employeeSkillLevel.findUnique({ where: { companyId_employeeId_skillId: { companyId, employeeId, skillId: competencyId } }, select: { currentLevelId: true } })
+    ? await prisma.employeeSkillLevel.findUnique({ where: { companyId_employeeId_skillId: { companyId, employeeId, skillId: competencyId } }, select: { currentLevelId: true, currentLevel: { select: { levelNumber: true } } } })
     : null;
   const levelChanged = itemType === 'SKILL' && priorSkill?.currentLevelId !== currentLevelId;
   const record =
@@ -396,6 +397,14 @@ export async function POST(request: NextRequest) {
           update: { currentLevelId, targetLevelId: targetLevelId ?? null },
           create: { companyId, employeeId, competencyId, currentLevelId, targetLevelId: targetLevelId ?? null },
         });
+
+  // A raised skill level gets its certificate when the certificate setup issues them.
+  if (levelChanged && level.levelNumber > (priorSkill?.currentLevel?.levelNumber ?? 0)) {
+    await issueSkillLevelCertificate(companyId, employeeId, competencyId, currentLevelId, { issuedByUserId: Number(request.headers.get('x-user-id')) || null }).catch((err) => {
+      console.warn('[skill-matrix] skill level certificate not issued', err);
+      return null;
+    });
+  }
 
   // §52: closing the gap resolves open TNA requests (re-TNA loop).
   const resolved = await resolveTnaIfGapClosed(companyId, employeeId, itemType, competencyId);

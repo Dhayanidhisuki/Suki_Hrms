@@ -40,10 +40,14 @@ export const FORM_TITLES: Record<string, string> = {
   GATE_PASS: 'GATE PASS',
   INCENTIVE_REGISTER: 'PMS Incentives Register (Performance Incentive Report)',
   CTC_BREAKUP: 'ANNEXURE - I : CTC BREAK-UP',
+  TRAINING_CERTIFICATE: 'Certificate of Completion',
 };
 
 /** Every label each form prints, in order; hideable ones can be left out. */
 export const FORM_FIELDS: Record<string, FormField[]> = {
+  // The built-in certificate's wording comes from Masters → Learning → Certificates; here only the
+  // title and the note (printed under the completion line) apply, where that wording leaves them empty.
+  TRAINING_CERTIFICATE: [],
   PAYSLIP: [
     ...f('Employee details', ['Name']),
     ...f('Employee details', ['Emp ID', 'UAN No', 'ESI No', 'Father Name'], true),

@@ -4,7 +4,8 @@
  * Learning in the appraisal (Phase 7): the employee's courses, classroom training,
  * skills against their job's levels, open training needs, and the learning KPI
  * (courses due in the period finished on time). Read-only — shown on Team
- * Assessment and HR Finalisation so a rating can take training into account.
+ * Assessment, HR Finalisation and (employeeId 'self') My Assessment, over the
+ * cycle's period, so a rating can take training into account.
  */
 
 import { useEffect, useState } from 'react';
@@ -21,7 +22,7 @@ interface Summary {
 
 const day = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 
-export default function AppraisalLearningPanel({ employeeId, from, to }: { employeeId: number; from?: string | null; to?: string | null }) {
+export default function AppraisalLearningPanel({ employeeId, from, to }: { employeeId: number | 'self'; from?: string | null; to?: string | null }) {
   const [data, setData] = useState<Summary | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,7 +47,7 @@ export default function AppraisalLearningPanel({ employeeId, from, to }: { emplo
         <div className="flex items-center gap-2 font-medium">
           <GraduationCap className="h-4 w-4" aria-hidden style={{ color: 'var(--primary)' }} />
           Learning this cycle
-          <InfoTip text="Training the employee did in the appraisal period — online courses, classroom sessions, and skills against the levels their job needs. For information when rating; it does not change the score." />
+          <InfoTip text="Training the employee did in the appraisal period — online courses, classroom sessions, and skills against the levels their job needs. For information when rating. When the cycle gives Learning a weight, its score is worked out separately (see the Learning part above)." />
         </div>
         {data && (
           <div className="flex flex-wrap gap-1.5">

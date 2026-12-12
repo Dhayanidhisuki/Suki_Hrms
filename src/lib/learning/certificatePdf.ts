@@ -5,6 +5,12 @@
  * company's uploaded PDF with {{placeholders}}. Company logo, name, accent
  * colour and seal come from Document Branding; the signatory and signature from
  * the certificate setup, else from branding.
+ *
+ * Masters → Document Templates → Training Certificate, once a design is
+ * active, prints every certificate whose course / program has no template of
+ * its own (useDocumentTemplate) — the version active on the issue date, so a
+ * re-download keeps the design it was issued with. Its published title and
+ * note fill in where the template's wording is empty.
  */
 
 import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage, type RGB } from 'pdf-lib';
@@ -13,6 +19,9 @@ import { fillTemplatePdf, logoTypeOf, readPlaceholders } from '@/lib/document-pl
 import { readStoredFile } from '@/lib/file-storage';
 import { stampDeterministicMetadata } from '@/lib/pdf-metadata';
 import { certificatePlaceholder, fillPlaceholders, type CertificateValueKey } from './certificatePlaceholders';
+import { fillDocumentTemplate } from '@/lib/document-template-fill';
+import { formSettings as publishedFormSettings } from '@/lib/doc-templates/templates';
+import type { FormSettings } from '@/lib/doc-templates/form-settings';
 
 export interface CertificateTemplateInput {
   kind: string; // DESIGN | UPLOAD
@@ -48,6 +57,13 @@ export interface CertificatePdfInput {
   expiryDate: Date | null;
   template?: CertificateTemplateInput | null;
   setup?: CertificateSetupInput | null;
+  /** A skill level certificate: the skill and the level reached. */
+  skill?: string | null;
+  level?: string | null;
+  /** Try the company's Document Templates design first (false when the course / program has its own template). */
+  useDocumentTemplate?: boolean;
+  /** Document Templates → Training Certificate settings (a draft, for its preview); else the published ones. */
+  formSettings?: FormSettings | null;
 }
 
 export const DEFAULT_WORDING = {
@@ -134,7 +150,35 @@ export async function generateCertificatePdf(input: CertificatePdfInput): Promis
     title: input.setup?.signatoryTitle || chrome.brand?.signatoryTitle || 'Authorised Signatory',
   };
   const values = certificateValues(input, signatory, company);
-  const template = input.template;
+
+  if (input.useDocumentTemplate) {
+    // End of the issue day: a design uploaded on the day a certificate was issued prints it.
+    const asOf = input.issueDate ? new Date(input.issueDate.getTime() + 86_399_999) : new Date();
+    const filled = await fillDocumentTemplate(input.companyId, 'TRAINING_CERTIFICATE', {
+      'person.name': values.employeeName,
+      'person.code': values.employeeCode,
+      'cert.title': values.courseTitle,
+      'cert.mode': values.mode,
+      'cert.completedOn': values.completedOn,
+      'cert.hours': values.hours,
+      'cert.number': values.certificateNumber,
+      'cert.issueDate': values.issueDate,
+      'cert.expiryDate': values.expiryDate,
+      'cert.skill': input.skill ?? '',
+      'cert.level': input.level ?? '',
+      'cert.signatoryName': values.signatoryName,
+      'cert.signatoryTitle': values.signatoryTitle,
+    }, { asOf, meta: { anchor: input.issueDate, title: `Certificate ${input.certificateNumber}` } });
+    if (filled) return filled;
+  }
+
+  const form = input.formSettings ?? (await publishedFormSettings(input.companyId, 'TRAINING_CERTIFICATE').catch(() => null));
+  const template: CertificateTemplateInput | null = {
+    kind: input.template?.kind ?? 'DESIGN',
+    ...input.template,
+    title: input.template?.title || form?.title || null,
+    noteText: input.template?.noteText || form?.note || null,
+  };
   if (template?.kind === 'UPLOAD' && template.filePath) return fillUploaded(template.filePath, values, input);
 
   // Built-in design, drawn into the document the branding images were embedded in.

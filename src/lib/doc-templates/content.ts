@@ -28,7 +28,7 @@ export const LETTER_DOC_TYPES = [
 ] as const;
 export type LetterDocType = (typeof LETTER_DOC_TYPES)[number];
 
-export const FORM_DOC_TYPES = ['PAYSLIP', 'FNF_STATEMENT', 'NO_DUE_FORM', 'BANK_LETTER', 'INCENTIVE_REGISTER', 'CTC_BREAKUP', 'VISITOR_PASS', 'GATE_PASS'] as const;
+export const FORM_DOC_TYPES = ['PAYSLIP', 'FNF_STATEMENT', 'NO_DUE_FORM', 'BANK_LETTER', 'INCENTIVE_REGISTER', 'CTC_BREAKUP', 'VISITOR_PASS', 'GATE_PASS', 'TRAINING_CERTIFICATE'] as const;
 export type FormDocType = (typeof FORM_DOC_TYPES)[number];
 
 export type DocGroup = 'Recruitment' | 'Employment' | 'Exit and certificates' | 'Payroll' | 'Passes';
@@ -49,6 +49,7 @@ export const DOC_TYPE_INFO: Record<LetterDocType | FormDocType, { label: string;
   BONAFIDE: { label: 'Bonafide certificate', group: 'Exit and certificates', kind: 'LETTER', owner: 'EMPLOYEE' },
   INTERNSHIP_COMPLETION: { label: 'Internship completion', group: 'Exit and certificates', kind: 'LETTER', owner: 'EMPLOYEE' },
   NO_DUE_FORM: { label: 'No Due / clearance form', group: 'Exit and certificates', kind: 'FORM' },
+  TRAINING_CERTIFICATE: { label: 'Training certificate', group: 'Exit and certificates', kind: 'FORM' },
   FNF_STATEMENT: { label: 'Full and final statement', group: 'Payroll', kind: 'FORM' },
   PAYSLIP: { label: 'Payslip', group: 'Payroll', kind: 'FORM' },
   BANK_LETTER: { label: 'Bank salary letter', group: 'Payroll', kind: 'FORM' },
